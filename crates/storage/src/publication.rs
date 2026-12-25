@@ -4,9 +4,7 @@ use crate::{backup::file_hash, canonical, check_asset_hash, digest, git, Library
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 use std::{
-    ffi::OsString,
     io,
-    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
 };
 
@@ -26,7 +24,7 @@ impl Publication {
             id: row.get(0)?,
             project_id: row.get(1)?,
             revision: row.get(2)?,
-            path: PathBuf::from(OsString::from_vec(row.get(3)?)),
+            path: crate::paths::get(row, 3)?,
             hash: row.get(4)?,
             manifest: row.get(5)?,
         })
@@ -36,7 +34,7 @@ impl Publication {
             .query_row(
                 "SELECT operation_id,project_id,revision,path,digest,manifest
                  FROM pending_operation WHERE operation_id=? OR path=?",
-                params![self.id, self.path.as_os_str().as_bytes()],
+                params![self.id, layerwork_fs::encode_path(&self.path)],
                 Self::read,
             )
             .optional()?)
@@ -46,7 +44,7 @@ impl Publication {
             .query_row(
                 "SELECT export_id,project_id,revision,path,digest,manifest
                  FROM export WHERE export_id=? OR path=?",
-                params![self.id, self.path.as_os_str().as_bytes()],
+                params![self.id, layerwork_fs::encode_path(&self.path)],
                 Self::read,
             )
             .optional()?)
@@ -69,7 +67,7 @@ impl Publication {
                     self.id,
                     self.project_id,
                     self.revision,
-                    self.path.as_os_str().as_bytes(),
+                    layerwork_fs::encode_path(&self.path),
                     self.hash,
                     self.manifest
                 ],
@@ -120,6 +118,7 @@ impl Publication {
             result => result?,
         };
         if !metadata.is_file()
+            || !layerwork_fs::is_plain_file(&self.path)
             || self.path.canonicalize()? != self.path
             || file_hash(&self.path)? != self.hash
         {
@@ -145,8 +144,11 @@ fn destination(path: &Path) -> Result<PathBuf> {
     let file = absolute.file_name().context("Choose an export file name")?;
     let dir = absolute.parent().context("Choose an export folder")?;
     let canonical = match dir.symlink_metadata() {
-        Ok(metadata) => {
-            ensure!(metadata.is_dir(), "Choose a regular export directory");
+        Ok(_) => {
+            ensure!(
+                layerwork_fs::is_plain_dir(dir),
+                "Choose a regular export directory"
+            );
             dir.canonicalize()?
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => dir
@@ -201,7 +203,7 @@ impl Library {
                 "INSERT INTO pending_operation(operation_id,project_id,revision,path,digest,manifest)
                  VALUES(?,?,?,?,?,?)",
                 params![
-                    id, project.id(), intent.revision, intent.path.as_os_str().as_bytes(),
+                    id, project.id(), intent.revision, layerwork_fs::encode_path(&intent.path),
                     hash, intent.manifest,
                 ],
             )?;

@@ -2,8 +2,8 @@ use layerwork_studio::{
     launch, write_plates_tracked, write_project, write_project_tracked, write_project_with,
     ExportSettings, FilamentSettings, Material, Part, Plate, ProcessSettings,
 };
+use std::fs;
 use std::path::Path;
-use std::{fs, os::unix::fs::PermissionsExt};
 
 fn sample(dual: bool) -> Plate {
     let material = Material {
@@ -96,11 +96,16 @@ fn aborting_a_tracked_export_keeps_the_destination_clean() {
     });
     assert_eq!(failed.unwrap_err().to_string(), "journal unavailable");
     assert_eq!(temp.path().read_dir().unwrap().count(), 0);
+    let mut occupied = None;
     let raced = write_project_tracked(temp.path(), &sample(false), None, |artifact| {
-        fs::create_dir(artifact.path.parent().unwrap())?;
+        let dir = artifact.path.parent().unwrap();
+        fs::create_dir(dir)?;
+        occupied = Some(dir.to_owned());
         Ok(())
     });
     assert!(raced.is_err());
+    assert_eq!(temp.path().read_dir().unwrap().count(), 1);
+    assert_eq!(occupied.unwrap().read_dir().unwrap().count(), 0);
 }
 
 fn grouped_settings() -> ExportSettings {
@@ -493,15 +498,23 @@ fn retry_preserves_artifact_and_passes_one_absolute_argument() {
     let a = write_project(temp.path(), &sample(false)).unwrap();
     let exe = temp.path().join("Fake Studio");
     assert!(launch(&exe, &a.path, &a.sha256).is_err());
-    fs::write(
-        &exe,
-        "#!/bin/sh\ntest \"$#\" -eq 1 && test -f \"$1\" && test \"$1\" != \"${1#/}\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
-    launch(&exe, &a.path, &a.sha256).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        fs::write(
+            &exe,
+            "#!/bin/sh\ntest \"$#\" -eq 1 && test -f \"$1\" && test \"$1\" != \"${1#/}\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        launch(&exe, &a.path, &a.sha256).unwrap();
+        let link = temp.path().join("Alias.3mf");
+        symlink(&a.path, &link).unwrap();
+        assert!(launch(&exe, &link, &a.sha256).is_err());
+    }
     fs::write(&a.path, b"changed").unwrap();
-    assert!(launch(&exe, &a.path, &a.sha256).is_err());
+    let error = launch(&exe, &a.path, &a.sha256).unwrap_err();
+    assert!(error.to_string().contains("checksum"));
 }
 
 #[test]

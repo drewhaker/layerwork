@@ -1,6 +1,6 @@
 //! Generate editable build plates and request a local Studio launch.
 use anyhow::{bail, ensure, Context, Result};
-use rustix::fs::{renameat_with, RenameFlags, CWD};
+use layerwork_fs::{command_path, is_plain_file, open_regular, rename_noreplace, sync_directory};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -16,10 +16,12 @@ use std::{
 use uuid::Uuid;
 use zip::{write::FileOptions, CompressionMethod, ZipWriter};
 
+mod discovery;
 mod package;
 mod plan;
 mod settings;
 mod verify;
+pub use discovery::default_executable;
 pub use settings::{ExportSettings, FilamentSettings, ProcessSettings};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -176,7 +178,7 @@ fn check(p: &Plate) -> Result<()> {
 
 fn checksum(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
-    io::copy(&mut File::open(path)?, &mut hash)?;
+    io::copy(&mut open_regular(path)?, &mut hash)?;
     Ok(format!("{:x}", hash.finalize()))
 }
 
@@ -227,7 +229,7 @@ fn publish(
     let id = Uuid::new_v4().to_string();
     let name = format!("plate-{id}.3mf");
     let staging = temp.path().join(&name);
-    let mut zip = ZipWriter::new(File::create(&staging)?);
+    let mut zip = ZipWriter::new(File::create_new(&staging)?);
     for (name, data) in package::files(&project) {
         zip.start_file(
             name,
@@ -289,10 +291,11 @@ fn publish(
     if let Some(s) = &project.settings {
         manifest["settings"] = serde_json::to_value(s)?;
     }
-    let mut f = File::create(temp.path().join("manifest.json"))?;
+    let mut f = File::create_new(temp.path().join("manifest.json"))?;
     serde_json::to_writer_pretty(&mut f, &manifest)?;
     f.sync_all()?;
-    File::open(temp.path())?.sync_all()?;
+    drop(f);
+    sync_directory(temp.path())?;
     let dest = dir.join(&id);
     let artifact = Artifact {
         path: dest.join(&name),
@@ -300,19 +303,29 @@ fn publish(
         manifest,
     };
     before_publish(&artifact)?;
-    renameat_with(CWD, temp.path(), CWD, &dest, RenameFlags::NOREPLACE)?;
-    File::open(dir)?.sync_all()?;
+    rename_noreplace(temp.path(), &dest)?;
+    let _ = temp.into_path();
+    sync_directory(dir)?;
     Ok(artifact)
 }
 
+fn launch_command(executable: &Path, project: &Path) -> Result<Command> {
+    let mut command = Command::new(discovery::launch_path(executable)?);
+    command.arg(command_path(project).as_os_str());
+    Ok(command)
+}
+
 pub fn launch(executable: &Path, project: &Path, expected_sha256: &str) -> Result<()> {
+    ensure!(
+        is_plain_file(project),
+        "Choose a regular Studio project file"
+    );
     let path = project.canonicalize()?;
     ensure!(
         checksum(&path)? == expected_sha256,
         "Export checksum changed; generate a fresh export"
     );
-    let mut child = Command::new(executable)
-        .arg(path)
+    let mut child = launch_command(executable, &path)?
         .spawn()
         .context("Could not launch Studio. Locate the executable and retry the saved export")?;
     thread::sleep(Duration::from_millis(250));

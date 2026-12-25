@@ -2,7 +2,7 @@
 //! separate reader captures the pre-upgrade snapshot, including live WAL pages.
 use anyhow::{ensure, Context, Result};
 use rusqlite::{Connection, DatabaseName, OpenFlags, TransactionBehavior};
-use std::{fs::File, path::Path};
+use std::path::Path;
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
@@ -37,7 +37,7 @@ fn backup_before_upgrade(path: &Path, old_version: usize) -> Result<()> {
     staged.as_file().sync_all()?;
     let name = format!("library-v{old_version}-{}.sqlite3.bak", Uuid::new_v4());
     staged.persist_noclobber(directory.join(name))?;
-    File::open(directory)?.sync_all()?;
+    layerwork_fs::sync_directory(directory)?;
     Ok(())
 }
 

@@ -3,22 +3,21 @@
 use crate::{
     digest,
     evidence::read_photo,
-    git, line,
+    git, git_path, line,
     material_evidence::{insert_observation, insert_photo},
     materials::insert_members,
     write_atomic, FilamentStock, Library, LinkedRecord, MaterialObservation, PrinterRecord,
     ProfileRecord, Project, SlotConfirmation,
 };
 use anyhow::{ensure, Context, Result};
+use layerwork_fs::{is_plain_dir, open_regular, rename_noreplace, sync_directory};
 use rusqlite::{params, OptionalExtension};
-use rustix::fs::{renameat_with, RenameFlags, CWD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs::{self, File},
     io,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 
@@ -80,11 +79,14 @@ fn checked_key(key: &str) -> Result<&str> {
     Ok(key)
 }
 fn checked_file(path: &Path) -> Result<File> {
-    ensure!(
-        path.symlink_metadata()?.is_file(),
-        "Expected a regular backup file"
-    );
-    Ok(File::open(path)?)
+    open_regular(path).context("Expected a regular backup file")
+}
+fn copy_synced(source: &Path, target: &Path) -> Result<()> {
+    let mut from = checked_file(source)?;
+    let mut to = File::create_new(target)?;
+    io::copy(&mut from, &mut to)?;
+    to.sync_all()?;
+    Ok(())
 }
 pub(super) fn file_hash(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
@@ -100,7 +102,7 @@ fn store_file(store: &Path, file: &Path) -> Result<String> {
     let key = file_hash(file)?;
     let dest = store.join(&key);
     if !dest.exists() {
-        fs::copy(file, &dest)?;
+        copy_synced(file, &dest)?;
     }
     blob(store, &key)?;
     Ok(key)
@@ -146,8 +148,12 @@ pub(crate) fn build_new(
     ensure!(!target.try_exists()?, "Choose a new destination directory");
     let tmp = tempfile::tempdir_in(&parent)?;
     build(tmp.path(), &target)?;
-    renameat_with(CWD, tmp.path(), CWD, &target, RenameFlags::NOREPLACE)?;
-    File::open(parent)?.sync_all()?;
+    sync_directory(tmp.path())?;
+    rename_noreplace(tmp.path(), &target)?;
+    // Detach the guard immediately. It must never remove a new entry that
+    // reuses the staging name after our move.
+    let _ = tmp.into_path();
+    sync_directory(&parent)?;
     Ok(())
 }
 impl Library {
@@ -177,12 +183,11 @@ impl Library {
             let store = stage.join("objects");
             fs::create_dir(&store)?;
             let bundle = stage.join("project.bundle");
-            git(
+            git_path(
                 project.root(),
+                &["bundle", "create"],
+                &bundle,
                 &[
-                    "bundle",
-                    "create",
-                    bundle.to_str().context("Backup path must be UTF-8")?,
                     // The short --branches/--tags forms can silently omit
                     // both refs when an older project used the same name.
                     "--glob=refs/heads/*",
@@ -190,6 +195,8 @@ impl Library {
                     "--glob=refs/layerwork/*",
                 ],
             )?;
+            // FlushFileBuffers on Windows requires write access.
+            File::options().write(true).open(&bundle)?.sync_all()?;
             let mut drafts = vec![];
             for branch_key in backup_branch_keys(project)? {
                 let local = project.root().join(".git/layerwork");
@@ -321,6 +328,7 @@ impl Library {
                 bytes.len() <= 64 * 1024 * 1024,
                 "Backup manifest exceeds 64 MiB"
             );
+            sync_directory(&store)?;
             write_atomic(&stage.join("backup.json"), &bytes)?;
             Ok(())
         })
@@ -349,10 +357,7 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
             "Missing or incompatible printer registry"
         );
         let store = source.join("objects");
-        ensure!(
-            store.symlink_metadata()?.is_dir(),
-            "Invalid backup object directory"
-        );
+        ensure!(is_plain_dir(&store), "Invalid backup object directory");
         let bundle = source.join("project.bundle");
         ensure!(
             file_hash(&bundle)? == m.bundle,
@@ -361,15 +366,12 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
         let root = stage.join("project");
         fs::create_dir(&root)?;
         git(&root, &["init", "-b", "_restore"])?;
-        let bundle = bundle.to_str().context("Backup path must be UTF-8")?;
-        git(&root, &["bundle", "verify", bundle])?;
-        git(
+        git_path(&root, &["bundle", "verify"], &bundle, &[])?;
+        git_path(
             &root,
+            &["fetch", "--update-head-ok", "--"],
+            &bundle,
             &[
-                "fetch",
-                "--update-head-ok",
-                "--",
-                bundle,
                 "refs/heads/*:refs/heads/*",
                 "refs/tags/*:refs/tags/*",
                 "refs/layerwork/*:refs/layerwork/*",
@@ -508,9 +510,14 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
             p.resolve(&e.revision)?;
             let artifact = blob(&store, &e.artifact)?;
             let filename = format!("{}.3mf", digest(e.id.as_bytes()));
-            fs::copy(artifact, data.join("exports").join(&filename))?;
+            let restored = data.join("exports").join(&filename);
+            copy_synced(&artifact, &restored)?;
+            ensure!(
+                file_hash(&restored)? == e.artifact,
+                "Backup export changed while copying"
+            );
             let path = target.join(relative).join("exports").join(filename);
-            tx.execute("INSERT INTO export(export_id,project_id,revision,path,digest,manifest,state,created_at) VALUES(?,?,?,?,?,?,?,?)",params![e.id,m.project,e.revision,path.as_os_str().as_bytes(),e.artifact,e.manifest,e.state,e.date])?;
+            tx.execute("INSERT INTO export(export_id,project_id,revision,path,digest,manifest,state,created_at) VALUES(?,?,?,?,?,?,?,?)",params![e.id,m.project,e.revision,layerwork_fs::encode_path(&path),e.artifact,e.manifest,e.state,e.date])?;
             for (state, detail, date) in e.events {
                 tx.execute(
                     "INSERT INTO export_event(export_id,state,detail,occurred_at) VALUES(?,?,?,?)",
@@ -522,13 +529,35 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
             "INSERT INTO project_index(project_id,root,last_known_head,display_name,archived) VALUES(?,?,?,?,?)",
             params![
                 p.id(),
-                target.join("project").as_os_str().as_bytes(),
+                layerwork_fs::encode_path(&target.join("project")),
                 p.head()?,
                 p.name(),
                 m.archived,
             ],
         )?;
         tx.commit()?;
+        sync_directory(&data.join("exports"))?;
+        sync_directory(&data)?;
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_folder_created_during_staging_is_preserved_and_the_stage_is_cleaned() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let destination = tmp.path().join("My backup");
+        let result = build_new(&destination, |stage, target| {
+            fs::write(stage.join("project.bundle"), b"staged data")?;
+            fs::create_dir(target)?;
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert!(destination.read_dir()?.next().is_none());
+        assert_eq!(tmp.path().read_dir()?.count(), 1);
+        Ok(())
+    }
 }

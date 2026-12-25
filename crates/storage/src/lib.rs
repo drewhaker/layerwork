@@ -1,15 +1,16 @@
 //! Local project checkpoints and the user's material and export library.
 use anyhow::{anyhow, ensure, Context, Result};
-use fs2::FileExt;
+use layerwork_fs::{is_plain_dir, open_regular, sync_directory, EditorLock};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
     collections::BTreeSet,
-    fs::{self, File, OpenOptions},
+    ffi::OsStr,
+    fs,
     io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
 };
 use tempfile::NamedTempFile;
 use uuid::Uuid;
@@ -45,7 +46,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
     file.persist(path)?;
-    File::open(dir)?.sync_all()?;
+    sync_directory(dir)?;
     Ok(())
 }
 
@@ -55,18 +56,50 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
 fn git_index(root: &Path, args: &[&str], index: Option<&Path>) -> Result<Vec<u8>> {
     run_git(root, args, index, Stdio::null())
 }
-fn run_git(root: &Path, args: &[&str], index: Option<&Path>, input: Stdio) -> Result<Vec<u8>> {
-    let mut command = Command::new("git");
+fn git_path(root: &Path, before: &[&str], path: &Path, after: &[&str]) -> Result<Vec<u8>> {
+    let path = layerwork_fs::command_path(path);
+    let mut args: Vec<_> = before.iter().map(OsStr::new).collect();
+    args.push(path.as_os_str());
+    args.extend(after.iter().map(OsStr::new));
+    run_git(root, &args, None, Stdio::null())
+}
+
+fn hash_file(root: &Path, path: &Path) -> Result<String> {
+    let output = run_git(
+        root,
+        &["hash-object", "-w", "--no-filters", "--stdin"],
+        None,
+        Stdio::from(layerwork_fs::open_regular(path)?),
+    )?;
+    Ok(String::from_utf8(output)?.trim().to_owned())
+}
+
+fn run_git(
+    root: &Path,
+    args: &[impl AsRef<OsStr>],
+    index: Option<&Path>,
+    input: Stdio,
+) -> Result<Vec<u8>> {
+    let mut command = layerwork_fs::console_command("git");
+    #[cfg(windows)]
+    command.args(["-c", "core.longpaths=true"]);
     if let Some(index) = index {
-        command.env("GIT_INDEX_FILE", index);
+        command.env(
+            "GIT_INDEX_FILE",
+            layerwork_fs::command_path(index).as_os_str(),
+        );
     }
     let result = command
-        .current_dir(root)
+        .current_dir(layerwork_fs::command_path(root))
         .stdin(input)
         .env("GIT_TERMINAL_PROMPT", "0")
         .args([
             "-c",
             "core.hooksPath=/dev/null",
+            // A Git for Windows installation may default to converting LF to
+            // CRLF. Content-addressed sources must keep their original bytes.
+            "-c",
+            "core.autocrlf=false",
             "-c",
             "commit.gpgSign=false",
             "-c",
@@ -117,19 +150,9 @@ pub struct Project {
     metadata_commit: Option<String>,
     root: PathBuf,
     meta: Metadata,
-    editor_lock: Option<File>,
+    editor_lock: Option<EditorLock>,
     expected: RefCell<String>,
     expected_branch: RefCell<String>,
-}
-
-impl Drop for Project {
-    fn drop(&mut self) {
-        // A concurrent child process can briefly retain a forked descriptor
-        // until exec. Release the editor lock immediately on project close.
-        if let Some(lock) = &self.editor_lock {
-            let _ = FileExt::unlock(lock);
-        }
-    }
 }
 
 impl Project {
@@ -147,7 +170,7 @@ impl Project {
         let name = management::valid_name(name)?;
         fs::create_dir_all(path)?;
         ensure!(
-            fs::read_dir(path)?.next().is_none(),
+            is_plain_dir(path) && fs::read_dir(path)?.next().is_none(),
             "choose an empty project directory"
         );
         git(path, &["init", "-b", "main"])?;
@@ -187,12 +210,19 @@ impl Project {
             .context("Cannot open the selected project. Refresh Projects and choose it again.")
     }
     fn open_expected(path: &Path, expected: Option<&str>) -> Result<Self> {
+        if expected.is_some() {
+            ensure!(is_plain_dir(path), "Project folder was replaced");
+        }
         let root = path.canonicalize()?;
         ensure!(
-            root.join(".git").is_dir(),
+            is_plain_dir(&root.join(".git")),
             "select a Layerwork project root"
         );
-        let meta: Metadata = serde_json::from_slice(&fs::read(root.join("project.json"))?)?;
+        let read_metadata = || -> Result<Metadata> {
+            let file = open_regular(&root.join("project.json"))?;
+            Ok(serde_json::from_reader(std::io::BufReader::new(file))?)
+        };
+        let meta = read_metadata()?;
         ensure!(meta.schema_version > 0, "invalid project schema version");
         Uuid::parse_str(&meta.project_id)?;
         ensure!(
@@ -204,17 +234,18 @@ impl Project {
         let editor_lock = if meta.schema_version == 1 {
             let dir = root.join(".git/layerwork");
             fs::create_dir_all(&dir)?;
-            let lock = OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
-                .open(dir.join("editor.lock"))?;
-            lock.try_lock_exclusive()
-                .context("project is open in another editor")?;
+            ensure!(is_plain_dir(&dir), "Invalid local project directory");
+            let path = dir.join("editor.lock");
+            let lock = EditorLock::acquire(&path).map_err(|error| {
+                if error.kind() == std::io::ErrorKind::WouldBlock {
+                    anyhow!("project is open in another editor")
+                } else {
+                    anyhow!(error).context("Could not lock project for editing")
+                }
+            })?;
+            ensure!(lock.matches(&path)?, "Project moved while opening");
             if expected.is_some() {
-                let current: Metadata =
-                    serde_json::from_slice(&fs::read(root.join("project.json"))?)?;
+                let current = read_metadata()?;
                 ensure!(
                     current.project_id == meta.project_id,
                     "Project moved while opening"
@@ -364,11 +395,8 @@ impl Project {
         struct DraftBase {
             base: String,
         }
-        let base = draft
-            .symlink_metadata()
+        let base = open_regular(&draft)
             .ok()
-            .filter(|meta| meta.is_file())
-            .and_then(|_| File::open(&draft).ok())
             .map(std::io::BufReader::new)
             .and_then(|file| serde_json::from_reader::<_, DraftBase>(file).ok())
             .map(|d| d.base)
@@ -611,16 +639,7 @@ impl Project {
                     .context("Invalid import path")?;
                 self.queued_asset(&self.asset_queue(), hash)?
             };
-            let oid = line(
-                &self.root,
-                &[
-                    "hash-object",
-                    "-w",
-                    "--no-filters",
-                    "--",
-                    file.to_str().context("unsupported path encoding")?,
-                ],
-            )?;
+            let oid = hash_file(self.root(), &file)?;
             git_index(
                 &self.root,
                 &["update-index", "--add", "--cacheinfo", "100644", &oid, path],
@@ -646,16 +665,7 @@ impl Project {
         for (name, bytes) in files {
             let path = temp.path().join(name);
             write_atomic(&path, &bytes)?;
-            let object = line(
-                self.root(),
-                &[
-                    "hash-object",
-                    "-w",
-                    "--no-filters",
-                    "--",
-                    path.to_str().context("Unsupported path encoding")?,
-                ],
-            )?;
+            let object = hash_file(self.root(), &path)?;
             git_index(
                 self.root(),
                 &[
@@ -734,7 +744,7 @@ impl Project {
             );
         }
         fs::remove_file(&journal)?;
-        File::open(journal.parent().unwrap())?.sync_all()?;
+        sync_directory(journal.parent().unwrap())?;
         Ok(())
     }
     pub fn commit(&self, scene: &[u8], message: &str) -> Result<String> {
@@ -898,6 +908,7 @@ fn source_hashes(scene: &serde_json::Value) -> Result<Option<BTreeSet<&str>>> {
 
 mod library;
 mod migration;
+mod paths;
 pub use library::{ExportRecord, Library, ProjectRecord};
 
 mod backup;
