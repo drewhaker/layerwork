@@ -289,42 +289,91 @@ impl Bench {
         slots: &BTreeMap<String, Option<u8>>,
         dir: &Path,
     ) -> Result<Exported> {
-        self.write_export(rev, plate_number, override_printer, slots, dir, false)
+        self.export_plates(rev, &[plate_number], override_printer, slots, dir)
     }
-    fn write_export(
+
+    pub fn export_plates(
         &self,
         rev: &str,
-        plate_number: usize,
+        numbers: &[usize],
         override_printer: Option<Printer>,
         slots: &BTreeMap<String, Option<u8>>,
         dir: &Path,
-        legacy_replay: bool,
     ) -> Result<Exported> {
+        self.write_export(rev, numbers, override_printer, slots, dir, None)
+    }
+
+    fn write_export(
+        &self,
+        rev: &str,
+        numbers: &[usize],
+        override_printer: Option<Printer>,
+        slots: &BTreeMap<String, Option<u8>>,
+        dir: &Path,
+        replay: Option<Replay<'_>>,
+    ) -> Result<Exported> {
+        // Resolve exactly once. All source plates and the receipt refer to
+        // one immutable project snapshot, irrespective of later draft edits.
         let revision = self.project.resolve(rev)?;
-        let mut d = Design::read(&self.project.scene(&revision)?)?;
-        d.select(plate_number)?;
-        if let Some(p) = override_printer {
-            d.scene.printer = p;
-        }
-        let fit = d.fit();
-        ensure!(fit.errors.is_empty(), "{}", fit.errors.join(" · "));
-        let mut resolved = d.resolve_materials(slots)?;
-        if legacy_replay {
+        let source = self.project.scene(&revision)?;
+        let mut d = Design::read(&source)?;
+        let plans = d.resolve_plates(numbers, override_printer, slots)?;
+        let legacy = replay.as_ref().is_some_and(|r| r.legacy);
+        ensure!(
+            !legacy || numbers.len() == 1,
+            "Legacy exports require one plate"
+        );
+        let mut plates = Vec::with_capacity(plans.len());
+        let mut warnings = Vec::new();
+        let mut links = Vec::new();
+        let mut plate_reviews = Vec::new();
+        for (&n, mut resolved) in numbers.iter().zip(plans) {
+            d.select(n)?;
+            if let Some(printer) = override_printer {
+                d.scene.printer = printer;
+            }
+            let fit = d.fit();
             ensure!(
-                d.active_links().next().is_none() && d.process.is_none(),
+                fit.errors.is_empty(),
+                "Plate {n} · {}",
+                fit.errors.join(" · ")
+            );
+            ensure!(
+                !legacy || (d.active_links().next().is_none() && d.process.is_none()),
                 "Linked materials need the multipart serializer"
             );
-            resolved.settings = None;
+            let plate = d
+                .studio_plate(self.project.id(), &revision, &mut resolved)
+                .map_err(|e| anyhow::anyhow!("Plate {n} · {e:#}"))?;
+            let settings = resolved.settings.context("Missing process settings")?;
+            plates.push((plate, settings));
+            let mut local = fit.warnings;
+            local.append(&mut resolved.warnings);
+            let active: Vec<_> = d.active_links().collect();
+            plate_reviews.push(serde_json::json!({
+                "source_plate": n, "studio_plate": plates.len(), "warnings": local,
+                "link_ids": active.iter().map(|link| &link.id).collect::<Vec<_>>(),
+            }));
+            links.extend(active.into_iter().cloned());
+            warnings.extend(local.into_iter().map(|text| {
+                if numbers.len() > 1 {
+                    format!("Plate {n} · {text}")
+                } else {
+                    text
+                }
+            }));
         }
-        let plate = d.studio_plate(self.project.id(), &revision, &mut resolved)?;
-        let mut warnings = fit.warnings;
-        warnings.append(&mut resolved.warnings);
         let mut receipt = None;
-        let a = studio::write_project_tracked(dir, &plate, resolved.settings.as_ref(), |a| {
+        let journal = |a: &studio::Artifact| -> Result<()> {
+            if let Some(expected) = replay {
+                ensure!(a.sha256 == expected.digest,
+                    "The regenerated file differs from its receipt. Review a new export from the saved checkpoint.");
+            }
             let manifest = serde_json::to_vec(&serde_json::json!({
                 "studio":a.manifest, "printer":d.scene.printer, "slot_plan":slots,
-                "plate":plate_number,"warnings":warnings,"process":d.process,"links":d.active_links().collect::<Vec<_>>(),
-                "app_version":env!("CARGO_PKG_VERSION"),"design_sha256":layerwork_storage::digest(&self.project.scene(&revision)?)
+                "plate":numbers[0], "plates":numbers, "plate_reviews":plate_reviews,
+                "warnings":warnings,"process":d.process,"links":links,
+                "app_version":env!("CARGO_PKG_VERSION"),"design_sha256":layerwork_storage::digest(&source)
             }))?;
             let id = a.manifest["export_id"]
                 .as_str()
@@ -334,7 +383,12 @@ impl Bench {
                 .begin_export(&self.project, &id, &revision, &a.path, &a.sha256, &manifest)?;
             receipt = Some((id, manifest));
             Ok(())
-        })?;
+        };
+        let a = if legacy {
+            studio::write_project_tracked(dir, &plates[0].0, None, journal)?
+        } else {
+            studio::write_plates_tracked(dir, &plates, journal)?
+        };
         let (id, manifest) = receipt.context("The validated export has no receipt")?;
         self.lib
             .record_export(
@@ -380,16 +434,28 @@ impl Bench {
             .find(|r| r.id == id)
             .context("Unknown export ID")?;
         let manifest: serde_json::Value = serde_json::from_slice(&r.manifest)?;
+        let numbers: Vec<usize> = match manifest.get("plates") {
+            Some(numbers) => serde_json::from_value(numbers.clone())?,
+            None => vec![manifest["plate"].as_u64().unwrap_or(1) as usize],
+        };
         self.write_export(
             &r.revision,
-            manifest["plate"].as_u64().unwrap_or(1) as usize,
+            &numbers,
             Some(serde_json::from_value(manifest["printer"].clone())?),
             &serde_json::from_value(manifest["slot_plan"].clone())?,
             dir,
-            manifest["studio"]["serializer"] == "layerwork-single-plate-v1",
+            Some(Replay {
+                legacy: manifest["studio"]["serializer"] == "layerwork-single-plate-v1",
+                digest: &r.digest,
+            }),
         )
     }
 }
+struct Replay<'a> {
+    legacy: bool,
+    digest: &'a str,
+}
+
 pub struct Exported {
     pub id: String,
     pub path: PathBuf,

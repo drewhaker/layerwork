@@ -1,6 +1,7 @@
 //! Resolve exactly the same material and process rules in review and export.
 use crate::workbench::{printer_name, Design};
 use anyhow::{ensure, Context, Result};
+use layerwork_domain::Printer;
 use layerwork_studio as studio;
 use std::collections::{BTreeMap, BTreeSet};
 type Slots = BTreeMap<String, Option<u8>>;
@@ -12,14 +13,117 @@ pub struct Handoff {
 }
 
 impl Design {
+    pub fn nonempty_plates(&self) -> Vec<usize> {
+        self.plates()
+            .enumerate()
+            .filter_map(|(i, scene)| (!scene.parts.is_empty()).then_some(i + 1))
+            .collect()
+    }
+
+    /// Borrow each selected scene as the active plate without copying potentially
+    /// large meshes. Always restore the editor's plate and saved printer, even
+    /// when a validation error interrupts the review.
+    fn visit_plates<T>(
+        &mut self,
+        numbers: &[usize],
+        printer: Option<Printer>,
+        mut visit: impl FnMut(&Self, usize) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        let active = self.plate();
+        let result = numbers
+            .iter()
+            .map(|&n| {
+                self.select(n)?;
+                let saved = self.scene.printer;
+                self.scene.printer = printer.unwrap_or(saved);
+                let result = visit(self, n);
+                self.scene.printer = saved;
+                result
+            })
+            .collect();
+        self.select(active)?;
+        result
+    }
+
+    /// Source numbers are one-based. The caller's order determines the order
+    /// in Studio. Empty plates are never silently skipped.
+    pub fn selected_materials(&mut self, numbers: &[usize]) -> Result<BTreeSet<String>> {
+        ensure!(
+            (1..=36).contains(&numbers.len()),
+            "Choose 1–36 nonempty plates"
+        );
+        let available = self.nonempty_plates();
+        let mut seen = BTreeSet::new();
+        for &n in numbers {
+            ensure!(
+                (1..=self.count()).contains(&n),
+                "Plate {n} is outside 1–{}",
+                self.count()
+            );
+            ensure!(seen.insert(n), "Plate {n} was selected twice");
+            ensure!(available.contains(&n), "Plate {n} is empty");
+        }
+        let used: BTreeSet<_> = self
+            .visit_plates(numbers, None, |d, _| Ok(d.used()))?
+            .into_iter()
+            .flatten()
+            .collect();
+        ensure!(
+            used.len() <= 4,
+            "Choose at most four materials across all selected plates"
+        );
+        Ok(used)
+    }
+
+    /// Validate one project-wide slot plan, then resolve every local plate
+    /// against its own subset. A shared printer and bed are required even if
+    /// no single plate uses all the filaments.
+    pub fn resolve_plates(
+        &mut self,
+        numbers: &[usize],
+        override_printer: Option<Printer>,
+        slots: &Slots,
+    ) -> Result<Vec<Handoff>> {
+        let used = self.selected_materials(numbers)?;
+        validate_slots(&used, slots)?;
+        let mut machine = None;
+        let mut bed = None;
+        self.visit_plates(numbers, override_printer, |d, n| {
+            let printer = d.scene.printer;
+            ensure!(
+                machine.replace(printer).is_none_or(|old| old == printer),
+                "Plate {n} uses a different printer. Choose one printer for this handoff."
+            );
+            let local = d
+                .used()
+                .into_iter()
+                .map(|id| {
+                    let slot = slots[&id];
+                    (id, slot)
+                })
+                .collect();
+            let handoff = d
+                .resolve_materials(&local)
+                .map_err(|e| anyhow::anyhow!("Plate {n} · {e:#}"))?;
+            let settings = handoff
+                .settings
+                .as_ref()
+                .context("Missing process settings")?;
+            let stages = (
+                settings.filaments[0].first_bed_c,
+                handoff.materials[0].bed_c,
+            );
+            ensure!(
+                bed.replace(stages).is_none_or(|old| old == stages),
+                "Plate {n} requires different bed temperatures. Review both stages for all plates."
+            );
+            Ok(handoff)
+        })
+    }
+
     pub fn resolve_materials(&self, slots: &Slots) -> Result<Handoff> {
         let mut remaining = self.used();
-        ensure!(!remaining.is_empty(), "The plate is empty");
-        ensure!(remaining.len() <= 4, "Choose at most four materials");
-        ensure!(
-            remaining.len() == slots.len() && remaining.iter().all(|id| slots.contains_key(id)),
-            "Confirm a spool or slot for each material"
-        );
+        validate_slots(&remaining, slots)?;
         let mut order = Vec::new();
         let mut overrides = BTreeMap::new();
         let mut warnings = vec![];
@@ -62,7 +166,6 @@ impl Design {
             }
         }
         order.extend(remaining);
-        let mut assigned = BTreeSet::new();
         let mut materials = vec![];
         let mut filaments = vec![];
         let mut bed = None;
@@ -78,15 +181,6 @@ impl Design {
                 f.check()?;
             }
 
-            let slot = slots[&id];
-            if let Some(n) = slot {
-                ensure!(
-                    (1..=4).contains(&n) && assigned.insert(n),
-                    "Choose a different AMS Lite slot for each revision"
-                );
-            } else {
-                ensure!(slots.len()==1,"Assign every material to an AMS Lite slot. External spool supports one material.");
-            }
             let mut tuning = f.properties().tuning;
             if tuning.measured_k.take().is_some() {
                 warnings.push(format!(
@@ -101,13 +195,13 @@ impl Design {
             ensure!(bed.replace(stages).is_none_or(|old|old==stages),"Profiles require different bed settings. Review both stages in a link or assign compatible revisions.");
             tuning.first_bed_c = stages.0;
             let material = studio::Material {
+                slot: slots[&id],
                 revision: id,
                 name: f.name.clone(),
                 family: f.family.clone(),
                 color: f.color.clone(),
                 nozzle_c: f.nozzle_c,
                 bed_c: stages.1,
-                slot,
             };
             materials.push(material);
             filaments.push(tuning);
@@ -194,6 +288,30 @@ impl Design {
             outer_wall_mm_s: self.wall_speed,
         })
     }
+}
+
+fn validate_slots(used: &BTreeSet<String>, slots: &Slots) -> Result<()> {
+    ensure!(!used.is_empty(), "The plate is empty");
+    ensure!(used.len() <= 4, "Choose at most four materials");
+    ensure!(
+        used.len() == slots.len() && used.iter().all(|id| slots.contains_key(id)),
+        "Confirm a spool or slot for each material"
+    );
+    let mut assigned = BTreeSet::new();
+    for &slot in slots.values() {
+        if let Some(n) = slot {
+            ensure!(
+                (1..=4).contains(&n) && assigned.insert(n),
+                "Choose a different AMS Lite slot for each revision"
+            );
+        } else {
+            ensure!(
+                slots.len() == 1,
+                "Assign every material to an AMS Lite slot. External spool supports one material."
+            );
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
