@@ -152,6 +152,18 @@ pub(crate) fn build_new(
 }
 impl Library {
     pub fn backup(&self, project: &Project, destination: &Path) -> Result<()> {
+        self.backup_with_materials(project, destination, self)
+    }
+
+    /// Back up this project's history and the live filament library together.
+    /// Recovered copies have their own export receipts, even when their project
+    /// ID also exists in the shared library. Neither database is modified.
+    pub fn backup_with_materials(
+        &self,
+        project: &Project,
+        destination: &Path,
+        shared: &Library,
+    ) -> Result<()> {
         let pending: bool = self.connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM pending_operation WHERE project_id=?)",
             [project.id()],
@@ -208,31 +220,32 @@ impl Library {
                     });
                 }
             }
-            let tx = self.connection.unchecked_transaction()?;
+            let snapshot = shared.connection.unchecked_transaction()?;
             let triples = |sql: &str| -> Result<Vec<(String, Vec<u8>, String)>> {
-                let mut stmt = tx.prepare(sql)?;
+                let mut stmt = snapshot.prepare(sql)?;
                 let rows = stmt
                     .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                     .collect::<rusqlite::Result<_>>()?;
                 Ok(rows)
             };
-            let mut photos = tx.prepare("SELECT sha256 FROM material_media ORDER BY sha256")?;
+            let mut photos =
+                snapshot.prepare("SELECT sha256 FROM material_media ORDER BY sha256")?;
             let media = photos
                 .query_map([], |row| row.get(0))?
                 .collect::<rusqlite::Result<Vec<String>>>()?;
             drop(photos);
             for hash in &media {
-                let bytes = self.material_photo(hash)?;
+                let bytes = shared.material_photo(hash)?;
                 write_atomic(&store.join(hash), &bytes)?;
             }
             let materials = Materials {
-                profiles: self.profile_records()?,
-                inventory: Some(self.inventory()?),
+                profiles: shared.profile_records()?,
+                inventory: Some(shared.inventory()?),
                 processes: triples(
                     "SELECT revision_id,body,created_at FROM process_revision ORDER BY rowid",
                 )?,
-                links: self.links()?,
-                tests: self.material_tests()?,
+                links: shared.links()?,
+                tests: shared.material_tests()?,
                 media,
             };
             let mut slots = vec![];
@@ -240,15 +253,23 @@ impl Library {
             for row in
                 triples("SELECT printer_id,plan,confirmed_at FROM slot_plan ORDER BY printer_id")?
             {
-                if let Some(confirmation) = self.slot_confirmation(&row.0)? {
+                if let Some(confirmation) = shared.slot_confirmation(&row.0)? {
                     confirmations.push(confirmation);
                 } else {
                     slots.push(row);
                 }
             }
             let printers = PrinterRegistry {
-                revisions: self.printer_revisions()?,
+                revisions: shared.printer_revisions()?,
                 confirmations,
+            };
+            // Keep the original single-transaction snapshot in the usual case.
+            // A recovered project reads receipts and archive state locally.
+            let tx = if std::ptr::eq(self, shared) {
+                snapshot
+            } else {
+                snapshot.commit()?;
+                self.connection.unchecked_transaction()?
             };
             let mut exports = vec![];
             for record in self.exports(project.id())? {
