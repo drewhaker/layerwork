@@ -45,6 +45,11 @@ fn a_large_plate_keeps_the_selected_part_and_never_authorizes_omitted_targets() 
     assert!(req.full_plate);
     assert_eq!(data["project"]["selected_id"], "block-79");
     assert_eq!(data["available_colors"], json!([]));
+    assert_eq!(data["materials"]["process_pinned"], false);
+    assert_eq!(
+        data["materials"]["process"]["settings"]["layer_height_mm"],
+        0.2
+    );
     assert_eq!(data["context_limited"], false);
 
     boxes(&mut b, 512)?;
@@ -121,6 +126,7 @@ fn oversized_stock_keeps_only_transmitted_ids_eligible_for_edits() -> Result<()>
     let rows = data["available_colors"].as_array().unwrap();
     assert!(rows.len() < saved.len() && !rows.is_empty());
     assert_eq!(data["context_limited"], true);
+    assert_eq!(data["available_color_count"], 400);
     assert_eq!(rows.len(), r.shared_colors().len());
     for (row, c) in rows.iter().zip(r.shared_colors()) {
         assert_eq!(row["profile_id"], c.profile_id);

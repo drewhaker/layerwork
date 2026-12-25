@@ -81,12 +81,20 @@ pub(super) fn add(
             }
         }
     }
+    // Mirror the effective standard settings used for Studio handoff when
+    // the project has no explicitly pinned process revision.
+    let mut process = d.process.clone().unwrap_or_default();
+    if d.process.is_none() {
+        process.outer_mm_s = d.wall_speed;
+        process.settings.brim_mm = d.clearance.brim_mm;
+    }
     data["materials"] = json!({"profiles":settings,"links":pairs,
-        "outer_wall_mm_s":d.wall_speed,"process":d.process});
+        "outer_wall_mm_s":d.wall_speed,"process":process,"process_pinned":d.process.is_some()});
     if pinned {
         return Ok(Vec::new());
     }
     let colors = palette(b, d)?;
+    data["available_color_count"] = json!(colors.len());
     data["available_colors"] = json!(colors);
     let lib = b.materials().lib;
     data["materials"]["confirmed_trays"] =
