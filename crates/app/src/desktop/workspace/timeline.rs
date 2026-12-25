@@ -1,0 +1,413 @@
+use super::*;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn age(now: u64, then: u64) -> String {
+    let seconds = now.saturating_sub(then);
+    if seconds < 60 {
+        return "just now".into();
+    }
+    let (period, unit) = if seconds < 3600 {
+        (60, "min")
+    } else if seconds < 86400 {
+        (3600, "h")
+    } else if seconds < 86400 * 365 {
+        (86400, "d")
+    } else {
+        (86400 * 365, "y")
+    };
+    format!("{} {unit} ago", seconds / period)
+}
+
+fn block(ui: &mut Ui, h: f32) -> Rect {
+    ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover())
+        .0
+}
+fn line(ui: &mut Ui) {
+    let r = block(ui, 1.5);
+    rule(ui, r.left_center(), r.right_center());
+}
+fn section(ui: &mut Ui, label: &str, icon: &str, expanded: bool, add: bool) -> bool {
+    let r = block(ui, 56.);
+    let x = if expanded { 38. } else { 0. };
+    if expanded {
+        paint_icon(ui, r.left_center() + vec2(15., 0.), icon, 25., INK);
+    }
+    text(
+        ui,
+        rect(r, x, 0., r.width() - x - 44., 56.),
+        Align::Min,
+        label,
+        bold(22.),
+        INK,
+    );
+    if add {
+        let plus = hit(
+            ui,
+            ("add", label),
+            rect(r, r.width() - 38., 10., 36., 36.),
+            &format!("Add to {label}"),
+        );
+        surface(ui, &plus, false);
+        paint_icon(ui, plus.rect.center(), "plus", 22., INK);
+        return plus.clicked();
+    }
+    false
+}
+
+impl App {
+    pub(super) fn view_checkpoint(&mut self, revision: String, plate: usize) {
+        self.act(move |b| {
+            let rev = b.project.resolve(&revision)?;
+            let mut design = Design::read_supported(&b.project.scene(&rev)?)?;
+            design.select(plate.min(design.count()))?;
+            let (objects, errors) = revisions::checked_objects(&design)?;
+            Ok(Notice {
+                past: Some(Past {
+                    rev,
+                    design,
+                    objects,
+                    errors,
+                }),
+                ..Default::default()
+            })
+        });
+    }
+    pub(in crate::desktop) fn latest(&mut self, v: &View) {
+        self.model_state.past = None;
+        self.revision = "HEAD".into();
+        self.model_state.expanded = false;
+        self.selected = initial(&v.design);
+        self.camera.fit(None);
+        if self.panel == Panel::History {
+            self.panel = Panel::Model;
+        }
+    }
+
+    pub(super) fn past_info(&mut self, ui: &mut Ui, v: &View) {
+        let Some(past) = &self.model_state.past else {
+            return;
+        };
+        let rev = past.rev.clone();
+        ui.label(strong("Checkpoint", 27.));
+        if let Some(c) = v.history.iter().find(|c| c.id == rev) {
+            ui.label(strong(&c.title, 22.));
+        }
+        ui.weak(format!(
+            "{} · Plate {} of {} · Read only",
+            &rev[..8],
+            past.design.plate(),
+            past.design.count()
+        ));
+        if let Some(part) = past.design.scene.parts.get(self.selected) {
+            ui.label(format!(
+                "{}  ·  Plate {}",
+                name(&part.name),
+                past.design.plate()
+            ));
+        }
+        ui.separator();
+        ui.label(strong("History tools", 23.));
+        for (label, icon, d) in [
+            ("Create branch", "git-branch", Dialog::Branch),
+            ("Add tag", "tag", Dialog::Tag),
+            ("Compare or restore", "history", Dialog::History),
+        ] {
+            if action(ui, label, icon, ui.available_width(), 46., false).clicked() {
+                self.open_editor(d);
+            }
+        }
+        if action(
+            ui,
+            "Back to latest",
+            "rotate-ccw",
+            ui.available_width(),
+            49.,
+            true,
+        )
+        .clicked()
+        {
+            self.latest(v);
+        }
+    }
+
+    pub(super) fn timeline(&mut self, ui: &mut Ui, v: &View, expanded: bool) {
+        let bounds = ui.max_rect().shrink2(vec2(16., 0.));
+        let mut col = zone(ui, "clock", bounds);
+        col.spacing_mut().item_spacing.y = 0.;
+        let title = block(&mut col, 79.);
+        let h = if expanded { 27. } else { 25. };
+        let r = hit(&col, "history actions", title, "Project history");
+        text(&col, title, Align::Min, "Project history", bold(h), INK);
+        if expanded || r.hovered() || r.has_focus() {
+            paint_icon(
+                &col,
+                title.right_center() - vec2(15., 0.),
+                "ellipsis",
+                25.,
+                INK,
+            );
+        }
+        popup(&col, &r, 249., |ui| {
+            if item(ui, "history", "History tools", false) {
+                self.open_editor(Dialog::History);
+            }
+            if item(ui, "bookmark", "Save checkpoint", false) {
+                self.open_editor(Dialog::Checkpoint);
+            }
+            if item(ui, "git-branch", "Create branch", false) {
+                self.open_editor(Dialog::Branch);
+            }
+            if item(ui, "tag", "Add tag", false) {
+                self.open_editor(Dialog::Tag);
+            }
+            if item(
+                ui,
+                "panel-left",
+                if expanded {
+                    "Simplify history"
+                } else {
+                    "Expand history"
+                },
+                false,
+            ) {
+                self.model_state.expanded = !expanded;
+                if expanded && self.panel == Panel::History {
+                    self.panel = Panel::Model;
+                }
+            }
+        });
+        line(&mut col);
+        egui::ScrollArea::vertical()
+            .id_salt("tree")
+            .show(&mut col, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.;
+                if section(ui, "Branches", "git-branch", expanded, true) {
+                    self.open_editor(Dialog::Branch);
+                }
+                let mut branches = v.branches.iter().collect::<Vec<_>>();
+                branches.sort_by_key(|b| *b != "main");
+                let child = expanded && branches.first().is_some_and(|b| *b == "main");
+                for (i, branch) in branches.iter().enumerate() {
+                    let row = block(ui, 47.);
+                    let indent = if child && i > 0 {
+                        42.
+                    } else if expanded {
+                        20.
+                    } else {
+                        0.
+                    };
+                    if child && i > 0 {
+                        let p = row.left_center() + vec2(16., 0.);
+                        let shift = if i + 1 == branches.len() { 0. } else { 24. };
+                        rule(ui, p - vec2(0., 24.), p + vec2(0., shift));
+                        rule(ui, p, p + vec2(19., 0.));
+                    }
+                    let tile = rect(row, indent, 2., row.width() - indent, 42.);
+                    let r = hit(ui, ("branch", branch), tile, branch);
+                    let selected = **branch == v.branch;
+                    if selected || r.hovered() || r.has_focus() {
+                        ui.painter().rect_filled(
+                            tile,
+                            8,
+                            if selected {
+                                MINT
+                            } else {
+                                Color32::from_gray(245)
+                            },
+                        );
+                    }
+                    paint_icon(
+                        ui,
+                        tile.left_center() + vec2(22., 0.),
+                        "git-branch",
+                        25.,
+                        if selected { TEAL } else { INK },
+                    );
+                    text(
+                        ui,
+                        rect(tile, 46., 0., tile.width() - 78., 42.),
+                        Align::Min,
+                        branch,
+                        if selected { bold(20.) } else { regular(20.) },
+                        INK,
+                    );
+                    if selected {
+                        paint_icon(ui, tile.right_center() - vec2(20., 0.), "check", 23., GREEN);
+                    }
+                    if r.on_hover_text(*branch).clicked() {
+                        if selected {
+                            self.latest(v);
+                        } else {
+                            self.choose_branch(v, branch);
+                        }
+                    }
+                }
+                ui.add_space(20.);
+                line(ui);
+                if section(ui, "Tags", "tag", expanded, expanded) {
+                    self.open_editor(Dialog::Tag);
+                }
+                if v.tags.is_empty() {
+                    let row = block(ui, 34.);
+                    let r = hit(ui, "add tag", row, "Add tag");
+                    text(ui, row, Align::Min, "+  Add tag", regular(18.), TEAL);
+                    if r.clicked() {
+                        self.open_editor(Dialog::Tag);
+                    }
+                }
+                for tag in &v.tags {
+                    let row = block(ui, 43.);
+                    let r = hit(ui, ("tag", tag), row, tag);
+                    let w = ui
+                        .fonts(|f| f.layout_no_wrap(tag.clone(), regular(18.), INK).size().x + 24.)
+                        .min(row.width() - 43.);
+                    let chip = rect(row, 39., 4., w, 32.);
+                    paint_icon(ui, row.left_center() + vec2(18., -1.), "tag", 23., INK);
+                    ui.painter().rect_filled(
+                        chip,
+                        8,
+                        if r.hovered() || r.has_focus() {
+                            Color32::from_rgb(180, 237, 217)
+                        } else {
+                            MINT
+                        },
+                    );
+                    text(
+                        ui,
+                        chip.shrink2(vec2(8., 0.)),
+                        Align::Center,
+                        tag,
+                        regular(18.),
+                        INK,
+                    );
+                    if r.on_hover_text(tag).clicked() {
+                        self.view_checkpoint(format!("refs/tags/{tag}"), v.design.plate());
+                    }
+                }
+                ui.add_space(14.);
+                line(ui);
+                section(ui, "Commits", "layers", expanded, false);
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                if ui.is_visible() {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_secs(60));
+                }
+                let selected = self
+                    .model_state
+                    .past
+                    .as_ref()
+                    .map_or_else(|| v.head.clone(), |p| p.rev.clone());
+                for (i, c) in v.history.iter().enumerate() {
+                    let row = block(ui, 73.);
+                    if !ui.is_rect_visible(row.expand(4.)) {
+                        continue;
+                    }
+                    let current = selected == c.id;
+                    let r = hit(ui, ("checkpoint", &c.id), row, &c.title);
+                    if current || r.hovered() || r.has_focus() {
+                        ui.painter().rect_filled(
+                            row.shrink2(vec2(0., 3.)),
+                            8,
+                            if current {
+                                Color32::from_rgb(225, 249, 240)
+                            } else {
+                                Color32::from_gray(245)
+                            },
+                        );
+                    }
+                    let point = row.left_center() + vec2(17., -10.);
+                    if i > 0 {
+                        ui.painter().vline(
+                            point.x,
+                            row.top() - 1. ..=point.y,
+                            Stroke::new(1.4, Color32::from_gray(157)),
+                        );
+                    }
+                    if i + 1 < v.history.len() {
+                        ui.painter().vline(
+                            point.x,
+                            point.y..=row.bottom() + 1.,
+                            Stroke::new(
+                                1.4,
+                                if current {
+                                    GREEN
+                                } else {
+                                    Color32::from_gray(157)
+                                },
+                            ),
+                        );
+                    }
+                    ui.painter().circle(
+                        point,
+                        if current { 9. } else { 7.5 },
+                        PAPER,
+                        Stroke::new(
+                            2.,
+                            if current {
+                                GREEN
+                            } else {
+                                Color32::from_gray(135)
+                            },
+                        ),
+                    );
+                    if current {
+                        ui.painter().circle_filled(point, 5.5, GREEN);
+                    }
+                    text(
+                        ui,
+                        rect(row, 48., 7., row.width() - 54., 30.),
+                        Align::Min,
+                        &c.title,
+                        if current { bold(19.) } else { regular(19.) },
+                        INK,
+                    );
+                    text(
+                        ui,
+                        rect(row, 49., 35., row.width() - 54., 29.),
+                        Align::Min,
+                        &format!("{}  ·  {}", &c.id[..7], age(now, c.committed_at)),
+                        regular(17.),
+                        MUTED,
+                    );
+                    if r.on_hover_text(format!("{}\n{}", c.title, c.id)).clicked() {
+                        if c.id == v.head && !v.dirty {
+                            self.latest(v);
+                        } else {
+                            self.view_checkpoint(c.id.clone(), v.design.plate());
+                        }
+                    }
+                }
+                ui.add_space(20.);
+            });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn recent_ages_are_read_from_immutable_commits() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        let mut b = Bench::create(&data.path().join("Sample"), true, data.path())?;
+        b.pins()?;
+        let id = b.commit("Five pin sizes")?;
+        let entry = b.project.timeline("HEAD")?.remove(0);
+        assert_eq!(entry.id, id);
+        assert_eq!(entry.title, "Five pin sizes");
+        assert!(entry.committed_at > 0);
+        assert_eq!(
+            age(entry.committed_at + 7201, entry.committed_at),
+            "2 h ago"
+        );
+        let original = b.project.resolve("refs/tags/v2-baseline")?;
+        let old = Design::read_supported(&b.project.scene(&original)?)?;
+        assert_eq!(old.scene.parts.len(), 1);
+        assert_eq!(initial(&b.design), 2);
+        assert_eq!(b.project.head()?, id);
+        assert!(b.project.draft()?.is_none());
+        Ok(())
+    }
+}

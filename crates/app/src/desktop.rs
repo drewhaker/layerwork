@@ -14,6 +14,7 @@ mod revisions;
 mod settings;
 mod studio;
 mod widgets;
+mod workspace;
 use crate::review::Review;
 use crate::viewport::{Camera, Object};
 use crate::workbench::{data_dir, printer_name, Bench, Design, Filament};
@@ -40,6 +41,7 @@ struct Notice {
     preserve_handoff: bool,
     saved: Option<filaments::Saved>,
     recent: Option<projects::Listing>,
+    past: Option<workspace::Past>,
     preview: Option<Preview>,
     comparison: Option<Comparison>,
     text: String,
@@ -155,6 +157,7 @@ struct App {
     return_focus: ReturnFocus,
     studio_revision: String,
     panel: Panel,
+    model_state: workspace::State,
     camera: Camera,
     selected: usize,
     model_path: String,
@@ -236,6 +239,7 @@ impl App {
             return_focus: ReturnFocus::None,
             studio_revision: "HEAD".into(),
             panel: Panel::Model,
+            model_state: Default::default(),
             camera: Camera::default(),
             selected: 0,
             model_path: String::new(),
@@ -398,7 +402,10 @@ impl App {
                         self.filaments = Default::default();
                         self.color_edit = None;
                         self.model_path.clear();
-                        self.selected = 0;
+                        self.model_state = Default::default();
+                        self.selected = v
+                            .as_deref()
+                            .map_or(0, |view| workspace::initial(&view.design));
                         self.revision = "HEAD".into();
                         self.studio_revision = "HEAD".into();
                         self.return_panel = Panel::Model;
@@ -417,7 +424,12 @@ impl App {
                         self.tools.sync(&view.design);
                     }
                     if let (Some(before), Some(after)) = (&self.view, &v) {
+                        if before.design.plate() != after.design.plate() {
+                            self.selected = workspace::initial(&after.design);
+                            self.camera.fit(None);
+                        }
                         if before.base != after.base {
+                            self.model_state.past = None;
                             self.assistant.invalidate();
                         }
                     }
@@ -471,8 +483,32 @@ impl App {
                     self.recipe = None;
                     self.preview = n.preview;
                     self.comparison = n.comparison;
-                    if self.preview.is_some() {
-                        self.panel = Panel::Model;
+                    if let Some(past) = n.past {
+                        self.revision = past.rev.clone();
+                        self.selected = workspace::initial(&past.design);
+                        self.model_state.past = Some(past);
+                        self.model_state.dialog = None;
+                        self.model_state.expanded = true;
+                        self.camera.fit(None);
+                        self.color_edit = None;
+                    }
+                    if let Some(preview) = &self.preview {
+                        self.panel = if preview.assisted {
+                            Panel::Assistant
+                        } else {
+                            Panel::Model
+                        };
+                        self.model_state.past = None;
+                        self.model_state.dialog = None;
+                        if let Some(v) = &self.view {
+                            let design = preview.design();
+                            if design.plate() != v.design.plate()
+                                || design.scene.parts.len() != v.design.scene.parts.len()
+                            {
+                                self.selected = workspace::initial(design);
+                                self.camera.fit(None);
+                            }
+                        }
                     }
                     if let Some(update) = n.assistant {
                         self.assistant_update(update);
@@ -485,99 +521,6 @@ impl App {
             }
         }
     }
-    fn model(&mut self, ui: &mut egui::Ui, v: &View) {
-        let display = self.preview.as_ref().map_or(&v.design, |p| p.design());
-        let bed = display.scene.printer.limit_mm();
-        if self.preview.is_some() {
-            ui.heading(format!(
-                "Preview · plate {} · {}",
-                display.plate(),
-                printer_name(&display.scene.printer)
-            ));
-        } else {
-            ui.horizontal_wrapped(|ui| {
-                if ui.available_width() >= 355. || v.design.count() == 1 {
-                    ui.heading("Build plate");
-                }
-                let mut number = v.design.plate();
-                plate_picker(ui, &mut number, v.design.count());
-                if number != v.design.plate() {
-                    self.act(move |b| {
-                        b.design.select(number)?;
-                        Ok(note(format!("Plate {number}")))
-                    });
-                }
-                ui.separator();
-                let mut p = v.design.scene.printer;
-                printer_picker(ui, &mut p);
-                if p != v.design.scene.printer {
-                    self.act(move |b| {
-                        let mut d = b.design.clone();
-                        d.scene.printer = p;
-                        b.draft(d)?;
-                        Ok(note("Printer updated in draft"))
-                    });
-                }
-            });
-        }
-        let errors = self.preview.as_ref().map_or(&v.fit, |p| &p.errors);
-        if self
-            .preview
-            .as_ref()
-            .map_or(&v.objects, |p| &p.objects)
-            .is_empty()
-        {
-            ui.label("Create a part or import a model to start this plate.");
-        } else if errors.is_empty() {
-            ui.colored_label(TEAL, "Within nominal build volume");
-        } else {
-            ui.colored_label(Color32::DARK_RED, "Fit error · Resolve before exporting");
-            egui::ScrollArea::vertical()
-                .id_salt("fit-errors")
-                .max_height(84.)
-                .show(ui, |ui| {
-                    for e in errors {
-                        ui.colored_label(Color32::DARK_RED, e);
-                    }
-                });
-        }
-        let objs = if let Some(preview) = &self.preview {
-            &preview.objects
-        } else {
-            &v.objects
-        };
-        self.selected = self.selected.min(objs.len().saturating_sub(1));
-        self.camera.draw(
-            ui,
-            objs,
-            &mut self.selected,
-            bed,
-            // Keep the whole camera reachable on a scaled display. The wheel
-            // inside the viewport zooms instead of scrolling the editor.
-            (ui.available_width() * 0.42)
-                .clamp(180., 380.)
-                .min((ui.clip_rect().height() - 116.).max(135.)),
-        );
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Reset view").clicked() {
-                self.camera.fit(None);
-            }
-            if ui.button("Fit selection").clicked() {
-                self.camera.fit(objs.get(self.selected));
-            }
-            for (i, o) in objs.iter().enumerate() {
-                let label = if o.invalid {
-                    RichText::new(format!("{} · Check fit", o.name)).color(Color32::DARK_RED)
-                } else {
-                    RichText::new(&o.name)
-                };
-                if ui.selectable_label(i == self.selected, label).clicked() {
-                    self.selected = i;
-                }
-            }
-        });
-        self.color_strip(ui, v);
-    }
     fn inspector(&mut self, ui: &mut egui::Ui, v: &View) {
         if self.preview.is_some() {
             self.review_ui(ui);
@@ -586,6 +529,7 @@ impl App {
         if self.edit_colors(ui, v) {
             return;
         }
+        self.color_strip(ui, v);
         ui.heading("Part details");
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -821,11 +765,7 @@ impl App {
                 self.act(move |b| Ok(note(format!("Committed {}", b.commit(&msg)?))));
             }
             if v.dirty && ui.button("Discard saved draft").clicked() {
-                self.act(|b| {
-                    b.project.discard_draft()?;
-                    b.reload()?;
-                    Ok(note("Restored checkpoint"))
-                });
+                self.open_editor(workspace::Dialog::Discard);
             }
         });
         ui.separator();
@@ -892,55 +832,6 @@ impl App {
             }
         });
     }
-    fn model_workspace(&mut self, ui: &mut egui::Ui, v: &View) {
-        let width = ui.available_width();
-        if width < 950. {
-            self.model(ui, v);
-            ui.separator();
-            self.inspector(ui, v);
-            return;
-        }
-        let left = (width * 0.17).clamp(155., 230.);
-        let right = (width * 0.235).clamp(220., 360.);
-        let middle = width - left - right - 20.;
-        ui.horizontal_top(|ui| {
-            card(ui, left, |ui| {
-                self.branch_list(ui, v);
-                ui.separator();
-                ui.heading("Checkpoints");
-                for layerwork_storage::Checkpoint { id: rev, title, .. } in v.history.iter().take(4)
-                {
-                    ui.label(title);
-                    ui.weak(&rev[..8]);
-                }
-                if !v.tags.is_empty() {
-                    ui.separator();
-                    ui.label(v.tags.join(", "));
-                }
-                if ui.button("Manage history").clicked() {
-                    self.panel = Panel::History;
-                }
-            });
-            card(ui, middle, |ui| self.model(ui, v));
-            card(ui, right, |ui| {
-                self.inspector(ui, v);
-                if self.preview.is_some() || self.color_edit.is_some() {
-                    return;
-                }
-                ui.separator();
-                ui.heading("Checkpoint");
-                if v.dirty {
-                    field(ui, "Message", &mut self.message);
-                    if primary(ui, "Commit changes") {
-                        let msg = self.message.clone();
-                        self.act(move |b| Ok(note(format!("Committed {}", b.commit(&msg)?))));
-                    }
-                } else {
-                    ui.label("All changes saved");
-                }
-            });
-        });
-    }
 }
 fn card(ui: &mut egui::Ui, width: f32, contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
@@ -964,17 +855,6 @@ fn primary(ui: &mut egui::Ui, label: &str) -> bool {
 fn slot_label(slot: Option<u8>) -> String {
     slot.map(|n| format!("AMS Lite A{n}"))
         .unwrap_or_else(|| "External spool".into())
-}
-fn plate_picker(ui: &mut egui::Ui, number: &mut usize, count: usize) {
-    if count > 1 {
-        egui::ComboBox::from_id_salt("plate-number")
-            .selected_text(format!("Plate {number}"))
-            .show_ui(ui, |ui| {
-                for n in 1..=count {
-                    ui.selectable_value(number, n, format!("Plate {n}"));
-                }
-            });
-    }
 }
 fn printer_picker(ui: &mut egui::Ui, p: &mut Printer) {
     egui::ComboBox::from_id_salt("printer")

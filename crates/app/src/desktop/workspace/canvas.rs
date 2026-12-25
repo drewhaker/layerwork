@@ -1,0 +1,483 @@
+use super::*;
+use crate::viewport::thumbnail;
+
+fn gallery(ui: &mut Ui, sheet: &Sheet<'_>, selected: &mut usize) -> Option<usize> {
+    let bounds = ui.max_rect();
+    let compact = bounds.height() < 145.;
+    let objects = sheet.objects;
+    let pad = if compact { 7. } else { 11. };
+    let gap = if compact { 7. } else { 9. };
+    let h = (bounds.height() - if compact { 12. } else { 40. }).clamp(75., 161.);
+    let w = ((bounds.width() - 2. * pad + gap) / objects.len().max(1) as f32 - gap).clamp(
+        if compact { 96. } else { 122. },
+        if compact { 136. } else { 193. },
+    );
+    let mut row = zone(
+        ui,
+        "cards",
+        rect(
+            bounds,
+            pad,
+            if compact { 5. } else { 14. },
+            bounds.width() - 2. * pad,
+            h + 9.,
+        ),
+    );
+    let mut picked = None;
+    egui::ScrollArea::horizontal()
+        .id_salt(("parts", sheet.design.plate()))
+        .auto_shrink([false, false])
+        .show(&mut row, |ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.horizontal_top(|ui| {
+                for (i, (object, part)) in objects.iter().zip(&sheet.design.scene.parts).enumerate()
+                {
+                    let (r, response) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+                    let active = *selected == i;
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::WidgetType::SelectableLabel,
+                            ui.is_enabled(),
+                            active,
+                            &part.name,
+                        )
+                    });
+                    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if response.clicked() {
+                        *selected = i;
+                    }
+                    if response.double_clicked() {
+                        picked = Some(i);
+                    }
+                    if !ui.is_rect_visible(r) {
+                        continue;
+                    }
+                    let focus = response.hovered() || response.has_focus();
+                    let stroke = if object.invalid {
+                        ui.visuals().error_fg_color
+                    } else if active || focus {
+                        TEAL
+                    } else {
+                        LINE
+                    };
+                    let bg = if active {
+                        MINT
+                    } else if focus {
+                        Color32::from_rgb(239, 251, 246)
+                    } else {
+                        PAPER
+                    };
+                    ui.painter().rect(
+                        r,
+                        10,
+                        bg,
+                        Stroke::new(if active { 1.55 } else { 1.25 }, stroke),
+                        StrokeKind::Inside,
+                    );
+                    let caption = if compact { 24. } else { 37. };
+                    let extra =
+                        if !compact && matches!(part.shape, Shape::Pin(_)) && objects.len() <= 5 {
+                            30.
+                        } else {
+                            0.
+                        };
+                    let base = h - caption - extra - 6.;
+                    let picture = rect(r, 4., 5., w - 8., base - 3.);
+                    thumbnail(ui, picture, std::slice::from_ref(object));
+                    let title = name(&part.name);
+                    let label_size = if compact {
+                        16.
+                    } else if w < 140. {
+                        19.
+                    } else {
+                        21.
+                    };
+                    text(
+                        ui,
+                        rect(r, 5., base, w - 10., caption),
+                        Align::Center,
+                        title,
+                        bold(label_size),
+                        INK,
+                    );
+                    if let Shape::Pin(recipe) = part.shape {
+                        if extra > 0. {
+                            text(
+                                ui,
+                                rect(r, 2., base + caption - 6., w - 4., extra),
+                                Align::Center,
+                                &format!("{:.1} mm", recipe.shank_mm),
+                                regular(18.),
+                                MUTED,
+                            );
+                        }
+                    }
+                    let badge = if object.invalid {
+                        Some(("Check fit", ui.visuals().error_fg_color))
+                    } else if is_control(&part.name) && !compact && objects.len() <= 5 {
+                        Some(("Control", TEAL))
+                    } else {
+                        None
+                    };
+                    if let Some((label, bg)) = badge {
+                        let chip = rect(r, w - 69., 8., 61., 26.);
+                        ui.painter().rect_filled(chip, 7, bg);
+                        text(ui, chip, Align::Center, label, bold(14.5), PAPER);
+                    }
+                    response.on_hover_text(format!("{} · Double-click to fit", part.name));
+                }
+            });
+        });
+    picked
+}
+
+fn camera_bar(ui: &Ui, rect: Rect, camera: &mut Camera, selected: Option<&Object>) {
+    let w = rect.width() / 4.;
+    ui.painter().rect_filled(
+        rect.translate(vec2(0., 3.)),
+        12,
+        Color32::from_black_alpha(13),
+    );
+    ui.painter()
+        .rect(rect, 12, PAPER, Stroke::new(1.15, LINE), StrokeKind::Inside);
+    for (i, (icon, label)) in [
+        ("orbit", "Orbit"),
+        ("move", "Pan"),
+        ("scan", "Fit selection · F"),
+        ("rotate-ccw", "Reset view · Home"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let cell = Rect::from_min_size(rect.min + vec2(w * i as f32, 0.), vec2(w, rect.height()));
+        let r = hit(ui, icon, cell, label);
+        let active = i == 1 && camera.pan_mode();
+        if active || r.hovered() || r.has_focus() {
+            ui.painter().rect_filled(cell.shrink(3.), 8, MINT);
+        }
+        paint_icon(
+            ui,
+            cell.center(),
+            icon,
+            (w * 0.55).min(28.),
+            if active { TEAL } else { INK },
+        );
+        if r.on_hover_text(label).clicked() {
+            match i {
+                0 => camera.set_pan_mode(false),
+                1 => camera.set_pan_mode(true),
+                2 => camera.fit(selected),
+                _ => camera.fit(None),
+            }
+        }
+    }
+}
+
+impl App {
+    pub(super) fn canvas(&mut self, ui: &mut Ui, v: &View) {
+        let bounds = ui.max_rect();
+        let past = self.model_state.past.as_ref();
+        let sheet = displayed(v, self.preview.as_ref(), past);
+        let design = sheet.design;
+        let w = bounds.width();
+        let compact = w < 607. || bounds.height() < 560.;
+        let cards = if sheet.objects.is_empty() {
+            0.
+        } else if compact {
+            109.
+        } else {
+            (bounds.height() * 0.209).clamp(142., 194.)
+        };
+        let top = if past.is_some() {
+            if compact {
+                51.
+            } else {
+                65.
+            }
+        } else {
+            0.
+        };
+        let floor = rect(bounds, 0., top, w, bounds.height() - top - cards);
+        let mut scene = zone(ui, "world", floor);
+        self.selected = self.selected.min(sheet.objects.len().saturating_sub(1));
+        let pin = design
+            .scene
+            .parts
+            .get(self.selected)
+            .and_then(|p| match p.shape {
+                Shape::Pin(pin) => Some(pin.shank_mm),
+                _ => None,
+            });
+        self.camera.draw_workspace(
+            &mut scene,
+            sheet.objects,
+            &mut self.selected,
+            design.scene.printer.limit_mm(),
+            floor.height(),
+            pin,
+        );
+        let can_edit = past.is_none() && self.preview.is_none();
+        let mut create = false;
+        if cards > 0. {
+            let row = rect(bounds, 0., bounds.height() - cards, w, cards);
+            rule(ui, row.left_top(), row.right_top());
+            let mut gallery_ui = zone(ui, "parts", row);
+            if let Some(i) = gallery(&mut gallery_ui, &sheet, &mut self.selected) {
+                self.camera.fit(sheet.objects.get(i));
+            }
+        } else if can_edit {
+            let r = Rect::from_center_size(floor.center(), vec2(w.min(347.), 124.));
+            ui.painter()
+                .rect_filled(r, 14, Color32::from_rgba_premultiplied(248, 250, 252, 252));
+            text(
+                ui,
+                rect(r, 8., 5., r.width() - 16., 45.),
+                Align::Center,
+                "Start your plate",
+                bold(24.),
+                INK,
+            );
+            let mut controls = zone(ui, "empty plate", rect(r, 20., 57., r.width() - 40., 50.));
+            create = action(
+                &mut controls,
+                "Create a part",
+                "box",
+                r.width() - 40.,
+                46.,
+                true,
+            )
+            .clicked();
+        }
+        let y = if compact { 10. } else { 21. };
+        let x = if compact { 9. } else { 15. };
+        let choice = rect(floor, x, y, if compact { 98. } else { 110. }, 40.);
+        let label = format!("Plate {}", design.plate());
+        let picker = hit(ui, "plates", choice, &label);
+        surface(ui, &picker, false);
+        text(
+            ui,
+            rect(
+                choice,
+                if compact { 9. } else { 14. },
+                0.,
+                choice.width() - 36.,
+                40.,
+            ),
+            Align::Min,
+            &label,
+            bold(18.5),
+            INK,
+        );
+        paint_icon(
+            ui,
+            choice.right_center() - vec2(20., 0.),
+            "chevron-down",
+            21.,
+            INK,
+        );
+        let mut switch = None;
+        let mut manage = false;
+        if self.preview.is_none() {
+            popup(ui, &picker, 243., |ui| {
+                for n in 1..=design.count() {
+                    if item(ui, "layers", &format!("Plate {n}"), n == design.plate())
+                        && n != design.plate()
+                    {
+                        switch = Some(n);
+                    }
+                }
+                if can_edit {
+                    ui.separator();
+                    if item(ui, "settings-2", "Manage plates", false) {
+                        manage = true;
+                    }
+                }
+            });
+        } else {
+            picker.on_hover_text("Review or discard the preview before switching plates");
+        }
+        let plus = hit(
+            ui,
+            "add plate",
+            rect(floor, x + choice.width() + 13., y, 40., 40.),
+            "Add plate",
+        );
+        let add = can_edit && plus.clicked();
+        surface(ui, &plus, false);
+        paint_icon(
+            ui,
+            plus.rect.center(),
+            "plus",
+            24.,
+            if can_edit { INK } else { Color32::GRAY },
+        );
+        plus.on_hover_text(if can_edit {
+            "Add build plate"
+        } else {
+            "Return to the current design to add plates"
+        });
+        let empty = sheet.objects.is_empty();
+        let fit = sheet.errors.is_empty();
+        let warning = if fit { "Fits" } else { "Check" };
+        let printer = printer_name(&design.scene.printer);
+        let status = if empty {
+            "Empty".to_string()
+        } else if compact && w < 393. {
+            warning.to_string()
+        } else {
+            format!("{warning} {printer}")
+        };
+        let at = x + choice.width() + 72.;
+        let status_area = rect(
+            floor,
+            at,
+            y,
+            (w - at - if compact { 80. } else { 0. }).clamp(24., 159.),
+            40.,
+        );
+        let good = if empty {
+            MUTED
+        } else if fit {
+            Color32::from_rgb(0, 152, 52)
+        } else {
+            ui.visuals().error_fg_color
+        };
+        ui.painter()
+            .circle_filled(status_area.left_center() + vec2(12., -1.), 12., good);
+        paint_icon(
+            ui,
+            status_area.left_center() + vec2(12., -1.),
+            if empty {
+                "minus"
+            } else if fit {
+                "check"
+            } else {
+                "circle-alert"
+            },
+            17.,
+            PAPER,
+        );
+        text(
+            ui,
+            rect(status_area, 35., 0., status_area.width() - 35., 40.),
+            Align::Min,
+            &status,
+            regular(20.),
+            if fit { INK } else { good },
+        );
+        let health = hit(ui, "check fit", status_area, "Check print volume");
+        popup(ui, &health, 335., |ui| {
+            ui.label(strong("Build volume", 21.));
+            ui.label(format!(
+                "{}  ·  {:.0} mm per axis",
+                printer,
+                design.scene.printer.limit_mm()
+            ));
+            if fit {
+                ui.label("All parts are within the nominal build volume.");
+            }
+            for error in sheet.errors {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+        });
+        let toolbar = if compact {
+            rect(
+                floor,
+                10.,
+                if floor.height() < 265. {
+                    floor.height() - 43.
+                } else {
+                    61.
+                },
+                158.,
+                38.,
+            )
+        } else {
+            let left = (w * 0.47).clamp(297., 410.);
+            rect(
+                floor,
+                left,
+                y - 1.,
+                (w - left - 118.).clamp(167., 209.),
+                47.,
+            )
+        };
+        camera_bar(
+            ui,
+            toolbar,
+            &mut self.camera,
+            sheet.objects.get(self.selected),
+        );
+        let rev = past.map(|p| p.rev.clone());
+        if let Some(rev) = &rev {
+            let strip = rect(bounds, 12., if compact { 5. } else { 18. }, w - 24., 43.);
+            ui.painter().rect(
+                strip,
+                9,
+                Color32::from_rgb(255, 245, 225),
+                Stroke::new(1., AMBER),
+                StrokeKind::Inside,
+            );
+            paint_icon(ui, strip.left_center() + vec2(25., 0.), "info", 22., INK);
+            let caption = if compact {
+                format!("{} · Read only", &rev[..8])
+            } else {
+                format!("Viewing {}  ·  Read only", &rev[..8])
+            };
+            text(
+                ui,
+                rect(strip, 45., 0., strip.width() - 193., 43.),
+                Align::Min,
+                &caption,
+                regular(18.),
+                INK,
+            );
+            let back = hit(
+                ui,
+                "latest",
+                rect(strip, strip.width() - 145., 5., 136., 33.),
+                "Back to latest",
+            );
+            surface(ui, &back, false);
+            paint_icon(
+                ui,
+                back.rect.left_center() + vec2(17., 0.),
+                "rotate-ccw",
+                17.,
+                INK,
+            );
+            text(
+                ui,
+                rect(back.rect, 32., 0., 101., 33.),
+                Align::Min,
+                "Back to latest",
+                bold(16.),
+                INK,
+            );
+            if back.clicked() {
+                self.latest(v);
+            }
+        }
+        if let Some(n) = switch {
+            if let Some(rev) = rev {
+                self.view_checkpoint(rev, n);
+            } else {
+                self.act(move |b| {
+                    b.design.select(n)?;
+                    Ok(Notice::default())
+                });
+            }
+        }
+        if add {
+            self.act(|b| {
+                let mut d = b.design.clone();
+                d.add_plate()?;
+                b.draft(d)?;
+                Ok(note("Added plate"))
+            });
+        }
+        if create || manage {
+            self.open_editor(Dialog::Tools);
+        }
+    }
+}

@@ -1,0 +1,320 @@
+//! One model surface for working designs, checkpoints and proposed edits.
+use super::widgets::{hit, item, popup, rect, rule, surface, text, zone};
+use super::*;
+use crate::skin::{
+    action, bold, paint_icon, regular, strong, AMBER, GREEN, LINE, MINT, MUTED, PAPER,
+};
+use egui::{vec2, Align, Rect, Sense, Stroke, StrokeKind, Ui};
+
+mod canvas;
+mod timeline;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Dialog {
+    Tools,
+    History,
+    Checkpoint,
+    Branch,
+    Tag,
+    Discard,
+}
+
+/// A historical scene is detached from the editable bench. The worker resolves
+/// a symbolic reference only once, then pins all further reads to its hash.
+pub(super) struct Past {
+    pub rev: String,
+    pub design: Design,
+    objects: Vec<Object>,
+    errors: Vec<String>,
+}
+#[derive(Default)]
+pub(super) struct State {
+    pub past: Option<Past>,
+    pub dialog: Option<Dialog>,
+    pub expanded: bool,
+    focus_name: bool,
+}
+
+fn name(raw: &str) -> &str {
+    raw.strip_suffix(" (control)").unwrap_or(raw)
+}
+fn is_control(raw: &str) -> bool {
+    raw.ends_with(" (control)")
+}
+pub(super) fn initial(d: &Design) -> usize {
+    d.scene
+        .parts
+        .iter()
+        .position(|p| is_control(&p.name))
+        .unwrap_or(0)
+}
+
+struct Sheet<'a> {
+    design: &'a Design,
+    objects: &'a [Object],
+    errors: &'a [String],
+}
+fn displayed<'a>(v: &'a View, preview: Option<&'a Preview>, past: Option<&'a Past>) -> Sheet<'a> {
+    if let Some(p) = past {
+        Sheet {
+            design: &p.design,
+            objects: &p.objects,
+            errors: &p.errors,
+        }
+    } else if let Some(p) = preview {
+        Sheet {
+            design: p.design(),
+            objects: &p.objects,
+            errors: &p.errors,
+        }
+    } else {
+        Sheet {
+            design: &v.design,
+            objects: &v.objects,
+            errors: &v.fit,
+        }
+    }
+}
+
+impl App {
+    pub(super) fn model_workspace(&mut self, ui: &mut Ui, v: &View) {
+        let body = ui.max_rect();
+        let assistant = self.panel == Panel::Assistant;
+        let expanded = self.panel == Panel::History
+            || self.model_state.expanded
+            || self.model_state.past.is_some();
+        let history = (!assistant || expanded) && body.width() >= 1070. && body.height() > 480.;
+        let left = if history {
+            let ideal = if expanded { 336. } else { 264. };
+            (body.width() - 819.).clamp(220., ideal)
+        } else {
+            0.
+        };
+        let side = if assistant { 424. } else { 389. };
+        let right = (body.width() - left - 412.).clamp(316., side);
+        if history {
+            let pane = rect(body, 0., 0., left, body.height());
+            let mut tree = zone(ui, "project tree", pane);
+            self.timeline(&mut tree, v, expanded);
+            rule(ui, pane.right_top(), pane.right_bottom());
+        }
+        if body.width() >= 750. && body.height() >= 425. {
+            let canvas = rect(body, left, 0., body.width() - left - right, body.height());
+            let inspector = rect(body, body.width() - right, 0., right, body.height());
+            self.canvas(&mut zone(ui, "plate", canvas), v);
+            self.side(&mut zone(ui, "inspector", inspector), v);
+            rule(ui, inspector.left_top(), inspector.left_bottom());
+        } else {
+            // In portrait keep the orbit target separate from the scrollbar.
+            // The inspector can slide entirely above the canvas on a short window.
+            egui::ScrollArea::vertical()
+                .id_salt("portrait-workspace")
+                .show(ui, |ui| {
+                    let w = ui.available_width();
+                    let h = (w * 0.94)
+                        .clamp(345., 555.)
+                        .min((body.height() - 100.).max(272.));
+                    let (scene, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+                    self.canvas(&mut zone(ui, "plate", scene), v);
+                    let (side, _) =
+                        ui.allocate_exact_size(vec2(w, body.height().max(835.)), Sense::hover());
+                    self.side(&mut zone(ui, "inspector", side), v);
+                });
+        }
+        if self.panel == Panel::History && !history && self.model_state.dialog.is_none() {
+            self.model_state.dialog = Some(Dialog::History);
+            self.panel = Panel::Model;
+        }
+        self.editor_dialog(ui.ctx(), v);
+    }
+
+    fn side(&mut self, ui: &mut Ui, v: &View) {
+        let bounds = ui.max_rect();
+        let tabs = rect(bounds, 13., 17., bounds.width() - 26., 51.);
+        ui.painter()
+            .rect_filled(tabs, 9, Color32::from_rgb(250, 250, 252));
+        let assistant = self.panel == Panel::Assistant;
+        for (i, label) in ["Part", "Assistant"].iter().enumerate() {
+            let w = tabs.width() / 2.;
+            let half = rect(tabs, i as f32 * w, 0., w, tabs.height());
+            let r = hit(ui, label, half, label);
+            let selected = assistant == (i == 1);
+            let radius = if i == 0 {
+                egui::CornerRadius {
+                    nw: 9,
+                    sw: 9,
+                    ..egui::CornerRadius::ZERO
+                }
+            } else {
+                egui::CornerRadius {
+                    ne: 9,
+                    se: 9,
+                    ..egui::CornerRadius::ZERO
+                }
+            };
+            if selected || r.hovered() || r.has_focus() {
+                ui.painter().rect_filled(
+                    half,
+                    radius,
+                    if selected {
+                        MINT
+                    } else {
+                        Color32::from_rgb(235, 246, 243)
+                    },
+                );
+            }
+            text(
+                ui,
+                half,
+                Align::Center,
+                label,
+                if selected { bold(20.) } else { regular(20.) },
+                INK,
+            );
+            if r.clicked() {
+                self.panel = if i == 0 {
+                    Panel::Model
+                } else {
+                    Panel::Assistant
+                };
+                self.model_state.expanded = self.model_state.past.is_some();
+            }
+        }
+        ui.painter()
+            .rect_stroke(tabs, 9, Stroke::new(1.1, LINE), StrokeKind::Inside);
+        let w = tabs.width() / 2.;
+        ui.painter().rect_filled(
+            rect(
+                tabs,
+                if assistant { w } else { 3. },
+                tabs.height() - 4.5,
+                w - 3.,
+                4.5,
+            ),
+            2.,
+            TEAL,
+        );
+        let details = rect(
+            bounds,
+            18.,
+            88.,
+            bounds.width() - 36.,
+            bounds.height() - 107.,
+        );
+        let mut page = zone(ui, "details", details);
+        egui::ScrollArea::vertical()
+            .id_salt((assistant, self.preview.is_some()))
+            .show(&mut page, |ui| {
+                if self.model_state.past.is_some() {
+                    self.past_info(ui, v);
+                } else if assistant {
+                    self.assistant.compact_usage(ui);
+                    self.assistant_ui(ui, v);
+                } else {
+                    if action(ui, "Import part", "box", ui.available_width(), 51., true).clicked() {
+                        self.panel = Panel::Catalog;
+                    }
+                    self.inspector(ui, v);
+                    if action(
+                        ui,
+                        "Save checkpoint",
+                        "bookmark",
+                        ui.available_width(),
+                        54.,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        self.open_editor(Dialog::Checkpoint);
+                    }
+                }
+            });
+    }
+
+    pub(super) fn open_editor(&mut self, d: Dialog) {
+        self.model_state.dialog = Some(d);
+        self.model_state.focus_name = true;
+        if matches!(d, Dialog::Branch | Dialog::Tag) {
+            self.ref_name.clear();
+            self.revision = self
+                .model_state
+                .past
+                .as_ref()
+                .map_or_else(|| "HEAD".into(), |p| p.rev.clone());
+        }
+    }
+
+    fn editor_dialog(&mut self, ctx: &egui::Context, v: &View) {
+        let Some(dialog) = self.model_state.dialog else {
+            return;
+        };
+        let mut close = false;
+        let wide = matches!(dialog, Dialog::Tools | Dialog::History);
+        let modal=egui::Modal::new(egui::Id::new(("edit-dialog",dialog)))
+            .frame(egui::Frame::window(&ctx.style()).inner_margin(22)).show(ctx,|ui|{
+            ui.set_width((ctx.screen_rect().width()-66.).min(if wide {710.}else{488.}));
+            if self.busy {ui.disable();}
+            let title=match dialog {
+                Dialog::Tools=>"Part tools", Dialog::History=>"History tools",
+                Dialog::Checkpoint=>"Save checkpoint", Dialog::Branch=>"Create branch",
+                Dialog::Tag=>"Add tag", Dialog::Discard=>"Discard draft?",
+            };
+            ui.horizontal(|ui|{
+                ui.label(strong(title,28.));
+                ui.with_layout(egui::Layout::right_to_left(Align::Center),|ui|{
+                    if ui.add(egui::Button::new(crate::skin::icon("x",25.)).frame(false)).on_hover_text("Close").clicked(){close=true;}
+                });
+            });
+            ui.separator();
+            egui::ScrollArea::vertical().max_height((ctx.screen_rect().height()-162.).max(130.)).show(ui,|ui|{
+                match dialog {
+                    Dialog::Tools=>{
+                        self.inspector(ui,v);
+                        if !matches!(self.panel,Panel::Model|Panel::History) || self.color_edit.is_some(){close=true;}
+                    }
+                    Dialog::History=>self.history(ui,v),
+                    Dialog::Discard=>{
+                        ui.label("This removes the current branch’s saved draft and returns to the latest checkpoint.");
+                        if action(ui,"Discard draft","trash-2",0.,46.,false).clicked(){
+                            self.act(|b|{b.project.discard_draft()?; b.reload()?; Ok(note("Restored checkpoint"))});
+                            close=true;
+                        }
+                    }
+                    _=>{
+                        let save=dialog==Dialog::Checkpoint;
+                        if save&&!v.dirty {
+                            ui.label("All changes are saved to the latest checkpoint.");
+                            if action(ui,"View history","history",0.,44.,false).clicked(){self.open_editor(Dialog::History);}
+                            return;
+                        }
+                        if !save {
+                            ui.label(if dialog==Dialog::Branch {"The new branch will contain every plate and part at the selected checkpoint."}else{"A tag names a saved checkpoint."});
+                            if v.dirty {ui.weak("Your draft stays on the current branch. Save a checkpoint first to include those changes.");}
+                        }
+                        let label=if save{"What changed?"}else if dialog==Dialog::Branch{"Branch name"}else{"Tag name"};
+                        let value=if save {&mut self.message}else{&mut self.ref_name};
+                        let field=ui.add(line(value,ui.available_width()-28.).hint_text(label).margin(egui::Margin::symmetric(12,2)));
+                        if self.model_state.focus_name{field.request_focus();self.model_state.focus_name=false;}
+                        let enabled=!value.trim().is_empty();
+                        if !save{super::field(ui,"From checkpoint, branch or tag",&mut self.revision);}
+                        let submit=ui.add_enabled_ui(enabled,|ui|action(ui,title,if save{"bookmark"}else if dialog==Dialog::Branch{"git-branch"}else{"tag"},ui.available_width(),48.,true)).inner;
+                        if enabled&&(submit.clicked()||field.lost_focus()&&ui.input(|i|i.key_pressed(egui::Key::Enter))){
+                            let name=self.ref_name.trim().to_owned();
+                            let rev=self.revision.trim().to_owned();
+                            let message=self.message.trim().to_owned();
+                            self.act(move|b| match dialog{
+                                Dialog::Checkpoint=>Ok(note(format!("Committed {}",b.commit(&message)?))),
+                                Dialog::Branch=>{b.project.fork(&name,&rev)?;b.reload()?;Ok(note(format!("Created {name} with all {} plates",b.design.count())))},
+                                _=>{b.project.tag(&name,&rev)?;Ok(note(format!("Tagged {name}")))}
+                            });
+                            close=true;
+                        }
+                    }
+                }
+            });
+        });
+        if !self.busy && modal.should_close() || close || self.projects.switch.is_some() {
+            self.model_state.dialog = None;
+        }
+    }
+}

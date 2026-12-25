@@ -94,7 +94,12 @@ impl App {
         if self.panel != Panel::Studio && !self.busy && self.view.is_some() {
             self.return_panel = self.panel;
             self.panel = Panel::Studio;
-            self.start_review();
+            if let Some(past) = &self.model_state.past {
+                self.studio_revision = past.rev.clone();
+                self.prepare(false);
+            } else {
+                self.start_review();
+            }
         }
     }
 
@@ -109,6 +114,18 @@ impl App {
     fn navigate(&mut self, panel: Panel) {
         if self.panel == Panel::Studio {
             self.handoff = None;
+        }
+        if !matches!(
+            panel,
+            Panel::Model | Panel::History | Panel::Assistant | Panel::Studio
+        ) {
+            if let Some(v) = self
+                .view
+                .clone()
+                .filter(|_| self.model_state.past.is_some())
+            {
+                self.latest(&v);
+            }
         }
         self.panel = panel;
     }
@@ -340,7 +357,11 @@ impl App {
         let printer = if studio {
             self.handoff.as_ref().map(Handoff::printer)
         } else {
-            view.as_ref().map(|v| v.design.scene.printer)
+            self.model_state
+                .past
+                .as_ref()
+                .map(|p| p.design.scene.printer)
+                .or_else(|| view.as_ref().map(|v| v.design.scene.printer))
         };
         let label = format!(
             "{}  ·  0.4 mm",
@@ -353,7 +374,9 @@ impl App {
             &label,
             true,
         );
-        if let Some(current) = printer.filter(|_| writable && self.preview.is_none()) {
+        if let Some(current) = printer.filter(|_| {
+            writable && (studio || self.preview.is_none() && self.model_state.past.is_none())
+        }) {
             popup(ui, &r, 270., |ui| {
                 for p in [Printer::A1, Printer::A1Mini] {
                     let name = format!("Bambu Lab {}  ·  0.4 mm", printer_name(&p));
@@ -526,7 +549,9 @@ impl App {
                 );
             }
             if r.clicked() {
-                if self.view.is_none() && matches!(p, Panel::Model | Panel::Materials) {
+                if self.panel == Panel::Assistant && p == Panel::History {
+                    self.model_state.expanded = true;
+                } else if self.view.is_none() && matches!(p, Panel::Model | Panel::Materials) {
                     self.navigate(Panel::Projects);
                 } else {
                     self.navigate(p);
@@ -546,6 +571,7 @@ impl App {
         let width = match (bounds.width(), self.panel) {
             (w, _) if w < 700. => 0.,
             (w, _) if w < 980. => 74.,
+            (_, Panel::Assistant) if self.model_state.expanded => 120.,
             (_, Panel::Assistant | Panel::Create | Panel::Settings | Panel::Projects) => 150.,
             (_, Panel::Materials | Panel::Studio) => 126.,
             _ if self.view.is_none() => 150.,
@@ -568,6 +594,11 @@ impl App {
             return;
         }
         if let Some(v) = &v {
+            if !v.readonly && matches!(self.panel, Panel::Model | Panel::Assistant | Panel::History)
+            {
+                self.model_workspace(&mut page, v);
+                return;
+            }
             if !v.readonly && self.panel == Panel::Materials {
                 self.materials(&mut page, v);
                 return;
@@ -599,13 +630,7 @@ impl App {
                 }
                 return;
             }
-            match self.panel {
-                Panel::Assistant=>{self.assistant.compact_usage(ui);self.assistant_ui(ui,v);},
-                Panel::Model=>self.model_workspace(ui,v),
-                Panel::Catalog=>self.catalog_ui(ui),
-                Panel::History=>self.history(ui,v),
-                _=>{}
-            }
+            if self.panel==Panel::Catalog {self.catalog_ui(ui);}
         });
     }
 
