@@ -1,6 +1,6 @@
 # ChatGPT in Layerwork
 
-**Live verification is pending.** The native adapter has passed tests against a local provider and a disposable Ubuntu keyring. We have yet to verify sign-in, model availability and a completed request with a real ChatGPT account. You can keep designing, saving and exporting offline.
+**Live sign-in and inference are pending verification.** The native adapter has passed tests against a local provider and a disposable Ubuntu keyring. We have yet to verify sign-in, model availability and a completed request with a real ChatGPT account. You can keep designing, saving and exporting offline.
 
 Layerwork uses [OpenAI’s sign-in flow for locally hosted and open-source apps](https://developers.openai.com/siwc/token-sharing-open-source). A paid or remotely hosted distribution needs separate review. Model access depends on the account, workspace, permissions and remaining usage. Eligible requests can consume your ChatGPT plan or credits. Layerwork has no API key or alternate billing path.
 
@@ -17,6 +17,17 @@ sudo apt install ca-certificates libglib2.0-bin libsecret-tools gnome-keyring
 3. Choose a model from the selected account. Use [Manage usage](https://chatgpt.com/settings/usage) to check your limits. For an optional live test, start a disposable project and ask for a simple cube. Review the text and included context before sending. Skip sensitive projects.
 4. Inspect the proposed changes. Reject the first proposal and verify that the design is unchanged. A second request may consume more usage. Apply only a result you have reviewed and compare the new draft with its starting revision.
 5. Sign out and reopen Layerwork. The account label should remain available for later sign-in. If remote revocation could not be confirmed, disconnect the app in ChatGPT settings as well. [Sessions and revocation](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
+
+## Weekly usage
+
+Open **AI assistant → Check via Codex**. The meter shows how much of the ChatGPT account’s **Codex weekly allowance** is used and left, when it resets if reported, and how recently the figure was checked. Other product and model limits can differ. Open [Manage usage](https://chatgpt.com/settings/usage) for account details.
+
+- This optional check requires the [Codex CLI](https://developers.openai.com/codex/cli/) signed in with ChatGPT. Layerwork looks in `~/.local/bin/codex` and then your desktop session’s `PATH`. The Debian package does not install Codex. If it only works in your terminal, try starting `layerwork` from that terminal.
+- The [Codex app server](https://learn.chatgpt.com/docs/app-server) reads its own signed-in account and current limits. Layerwork sends only initialization, `account/read` and `account/rateLimits/read` over standard input. The CLI may contact OpenAI for current data. No conversation starts, and Layerwork receives no CLI credentials. This check works without a separate Layerwork sign-in. If a Layerwork account is active, its email must match. The CLI is never used to send design requests.
+- **Refresh** updates the reading. While enabled, Layerwork checks every five minutes while the assistant pane is open. **Stop**, changing accounts and closing the application clear the reading and end automatic checks. A reset, an hour-old reading or an unsuccessful check clears the previous percentage. A completed ChatGPT response can also populate the meter if it supplies weekly limit metadata.
+- Only an explicit seven-day window for the default Codex limit qualifies. Short or model-specific windows, token counts and missing data never become an estimated percentage. The reading and masked account hint stay out of saved projects and backups.
+
+[Desktop](evidence/weekly-usage.png) and [portrait](evidence/weekly-portrait.png) examples use synthetic account data. An independent read-only check using the installed Codex CLI 0.180.0 returned a current seven-day window. To repeat it with your own signed-in CLI, run `cargo test --locked -p layerwork-chatgpt live_weekly_usage -- --ignored --nocapture`. This opt-in check prints neither your account nor your percentage.
 
 ## What leaves the computer
 
