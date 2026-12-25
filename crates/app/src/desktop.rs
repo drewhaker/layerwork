@@ -373,8 +373,8 @@ impl App {
             self.picker = None;
             match result {
                 Ok((kind, Some(path))) => match kind {
-                    Pick::AiVideo => self.assistant.media.clip_path = path,
-                    Pick::AiPhoto => self.assistant.media.path = path,
+                    Pick::AiVideo => self.assistant.attachments().clip_path = path,
+                    Pick::AiPhoto => self.assistant.attachments().path = path,
                     Pick::ModelFile => self.catalog.choose(path),
                     Pick::Photo => self.photo = path,
                     Pick::Label => self.filaments.labels.push(path.into()),
@@ -840,6 +840,7 @@ impl App {
         self.account_dialog(ctx);
         self.assistant.welcome(ctx);
         self.overlays(ctx);
+        self.library_scan_overlay(ctx);
         if remote
             && self.preview.as_ref().is_some_and(|p| p.assisted)
             && identity.as_deref() != self.assistant.identity()

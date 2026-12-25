@@ -293,6 +293,12 @@ fn filament_steps(home: PathBuf) -> Result<()> {
     assert!(d.app.panel == Panel::Materials);
     assert!(d.app.view.is_none());
     assert!(!d.targets.contains_key("Assign selection"));
+    d.click("Scan");
+    assert!(d.targets.contains_key("Scan a label"));
+    assert!(d.targets.contains_key("Browse photo"));
+    assert!(d.targets.contains_key("Review request"));
+    d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
+    assert!(!d.targets.contains_key("Scan a label"));
     d.add_spool("Ocean blue", "#24528D");
     let store = crate::materials::open_library(&data_dir()?)?;
     let spool = |name: &str| -> Result<_> {

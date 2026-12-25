@@ -144,7 +144,7 @@ impl App {
         ui.add_space(18.);
         ui.horizontal(|ui| {
             if skin::action(ui, "Scan", "camera", w - 60., 48., false).clicked() {
-                self.scan_label();
+                self.start_library_scan();
             }
             self.tools_menu(ui);
         });

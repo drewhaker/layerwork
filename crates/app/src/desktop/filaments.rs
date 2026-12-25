@@ -500,9 +500,7 @@ impl App {
                 );
             }
             if ui.button("Scan box photo").clicked() {
-                self.assistant
-                    .choose_intent(crate::assistant::Intent::Label);
-                self.panel = Panel::Assistant;
+                self.start_library_scan();
             }
             if ui.button("Try PLA+ and Silk PLA").clicked() {
                 self.example_pair();

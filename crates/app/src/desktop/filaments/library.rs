@@ -178,7 +178,7 @@ impl App {
                             };
                             ui.label(skin::strong(heading, 30.));
                             if tab == Tab::Profile && scan_button(ui).clicked() {
-                                self.scan_label();
+                                self.start_library_scan();
                             }
                             self.tools_menu(ui);
                         });
@@ -203,12 +203,6 @@ impl App {
         });
     }
 
-    fn scan_label(&mut self) {
-        self.assistant
-            .choose_intent(crate::assistant::Intent::Label);
-        self.panel = Panel::Assistant;
-    }
-
     fn tools_menu(&mut self, ui: &mut Ui) {
         ui.menu_button(skin::icon("ellipsis", 24.), |ui| {
             for (tab, title) in [
@@ -224,7 +218,7 @@ impl App {
                 }
             }
             if ui.button("Scan box photo").clicked() {
-                self.scan_label();
+                self.start_library_scan();
                 ui.close_menu();
             }
         })
@@ -248,7 +242,7 @@ impl App {
                     self.filaments.tab = Tab::Inventory;
                 }
                 if width > 1160. && skin::action(ui, "Scan", "camera", 0., 44., false).clicked() {
-                    self.scan_label();
+                    self.start_library_scan();
                 }
             });
         });
@@ -322,7 +316,7 @@ impl App {
                 ui.label("Your library is shared across projects. Add a filament, scan its label, or mark a saved spool in stock.");
                 ui.horizontal_wrapped(|ui| {
                     if skin::action(ui, "Scan box photo", "camera", 0., 46., true).clicked() {
-                        self.scan_label();
+                        self.start_library_scan();
                     }
                     if skin::action(ui, "Open inventory", "boxes", 0., 46., false).clicked() {
                         self.filaments.tab = Tab::Inventory;
