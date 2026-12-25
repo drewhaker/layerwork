@@ -53,6 +53,14 @@ The library snapshot holds metadata and paths to the original files. Use a full 
 
 Each earlier standalone profile keeps its revision ID when the library upgrades. Its original ID also identifies the first revision of that filament. Editing creates a child revision. Archived profiles remain available to checkpoints, links and tests that reference them.
 
-A project backup includes the shared material library, process revisions, ordered links, material observations and original label and test photos. It includes export records only for the selected project. Photos are stored once by their SHA-256 digest. Keep the `objects` directory with `backup.json` and `project.bundle`. New releases can restore format 1 backups and the expanded format 2 material records.
+A project backup includes the shared material library, process revisions, ordered links, material observations and original label and test photos. It includes export records only for the selected project. Photos are stored once by their SHA-256 digest. Keep the `objects` directory with `backup.json` and `project.bundle`.
 
 If an export is interrupted, reopen the project. Layerwork checks the reserved output path and digest. A complete matching file returns to export history for your review. A missing or altered file prompts a fresh export. If storage was temporarily inaccessible, reconnect the drive and reopen the project before backing it up. Recovery leaves Studio launch under your control.
+
+## Filament availability
+
+All profile revisions for the same filament share one availability setting and an optional spool label. Use a short physical description such as `Shelf 2 · red spool`. The label can contain up to 120 characters. Review availability when you change spools. A manual stock change leaves profile settings, test results and past exports intact.
+
+Archiving a filament makes it unavailable until you restore it. Restoring it brings back the previous availability setting. Archiving one profile revision affects only that revision. Confirm the physical spool and AMS slot separately during handoff.
+
+Portable backup format 3 preserves availability, archive status and the spool label. Restoring a format 1 or 2 backup or upgrading an older library initializes existing filaments as available with a blank label. The built-in example PLA starts unavailable. Mark it available only if you have a matching spool. These initial choices apply once and you can change them at any time.
