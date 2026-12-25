@@ -1,0 +1,358 @@
+//! Editable defaults are separate from both the open design and account state.
+use super::widgets::{hit, item, popup, rect, rule, surface, text, zone};
+use super::*;
+use crate::skin::{action, bold, paint_icon, regular, GREEN, MINT, MUTED, PAPER};
+use egui::{vec2, Align, Align2, Rect, Ui};
+
+fn heading(ui: &Ui, bounds: Rect, label: &str, symbol: &str, narrow: bool) {
+    let w = if narrow { 44. } else { 62. };
+    let tile = Align2::LEFT_CENTER.align_size_within_rect(vec2(w, w * 0.9), bounds);
+    if symbol == "chatgpt" {
+        let id = egui::Id::new("chatgpt-mark");
+        let handle = ui
+            .ctx()
+            .data(|d| d.get_temp::<egui::TextureHandle>(id))
+            .unwrap_or_else(|| {
+                let icon =
+                    eframe::icon_data::from_png_bytes(include_bytes!("../../assets/chatgpt.png"))
+                        .expect("ChatGPT mark");
+                let h = ui.ctx().load_texture(
+                    "ChatGPT",
+                    egui::ColorImage::from_rgba_unmultiplied(
+                        [icon.width as usize, icon.height as usize],
+                        &icon.rgba,
+                    ),
+                    Default::default(),
+                );
+                ui.ctx().data_mut(|d| d.insert_temp(id, h.clone()));
+                h
+            });
+        ui.painter().image(
+            handle.id(),
+            tile,
+            Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+            PAPER,
+        );
+    } else {
+        ui.painter().rect_filled(tile, 13, MINT);
+        paint_icon(ui, tile.center(), symbol, w * 0.54, INK);
+    }
+    let x = w + if narrow { 12. } else { 18. };
+    text(
+        ui,
+        rect(bounds, x, 0., bounds.width() - x, bounds.height()),
+        Align::Min,
+        label,
+        bold(if narrow { 24. } else { 31. }),
+        INK,
+    );
+}
+
+fn toggle(ui: &Ui, row: Rect, label: &str, on: bool, locked: bool) -> bool {
+    let narrow = row.width() < 525.;
+    let w = if narrow { 52. } else { 70. };
+    let track = Align2::RIGHT_CENTER.align_size_within_rect(vec2(w, w * 0.5), row);
+    let r = hit(ui, label, row, label);
+    text(
+        ui,
+        rect(row, 0., 0., row.width() - w - 10., row.height()),
+        Align::Min,
+        label,
+        regular(if narrow { 16. } else { 22. }),
+        INK,
+    );
+    let bg = if on {
+        TEAL
+    } else {
+        Color32::from_rgb(207, 212, 218)
+    };
+    ui.painter().rect_filled(
+        track,
+        30,
+        if r.hovered() && !locked && on {
+            GREEN
+        } else {
+            bg
+        },
+    );
+    let amount = ui.ctx().animate_bool(r.id, on);
+    let p = track.left_center() + vec2(w * (0.25 + 0.5 * amount), 0.);
+    ui.painter().circle_filled(p, w * 0.21, PAPER);
+    if locked {
+        r.on_hover_cursor(egui::CursorIcon::Help)
+            .on_hover_text("Every request requires your review and approval before it is sent.");
+        false
+    } else {
+        r.clicked()
+    }
+}
+
+impl App {
+    pub(super) fn account_dialog(&mut self, ctx: &egui::Context) {
+        if !self.manage_account || self.assistant.welcome {
+            return;
+        }
+        let response = egui::Modal::new(egui::Id::new("account")).show(ctx, |ui| {
+            ui.set_width((ctx.screen_rect().width() - 48.).min(655.));
+            let height = ctx.screen_rect().height() - 110.;
+            egui::ScrollArea::vertical()
+                .max_height(height.max(120.))
+                .show(ui, |ui| {
+                    self.assistant.account_controls(ui);
+                });
+            ui.separator();
+            if action(ui, "Done", "check", ui.available_width(), 45., true).clicked() {
+                self.manage_account = false;
+            }
+        });
+        if response.should_close() {
+            self.manage_account = false;
+        }
+    }
+
+    pub(super) fn settings_ui(&mut self, ui: &mut Ui) {
+        egui::ScrollArea::vertical()
+            .id_salt("preferences")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let w = (ui.available_width()
+                    - if ui.available_width() > 980. {
+                        90.
+                    } else {
+                        36.
+                    })
+                .clamp(240., 1288.);
+                let narrow = w < 825.;
+                let tight = w < 535.;
+                let (outer, _) = ui.allocate_exact_size(
+                    vec2(ui.available_width(), if narrow { 1012. } else { 921. }),
+                    egui::Sense::hover(),
+                );
+                let panel =
+                    Align2::CENTER_TOP.align_size_within_rect(vec2(w, outer.height()), outer);
+                let field = |x, y, width, h| rect(panel, x, y, width, h);
+                let start = if narrow { 0. } else { 80. };
+                let input = if narrow { 0. } else { 390. };
+                let text_size = if narrow { 18. } else { 22. };
+                let title = |ui: &Ui, top, label, symbol| {
+                    heading(ui, field(0., top, w, 56.), label, symbol, narrow)
+                };
+                let line = |ui: &Ui, y, x| {
+                    let r = field(x, y, w - x, 0.);
+                    rule(ui, r.min, r.max);
+                };
+                text(
+                    ui,
+                    field(0., if narrow { 12. } else { 27. }, w, 62.),
+                    Align::Min,
+                    "Settings",
+                    bold(if narrow { 36. } else { 45. }),
+                    INK,
+                );
+                title(
+                    ui,
+                    if narrow { 87. } else { 123. },
+                    "Project storage",
+                    "folder",
+                );
+                let y = if narrow { 145. } else { 191. };
+                text(
+                    ui,
+                    field(start, y, w - start, 44.),
+                    Align::Min,
+                    "Default project location",
+                    regular(text_size),
+                    INK,
+                );
+                let box_y = if narrow { 190. } else { 192. };
+                let width = (w - input).min(677.);
+                let loc = field(input + 1., box_y, width - 2., 44.);
+                let mut input_ui = zone(ui, "storage", loc.expand(1.));
+                input_ui.put(
+                    loc,
+                    egui::TextEdit::singleline(&mut self.settings.directory)
+                        .font(regular(text_size))
+                        .margin(egui::Margin::symmetric(18, 0))
+                        .vertical_align(Align::Center),
+                );
+                text(
+                    ui,
+                    field(input, box_y + 46., width, 37.),
+                    Align::Min,
+                    if tight {
+                        "New projects are saved here."
+                    } else {
+                        "New projects are organized here automatically."
+                    },
+                    regular(if narrow { 16. } else { 20. }),
+                    MUTED,
+                );
+                line(ui, 299., 0.);
+                title(ui, 323., "ChatGPT", "chatgpt");
+                let title_text = if tight { "Account" } else { "Personal account" };
+                let account = if tight { 119. } else { 196. };
+                let left = if narrow {
+                    if tight {
+                        93.
+                    } else {
+                        198.
+                    }
+                } else {
+                    input
+                };
+                text(
+                    ui,
+                    field(start, 387., left - start, 44.),
+                    Align::Min,
+                    title_text,
+                    regular(text_size),
+                    INK,
+                );
+                let connected = self.assistant.connected();
+                let status = if connected {
+                    "Connected"
+                } else if tight {
+                    "Offline"
+                } else {
+                    "Not connected"
+                };
+                let pin = field(left, 387., w - left - account - 8., 44.);
+                ui.painter().circle_filled(
+                    pin.left_center() + vec2(9., 0.),
+                    if tight { 6. } else { 8. },
+                    if connected {
+                        GREEN
+                    } else {
+                        Color32::from_gray(155)
+                    },
+                );
+                text(
+                    ui,
+                    rect(
+                        pin,
+                        if tight { 21. } else { 29. },
+                        0.,
+                        pin.width() - 23.,
+                        44.,
+                    ),
+                    Align::Min,
+                    status,
+                    regular(if tight { 16. } else { 21. }),
+                    INK,
+                );
+                let manage = field(w - account, 386., account, 45.);
+                let r = hit(ui, "account settings", manage, "Manage account");
+                surface(ui, &r, false);
+                text(
+                    ui,
+                    manage,
+                    Align::Center,
+                    if tight { "Manage" } else { "Manage account" },
+                    regular(if tight { 17. } else { 21. }),
+                    INK,
+                );
+                if r.clicked() {
+                    self.manage_account = true;
+                }
+                line(ui, 445., start);
+                text(
+                    ui,
+                    field(start, 451., left - start, 48.),
+                    Align::Min,
+                    if tight { "Weekly" } else { "Weekly usage" },
+                    regular(text_size),
+                    INK,
+                );
+                if self
+                    .assistant
+                    .usage_strip(ui, field(left, 451., w - left, 48.))
+                {
+                    self.manage_account = true;
+                }
+                line(ui, 510., start);
+                toggle(
+                    ui,
+                    field(start, 512., w - start, 55.),
+                    if tight {
+                        "Review before sending"
+                    } else {
+                        "Review context before sending"
+                    },
+                    true,
+                    true,
+                );
+                line(ui, 570., start);
+                if toggle(
+                    ui,
+                    field(start, 572., w - start, 55.),
+                    if tight {
+                        "Include material settings"
+                    } else {
+                        "Include material settings by default"
+                    },
+                    self.settings.profiles,
+                    false,
+                ) {
+                    self.settings.profiles = !self.settings.profiles;
+                }
+                line(ui, 650., 0.);
+                title(ui, 676., "Printer defaults", "printer");
+                let printer_w = if narrow { w } else { 350. };
+                super::create::printer_control(
+                    ui,
+                    field(start, 745., printer_w, 44.),
+                    &mut self.settings.printer,
+                    false,
+                );
+                let nozzle = if narrow {
+                    field(0., 805., w, 44.)
+                } else {
+                    field(start + 380., 745., 314., 44.)
+                };
+                let r = hit(ui, "nozzle", nozzle, "Nozzle diameter");
+                surface(ui, &r, false);
+                text(
+                    ui,
+                    nozzle.shrink2(vec2(19., 0.)),
+                    Align::Min,
+                    "0.4 mm nozzle",
+                    regular(text_size),
+                    INK,
+                );
+                paint_icon(
+                    ui,
+                    nozzle.right_center() - vec2(26., 0.),
+                    "chevron-down",
+                    24.,
+                    INK,
+                );
+                popup(ui, &r, nozzle.width() - 16., |ui| {
+                    item(ui, "check", "0.4 mm nozzle", true);
+                    ui.label("Layerwork supports 0.4 mm nozzle presets for these printers.");
+                });
+                let y = if narrow { 880. } else { 826. };
+                line(ui, y, 0.);
+                let width = if tight { w } else { 226. };
+                let mut controls = zone(
+                    ui,
+                    "save preferences",
+                    field(w - width, y + 22., width, 58.),
+                );
+                if action(&mut controls, "Save changes", "", width, 55., true).clicked() {
+                    match self.settings.save() {
+                        Ok(()) => {
+                            self.defaults = self.settings.clone();
+                            self.setup.printer = self.defaults.printer;
+                            self.assistant.default_profiles(self.defaults.profiles);
+                            self.error = false;
+                            self.status = "Settings saved".into();
+                        }
+                        Err(e) => {
+                            self.error = true;
+                            self.status = format!("Could not save settings. {e:#}");
+                        }
+                    }
+                }
+            });
+    }
+}

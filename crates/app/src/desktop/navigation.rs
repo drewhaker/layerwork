@@ -561,6 +561,10 @@ impl App {
         let body = Rect::from_min_max(bounds.min + vec2(width + 1., top), bounds.max);
         let v = self.view.clone();
         let mut page = zone(ui, ("page", self.panel), body);
+        if self.panel == Panel::Settings {
+            self.settings_ui(&mut page);
+            return;
+        }
         if self.panel == Panel::Create
             || v.is_none() && !matches!(self.panel, Panel::Projects | Panel::Settings)
         {
@@ -585,11 +589,6 @@ impl App {
             self.assistant.reviewing(),
         );
         egui::ScrollArea::vertical().id_salt(id).show(&mut page,|ui| {
-            if self.panel==Panel::Settings {
-                ui.heading("Settings");
-                self.assistant.account_ui(ui);
-                return;
-            }
             if self.panel==Panel::Projects {
                 self.project_library(ui, v.as_deref());
                 return;

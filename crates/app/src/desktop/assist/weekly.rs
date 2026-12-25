@@ -75,7 +75,7 @@ impl Meter {
             self.report = None;
         }
     }
-    pub(super) fn ui(&mut self, ui: &mut egui::Ui, active: Option<&Account>) {
+    fn update(&mut self, ui: &egui::Ui, active: Option<&Account>) -> u64 {
         let now = chat::unix_now();
         self.poll(now);
         if self.refresh
@@ -87,6 +87,120 @@ impl Meter {
         {
             self.start(ui.ctx(), active);
         }
+        now
+    }
+
+    /// Settings and the conversation footer share one account-scoped reading.
+    /// Fetching from the local CLI is opt-in and never sends a chat request.
+    pub(super) fn strip(
+        &mut self,
+        ui: &egui::Ui,
+        bounds: egui::Rect,
+        active: Option<&Account>,
+    ) -> bool {
+        use crate::{
+            desktop::widgets::{hit, rect, text},
+            skin::{paint_icon, regular, MINT, MUTED},
+        };
+        use egui::{vec2, Align};
+        let now = self.update(ui, active);
+        let wide = bounds.width() > 650.;
+        let h = bounds.height();
+        let r = hit(ui, "weekly-lookup", bounds, "Weekly ChatGPT usage");
+        if let Some(report) = &self.report {
+            let used = report.used_percent;
+            let w = (bounds.width() - if wide { 366. } else { 111. }).max(32.);
+            let height = if wide { 17. } else { 9. };
+            let bar = rect(bounds, 0., (h - height) / 2., w, height);
+            ui.painter().rect_filled(bar, 10., MINT);
+            let color = if used >= 90. {
+                Color32::from_rgb(172, 77, 17)
+            } else {
+                Color32::from_rgb(11, 127, 109)
+            };
+            if used > 0. {
+                let fill = rect(bar, 0., 0., w * used as f32 / 100., height);
+                ui.painter().rect_filled(fill, 10., color);
+            }
+            text(
+                ui,
+                rect(bounds, w + if wide { 20. } else { 10. }, 0., 112., h),
+                Align::Min,
+                &format!("{} used", percent(used)),
+                regular(if wide { 21. } else { 17. }),
+                INK,
+            );
+            if let Some(end) = report.resets_at {
+                let remaining = end.saturating_sub(now);
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs(remaining.min(30)));
+                if wide {
+                    let x = bounds.left() + w + 143.;
+                    ui.painter().vline(
+                        x,
+                        bar.top() - 3. ..=bar.bottom() + 3.,
+                        egui::Stroke::new(1., MUTED),
+                    );
+                    text(
+                        ui,
+                        rect(bounds, w + 170., 0., 190., h),
+                        Align::Min,
+                        &format!("Resets in {}", countdown(remaining)),
+                        regular(20.),
+                        MUTED,
+                    );
+                }
+            }
+            let source = if report.account_hint.is_empty() {
+                "ChatGPT response".to_owned()
+            } else {
+                format!("Local Codex · {}", report.account_hint)
+            };
+            let reset = report
+                .resets_at
+                .map(|time| format!(" · Resets in {}", countdown(time.saturating_sub(now))))
+                .unwrap_or_default();
+            return r.on_hover_text(format!("{source} · Weekly Codex allowance{reset}\nClick for refresh and account options")).clicked();
+        }
+        let (icon, label) = if self.check.is_some() {
+            ("clock", "Checking Codex…")
+        } else if self.error.is_some() {
+            ("circle-alert", "Unavailable · Details")
+        } else {
+            ("refresh-cw", "Check via Codex")
+        };
+        let color = if self.error.is_some() {
+            ui.visuals().error_fg_color
+        } else {
+            TEAL
+        };
+        paint_icon(
+            ui,
+            bounds.left_center() + vec2(12., 0.),
+            icon,
+            if wide { 22. } else { 18. },
+            color,
+        );
+        text(
+            ui,
+            rect(bounds, 30., 0., bounds.width() - 30., h),
+            Align::Min,
+            label,
+            regular(if wide { 21. } else { 16. }),
+            color,
+        );
+        let tip=self.error.as_deref().unwrap_or("Check your ChatGPT plan’s weekly Codex allowance with the local Codex CLI. Refreshes every five minutes while this page is open.");
+        if r.on_hover_text(tip).clicked() && self.check.is_none() {
+            if self.error.is_some() {
+                return true;
+            }
+            self.start(ui.ctx(), active);
+        }
+        false
+    }
+
+    pub(super) fn ui(&mut self, ui: &mut egui::Ui, active: Option<&Account>) {
+        let now = self.update(ui, active);
         ui.horizontal_wrapped(|ui| {
             ui.heading("Weekly ChatGPT usage");
             if self.check.is_some() {

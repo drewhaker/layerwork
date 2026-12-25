@@ -11,6 +11,7 @@ mod preferences;
 use navigation::{line, ReturnFocus};
 mod projects;
 mod revisions;
+mod settings;
 mod studio;
 mod widgets;
 use crate::review::Review;
@@ -132,6 +133,7 @@ struct App {
     setup: create::Setup,
     defaults: preferences::Defaults,
     settings: preferences::Defaults,
+    manage_account: bool,
     assistant: assist::Assistant,
     catalog: catalog::Search,
     projects: projects::Projects,
@@ -216,6 +218,7 @@ impl App {
         let mut app = Self {
             setup: create::Setup::new(defaults.printer),
             settings: defaults.clone(),
+            manage_account: false,
             defaults,
             assistant: Default::default(),
             catalog: Default::default(),
@@ -1001,6 +1004,7 @@ impl eframe::App for App {
                 self.workspace(ui);
             });
         self.overlays(ctx);
+        self.account_dialog(ctx);
         self.assistant.welcome(ctx);
     }
 }

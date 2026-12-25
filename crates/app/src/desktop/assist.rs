@@ -66,6 +66,19 @@ impl Drop for Assistant {
 }
 
 impl Assistant {
+    pub(super) fn connected(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|a| a.signed_in && a.plan_enabled)
+    }
+    pub(super) fn usage_strip(&mut self, ui: &egui::Ui, rect: egui::Rect) -> bool {
+        self.weekly.strip(ui, rect, self.current.as_ref())
+    }
+    pub(super) fn account_controls(&mut self, ui: &mut egui::Ui) {
+        self.account_ui(ui);
+        ui.separator();
+        self.weekly.ui(ui, self.current.as_ref());
+    }
     pub(super) fn default_profiles(&mut self, enabled: bool) {
         self.default_profiles = enabled;
         if self.packet.is_none() && self.flight.is_none() && self.input.prompt.is_empty() {
