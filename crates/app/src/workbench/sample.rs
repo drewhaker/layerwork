@@ -2,6 +2,7 @@
 //! the control checkpoint used by people starting a new fit test.
 use super::*;
 use crate::materials::{example_filaments, Inlay, Link, Process};
+mod end_clip;
 
 const BODY: &str = "spice-example-lagoon-v1";
 const INSERT: &str = "spice-example-honey-v1";
@@ -22,6 +23,7 @@ impl Bench {
         let clips = Design::read_supported(&self.project.scene("end-clips")?)?;
         next.add_plate()?;
         next.scene = clips.scene;
+        end_clip::arrange(&mut next.scene);
         next.select(1)?;
         self.draft(next)?;
         self.commit("Five pin sizes")?;

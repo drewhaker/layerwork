@@ -118,6 +118,8 @@ impl Handoff {
             let fit = &self.fit[index][self.index()];
             let name = if scene.parts.len() == 1 {
                 scene.parts[0].name.clone()
+            } else if scene.parts.iter().all(|p| p.name.starts_with("End clip ")) {
+                "End clips".to_owned()
             } else {
                 let kind = if scene.parts.iter().all(|p| matches!(p.shape, Shape::Pin(_))) {
                     "pins"
