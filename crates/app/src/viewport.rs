@@ -1,3 +1,4 @@
+mod cube;
 mod environment;
 mod lighting;
 mod preview;
@@ -171,6 +172,7 @@ pub struct Camera {
     zoom: f32,
     pan: Vec2,
     pan_mode: bool,
+    axis: Option<cube::Axis>,
     contacts: BTreeMap<(u64, u64), Pos2>,
     tap_start: Option<Pos2>,
     focused: Option<String>,
@@ -184,6 +186,7 @@ impl Default for Camera {
             zoom: 1.0,
             pan: Vec2::ZERO,
             pan_mode: false,
+            axis: None,
             contacts: BTreeMap::new(),
             tap_start: None,
             focused: None,
@@ -214,7 +217,19 @@ impl Camera {
         }
     }
 
+    fn align(&mut self, axis: cube::Axis) {
+        if self.axis == Some(axis) {
+            self.fit(None);
+        } else {
+            (self.yaw, self.pitch) = axis.angles();
+            self.axis = Some(axis);
+            self.pan = Vec2::ZERO;
+            self.zoom = 1.;
+        }
+    }
+
     fn orbit(&mut self, d: Vec2) {
+        self.axis = None;
         self.yaw += d.x * 0.009;
         self.pitch = (self.pitch + d.y * 0.009).clamp(-1.45, 1.5);
     }
@@ -305,6 +320,15 @@ impl Camera {
         if input.consume_key(plain, Key::Minus) {
             self.zoom_at(1. / 1.2, center, center);
         }
+        for (key, axis) in [
+            (Key::X, cube::Axis::X),
+            (Key::Y, cube::Axis::Y),
+            (Key::Z, cube::Axis::Z),
+        ] {
+            if input.consume_key(plain, key) {
+                self.align(axis);
+            }
+        }
         if input.consume_key(plain, Key::Home) {
             self.fit(None);
         }
@@ -331,6 +355,7 @@ impl Camera {
         &mut self,
         ui: &mut egui::Ui,
         response: &egui::Response,
+        cube: Rect,
         objects: &[Object],
         selected: &mut usize,
     ) -> Option<Pos2> {
@@ -360,7 +385,8 @@ impl Camera {
         for (id, phase, p) in events {
             using_touch = true;
             if phase == TouchPhase::Start
-                && (!response.interact_rect.contains(p)
+                && (cube.contains(p)
+                    || !response.interact_rect.contains(p)
                     || ui.ctx().layer_id_at(p) != Some(response.layer_id))
             {
                 continue;
@@ -445,9 +471,19 @@ impl Camera {
         // making the model pulse as the projected dimensions change.
         let width = (w * YAW.cos() + d * YAW.sin()).max(0.001);
         let height = ((w * YAW.sin() + d * YAW.cos()) * PITCH.sin() + h * PITCH.cos()).max(0.001);
-        let scale = (size.x * 0.90 / width).min(size.y * 0.73 / height);
+        let (width, height) = match self.axis {
+            Some(cube::Axis::X) => (d, h),
+            Some(cube::Axis::Y) => (w, h),
+            Some(cube::Axis::Z) => (w, d),
+            None => (width, height),
+        };
+        let scale = (size.x * 0.90 / width.max(0.001)).min(size.y * 0.73 / height.max(0.001));
         let [w, d, h] = scene.size();
-        let perspective = 0.13 / w.hypot(d).hypot(h).max(0.001);
+        let perspective = if self.axis.is_none() {
+            0.13 / w.hypot(d).hypot(h).max(0.001)
+        } else {
+            0.
+        };
         Projection {
             center: bounds.center(),
             offset: size * 0.5 + self.pan + size * vec2(0.025, 0.034) * self.zoom,
@@ -474,7 +510,9 @@ impl Camera {
         );
         let rect = response.rect.round_to_pixels(painter.pixels_per_point());
         let before = *selected;
-        let click = self.interact(ui, &response, objects, selected);
+        let cube = cube::Cube::new(rect);
+        let hover = cube.interact(ui, &response, self);
+        let click = self.interact(ui, &response, cube.rect, objects, selected);
         if !rect.is_positive() || !rect.intersects(painter.clip_rect()) {
             return response;
         }
@@ -492,7 +530,8 @@ impl Camera {
                 environment::diameter(&painter, rect, rect.min + anchor, diameter);
             }
         }
-        if response.hovered() && self.pan_mode() {
+        cube.draw(&painter, hover, self.axis);
+        if response.hovered() && self.pan_mode() && hover.is_none() {
             ui.ctx().set_cursor_icon(if response.dragged() {
                 egui::CursorIcon::Grabbing
             } else {
@@ -696,5 +735,25 @@ mod tests {
         camera.set_pan_mode(false);
         camera.drag(vec2(-31., 16.));
         assert_ne!(camera.yaw, YAW);
+    }
+    #[test]
+    fn axis_views_use_true_scale_and_orbit_unlocks_them() {
+        use cube::Axis;
+        let mut camera = Camera::default();
+        for (i, axis) in [Axis::X, Axis::Y, Axis::Z].into_iter().enumerate() {
+            camera.align(axis);
+            let view = camera.projection(vec2(814., 732.), &[], 256.);
+            assert_eq!(view.perspective, 0.);
+            let mut point = view.center;
+            point[i] += 100.;
+            let delta = (view.project(point).0 - view.project(view.center).0).length();
+            assert!(delta < 0.001);
+            camera.align(axis);
+            assert_eq!(camera.axis, None);
+        }
+        camera.align(Axis::Y);
+        camera.orbit(vec2(10., 10.));
+        assert_eq!(camera.axis, None);
+        assert!(camera.projection(vec2(814., 732.), &[], 256.).perspective > 0.);
     }
 }

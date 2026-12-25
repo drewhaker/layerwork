@@ -73,10 +73,29 @@ fn rulers(painter: &Painter, rect: Rect, view: Projection) {
     let scale = (size.y / 720.).min(size.x / 790.).clamp(0.72, 1.);
     let axis = Stroke::new(1., Color32::from_rgb(114, 124, 138));
     let at = |x, y| rect.min + vec2(x, y) * size;
-    let origin = at(0.18, 0.85);
-    let corner = at(0.064, 0.605);
+    let ortho = view.perspective == 0.;
+    let origin = if ortho {
+        at(0.068, 0.88)
+    } else {
+        at(0.18, 0.85)
+    };
+    let corner = if ortho { origin } else { at(0.064, 0.605) };
     let x_end = pos2(rect.right() - 69. * scale, origin.y);
-    let z_end = at(0.064, 0.265);
+    let z_end = if ortho {
+        at(0.068, 0.21)
+    } else {
+        at(0.064, 0.265)
+    };
+    let horizontal = if ortho && view.yaw.0 > 0.99 {
+        "Y (mm)"
+    } else {
+        "X (mm)"
+    };
+    let vertical = if ortho && view.pitch.0 > 0.99 {
+        "Y (mm)"
+    } else {
+        "Z (mm)"
+    };
     let label = |p, align, s| painter.text(p, align, s, skin::regular(15.5 * scale), INK);
     let home = view.project(view.center).0;
     // These are scale rulers, so a millimetre on a receding axis is
@@ -92,7 +111,10 @@ fn rulers(painter: &Painter, rect: Rect, view: Projection) {
         (1, origin, corner, vec2(-1., 0.), Align2::RIGHT_CENTER),
         (2, corner, z_end, vec2(-1., 0.), Align2::RIGHT_CENTER),
     ] {
-        let mm = pixels_per_mm(i);
+        if ortho && i == 1 {
+            continue;
+        }
+        let mm = if ortho { view.scale } else { pixels_per_mm(i) };
         if mm < 0.02 * view.scale {
             continue;
         }
@@ -103,10 +125,12 @@ fn rulers(painter: &Painter, rect: Rect, view: Projection) {
         let count = (length / (step * mm)) as usize;
         painter.line_segment([start, end], axis);
         for n in 0..=count {
-            if n == 0 && i == 1 {
+            let value = step * n as f32;
+            if (n == 0 && (i == 1 || (ortho && i == 2)))
+                || (i == 1 && length - mm * value < 22. * scale)
+            {
                 continue;
             }
-            let value = step * n as f32;
             let a = start + direction * mm * value;
             painter.line_segment([a, a + normal * 7. * scale], axis);
             let text = format!("{value:.3}")
@@ -119,13 +143,13 @@ fn rulers(painter: &Painter, rect: Rect, view: Projection) {
             0 => label(
                 end + vec2(5., 10.) * scale,
                 Align2::LEFT_TOP,
-                "X (mm)".to_string(),
+                horizontal.to_string(),
             ),
             1 => label(at(0.083, 0.765), Align2::RIGHT_CENTER, "Y (mm)".to_string()),
             _ => label(
                 end + vec2(10., -13.) * scale,
                 Align2::CENTER_BOTTOM,
-                "Z (mm)".to_string(),
+                vertical.to_string(),
             ),
         };
     }
@@ -187,7 +211,14 @@ pub(super) fn diameter(painter: &Painter, rect: Rect, anchor: Pos2, mm: f64) {
     if pos.y + size.y + 9. * scale > anchor.y {
         return;
     }
-    let callout = Rect::from_min_size(pos, size);
+    let mut callout = Rect::from_min_size(pos, size);
+    let cube = super::cube::Cube::new(rect).rect;
+    if callout.intersects(cube) {
+        callout = callout.translate(vec2(cube.left() - 8. - callout.right(), 0.));
+        if callout.left() < bounds.left() || anchor.y < cube.bottom() {
+            return;
+        }
+    }
     let foot = pos2(
         (anchor.x + 21. * scale).clamp(callout.left() + 10., callout.right() - 10.),
         callout.bottom(),
