@@ -376,7 +376,7 @@ impl App {
         surface(ui, &refresh, false);
         paint_icon(ui, refresh.rect.center(), "refresh-cw", 22., INK);
         if refresh.on_hover_text("Refresh projects").clicked() {
-            self.submit(Box::new(|_| recent("")));
+            self.submit("Refresh project list", Box::new(|_| recent("")));
         }
         let query = self.projects.search.trim().to_lowercase();
         let mut chosen = None;
@@ -515,15 +515,22 @@ impl App {
             self.open_listed(row, false);
         }
         if let Some(row) = archive {
-            self.submit(Box::new(move |_| {
-                let lib = Library::open(&data_dir()?.join("library.sqlite3"))?;
-                lib.set_listed_archived(&row, !row.archived)?;
-                recent(if row.archived {
-                    "Project restored to the list"
+            self.submit(
+                if row.archived {
+                    "Restore archived project"
                 } else {
-                    "Project archived"
-                })
-            }));
+                    "Archive project"
+                },
+                Box::new(move |_| {
+                    let lib = Library::open(&data_dir()?.join("library.sqlite3"))?;
+                    lib.set_listed_archived(&row, !row.archived)?;
+                    recent(if row.archived {
+                        "Project restored to the list"
+                    } else {
+                        "Project archived"
+                    })
+                }),
+            );
         }
     }
 
@@ -553,7 +560,7 @@ impl App {
                     if ui.button("Import missing filaments")
                         .on_hover_text("Add spools found only in this backup. They start out of stock. Existing spools and tray plans stay unchanged.")
                         .clicked() {
-                        self.act(|b| {
+                        self.act("Import missing spools from backup", |b| {
                             let count = b.materials().import_missing(&b.lib)?;
                             Ok(if count == 0 {
                                 note("All spools in this backup are already in your library")
@@ -604,7 +611,7 @@ impl App {
         if save && changed {
             let name = self.projects.name.clone();
             let base = self.defaults.directory();
-            self.act(move |b| {
+            self.act("Rename project", move |b| {
                 managed::rename(b, &base?, &name)?;
                 let mut reply = recent("Project renamed")?;
                 reply.destination = Some(Panel::Projects);
@@ -636,7 +643,7 @@ impl App {
                 let revision = self.projects.checkpoint.value().to_owned();
                 let name = self.projects.copy_name.clone();
                 let base = self.defaults.directory();
-                self.act(move |b| {
+                self.act("Duplicate project", move |b| {
                     managed::duplicate(&b.project, &base?, &name, &revision, &data_dir()?)?;
                     recent("Copy added to Projects")
                 });
@@ -652,7 +659,7 @@ impl App {
         )
         .clicked()
         {
-            self.act(|b| {
+            self.act("Back up project", |b| {
                 let root = data_dir()?.join("backups");
                 let title = backup_title(b.project.name(), &crate::discovery::today());
                 let to = managed::target(&root, &title, None)?;
@@ -694,14 +701,17 @@ impl App {
         }
         if let Some(path) = selected {
             let base = self.defaults.directory();
-            self.submit(Box::new(move |b| {
-                let name = label(&path);
-                let prefix = &name[..name.floor_char_boundary(210)];
-                let to = managed::target(&base?, &format!("{prefix} recovered"), None)?;
-                layerwork_storage::restore(&path, &to.path)?;
-                *b = Some(open_recovery(&to.path, &data_dir()?)?);
-                recent("Recovered a separate copy. Your filament library is unchanged.")
-            }));
+            self.submit(
+                "Restore project backup",
+                Box::new(move |b| {
+                    let name = label(&path);
+                    let prefix = &name[..name.floor_char_boundary(210)];
+                    let to = managed::target(&base?, &format!("{prefix} recovered"), None)?;
+                    layerwork_storage::restore(&path, &to.path)?;
+                    *b = Some(open_recovery(&to.path, &data_dir()?)?);
+                    recent("Recovered a separate copy. Your filament library is unchanged.")
+                }),
+            );
         }
         let mut chosen = None;
         for recovery in &self.projects.restored {
@@ -731,10 +741,13 @@ impl App {
             {
                 self.panel = Panel::Model;
             } else {
-                self.submit(Box::new(move |b| {
-                    *b = Some(open_recovery(&folder, &data_dir()?)?);
-                    recent("")
-                }));
+                self.submit(
+                    "Open recovered project",
+                    Box::new(move |b| {
+                        *b = Some(open_recovery(&folder, &data_dir()?)?);
+                        recent("")
+                    }),
+                );
             }
         }
     }
@@ -756,18 +769,25 @@ impl App {
     }
 
     pub(super) fn switch_to(&mut self, branch: String, commit: Option<String>) {
-        self.act(move |b| {
-            if let Some(message) = commit {
-                b.commit(&message)?;
-            }
-            let previous = b.project.branch()?;
-            b.project.switch(&branch)?;
-            if let Err(e) = b.reload() {
-                b.project.switch(&previous)?;
-                b.reload()?;
-                return Err(e);
-            }
-            Ok(note("Branch opened"))
-        });
+        self.act(
+            if commit.is_some() {
+                "Commit and switch branch"
+            } else {
+                "Switch branch"
+            },
+            move |b| {
+                if let Some(message) = commit {
+                    b.commit(&message)?;
+                }
+                let previous = b.project.branch()?;
+                b.project.switch(&branch)?;
+                if let Err(e) = b.reload() {
+                    b.project.switch(&previous)?;
+                    b.reload()?;
+                    return Err(e);
+                }
+                Ok(note("Branch opened"))
+            },
+        );
     }
 }

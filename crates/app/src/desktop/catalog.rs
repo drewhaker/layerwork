@@ -503,13 +503,13 @@ impl App {
             self.pick(ui.ctx(), Pick::ModelFile);
         }
         if let Some((site, q)) = search {
-            self.act(move |_| {
+            self.act("Search online catalog", move |_| {
                 site.open_search(&q)?;
                 Ok(note("Choose the downloaded model and check its license"))
             });
         }
         if import {
-            self.stage_cancellable(move |b, cancel| {
+            self.stage_cancellable("Import model", move |b, cancel| {
                 if let Some(site) = site {
                     site.validate(&source)?;
                 }

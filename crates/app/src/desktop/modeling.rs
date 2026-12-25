@@ -378,7 +378,20 @@ impl App {
         let add = self.tools.create(ui, view);
         let selected = self.tools.selected(ui, view, self.selected);
         if let Some(edit) = add.or(selected) {
-            self.stage(move |b| b.edit_preview(edit));
+            let action = match &edit {
+                Edit::Add(_) => "Preview new part",
+                Edit::Reshape { .. } => "Preview shape change",
+                Edit::Transform { .. } => "Preview part placement",
+                Edit::Rotate { .. } => "Preview part rotation",
+                Edit::Duplicate { .. } => "Preview duplicate part",
+                Edit::Remove { .. } => "Preview part removal",
+                Edit::Align { .. } => "Preview alignment",
+                Edit::Arrange { .. } => "Preview plate arrangement",
+                Edit::Assign { .. } => "Preview filament assignment",
+                Edit::Boolean { .. } => "Preview boolean operation",
+                Edit::Split { .. } => "Preview part split",
+            };
+            self.stage(action, move |b| b.edit_preview(edit));
         }
         ui.collapsing("Arrange and clearances", |ui| {
             distance(ui, "Spacing", &mut self.tools.spacing);
@@ -406,14 +419,16 @@ impl App {
             let spacing = self.tools.spacing;
             let clearance = self.tools.clearance.clone();
             if ui.button("Check these clearances").clicked() {
-                self.stage(move |b| {
+                self.stage("Preview clearance settings", move |b| {
                     let mut next = b.design.clone();
                     next.clearance = clearance;
                     next.scene.spacing_mm = spacing;
                     Review::new(b, "Update process clearances", next)
                 });
             } else if ui.button("Preview auto-arrange").clicked() {
-                self.stage(move |b| b.arrange_preview(spacing, clearance));
+                self.stage("Preview plate arrangement", move |b| {
+                    b.arrange_preview(spacing, clearance)
+                });
             }
         });
     }

@@ -648,7 +648,7 @@ impl App {
         };
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
-        self.act(move |b| {
+        self.act("Interpret ChatGPT response", move |b| {
             let answer = packet.request.interpret(b, &response)?;
             anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
             let mut result = Notice {
@@ -684,7 +684,7 @@ impl App {
                 if let Some(action) = self.assistant.approval.take() {
                     let packet = self.assistant.packet.take();
                     self.assistant.invalidate();
-                    self.act(move |b| {
+                    self.act("Approve suggestion", move |b| {
                         Ok(match action.accept(b)? {
                             Outcome::InspectExport=>Notice{show_studio:true,..note("Review the version and materials before exporting")},
                             Outcome::ReviewLabel(fields)=>{
@@ -756,7 +756,7 @@ impl App {
         let checkpoint = self.assistant.checkpoint.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
-        self.act(move |b| {
+        self.act("Prepare ChatGPT request", move |b| {
             let packet =
                 Packet::prepare(b, &input, selected, &photos, checkpoint.as_ref(), &cancel)?;
             Ok(Notice {

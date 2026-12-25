@@ -322,8 +322,10 @@ impl App {
                     field(w - width, y + 22., width, 58.),
                 );
                 if action(&mut controls, "Save changes", "", width, 55., true).clicked() {
+                    let trace = self.log.start("Save settings");
                     match self.settings.save(&self.defaults) {
                         Ok(()) => {
+                            trace.succeed("Preferences saved");
                             let changed = self.defaults.directory != self.settings.directory
                                 || self.defaults.previous_locations
                                     != self.settings.previous_locations;
@@ -332,10 +334,14 @@ impl App {
                             self.error = false;
                             self.status = "Settings saved".into();
                             if changed {
-                                self.submit(Box::new(|_| projects::recent("Settings saved")));
+                                self.submit(
+                                    "Refresh project list after settings change",
+                                    Box::new(|_| projects::recent("Settings saved")),
+                                );
                             }
                         }
                         Err(e) => {
+                            trace.failed(&e);
                             self.error = true;
                             self.status = format!("Could not save settings. {e:#}");
                         }

@@ -115,7 +115,7 @@ impl App {
         if self.pending_preview() {
             return;
         }
-        self.act(move |b| {
+        self.act("Inspect historical checkpoint", move |b| {
             let rev = b.project.resolve(&revision)?;
             let mut design = Design::read_supported(&b.project.scene(&rev)?)?;
             design.select(plate.min(design.count()))?;

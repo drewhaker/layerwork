@@ -288,7 +288,7 @@ impl App {
                     Dialog::Discard=>{
                         ui.label("This removes the current branch’s saved draft and returns to the latest checkpoint.");
                         if action(ui,"Discard draft","trash-2",0.,46.,false).clicked(){
-                            self.act(|b|{b.project.discard_draft()?; b.reload()?; Ok(note("Restored checkpoint"))});
+                            self.act("Discard draft", |b|{b.project.discard_draft()?; b.reload()?; Ok(note("Restored checkpoint"))});
                             close=true;
                         }
                     }
@@ -314,7 +314,7 @@ impl App {
                             let name=self.ref_name.trim().to_owned();
                             let rev=self.revision.value().to_owned();
                             let message=self.message.trim().to_owned();
-                            self.act(move|b| match dialog{
+                            self.act(title, move|b| match dialog{
                                 Dialog::Checkpoint=>Ok(note(format!("Committed {}",b.commit(&message)?))),
                                 Dialog::Branch=>{b.project.fork(&name,&rev)?;b.reload()?;Ok(note(if b.design.count()==1 {format!("Created branch {name}")}else{format!("Created {name} with all {} plates",b.design.count())}))},
                                 _=>{b.project.tag(&name,&rev)?;Ok(note(format!("Tagged {name}")))}

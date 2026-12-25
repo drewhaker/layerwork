@@ -240,20 +240,20 @@ impl App {
     }
 
     pub(in crate::desktop) fn undo_edit(&mut self) {
-        self.act(|b| {
+        self.act("Undo edit", |b| {
             b.undo()?;
             Ok(note("Edit undone"))
         });
     }
     pub(in crate::desktop) fn redo_edit(&mut self) {
-        self.act(|b| {
+        self.act("Redo edit", |b| {
             b.redo()?;
             Ok(note("Edit restored"))
         });
     }
     pub(in crate::desktop) fn five_pin_preview(&mut self, id: &str) {
         let id = id.to_owned();
-        self.stage(move |b| {
+        self.stage("Preview five pin variants", move |b| {
             let mut d = b.design.clone();
             d.pin_variants(&id)?;
             let mut review = Review::new(b, "Arrange five shank diameters", d)?;
@@ -318,7 +318,7 @@ impl App {
                 if attached.is_some() {
                     if let Some(edit) = inlay_shape(ui, &v.design, part) {
                         let id = part.id.clone();
-                        self.stage(move |b| b.inlay_preview(&id, edit));
+                        self.stage("Preview pin inlay", move |b| b.inlay_preview(&id, edit));
                     }
                 }
                 let mut shown = 0;
@@ -334,7 +334,9 @@ impl App {
                     let active = attached.is_some_and(|l| l.id == link.id);
                     if item(ui, "link", &title, active) && !active {
                         let id = link.id.clone();
-                        self.stage(move |b| b.link_preview(&id, selected, false, false));
+                        self.stage("Preview linked filament", move |b| {
+                            b.link_preview(&id, selected, false, false)
+                        });
                     }
                     shown += 1;
                 }
@@ -416,7 +418,7 @@ impl App {
             offsets_mm: vec![],
             profiles: vec![revision.to_owned()],
         };
-        self.stage(move |b| b.color_preview(&id, &plan));
+        self.stage("Preview part color", move |b| b.color_preview(&id, &plan));
     }
 
     fn parts_form(&mut self, ui: &mut Ui, v: &View) -> bool {

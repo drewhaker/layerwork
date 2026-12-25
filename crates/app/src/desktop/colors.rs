@@ -208,7 +208,7 @@ impl App {
                         offsets_mm: vec![],
                         profiles: vec![f.id.clone()],
                     };
-                    self.stage(move |b| b.color_preview(&id, &plan));
+                    self.stage("Preview part color", move |b| b.color_preview(&id, &plan));
                 }
             }
             if ui.button("Inventory").clicked() {
@@ -422,7 +422,7 @@ impl App {
         if preview {
             let id = part.id.clone();
             let plan = plan.clone();
-            self.stage(move |b| b.color_preview(&id, &plan));
+            self.stage("Preview color bands", move |b| b.color_preview(&id, &plan));
         }
         if inventory {
             self.open_inventory()

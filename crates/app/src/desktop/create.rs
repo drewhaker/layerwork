@@ -542,12 +542,15 @@ impl App {
             }
         });
         if let Some(row) = selected {
-            self.submit(Box::new(move |_| {
-                Ok(Notice {
-                    copy_source: Some(Source::read(row)?),
-                    ..Default::default()
-                })
-            }));
+            self.submit(
+                "Load checkpoint for new project",
+                Box::new(move |_| {
+                    Ok(Notice {
+                        copy_source: Some(Source::read(row)?),
+                        ..Default::default()
+                    })
+                }),
+            );
         }
         let field = rect(
             area,
@@ -582,53 +585,63 @@ impl App {
         if matches!(choice, Start::File | Start::Search) {
             self.catalog = catalog::Search::new_file(choice == Start::Search);
         }
-        self.submit(Box::new(move |b| {
-            let data = data_dir()?;
-            let mut bench = if choice == Start::Copy {
-                let old;
-                let src = if let Some(p) = source {
-                    old = layerwork_storage::Project::open_listed(&p)?;
-                    &old
-                } else {
-                    &b.as_ref().context("Choose a source project")?.project
-                };
-                projects::managed::duplicate(src, &directory, &name, &rev, &data)?
+        self.submit(
+            if choice == Start::Copy {
+                "Create project from checkpoint"
             } else {
-                projects::managed::create(&directory, &name, printer, false, &data)?
-            };
-            if choice == Start::Copy && bench.design.scene.printer != printer {
-                let mut draft = bench.design.clone();
-                draft.scene.printer = printer;
-                bench.draft(draft)?;
-            }
-            *b = Some(bench);
-            let (panel, intent) = match choice {
-                Start::File | Start::Search => (Panel::Catalog, None),
-                Start::Idea => (Panel::Assistant, Some(Intent::Design)),
-                Start::Photo => (Panel::Assistant, Some(Intent::Reference)),
-                _ => (Panel::Model, None),
-            };
-            Ok(Notice {
-                destination: Some(panel),
-                assistant: intent.map(assist::Update::Intent),
-                ..projects::recent("")?
-            })
-        }));
+                "Create project"
+            },
+            Box::new(move |b| {
+                let data = data_dir()?;
+                let mut bench = if choice == Start::Copy {
+                    let old;
+                    let src = if let Some(p) = source {
+                        old = layerwork_storage::Project::open_listed(&p)?;
+                        &old
+                    } else {
+                        &b.as_ref().context("Choose a source project")?.project
+                    };
+                    projects::managed::duplicate(src, &directory, &name, &rev, &data)?
+                } else {
+                    projects::managed::create(&directory, &name, printer, false, &data)?
+                };
+                if choice == Start::Copy && bench.design.scene.printer != printer {
+                    let mut draft = bench.design.clone();
+                    draft.scene.printer = printer;
+                    bench.draft(draft)?;
+                }
+                *b = Some(bench);
+                let (panel, intent) = match choice {
+                    Start::File | Start::Search => (Panel::Catalog, None),
+                    Start::Idea => (Panel::Assistant, Some(Intent::Design)),
+                    Start::Photo => (Panel::Assistant, Some(Intent::Reference)),
+                    _ => (Panel::Model, None),
+                };
+                Ok(Notice {
+                    destination: Some(panel),
+                    assistant: intent.map(assist::Update::Intent),
+                    ..projects::recent("")?
+                })
+            }),
+        );
         Ok(())
     }
     pub(super) fn spice_sample(&mut self) {
         let directory = self.defaults.directory();
-        self.submit(Box::new(move |b| {
-            let mut bench = projects::managed::create(
-                &directory?,
-                "Spice rack",
-                Printer::A1,
-                true,
-                &data_dir()?,
-            )?;
-            bench.finish_spice_sample()?;
-            *b = Some(bench);
-            projects::recent("")
-        }));
+        self.submit(
+            "Create Spice rack sample",
+            Box::new(move |b| {
+                let mut bench = projects::managed::create(
+                    &directory?,
+                    "Spice rack",
+                    Printer::A1,
+                    true,
+                    &data_dir()?,
+                )?;
+                bench.finish_spice_sample()?;
+                *b = Some(bench);
+                projects::recent("")
+            }),
+        );
     }
 }

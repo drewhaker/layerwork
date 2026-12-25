@@ -414,7 +414,7 @@ impl App {
                     .clicked()
                 {
                     let id = p.id.clone();
-                    self.act(move |b| {
+                    self.act("Prepare pin variants", move |b| {
                         let mut d = b.design.clone();
                         d.pin_variants(&id)?;
                         if d.bytes()? == b.design.bytes()? {

@@ -169,7 +169,7 @@ impl App {
                 if chip(ui, f, spool, part.is_some()) {
                     let id = f.id.clone();
                     let i = self.selected;
-                    self.act(move |b| {
+                    self.act("Assign spool to part", move |b| {
                         b.assign(i, &id)?;
                         Ok(Notice {
                             destination: Some(Panel::Model),
@@ -217,7 +217,7 @@ impl App {
             });
         }
         if let Some(spool) = save {
-            self.library_job(move |b| {
+            self.library_job("Save inventory changes", move |b| {
                 b.lib.save_stock(&spool)?;
                 Ok(Notice {
                     saved: Some(Saved::Stock(spool.filament_id)),

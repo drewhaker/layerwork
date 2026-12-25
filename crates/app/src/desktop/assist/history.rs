@@ -162,7 +162,7 @@ impl App {
             let target = past.rev.clone();
             let branch = branch.trim().to_owned();
             let tag = tag.trim().to_owned();
-            self.act(move |b| {
+            self.act("Prepare branch and tag", move |b| {
                 let pending = Pending::named_pair(b, &target, &branch, &tag)?;
                 Ok(Notice {
                     assistant: Some(Update::LocalPair(Box::new(pending))),

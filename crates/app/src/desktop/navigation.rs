@@ -242,10 +242,13 @@ impl App {
         if self.view.is_some() {
             ui.separator();
             if item(ui, "folder-closed", "Close project", false) {
-                self.submit(Box::new(|b| {
-                    *b = None;
-                    projects::landing("Project closed")
-                }));
+                self.submit(
+                    "Close project",
+                    Box::new(|b| {
+                        *b = None;
+                        projects::landing("Project closed")
+                    }),
+                );
             }
         }
     }
@@ -425,7 +428,7 @@ impl App {
                                 h.set_printer(p);
                             }
                         } else {
-                            self.act(move |b| {
+                            self.act("Change printer", move |b| {
                                 let mut d = b.design.clone();
                                 d.scene.printer = p;
                                 b.draft(d)?;
