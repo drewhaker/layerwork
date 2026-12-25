@@ -11,6 +11,16 @@ pub(super) enum Change {
     Evidence(Photo),
 }
 pub(super) type Task = Box<dyn FnOnce(&AtomicBool) -> Result<Change> + Send>;
+
+pub(super) fn load_photo(path: PathBuf) -> Task {
+    Box::new(move |cancel| {
+        Ok(Change::Photos(vec![(
+            "Photo".into(),
+            media::load_photo(&path, cancel)?,
+        )]))
+    })
+}
+
 #[derive(Default)]
 pub(super) struct Attachments {
     pub path: String,
@@ -27,7 +37,6 @@ pub(super) struct Still {
     label: String,
     photo: Photo,
     crop: Crop,
-    include: bool,
     texture: Option<egui::TextureHandle>,
 }
 impl Still {
@@ -42,7 +51,6 @@ impl Still {
                 width,
                 height,
             },
-            include: false,
             texture: None,
         }
     }
@@ -127,37 +135,38 @@ impl Attachments {
         }
         Ok(())
     }
-    pub(super) fn approved(&self) -> Vec<(String, Photo)> {
+    pub(super) fn count(&self) -> usize {
+        self.photos.len()
+    }
+
+    /// Take precisely the visible selection. The immutable Photo views share
+    /// storage, and jpeg() renders only the chosen area on the worker.
+    pub(super) fn included(&self) -> Result<Vec<(String, Photo)>> {
         self.photos
             .iter()
-            .filter(|s| s.include && s.complete())
-            .map(|s| (s.label.clone(), s.photo.clone()))
+            .map(|s| Ok((s.label.clone(), s.photo.crop(s.crop)?)))
             .collect()
     }
-    pub(super) fn clear_consent(&mut self) {
-        for s in &mut self.photos {
-            s.include = false;
-        }
+
+    /// A label saved as local evidence is independent of chat attachments.
+    pub(super) fn clear(&mut self) {
+        *self = Self {
+            evidence: self.evidence.take(),
+            ..Default::default()
+        };
     }
+
     pub(super) fn ui(&mut self, ui: &mut egui::Ui, pick: &mut Option<Pick>) -> Option<Task> {
         let mut work: Option<Task> = None;
         ui.heading("Local attachments");
-        ui.label(
-            "Review crops and timestamps. Only checked stills are included in the next request.",
-        );
+        ui.label("Send includes every attached photo and selected frame. Remove any you want to leave out. Full videos and audio stay local.");
         field(ui, "Photo path", &mut self.path);
         ui.horizontal_wrapped(|ui| {
             if ui.button("Browse photo").clicked() {
                 *pick = Some(Pick::AiPhoto);
             }
-            if ui.button("Load photo").clicked() {
-                let path = PathBuf::from(&self.path);
-                work = Some(Box::new(move |cancel| {
-                    Ok(Change::Photos(vec![(
-                        "Photo".into(),
-                        media::load_photo(&path, cancel)?,
-                    )]))
-                }));
+            if ui.button("Attach photo").clicked() {
+                work = Some(load_photo(PathBuf::from(&self.path)));
             }
             if ui.button("List cameras").clicked() {
                 work = Some(Box::new(|_| Ok(Change::Cameras(media::camera_devices()?))));
@@ -206,7 +215,7 @@ impl Attachments {
                     "Frame times in ms · up to six, comma-separated",
                     &mut self.times,
                 );
-                if ui.button("Preview selected frames").clicked() {
+                if ui.button("Attach selected frames").clicked() {
                     let (start, end, times, video) =
                         (self.start, self.end, self.times.clone(), clip.clone());
                     work = Some(Box::new(move |cancel| {
@@ -253,7 +262,7 @@ impl Attachments {
                     ui.add(egui::DragValue::new(&mut s.crop.height).range(1..=height - s.crop.y));
                 });
                 if !s.complete() {
-                    s.include = false;
+                    ui.label("Only the area inside the yellow rectangle will be sent.");
                     ui.horizontal_wrapped(|ui| {
                         if ui.button("Preview crop").clicked() {
                             let (p, c) = (s.photo.clone(), s.crop);
@@ -268,8 +277,6 @@ impl Attachments {
                             };
                         }
                     });
-                } else {
-                    ui.checkbox(&mut s.include, "Include this still in my request");
                 }
                 if ui.button("Remove still").clicked() {
                     remove = Some(i);
@@ -303,32 +310,79 @@ pub(super) fn encode(photos: &[(String, Photo)]) -> Result<Vec<Image>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn changed_crops_and_unchecked_frames_do_not_leave_the_computer() -> Result<()> {
-        let mut a = Attachments::default();
-        let photo = media::decode_photo(
+    fn photo() -> Result<Photo> {
+        media::decode_photo(
             include_bytes!("../../../../packaging/layerwork.png"),
             &Default::default(),
-        )?;
+        )
+    }
+
+    #[test]
+    fn selected_stills_and_visible_crops_are_included_until_removed_or_sent() -> Result<()> {
+        let mut a = Attachments::default();
+        let photo = photo()?;
         a.received(Change::Photos(vec![
             ("Frame at 1.5 s".into(), photo.clone()),
-            ("Private".into(), photo.clone()),
+            ("Photo".into(), photo.clone()),
+            ("Camera".into(), photo.clone()),
         ]))?;
-        assert!(a.approved().is_empty());
-        a.photos[0].include = true;
-        a.photos[0].crop.width = 30;
-        assert!(a.approved().is_empty());
-        a.received(Change::Crop(0, photo.crop(a.photos[0].crop)?))?;
-        assert!(a.approved().is_empty());
-        a.photos[0].include = true;
-        let encoded = encode(&a.approved())?;
-        assert_eq!(encoded.len(), 1);
+        assert_eq!(a.count(), 3);
+        assert_eq!(a.included()?.len(), 3);
+        a.photos.remove(1);
+        a.photos[0].crop = Crop {
+            x: 4,
+            y: 7,
+            width: 30,
+            height: 22,
+        };
+        let stills = a.included()?;
+        assert_eq!(stills.len(), 2);
+        assert_eq!(stills[0].0, "Frame at 1.5 s");
+        assert_eq!(stills[1].0, "Camera");
+        let encoded = encode(&stills)?;
+        assert_eq!(encoded[0].mime, "image/jpeg");
         assert_eq!(
-            media::decode_photo(&encoded[0].bytes, &Default::default())?.dimensions()[0],
-            30
+            media::decode_photo(&encoded[0].bytes, &Default::default())?.dimensions(),
+            [30, 22]
         );
-        a.clear_consent();
-        assert!(a.approved().is_empty());
+        // Previewing a crop and then narrowing it again never brings back
+        // pixels outside the first rectangle.
+        a.received(Change::Crop(0, stills[0].1.clone()))?;
+        a.photos[0].crop.width = 10;
+        assert_eq!(a.included()?[0].1.dimensions(), [10, 22]);
+        a.photos[0].crop.width = 31;
+        assert!(a.included().is_err());
+        a.clear();
+        assert!(a.included()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn chosen_photo_uses_a_generic_name_and_sends_only_the_decoded_still() -> Result<()> {
+        let mut a = Attachments::default();
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/layerwork.png");
+        let task = load_photo(path);
+        a.received(task(&AtomicBool::new(false))?)?;
+        let photos = a.included()?;
+        assert_eq!(photos.len(), 1);
+        assert_eq!(photos[0].0, "Photo");
+        assert_eq!(encode(&photos)?[0].mime, "image/jpeg");
+        Ok(())
+    }
+
+    #[test]
+    fn local_paths_and_evidence_do_not_become_attachments() -> Result<()> {
+        let mut a = Attachments {
+            path: "/example/ignored.jpg".into(),
+            clip_path: "/example/local.mp4".into(),
+            ..Default::default()
+        };
+        a.received(Change::Evidence(photo()?))?;
+        assert!(a.included()?.is_empty());
+        a.clear();
+        assert!(a.path.is_empty() && a.clip_path.is_empty());
+        assert!(a.evidence.is_some());
+        assert!(a.included()?.is_empty());
         Ok(())
     }
 }
