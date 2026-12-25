@@ -4,13 +4,15 @@ All distances use millimeters. The fit report measures the geometry in printer c
 
 ## Color a part
 
-**Start with your spools.** In **Filaments → Inventory**, search for a name, color or label. Mark each spool you have **In stock**, add a recognizable label and choose **Save stock**. The newest active revision of that filament supplies its color. An older revision still opens with the settings saved at its checkpoint. A spool you archive or mark out of stock disappears from new choices.
+**Set up your shelf.** Choose **Filaments → Add new** to enter a spool. For a packaging photo, choose **Scan** and review every suggested setting before saving it. The [filament shelf](evidence/filament-shelf.png) shows the current in-stock revisions. Select a spool to see its settings, tests and linked profiles. Use the **…** menu for profile revisions, processes and print tests.
+
+**Check your stock.** In **Filaments → Inventory**, search for a name, color or label. Mark each spool you have **In stock**, add a recognizable label and choose **Save stock**. The newest active revision of that filament supplies its color. An older revision still opens with the settings saved at its checkpoint. A spool you archive or mark out of stock disappears from new choices.
 
 **Record the printer separately.** Expand **AMS Lite trays** and choose **A1** or **A1 mini**. Select one available spool or **Empty** for each tray, then **Confirm trays**. A revision can occupy one tray. To remove this printer’s record choose **Empty all trays → Clear saved plan**. The other printer keeps its plan. The app never queries the device. [See the tray editor](evidence/inventory-trays.png)
 
-**Preview a single color.** In **Models**, select a part and pick a swatch below the plate. The strip shows up to eight compatible choices. To see the full list, open the band editor and select **1**. Applying one color replaces the part’s existing bands or inlay. Save a checkpoint first if you want to keep both versions.
+**Preview a single color.** In **Models**, select a part and open its **Material** or **Body** menu. Choose one of the available filaments. For a striped part, select **Edit color bands → 1**, choose the filament and preview the result. Applying one color replaces the part’s existing bands or inlay. Save a checkpoint first if you want to keep both versions.
 
-**Make a multicolor object.** In **Part details**, choose **Split into colors** or **Edit color bands**. Select two to four bands and a printer axis. Choose different spools for neighboring bands. You can use the first color again after another band.
+**Make a multicolor object.** Open **Part → Parts on plate → …** and choose **Split into colors** or [Edit color bands](evidence/cup-bands.png). Select two to four bands and a printer axis. Choose different spools for neighboring bands. You can use the first color again after another band.
 
 | Direction | How to set the boundaries |
 | --- | --- |
@@ -18,13 +20,25 @@ All distances use millimeters. The fit report measures the geometry in printer c
 | X or Y | Measure from the part’s lowest coordinate on that axis. A 40 mm cut divides the 80 mm cup in half. |
 | Equal | Space all boundaries evenly along the selected axis. |
 
-Choose **Preview colors** and rotate the model to inspect both sides. **Apply preview** updates the draft. **Discard preview** leaves it alone. [Compare a two-color preview](evidence/color-preview.png) · [Ask for a color change in ChatGPT](chatgpt.md#ask-for-a-color-change)
+Choose **Preview colors** and rotate the model to inspect both sides. **Apply preview** updates the draft. **Discard** leaves it alone. [Compare a two-color preview](evidence/cup-two-colors.png) · [Ask for a color change in ChatGPT](chatgpt.md#ask-for-a-color-change)
 
 The colored pieces stay together as one editable object. Moving or copying the object keeps its bands. Rotating it changes how the printer axes cross it, so check the cut positions again. For an independent solid split, cut or union, first return the affected part to one color. Color bands require a closed solid. If a boundary coincides with a flat ledge or creates a very thin piece, move the cut or choose a different axis.
 
-An export can contain up to four distinct filament revisions across its selected plates. Check both bed temperatures and wall speed against all chosen filaments. In **Open in Studio**, the Studio numbers identify project filaments. The AMS Lite numbers describe the trays you intend to use. Confirm this mapping and review purging and prime tower settings in Studio. [Two-plate review](evidence/color-handoff.png)
+An export can contain up to four distinct filament revisions across its selected plates. Check both bed temperatures and wall speed against all chosen filaments. In **Open in Studio**, the Studio numbers identify project filaments. The AMS Lite numbers describe the trays you intend to use. Confirm this mapping and review purging and prime tower settings in Studio. [Two-plate review](evidence/spice-review.png)
+
+## Number a pin or add a ring
+
+Open **Projects → Spice rack sample** to try this without adding stock. The [five pins](evidence/spice-rack.png) have shanks from 8.7 to 9.1 mm. Pin 3 is the 8.9 mm control. Select a pin, open **Part → Inlay · Honey** and choose a digit from **1** to **5**, **Shoulder ring** or **Remove inlay**. Inspect the preview and apply or discard it. When two to five linked pins need renumbering, **Number pins 1–N** assigns them in plate order. The digits sit flush in 0.6 mm recesses. Each number is a separate mesh in the exported object.
+
+For a physical test with your own stock, start with one pin.
+
+1. Select a pin in **Models**. Under **Filaments**, select a body spool and choose [Linked profiles](evidence/linked-filaments.png) → **Link filaments**.
+2. Choose different in-stock filaments for **Body** and **Inlay**. Check both nozzle temperatures in the [pair editor](evidence/filament-pair.png). Choose first and later bed temperatures in the shared range and a wall speed within both limits. If you change the process, save its revision. Enter the reason for the combination, confirm your review and choose **Save linked profile**.
+3. Choose **Prepare one-pin test**. Review the plate before applying the preview and saving a checkpoint. Check the assignments and process in Studio. After a physical trial, record the result under **Filaments → … → Print tests**. Temperature overlap alone cannot establish adhesion.
 
 ## Shape dimensions and sketches
+
+Open **Parts on plate → … → Part tools** for dimensions, placement and solid operations. On an empty plate, choose **Create a part**.
 
 - A box starts at its lower XYZ corner. A cylinder or sphere starts at the center of its footprint, with the bottom at Z zero.
 - To make a bracket, extrude the points `(0,0) (30,0) (30,5) (5,5) (5,20) (0,20)` by 4 mm. The profile closes automatically. Either winding works. Keep the perimeter simple, with 3–1,024 distinct corners. Remove straight intermediate points, repeated end points and crossings. Use a cutting solid to make holes.
