@@ -91,6 +91,7 @@ fn projection() -> Projection {
         center: [0.; 3],
         offset: Vec2::ZERO,
         scale: 1.,
+        perspective: 0.,
         yaw: (0., 1.),
         pitch: (0., 1.),
     }
@@ -105,7 +106,7 @@ fn only_visible_solids_contribute_outlines_or_selection() {
         projection: projection(),
         size: [24, 24],
         extent: vec2(24., 24.),
-        selected: 1,
+        selected: Some(1),
         objects: vec![],
     };
     let image = frame.render(&objects, &mut raster);
@@ -172,4 +173,36 @@ fn scrolling_and_picking_reuse_texture_but_repainting_and_overlay_changes_refres
     assert_eq!(draw(moved, &objects, None), (true, 0));
     objects[1].visible = false;
     assert_eq!(draw(moved, &objects, None), (true, 0));
+}
+
+#[test]
+fn perspective_projection_preserves_crossing_triangle_occlusion() {
+    let camera = Projection {
+        perspective: 0.02,
+        ..projection()
+    };
+    let vertex = |x: f64, y: f64, z: f64| {
+        let (p, d) = camera.project([x, -z, -y]);
+        v(p.x, p.y, d)
+    };
+    let mut raster = Raster::default();
+    raster.reset([16, 16]);
+    // The same screen-space x=4 intersection at world z=0. Linear
+    // interpolation of unprojected depths would move the boundary to x=5.26.
+    raster.triangle(
+        [
+            vertex(0., 0., -4.),
+            vertex(16., 0., 12.),
+            vertex(0., 16., -4.),
+        ],
+        0,
+        Color32::RED,
+    );
+    raster.triangle(
+        [vertex(0., 0., 0.), vertex(16., 0., 0.), vertex(0., 16., 0.)],
+        1,
+        Color32::BLUE,
+    );
+    assert_eq!(raster.pick(vec2(3.5, 1.5)), Some(1));
+    assert_eq!(raster.pick(vec2(4.5, 1.5)), Some(0));
 }

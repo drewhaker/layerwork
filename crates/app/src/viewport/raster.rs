@@ -1,4 +1,4 @@
-//! Orthographic solid rendering. Each of four subpixels keeps its own depth
+//! Depth-tested solid rendering. Each of four subpixels keeps its own depth
 //! and part index. The bed stays visible through the transparent background.
 mod relief;
 use super::{egui, pos2, vec2, Color32, Object, Pos2, Projection, Rect, Vec2};
@@ -108,7 +108,7 @@ impl Raster {
             if lo >= hi {
                 continue;
             }
-            // Orthographic projection makes depth affine across the span.
+            // Projected depth is affine across the span.
             let inverse = 1. / (right.x - left.x);
             let slope = (right.z - left.z) * inverse;
             let lights = (right.light - left.light) * inverse;
@@ -274,7 +274,7 @@ struct Frame {
     projection: Projection,
     size: [usize; 2],
     extent: Vec2,
-    selected: usize,
+    selected: Option<usize>,
     objects: Vec<(u64, bool, bool, bool)>,
 }
 
@@ -287,7 +287,10 @@ impl Frame {
         for wire in [false, true] {
             if wire {
                 raster.relief(density, self.projection.scale);
-                raster.outline(objects, self.selected, density);
+                let Some(selected) = self.selected else {
+                    break;
+                };
+                raster.outline(objects, selected, density);
             }
             for (index, object) in objects
                 .iter()
@@ -334,6 +337,28 @@ impl Frame {
     }
 }
 
+pub(super) fn preview(
+    painter: &Painter,
+    extent: Vec2,
+    projection: Projection,
+    objects: &[Object],
+) -> TextureHandle {
+    let ctx = painter.ctx();
+    let frame = Frame {
+        projection,
+        extent,
+        size: resolution(
+            extent,
+            painter.pixels_per_point(),
+            ctx.input(|i| i.max_texture_side),
+        ),
+        selected: None,
+        objects: Vec::new(),
+    };
+    let image = frame.render(objects, &mut Raster::default());
+    ctx.load_texture("Layerwork preview", image, TextureOptions::LINEAR)
+}
+
 #[derive(Default)]
 pub(super) struct Cache {
     frame: Option<Frame>,
@@ -363,7 +388,7 @@ impl Cache {
                 ctx.input(|i| i.max_texture_side),
             ),
             extent: rect.size(),
-            selected: *selected,
+            selected: Some(*selected),
             objects: objects
                 .iter()
                 .map(|o| (o.revision, o.visible, o.wire, o.invalid))

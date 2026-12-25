@@ -1,5 +1,7 @@
 mod lighting;
+mod preview;
 mod raster;
+pub use preview::{plate_thumbnail, thumbnail};
 
 use eframe::egui::{self, pos2, vec2, Color32, Pos2, Rect, Sense, Stroke, TouchPhase, Vec2};
 use egui::emath::GuiRounding;
@@ -99,11 +101,40 @@ impl Object {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Bounds {
+    low: [f64; 3],
+    high: [f64; 3],
+}
+
+impl Bounds {
+    fn of<'a>(mut objects: impl Iterator<Item = &'a Object>) -> Option<Self> {
+        let [mut low, mut high] = objects.next()?.bounds;
+        for o in objects {
+            for a in 0..3 {
+                low[a] = low[a].min(o.bounds[0][a]);
+                high[a] = high[a].max(o.bounds[1][a]);
+            }
+        }
+        Some(Self { low, high })
+    }
+
+    fn center(self) -> [f64; 3] {
+        std::array::from_fn(|i| (self.low[i] + self.high[i]) * 0.5)
+    }
+
+    fn size(self) -> [f32; 3] {
+        std::array::from_fn(|i| (self.high[i] - self.low[i]) as f32)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct Projection {
     center: [f64; 3],
     offset: Vec2,
     scale: f32,
+    /// Reciprocal eye distance in mm. Zero selects orthographic projection.
+    perspective: f32,
     yaw: (f32, f32),
     pitch: (f32, f32),
 }
@@ -117,9 +148,14 @@ impl Projection {
         let (sp, cp) = self.pitch;
         let lateral = x * c - y * s;
         let back = x * s + y * c;
+        let depth = -back * cp + z * sp;
+        // Dividing depth by the same homogeneous w makes the depth field
+        // affine in screen space under both projections. The lens always
+        // sits outside the complete model bounds, including hidden parts.
+        let w = (1. - self.perspective * depth).max(0.001);
         (
-            self.offset + vec2(lateral, -back * sp - z * cp) * self.scale,
-            -back * cp + z * sp,
+            self.offset + vec2(lateral, -back * sp - z * cp) * (self.scale / w),
+            depth / w,
         )
     }
 }
@@ -402,6 +438,7 @@ impl Camera {
             center: std::array::from_fn(|a| (low[a] + high[a]) * 0.5),
             offset: rect.size() * 0.5 + self.pan,
             scale,
+            perspective: 0.,
             yaw: (s, c),
             pitch: (sp, cp),
         };
