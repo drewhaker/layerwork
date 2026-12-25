@@ -77,6 +77,9 @@ fn bubble(ui: &mut Ui, logo: &egui::TextureHandle, user: bool, message: &str) {
     );
     let h = (body.size().y + 30.).max(57.);
     let (row, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+    if !ui.is_rect_visible(row) {
+        return;
+    }
     let card = rect(row, margin, 0., w - margin, h);
     let center = row.left_center() + vec2(if narrow { 17. } else { 22. }, 0.);
     let center = egui::pos2(center.x, row.top() + (h / 2.).min(35.));
@@ -136,6 +139,19 @@ impl Assistant {
             self.input.prompt = prompt;
         }
     }
+    /// The active preview, approval or answer has its own presentation below
+    /// the transcript. A repeated question still needs its earlier answer.
+    fn prior_turns(&self, preview: bool) -> &[(String, String)] {
+        if !self.local && (preview || self.approval.is_some() || !self.answer.is_empty()) {
+            if let Some(((question, _), prior)) = self.turns.split_last() {
+                if *question == self.question {
+                    return prior;
+                }
+            }
+        }
+        &self.turns
+    }
+
     pub(super) fn progress(&self, ui: &mut Ui) {
         if let Some(job) = &self.flight {
             ui.horizontal_wrapped(|ui| {
@@ -247,9 +263,11 @@ impl App {
         let state = (
             self.preview.is_some(),
             self.assistant.reviewing(),
-            self.assistant.question.clone(),
+            self.assistant.turns.len(),
+            &self.assistant.question,
         );
         egui::ScrollArea::vertical()
+            .stick_to_bottom(!self.assistant.turns.is_empty())
             .auto_shrink([false, false])
             .id_salt(state)
             .show(&mut feed, |ui| {
@@ -277,6 +295,15 @@ impl App {
 
     fn thread_ui(&mut self, ui: &mut Ui, v: &View) {
         let a = &self.assistant;
+        let assisted = self.preview.as_ref().is_some_and(|p| p.assisted);
+        for (i, (question, answer)) in a.prior_turns(assisted).iter().enumerate() {
+            ui.push_id(("turn", i), |ui| {
+                bubble(ui, &self.logo, true, question);
+                ui.add_space(10.);
+                bubble(ui, &self.logo, false, answer);
+            });
+            ui.add_space(5.);
+        }
         if !a.question.is_empty() {
             bubble(ui, &self.logo, true, &a.question);
             ui.add_space(10.);
@@ -316,6 +343,8 @@ impl App {
         }
         if !a.answer.is_empty() {
             bubble(ui, &self.logo, false, &a.answer);
+        }
+        if !a.turns.is_empty() || !a.answer.is_empty() {
             if ui.link("Clear conversation").clicked() {
                 self.assistant.clear_conversation();
             }
@@ -751,6 +780,55 @@ impl App {
             });
         if !self.busy && self.picker.is_none() && (close || response.should_close()) {
             self.assistant.dialog = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn current_reply_is_rendered_once_even_when_the_question_repeats() {
+        let mut a = Assistant::default();
+        a.question.push_str("How wide?");
+        a.turns.extend([
+            ("How wide?".into(), "20 mm".into()),
+            ("How wide?".into(), "22 mm".into()),
+        ]);
+        // A pending repeat keeps both completed replies visible.
+        assert_eq!(a.prior_turns(false), a.turns);
+        a.answer = "22 mm".into();
+        assert_eq!(a.prior_turns(false), &a.turns[..1]);
+        a.answer.clear();
+        assert_eq!(a.prior_turns(true), &a.turns[..1]);
+        a.local = true;
+        assert_eq!(a.prior_turns(true), a.turns);
+        a.clear_conversation();
+        assert!(a.prior_turns(false).is_empty());
+    }
+
+    #[test]
+    fn automatic_context_and_attached_stills_fit_the_pinned_composer() {
+        let ctx = egui::Context::default();
+        crate::skin::install(&ctx);
+        for (width, historical, count, expected) in [
+            (280., true, 8, "Sends chat and checkpoint · 8 stills"),
+            (326., true, 1, "Sends chat and checkpoint details · 1 still"),
+            (388., false, 0, "Sends chat and project details"),
+        ] {
+            let frame = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let bounds = rect(ui.max_rect(), 0., 0., width, 23.);
+                    send_note(ui, bounds, historical, count, width < 326.);
+                });
+            });
+            assert!(
+                frame.shapes.iter().any(|shape| matches!(&shape.shape,
+                    egui::Shape::Text(t) if t.galley.text() == expected && !t.galley.elided
+                )),
+                "Clipped message scope at {width} points"
+            );
         }
     }
 }
