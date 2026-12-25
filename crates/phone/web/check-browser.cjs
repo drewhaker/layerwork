@@ -27,6 +27,10 @@ async function test() {
     await page.goto(url);
     assert.equal(new URL(page.url()).hash, "");
     assert.equal(await page.locator("#camera").getAttribute("capture"), "environment");
+    if (process.env.LAYERWORK_PHONE_PREVIEW) {
+      // Capture only the rendered fixture before a file is selected.
+      await page.screenshot({ path: process.env.LAYERWORK_PHONE_PREVIEW });
+    }
     const sample = path.join(__dirname, "../../../packaging/layerwork.png");
     const select = async (button) => {
       const choice = page.waitForEvent("filechooser");

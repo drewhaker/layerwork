@@ -30,7 +30,7 @@ No phone app, account, internet connection or shared folder is needed.
 
 1. In **Photos and video**, select **Use phone camera**. If several connections appear, choose the one your phone shares.
 2. Scan the QR code with the phone’s camera and open the link in its browser. Allow local network access if prompted.
-3. Tap **Take photo** or **Choose from library**. Check the preview, retake if needed, then tap **Send photo to Layerwork**.
+3. On the [phone page](evidence/phone-camera.png), tap **Take photo** or **Choose from library**. Check the preview, retake if needed, then tap **Send photo to Layerwork**.
 4. Review the attached photo and adjust the crop in Layerwork. The transfer ends on your computer. Your next ChatGPT message includes the photo unless you remove it first.
 
 The code works for one successful transfer and expires after three minutes.

@@ -50,6 +50,7 @@ From the repository root, use Node 22 and the following commands. Chromium
 runs with an isolated profile, one loopback listener and the application
 logo as a synthetic photo. The check exercises both pickers, verifies that
 neither selection uploads anything, and delivers one JPEG on Send.
+Set `LAYERWORK_PHONE_PREVIEW` to a PNG path to capture the blank mobile picker.
 
 ```sh
 (
