@@ -233,6 +233,17 @@ pub(super) fn anchor(
         })
 }
 
+fn callout_top(rect: Rect, x: f32, anchor_y: f32, scale: f32) -> f32 {
+    // The toolbar keeps its logical button height even when the diameter
+    // label gets smaller. Its second row occupies only the left corner.
+    let clearance = if x < rect.left() + 180. && rect.height() >= 265. {
+        118.
+    } else {
+        86.
+    };
+    (anchor_y - 115. * scale).max(rect.top() + clearance)
+}
+
 pub(super) fn diameter(
     painter: &Painter,
     rect: Rect,
@@ -259,8 +270,7 @@ pub(super) fn diameter(
     let size = label.size() + vec2(24., 10.) * scale;
     let bounds = rect.shrink(12. * scale);
     let cube = super::cube::Cube::new(rect).rect;
-    let y = (anchor.y - 115. * scale).max(bounds.top() + 64. * scale);
-    if y + size.y + 9. * scale > anchor.y || size.x > bounds.width() {
+    if size.x > bounds.width() {
         return;
     }
     // Prefer the upper right. A rotated row can put the next pin directly
@@ -275,10 +285,12 @@ pub(super) fn diameter(
         .into_iter()
         .map(|dx| {
             let x = (anchor.x + dx).clamp(bounds.left(), bounds.right() - size.x);
+            let y = callout_top(rect, x, anchor.y, scale);
             Rect::from_min_size(pos2(x, y), size)
         })
         .find(|area| {
-            !area.intersects(cube)
+            area.bottom() + 9. * scale <= anchor.y
+                && !area.intersects(cube)
                 && !(0..=4).any(|j| {
                     (0..=10).any(|i| {
                         let local =
@@ -307,4 +319,21 @@ pub(super) fn diameter(
         egui::StrokeKind::Middle,
     );
     painter.galley(callout.center() - label.size() * 0.5, label, skin::INK);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_clear_the_toolbar_shadow_even_when_the_text_shrinks() {
+        let rect = Rect::from_min_size(pos2(456., 132.), vec2(706., 666.));
+        for scale in [0.72, 0.88, 1.] {
+            let top = callout_top(rect, 859., 300., scale);
+            assert!(top - 1.5 * scale >= rect.top() + 70. + 10.);
+            let compact = callout_top(rect, rect.left() + 55., 289., scale);
+            assert!(compact - 1.5 * scale >= rect.top() + 102. + 10.);
+        }
+        assert_eq!(callout_top(rect, 840., 480., 1.), 365.);
+    }
 }
