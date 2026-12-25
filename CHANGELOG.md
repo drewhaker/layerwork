@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2 · 2026-12-25
+
+- Send [Assistant messages](docs/chatgpt.md) immediately with Enter, the arrow or **Send to ChatGPT**. Include the conversation, plates, parts, materials, history, measurements and attached stills automatically within the provider’s limits. Review proposed changes before applying them.
+- Keep label scanning independent of project chat. A canceled or failed send preserves the draft and never retries automatically.
+- Fix the unreadable ChatGPT keyring error on Ubuntu. Save complete sessions through Secret Service and verify each write. [Reconnect once if an earlier save was truncated](docs/chatgpt.md#reconnect-after-a-keyring-error).
+
 ## 0.7.1 · 2026-12-25
 
 - Open [Filaments](docs/evidence/shared-filament-shelf.png) with **Alt+2** before starting a project. Add, scan or revise profiles, set stock, record print tests and plan AMS Lite trays.

@@ -101,18 +101,20 @@ Start the [isolated pencil cup example](../README.md#try-the-four-color-pencil-c
 
 1. Open **Filaments → Inventory → AMS Lite trays**. The A1 plan should show Cobalt, Lagoon, Honey and Coral. Give the A1 mini a single Honey spool in tray 1 and select **Confirm trays**. Switch back to the A1 and verify its four entries. Return to A1 mini and choose **Empty all trays → Clear saved plan**.
 2. In **Models**, select the cup, use **Edit color bands → 1** to preview a single color and discard its preview. The cup should still have four stripes. In **Edit color bands**, try a two-color X split at 40 mm. Apply it and undo it. The [blue tray and four stripes](evidence/studio-color-prepare.png) should still be on their original plates.
-3. In **Assistant → Review context → Model**, enable color sharing and ask for a Honey rim 22 mm high with a Cobalt base. Choose **Review request**. Inspect the four offered swatches and the selected part. Press **Escape** to keep editing. This check needs no account or sent message. [Using ChatGPT](chatgpt.md#ask-for-a-color-change)
+3. In **Assistant → Model**, draft a message asking for a Honey rim 22 mm high with a Cobalt base. Check the note above the mode selector. Send only if you intend to use your ChatGPT plan. Check the preview before applying changes.
 4. Mark Coral out of stock and select **Save stock**. It should disappear from new choices. The old checkpoint should still show a Coral rim. Under **Open in Studio → Export history**, reproduce the original export.
 
 In a source checkout, `./scripts/check-colors.sh` checks each mesh, common boundaries, the open center of the cup, material positions and both plates. It changes stock, restores a backup and compares the new 3MF byte for byte. Pass the path to an installed binary to test it, for example `./scripts/check-colors.sh /usr/bin/layerwork`.
 
 ## Verify the Ubuntu package
 
-With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.7.1_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu, removal and retention of your project files. It does not modify the host installation.
+With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.7.2_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu, removal and retention of your project files. It does not modify the host installation.
 
 ## Assistant and media checks
 
-Run `cargo test -p layerwork-chatgpt -p layerwork-media --locked` for offline provider and local image and video fixtures. Use `cargo test -p layerwork --locked assistant` for proposal scope, stale edits and explicit approval. See [ChatGPT setup and usage](chatgpt.md) for optional account checks. You can inspect [the outgoing request](evidence/assistant-approval.png) before connecting an account.
+Run `./scripts/check-keyring.sh` on Ubuntu for a disposable keyring round trip, including [recovery from a truncated entry](chatgpt.md#reconnect-after-a-keyring-error).
+
+Run `cargo test -p layerwork-chatgpt -p layerwork-media --locked` for offline provider and local media fixtures. Use `cargo test -p layerwork --locked desktop::workflow::send_chat_once` for Enter, the send arrow, expanded messages and discarding a suggestion. A local stand-in checks that each action sends once, with previous turns available. Use `cargo test -p layerwork --locked assistant` for project context, stale edits and proposal scope. See [ChatGPT setup and usage](chatgpt.md) for optional live checks.
 
 For an optional live account check, choose **Assistant → Check via Codex** with a signed-in Codex CLI. Look for the percentage used above the message field. It should remain visible as you scroll the conversation. Click it to see the remaining percentage and reset information when supplied. Check the same reading in **Settings**. Choose **Stop** and verify both readings clear. Without a seven-day limit the app should explain why the reading is unavailable. [Weekly usage examples](chatgpt.md#weekly-usage)
 

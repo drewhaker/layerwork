@@ -1,5 +1,11 @@
 # Release verification
 
+## 0.7.2 · Direct messages and keyring recovery
+
+All 308 standard tests passed. The [desktop send checks](testing.md#assistant-and-media-checks) cover single sends from three controls, earlier exchanges, editing without a connection and rejecting a proposal. A stress fixture included 512 parts, 400 spools and 40 multilingual exchanges. [Assistant](evidence/assistant-direct.png) · [Expanded message](evidence/assistant-message.png)
+
+An isolated Ubuntu 24.04 Secret Service test read a legacy registration, stored and reopened a synthetic session over 24 KiB, signed out and reopened the retained registration. It simulated a truncated 8,192-byte entry and verified that reconnection preserved the original. Live browser sign-in, plan usage and model responses remain unverified.
+
 ## 0.7.1 · Shared filament inventory
 
 [Try the shared shelf](testing.md#check-the-shared-filament-library) in `dist/layerwork_0.7.1_amd64.deb`. The 291 standard workspace tests passed. The desktop walkthrough saves a named color without a project, restarts, changes the project location, restores an older backup and checks both copies. It opens the scanner without contacting an account. Separate storage tests cover recovery of profiles, observations, photos, stock and current tray assignments.
