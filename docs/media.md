@@ -1,5 +1,7 @@
 # Reviewing photos and video stills
 
+Open **Assistant → Review context → From photo** for a design reference or **Filaments → Scan** for filament packaging. Choose **Photos and video** to select the source. Check the approved stills in [Review request](chatgpt.md#explore-the-assistant-offline) before sending. Check each value from a label against the original before saving a profile.
+
 Layerwork prepares media locally. Opening a file, listing cameras or selecting
 a frame makes no network request. Before sharing a still, check the preview
 for faces, labels, reflections and addresses. Cropping and metadata removal
