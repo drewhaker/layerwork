@@ -121,12 +121,25 @@ fn add_new(ui: &Ui, rect: Rect) -> bool {
 }
 
 fn caption(ui: &Ui, area: Rect, center: f32, name: &str) {
-    let label = ui
-        .painter()
-        .layout(name.to_owned(), skin::bold(17.), skin::INK, 1_000_000.);
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(name.to_owned(), skin::bold(17.), skin::INK);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((area.width() - 30.).max(1.));
+    let label = ui.fonts(|fonts| fonts.layout_job(job));
     let width = (label.size().x + 28.).min(area.width() - 2.);
     let x = center.clamp(area.left() + width * 0.5, area.right() - width * 0.5);
     let rect = Rect::from_center_size(pos2(x, area.top() + 19.), vec2(width, 36.));
+    if label.elided {
+        let caption = ui.interact(rect, ui.id().with("shelf-caption"), Sense::click());
+        caption.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), name)
+        });
+        if caption.hovered() || caption.has_focus() || caption.clicked() {
+            caption.show_tooltip_ui(|ui| {
+                ui.set_max_width(area.width().min(460.));
+                ui.add(egui::Label::new(name).wrap());
+            });
+        }
+    }
     let shadow = egui::epaint::Shadow {
         offset: [0, 4],
         blur: 12,
@@ -227,12 +240,14 @@ impl Browser {
             }
             let active = self.selected == f.id;
             let hover = response.hovered() || response.has_focus();
+            let physical = stock.stock_label(&f.id);
             response.widget_info(|| {
                 egui::WidgetInfo::selected(
                     egui::WidgetType::SelectableLabel,
                     ui.is_enabled(),
                     active,
-                    &f.name,
+                    physical
+                        .map_or_else(|| f.name.clone(), |label| format!("{label} · {}", f.name)),
                 )
             });
             let h = body_height
@@ -248,7 +263,7 @@ impl Browser {
                 vec2(h * 0.69, h),
             );
             if active || hover {
-                let label = stock.stock_label(&f.id).unwrap_or(&f.name);
+                let label = physical.unwrap_or(&f.name);
                 if hover {
                     hovered = Some((x, label));
                 } else {
@@ -286,5 +301,55 @@ impl Browser {
             vec2(step.min(112.) - 8., body_height - 12.),
         );
         add_new(ui, rect)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_captions_are_ellipsized_inside_the_shelf_with_the_full_text_retained() {
+        let ctx = egui::Context::default();
+        skin::install(&ctx);
+        let name = "PLA · Sapphire blue satin high speed · 1.75 mm · Batch 22";
+        for width in [320., 440., 1459.] {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 400.))),
+                ..Default::default()
+            };
+            let show = |ctx: &egui::Context| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    caption(ui, area, area.left() + 40., name);
+                });
+            };
+            let frame = ctx.run(raw.clone(), show);
+            let text = frame
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == name => Some(t),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(text.galley.elided, width < 500.);
+            assert_eq!(text.galley.rows.len(), 1);
+            assert!(text.pos.x + text.galley.size().x <= width - 14.);
+            if text.galley.elided {
+                let pointer = egui::RawInput {
+                    events: vec![egui::Event::PointerMoved(pos2(80., 25.))],
+                    ..raw
+                };
+                // Let the tooltip finish its egui sizing and fade-in frames.
+                for _ in 0..8 {
+                    let _ = ctx.run(pointer.clone(), show);
+                }
+                let open = ctx.run(pointer, show);
+                assert!(open.shapes.iter().any(|s| matches!(&s.shape,
+                    egui::Shape::Text(t) if t.galley.text() == name
+                        && !t.galley.elided && t.pos.x + t.galley.size().x <= width)));
+            }
+        }
     }
 }
