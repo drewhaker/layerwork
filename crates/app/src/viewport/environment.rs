@@ -29,40 +29,59 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, bed: f64) {
     let sky = Color32::from_rgb(239, 244, 249);
     gradient(painter, rect, sky, Color32::from_rgb(232, 238, 245));
 
-    // Always start at the printable lower-left origin. Zoom changes only
-    // the spacing between drawn grid lines, never their alignment.
-    let spacing = interval((33. / view.scale).max(bed as f32 / 500.)) as f64;
+    // All ticks stay registered to the lower-left print origin. Continue
+    // the same grid more faintly outside the plate to avoid a hard cut
+    // through the scene, while the printer's actual perimeter stays visible.
+    let spacing = interval((38. / view.scale).max(bed as f32 / 500.)) as f64;
     let project = |x, y| rect.min + view.project([x, y, 0.]).0;
     let opacity = (view.pitch.0.abs() * 5.).min(1.);
-    let line = |n: usize| {
-        Stroke::new(
-            0.85,
-            (if n.is_multiple_of(5) {
-                Color32::from_rgb(190, 202, 217)
-            } else {
-                Color32::from_rgb(201, 211, 223)
-            })
-            .gamma_multiply(opacity),
-        )
-    };
-    for n in 0..=(bed / spacing) as usize {
+    let overscan = ((rect.size().max_elem() / view.scale) as f64 / spacing)
+        .ceil()
+        .clamp(4., 64.) as i32;
+    let margin = overscan as f64 * spacing;
+    let last = (bed / spacing).floor() as i32;
+    for n in -overscan..=last + overscan {
         let p = n as f64 * spacing;
-        painter.line_segment([project(0., p), project(bed, p)], line(n));
-        painter.line_segment([project(p, 0.), project(p, bed)], line(n));
+        let outside = (-p).max(p - bed).max(0.);
+        let fade = (1. - outside / margin).clamp(0., 1.) as f32;
+        let ink = if n % 5 == 0 {
+            Color32::from_rgb(188, 201, 216)
+        } else {
+            Color32::from_rgb(199, 210, 222)
+        };
+        let line = Stroke::new(0.87, ink.gamma_multiply(opacity * fade));
+        painter.line_segment([project(-margin, p), project(bed + margin, p)], line);
+        painter.line_segment([project(p, -margin), project(p, bed + margin)], line);
     }
-    painter.line_segment([project(0., bed), project(bed, bed)], line(0));
-    painter.line_segment([project(bed, 0.), project(bed, bed)], line(0));
-
+    let perimeter = [
+        project(0., 0.),
+        project(bed, 0.),
+        project(bed, bed),
+        project(0., bed),
+    ];
+    painter.add(egui::Shape::closed_line(
+        perimeter.to_vec(),
+        Stroke::new(
+            0.8,
+            Color32::from_rgb(186, 201, 216).gamma_multiply(opacity * 0.65),
+        ),
+    ));
     // Haze over the far edge leaves room for the controls over the scene.
     let y = |fraction| rect.top() + rect.height() * fraction;
-    painter.rect_filled(rect.with_max_y(y(0.135)), 0., sky);
+    painter.rect_filled(rect.with_max_y(y(0.16)), 0., sky);
     gradient(
         painter,
-        rect.with_min_y(y(0.135)).with_max_y(y(0.51)),
+        rect.with_min_y(y(0.16)).with_max_y(y(0.51)),
         sky,
         Color32::TRANSPARENT,
     );
-    gradient(painter, rect.with_min_y(y(0.76)), Color32::TRANSPARENT, sky);
+    gradient(
+        painter,
+        rect.with_min_y(y(0.70)).with_max_y(y(0.87)),
+        Color32::TRANSPARENT,
+        sky,
+    );
+    painter.rect_filled(rect.with_min_y(y(0.87)), 0., sky);
     if rect.width() >= 320. && rect.height() >= 300. {
         rulers(painter, rect, view);
     }
