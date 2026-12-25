@@ -1,0 +1,150 @@
+//! Read a bounded subset of Open Packaging Conventions into memory.
+//! No archive path is ever resolved against the filesystem.
+use anyhow::{ensure, Context, Result};
+use roxmltree::{Document, ParsingOptions};
+use std::{
+    collections::{BTreeMap, HashSet},
+    io::{Cursor, Read},
+};
+use zip::ZipArchive;
+
+const MAX_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_ENTRIES: usize = 1024;
+const MODEL_REL: &str = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
+
+fn safe_path(path: &str) -> Result<()> {
+    ensure!(
+        path.len() <= 512
+            && !path.contains(['\\', ':', '\0', '%'])
+            && path.split('/').all(|s| !matches!(s, "" | "." | "..")),
+        "Unsafe or unsupported 3MF part path"
+    );
+    Ok(())
+}
+
+pub fn target(path: &str) -> Result<&str> {
+    let path = path.strip_prefix('/').unwrap_or(path);
+    safe_path(path)?;
+    ensure!(path.ends_with(".model"), "Expected a packaged 3MF model");
+    Ok(path)
+}
+
+pub fn xml(text: &str) -> Result<Document<'_>> {
+    // roxmltree reserves space from these character counts before parsing.
+    ensure!(
+        text.matches('<').count() <= 1_100_000 && text.matches('=').count() <= 3_200_000,
+        "3MF XML exceeds the element or attribute budget"
+    );
+    Document::parse_with_options(
+        text,
+        ParsingOptions {
+            allow_dtd: false,
+            nodes_limit: 2_200_000,
+        },
+    )
+    .context("Invalid 3MF XML")
+}
+
+pub struct Package {
+    pub root: String,
+    pub models: BTreeMap<String, String>,
+    pub settings: Option<String>,
+}
+
+impl Package {
+    pub fn read(bytes: &[u8], warnings: &mut Vec<String>) -> Result<Self> {
+        // The library reserves memory for the claimed ZIP64 entry count when
+        // opening the archive. ZIP64 isn't needed within these import limits.
+        let footer = bytes
+            .windows(4)
+            .rposition(|p| p == b"PK\x05\x06")
+            .context("Missing 3MF package footer")?;
+        ensure!(
+            footer < 20 || &bytes[footer - 20..footer - 16] != b"PK\x06\x07",
+            "ZIP64 packages are unsupported"
+        );
+        let mut zip = ZipArchive::new(Cursor::new(bytes)).context("Invalid 3MF archive")?;
+        ensure!(zip.len() <= MAX_ENTRIES, "3MF exceeds 1,024 entries");
+        let mut names = HashSet::new();
+        let mut models = BTreeMap::new();
+        let mut settings = None;
+        let mut root = None;
+        let mut content_types = false;
+        let mut remaining = MAX_BYTES;
+        let mut ignored = false;
+
+        for index in 0..zip.len() {
+            let entry = zip.by_index(index)?;
+            let name = entry.name().to_owned();
+            safe_path(name.strip_suffix('/').unwrap_or(&name))?;
+            ensure!(
+                names.insert(name.to_ascii_lowercase()),
+                "Duplicate 3MF package path"
+            );
+            let file_type = entry.unix_mode().unwrap_or(0) & 0o170000;
+            ensure!(
+                matches!(file_type, 0 | 0o100000 | 0o040000),
+                "3MF contains a link or special file"
+            );
+            let size = entry.size();
+            remaining = remaining
+                .checked_sub(size)
+                .context("3MF expands beyond 64 MiB")?;
+
+            if !name.ends_with(".model")
+                && !matches!(
+                    name.as_str(),
+                    "_rels/.rels" | "[Content_Types].xml" | "Metadata/model_settings.config"
+                )
+            {
+                ignored |= !entry.is_dir();
+                continue;
+            }
+            let mut data = String::new();
+            let actual = entry.take(size + 1).read_to_string(&mut data)?;
+            ensure!(actual as u64 == size, "3MF expanded size mismatch");
+            match name.as_str() {
+                "_rels/.rels" => {
+                    let document = xml(&data)?;
+                    for rel in document.root_element().children().filter(|n| {
+                        n.has_tag_name("Relationship") && n.attribute("Type") == Some(MODEL_REL)
+                    }) {
+                        ensure!(root.is_none(), "Ambiguous 3MF start model");
+                        ensure!(
+                            rel.attribute("TargetMode").unwrap_or("Internal") == "Internal",
+                            "External 3MF model links are unsupported"
+                        );
+                        root = Some(
+                            target(
+                                rel.attribute("Target")
+                                    .context("Missing 3MF start target")?,
+                            )?
+                            .to_string(),
+                        );
+                    }
+                }
+                "[Content_Types].xml" => {
+                    content_types = xml(&data)?.root_element().children().any(|n| {
+                        n.attribute("ContentType")
+                            == Some("application/vnd.ms-package.3dmanufacturing-3dmodel+xml")
+                    });
+                }
+                "Metadata/model_settings.config" => settings = Some(data),
+                _ => {
+                    models.insert(name, data);
+                }
+            }
+        }
+        ensure!(content_types, "Missing 3MF model content type");
+        let root = root.context("Missing 3MF start relationship")?;
+        ensure!(models.contains_key(&root), "3MF start model not found");
+        if ignored || settings.is_some() {
+            warnings.push("Only geometry and part names are imported. Review assignments, modifiers and layout. Studio presets, hooks and toolpaths are discarded.".into());
+        }
+        Ok(Self {
+            root,
+            models,
+            settings,
+        })
+    }
+}
