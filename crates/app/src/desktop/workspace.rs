@@ -32,6 +32,7 @@ pub(super) struct Past {
 #[derive(Default)]
 pub(super) struct State {
     pub past: Option<Past>,
+    pub added: Option<(String, Option<f64>)>,
     pub dialog: Option<Dialog>,
     pub expanded: bool,
     focus_name: bool,

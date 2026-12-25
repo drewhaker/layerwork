@@ -9,11 +9,14 @@ use crate::{
 };
 use egui::{vec2, Align, Align2, Rect, Sense, Stroke, StrokeKind, Ui};
 
+mod gallery;
+
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
     Site(Catalog),
-    #[default]
     File,
+    #[default]
+    Examples,
 }
 impl Tab {
     fn site(self) -> Option<Catalog> {
@@ -25,6 +28,7 @@ impl Tab {
 }
 pub(super) struct Search {
     tab: Tab,
+    gallery: gallery::Gallery,
     query: String,
     source: Source,
     confirmed: bool,
@@ -37,6 +41,7 @@ impl Default for Search {
     fn default() -> Self {
         Self {
             tab: Tab::default(),
+            gallery: Default::default(),
             query: String::new(),
             source: Source {
                 retrieved: discovery::today(),
@@ -72,14 +77,27 @@ impl Search {
 
     fn tabs(&mut self, ui: &Ui, row: Rect) {
         let tabs = [
+            (Tab::Examples, "Examples", "shapes"),
             (Tab::Site(Catalog::MakerWorld), "MakerWorld", "box"),
             (Tab::Site(Catalog::Thingiverse), "Thingiverse", "circle"),
             (Tab::File, "Local file", "file"),
         ];
-        let w = (row.width() + 2.) / tabs.len() as f32;
+        let count = if row.width() < 480. { 2 } else { 4 };
+        let w = (row.width() + 2.) / count as f32;
+        let height = if count == 2 {
+            (row.height() - 2.) / 2.
+        } else {
+            row.height()
+        };
         let small = w < 174.;
         for (i, (tab, label, symbol)) in tabs.into_iter().enumerate() {
-            let r = rect(row, i as f32 * w, 0., w - 2., row.height());
+            let r = rect(
+                row,
+                (i % count) as f32 * w,
+                (i / count) as f32 * (height + 2.),
+                w - 2.,
+                height,
+            );
             let btn = hit(ui, label, r, label);
             let selected = self.tab == tab;
             if btn.clicked() && !selected {
@@ -286,7 +304,13 @@ impl App {
                     },
                 );
                 close = x.clicked();
-                let tab_h = if roomy { 54. } else { 44. };
+                let tab_h = if width < 480. {
+                    84.
+                } else if roomy {
+                    54.
+                } else {
+                    44.
+                };
                 self.catalog.tabs(ui, rect(body, 0., head, width, tab_h));
                 let start = head + tab_h + if roomy { 18. } else { 10. };
                 let footer = height - 58.;
@@ -300,6 +324,10 @@ impl App {
                     footer - start - if roomy { 20. } else { 8. },
                 );
                 let mut sheet = zone(ui, "import sheet", slot);
+                if self.catalog.tab == Tab::Examples {
+                    self.examples(&mut sheet);
+                    return;
+                }
                 egui::ScrollArea::vertical()
                     .id_salt(("import-form", self.catalog.tab.site().map(Catalog::name)))
                     .auto_shrink([false, false])

@@ -131,6 +131,59 @@ fn gallery(ui: &mut Ui, sheet: &Sheet<'_>, selected: &mut usize) -> Option<usize
     picked
 }
 
+fn import_message(ui: &Ui, bounds: Rect, label: &str, compact: bool) -> bool {
+    let size = if compact { 16. } else { 20. };
+    let measured = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), bold(size), INK).size().x);
+    let w = (measured + 175.).min(bounds.width() - 24.);
+    let h = if compact { 45. } else { 59. };
+    let x = ((bounds.width() - w) * 0.525).max(8.);
+    let y = if compact { 104. } else { 86. };
+    let toast = rect(bounds, x, y, w, h);
+    let shadow = egui::epaint::Shadow {
+        offset: [1, 4],
+        blur: 15,
+        spread: 0,
+        color: Color32::from_black_alpha(53),
+    };
+    ui.painter().add(shadow.as_shape(toast, 18));
+    ui.painter().rect(
+        toast,
+        18,
+        Color32::from_rgb(231, 254, 244),
+        Stroke::new(1., LINE),
+        StrokeKind::Inside,
+    );
+    let center = toast.left_center() + vec2(if compact { 21. } else { 39. }, 0.);
+    ui.painter().circle_filled(
+        center,
+        if compact { 11. } else { 14. },
+        Color32::from_rgb(0, 149, 37),
+    );
+    paint_icon(ui, center, "check", 20., PAPER);
+    let left = if compact { 39. } else { 62. };
+    text(
+        ui,
+        rect(toast, left, 0., w - left - 82., h),
+        Align::Min,
+        label,
+        bold(size),
+        INK,
+    );
+    let undo = hit(
+        ui,
+        "undo import",
+        rect(toast, w - 81., 0., 73., h),
+        "Undo import",
+    );
+    text(ui, undo.rect, Align::Center, "Undo", bold(size), TEAL);
+    let base = undo.rect.center() + vec2(0., size * 0.63);
+    ui.painter().line_segment(
+        [base - vec2(size * 1.23, 0.), base + vec2(size * 1.23, 0.)],
+        Stroke::new(1.5, TEAL),
+    );
+    undo.clicked()
+}
+
 fn camera_bar(ui: &Ui, rect: Rect, camera: &mut Camera, selected: Option<&Object>) {
     let w = rect.width() / 4.;
     ui.painter().rect_filled(
@@ -456,6 +509,21 @@ impl App {
             );
             if back.clicked() {
                 self.latest(v);
+            }
+        }
+        if can_edit && v.can_undo {
+            if let Some((label, until)) = &mut self.model_state.added {
+                let now = ui.input(|i| i.time);
+                let end = *until.get_or_insert(now + 6.);
+                if now >= end {
+                    self.model_state.added = None;
+                } else {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_secs_f64(end - now));
+                    if import_message(ui, floor, label, compact) {
+                        self.undo_edit();
+                    }
+                }
             }
         }
         if let Some(n) = switch {

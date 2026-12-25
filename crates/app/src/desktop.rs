@@ -37,6 +37,7 @@ type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
 struct Notice {
     assistant: Option<assist::Update>,
     destination: Option<Panel>,
+    added: Option<String>,
     show_studio: bool,
     preserve_handoff: bool,
     saved: Option<filaments::Saved>,
@@ -428,6 +429,7 @@ impl App {
                         }
                         if before.base != after.base {
                             self.model_state.past = None;
+                            self.model_state.added = None;
                             self.assistant.invalidate();
                         }
                     }
@@ -481,6 +483,21 @@ impl App {
                     self.recipe = None;
                     self.preview = n.preview;
                     self.comparison = n.comparison;
+                    if let (Some(id), Some(v)) = (n.added, &self.view) {
+                        self.catalog.plate = None;
+                        if let Some(index) = v.objects.iter().position(|obj| obj.id == id) {
+                            self.selected = index;
+                            self.camera.fit(v.objects.get(index));
+                            self.model_state.added = Some((
+                                format!(
+                                    "{} added to Plate {}",
+                                    v.objects[index].name,
+                                    v.design.plate()
+                                ),
+                                None,
+                            ));
+                        }
+                    }
                     if let Some(past) = n.past {
                         self.revision = past.rev.clone();
                         self.selected = workspace::initial(&past.design);
