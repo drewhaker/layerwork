@@ -29,6 +29,18 @@ pub(super) struct Past {
     objects: Vec<Object>,
     errors: Vec<String>,
 }
+impl Past {
+    pub(super) fn new(rev: String, design: Design) -> Result<Self> {
+        let (objects, errors) = revisions::checked_objects(&design)?;
+        Ok(Self {
+            rev,
+            design,
+            objects,
+            errors,
+        })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct State {
     pub past: Option<Past>,
@@ -206,7 +218,7 @@ impl App {
             bounds.height() - 107.,
         );
         let mut page = zone(ui, "details", details);
-        if self.model_state.past.is_some() {
+        if !assistant && self.model_state.past.is_some() {
             egui::ScrollArea::vertical()
                 .id_salt("past")
                 .show(&mut page, |ui| self.past_info(ui, v));

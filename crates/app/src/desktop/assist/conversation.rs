@@ -161,7 +161,10 @@ impl App {
             bold(if compact { 23. } else { 27. }),
             INK,
         );
-        let design = self.preview.as_ref().map_or(&v.design, Preview::design);
+        let design = self.model_state.past.as_ref().map_or_else(
+            || self.preview.as_ref().map_or(&v.design, Preview::design),
+            |past| &past.design,
+        );
         let target = design
             .scene
             .parts
@@ -223,6 +226,10 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 10.;
                 ui.add_space(4.);
                 self.thread_ui(ui, v);
+                if self.model_state.past.is_some() {
+                    ui.add_space(14.);
+                    self.history_tools(ui);
+                }
             });
         let mut footer = zone(ui, "composer", rect(bounds, 0., h - footer, w, footer));
         self.composer(&mut footer, v, compact);
@@ -251,6 +258,12 @@ impl App {
             return;
         }
         if let Some(p) = &a.approval {
+            if let Some(plan) = p.history_plan() {
+                if super::history::plan(ui, &self.logo, plan) {
+                    self.assistant.dialog = Some(Dialog::Approval);
+                }
+                return;
+            }
             bubble(ui, &self.logo, false, &p.description);
             ui.add_space(5.);
             if action(
@@ -292,6 +305,18 @@ impl App {
             if ui.link("Clear conversation").clicked() {
                 self.assistant.invalidate();
             }
+            return;
+        }
+        if let Some(past) = &self.model_state.past {
+            let prompt = if a.input.intent == Intent::History {
+                format!(
+                    "Create a branch or tag from {}. Every plate and part will be included.",
+                    &past.rev[..8]
+                )
+            } else {
+                format!("Ask about the model as it was at {}.", &past.rev[..8])
+            };
+            bubble(ui, &self.logo, false, &prompt);
             return;
         }
         self.suggestions(ui, v);
@@ -531,6 +556,11 @@ impl App {
         if !blocked {
             popup(ui, &menu, 219., |ui| {
                 for &(intent, label, icon) in INTENTS {
+                    if a.checkpoint.is_some()
+                        && !matches!(intent, Intent::History | Intent::Inspect)
+                    {
+                        continue;
+                    }
                     if item(ui, icon, label, intent == a.input.intent) && intent != a.input.intent {
                         a.change_intent(intent);
                         if matches!(intent, Intent::Reference | Intent::Label) {
@@ -634,7 +664,12 @@ impl App {
                         }
                         Dialog::Context => {
                             self.assistant.progress(ui);
-                            let prepare = self.assistant.compose(ui, v, self.selected);
+                            let prepare = self.assistant.compose(
+                                ui,
+                                v,
+                                self.selected,
+                                self.model_state.past.as_ref(),
+                            );
                             ui.separator();
                             if action(ui, "Photos and video", "paperclip", 0., 46., false).clicked()
                             {

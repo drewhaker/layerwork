@@ -60,14 +60,8 @@ impl App {
             let rev = b.project.resolve(&revision)?;
             let mut design = Design::read_supported(&b.project.scene(&rev)?)?;
             design.select(plate.min(design.count()))?;
-            let (objects, errors) = revisions::checked_objects(&design)?;
             Ok(Notice {
-                past: Some(Past {
-                    rev,
-                    design,
-                    objects,
-                    errors,
-                }),
+                past: Some(Past::new(rev, design)?),
                 ..Default::default()
             })
         });

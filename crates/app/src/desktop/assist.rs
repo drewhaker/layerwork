@@ -1,6 +1,7 @@
 //! Native account controls, local review of outbound context and explicit
 //! acceptance of typed suggestions. A separate worker never owns the project.
 mod conversation;
+mod history;
 mod weekly;
 use super::*;
 use crate::assistant::{self, Answer, Input, Intent, Outcome, Pending, Request};
@@ -42,6 +43,8 @@ struct Flight {
 pub(super) struct Assistant {
     weekly: weekly::Meter,
     dialog: Option<Dialog>,
+    checkpoint: Option<(String, usize)>,
+    live_input: Option<Input>,
     question: String,
     pub(super) local: bool,
     default_profiles: bool,
@@ -139,6 +142,8 @@ impl Assistant {
             ..Default::default()
         };
         self.media = Default::default();
+        self.checkpoint = None;
+        self.live_input = None;
         if let Some(f) = &self.flight {
             f.cancel.store(true, Ordering::Release);
         }
@@ -361,10 +366,15 @@ impl Packet {
         input: &Input,
         selected: usize,
         photos: &[(String, layerwork_media::Photo)],
+        checkpoint: Option<&(String, usize)>,
         cancel: &AtomicBool,
     ) -> Result<Self> {
         let labels: Vec<_> = photos.iter().map(|(l, _)| l.clone()).collect();
-        let request = Request::capture(b, input, selected, &labels)?;
+        let request = if let Some((rev, plate)) = checkpoint {
+            Request::capture_at(b, input, selected, &labels, rev, *plate)?
+        } else {
+            Request::capture(b, input, selected, &labels)?
+        };
         let images = media::encode(photos)?;
         let mut thumbnails = Vec::new();
         for image in &images {
@@ -373,9 +383,33 @@ impl Packet {
         let summary = if input.intent == Intent::Label {
             "Label scan · Only your prompt, approved pictures and request identifiers".to_owned()
         } else {
-            let d = &b.design;
+            let mut saved;
+            let d = if let Some((rev, plate)) = checkpoint {
+                saved = Design::read_supported(&b.project.scene(rev)?)?;
+                saved.select(*plate)?;
+                &saved
+            } else {
+                &b.design
+            };
+            let location = if let Some((rev, _)) = checkpoint {
+                format!("Read-only checkpoint {}", filaments::short(rev))
+            } else {
+                format!(
+                    "{} · {}",
+                    b.project.branch()?,
+                    filaments::short(&b.project.head()?)
+                )
+            };
             let items = if input.full_plate {
-                format!("All {} parts", d.scene.parts.len())
+                format!(
+                    "Entire plate · {} {}",
+                    d.scene.parts.len(),
+                    if d.scene.parts.len() == 1 {
+                        "part"
+                    } else {
+                        "parts"
+                    }
+                )
             } else {
                 d.scene.parts.get(selected).map_or_else(
                     || "No part".to_owned(),
@@ -395,12 +429,11 @@ impl Packet {
             .filter_map(|(b, label)| b.then_some(label))
             .collect::<Vec<_>>();
             format!(
-                "{} · plate {} · {} · {} · {}\nGeometry, measurements, fit and printer settings{}",
+                "{} · plate {} · {} · {}\nGeometry, measurements, fit and printer settings{}",
                 items,
                 d.plate(),
                 printer_name(&d.scene.printer),
-                b.project.branch()?,
-                filaments::short(&b.project.head()?),
+                location,
                 if fields.is_empty() {
                     String::new()
                 } else {
@@ -420,7 +453,14 @@ impl Packet {
 }
 
 impl Assistant {
-    fn compose(&mut self, ui: &mut egui::Ui, v: &View, index: usize) -> bool {
+    fn compose(
+        &mut self,
+        ui: &mut egui::Ui,
+        v: &View,
+        index: usize,
+        past: Option<&workspace::Past>,
+    ) -> bool {
+        let d = past.map_or(&v.design, |p| &p.design);
         let mut intent = self.input.intent;
         ui.horizontal_wrapped(|ui| {
             for (choice, label) in [
@@ -432,7 +472,9 @@ impl Assistant {
                 (Intent::Label, "Scan label"),
                 (Intent::Export, "Handoff"),
             ] {
-                ui.selectable_value(&mut intent, choice, label);
+                if past.is_none() || matches!(choice, Intent::History | Intent::Inspect) {
+                    ui.selectable_value(&mut intent, choice, label);
+                }
             }
         });
         if intent != self.input.intent {
@@ -443,7 +485,8 @@ impl Assistant {
             Intent::Design=>"Describe an edit or a new dimensioned part.",
             Intent::Reference=>"Describe the reference photo and the feature you measured.",
             Intent::Inspect=>"Ask about the selected geometry, fit or revisions. This mode only returns an explanation.",
-            Intent::History=>"Request a branch, tag or checkpoint. Branches and tags use the entire current checkpoint.",
+            Intent::History if past.is_some()=>"Ask for a branch, tag or both from this checkpoint. Use distinct names. Your current draft stays in place.",
+            Intent::History=>"Request a branch, tag or checkpoint. Branches and tags include every saved plate.",
             Intent::Test=>"Describe your physical test of the selected part at this checkpoint.",
             Intent::Export=>"Ask to prepare the local Studio handoff. File creation requires a separate confirmation.",
             Intent::Label=>"Add one or more label photos. Printed claims go to your profile editor for review.",
@@ -470,9 +513,7 @@ impl Assistant {
             prompt.request_focus();
             prompt.scroll_to_me(None);
         }
-        if intent == Intent::Reference
-            || (intent == Intent::Design && v.design.scene.parts.is_empty())
-        {
+        if intent == Intent::Reference || (intent == Intent::Design && d.scene.parts.is_empty()) {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Measured reference length");
                 ui.add(
@@ -489,8 +530,7 @@ impl Assistant {
             );
         }
         if intent != Intent::Label {
-            let p = v
-                .design
+            let p = d
                 .scene
                 .parts
                 .get(index)
@@ -498,16 +538,16 @@ impl Assistant {
             ui.strong(format!(
                 "{} · {} · {} · plate {}",
                 p,
-                v.branch,
-                printer_name(&v.design.scene.printer),
-                v.design.plate()
+                past.map_or(v.branch.as_str(), |p| &p.rev[..8]),
+                printer_name(&d.scene.printer),
+                d.plate()
             ));
-            ui.label(
-                "Includes the selected dimensions, printer, fit summary, branch and checkpoint.",
-            );
-            if matches!(intent, Intent::Design | Intent::Reference)
-                && !v.design.scene.parts.is_empty()
-            {
+            ui.label(if past.is_some() {
+                "Shares the saved geometry, printer and fit at this checkpoint. Your current draft stays private."
+            }else{
+                "Includes the selected dimensions, printer, fit summary, branch and checkpoint."
+            });
+            if matches!(intent, Intent::Design | Intent::Reference) && !d.scene.parts.is_empty() {
                 ui.checkbox(
                     &mut i.include_colors,
                     "Share filament colors for recoloring or color bands",
@@ -742,6 +782,8 @@ impl App {
         }
     }
     pub(super) fn collect_assistant(&mut self, ctx: &egui::Context) {
+        self.assistant
+            .checkpoint_changed(self.model_state.past.as_ref());
         self.assistant.receive(ctx);
         if self.busy || self.preview.is_some() {
             return;
@@ -830,10 +872,12 @@ impl App {
             return;
         }
         let selected = self.selected;
+        let checkpoint = self.assistant.checkpoint.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
         self.act(move |b| {
-            let packet = Packet::prepare(b, &input, selected, &photos, &cancel)?;
+            let packet =
+                Packet::prepare(b, &input, selected, &photos, checkpoint.as_ref(), &cancel)?;
             Ok(Notice {
                 assistant: Some(Update::Ready(Arc::new(packet))),
                 destination: Some(Panel::Assistant),
@@ -879,7 +923,7 @@ mod tests {
                     ui.separator();
                     filaments::two_cards(ui, |ui, right| {
                         if !right {
-                            assert!(!a.compose(ui, &view, 0));
+                            assert!(!a.compose(ui, &view, 0, None));
                         }
                     });
                     assert!(
@@ -922,11 +966,11 @@ mod tests {
         let mut assistant = Assistant::default();
         assistant.input.prompt = "Recolor the pin".into();
         let cancel = AtomicBool::new(false);
-        let plain = Packet::prepare(&b, &assistant.input, 0, &[], &cancel)?;
+        let plain = Packet::prepare(&b, &assistant.input, 0, &[], None, &cancel)?;
         assert!(plain.request.shared_colors().is_empty());
         assert!(!plain.summary.contains("available filaments"));
         assistant.input.include_colors = true;
-        let shared = Packet::prepare(&b, &assistant.input, 0, &[], &cancel)?;
+        let shared = Packet::prepare(&b, &assistant.input, 0, &[], None, &cancel)?;
         assert!(shared.summary.contains("available filaments"));
         assert!(shared.is_current(&View::read(&b)?));
         b.lib.set_profile_archived(&id, true)?;
