@@ -286,6 +286,20 @@ impl Assistant {
             }
         });
     }
+    pub(super) fn compact_usage(&self, ui: &mut egui::Ui) {
+        if let Some(value) = self.weekly.compact(chat::unix_now()) {
+            let label = match ui.available_width() {
+                w if w >= 200. => format!("Codex weekly · {value}"),
+                w if w >= 130. => format!("Weekly · {value}"),
+                w if w >= 80. => value,
+                _ => return,
+            };
+            ui.label(RichText::new(label).strong().color(Color32::WHITE))
+                .on_hover_text(
+                    "Weekly Codex usage on your ChatGPT plan. Scroll up for reset details.",
+                );
+        }
+    }
     pub(super) fn welcome(&mut self, ctx: &egui::Context) {
         if self.welcome {
             egui::Modal::new(egui::Id::new("plan-welcome")).show(ctx,|ui|{
@@ -506,6 +520,7 @@ impl Assistant {
                 .id_salt("shared-colors")
                 .max_height(148.)
                 .show(ui, |ui| {
+                    ui.spacing_mut().interact_size.y = 22.;
                     for c in colors {
                         ui.horizontal_wrapped(|ui| {
                             let color = Color32::from_hex(&c.hex).unwrap_or(Color32::GRAY);

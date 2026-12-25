@@ -19,6 +19,7 @@ pub(super) struct Meter {
     check: Option<Check>,
     refresh: bool,
     error: Option<String>,
+    scrolled: bool,
 }
 impl Meter {
     fn start(&mut self, ctx: &egui::Context, active: Option<&Account>) {
@@ -41,6 +42,13 @@ impl Meter {
         self.check = None;
         self.report = Some(usage);
         self.error = None;
+    }
+    pub(super) fn compact(&self, now: u64) -> Option<String> {
+        let report = self
+            .report
+            .as_ref()
+            .filter(|r| self.scrolled && r.current(now))?;
+        Some(format!("{} used", percent(report.used_percent)))
     }
     fn poll(&mut self, now: u64) {
         if let Some(check) = &self.check {
@@ -79,13 +87,15 @@ impl Meter {
         {
             self.start(ui.ctx(), active);
         }
+        let mut scrolled = false;
         ui.horizontal_wrapped(|ui| {
             ui.strong("Weekly ChatGPT usage");
             if let Some(r) = &self.report {
                 let color = if r.used_percent >= 90. { Color32::from_rgb(165,75,17) } else { TEAL };
                 ui.add(egui::ProgressBar::new((r.used_percent / 100.) as f32)
                     .desired_width(125.).desired_height(10.).fill(color));
-                ui.colored_label(color, RichText::new(percentages(r.used_percent)).strong());
+                let reading=ui.colored_label(color, RichText::new(percentages(r.used_percent)).strong());
+                scrolled = !ui.clip_rect().contains_rect(reading.rect);
                 if let Some(end) = r.resets_at {
                     ui.label(format!("Resets in {}", countdown(end - now)));
                 }
@@ -110,6 +120,10 @@ impl Meter {
                 usage(ui);
             }
         });
+        if scrolled != self.scrolled {
+            self.scrolled = scrolled;
+            ui.ctx().request_repaint();
+        }
         if let Some(r) = &self.report {
             let source = if r.account_hint.is_empty() {
                 "ChatGPT response".into()
@@ -135,12 +149,15 @@ impl Meter {
         }
     }
 }
-fn percentages(p: f64) -> String {
+fn percent(p: f64) -> String {
     if p.fract() == 0. {
-        format!("{p:.0}% used · {:.0}% left", 100. - p)
+        format!("{p:.0}%")
     } else {
-        format!("{p:.1}% used · {:.1}% left", 100. - p)
+        format!("{p:.1}%")
     }
+}
+fn percentages(p: f64) -> String {
+    format!("{} used · {} left", percent(p), percent(100. - p))
 }
 fn countdown(seconds: u64) -> String {
     let minutes = seconds.div_ceil(60);
@@ -168,6 +185,10 @@ mod tests {
     fn a_reset_or_a_failed_check_clears_old_readings() {
         let mut m = Meter::default();
         m.response(value());
+        assert!(m.compact(120).is_none());
+        m.scrolled = true;
+        assert_eq!(m.compact(120).as_deref(), Some("32.5% used"));
+        assert!(m.compact(220).is_none());
         m.poll(219);
         assert_eq!(
             percentages(m.report.as_ref().unwrap().used_percent),

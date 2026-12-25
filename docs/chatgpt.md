@@ -20,7 +20,7 @@ sudo apt install ca-certificates libglib2.0-bin libsecret-tools gnome-keyring
 
 ## Weekly usage
 
-Open **AI assistant → Check via Codex**. The meter shows how much of the ChatGPT account’s **Codex weekly allowance** is used and left, when it resets if reported, and how recently the figure was checked. Other product and model limits can differ. Open [Manage usage](https://chatgpt.com/settings/usage) for account details.
+Open **AI assistant → Check via Codex**. The meter shows how much of the ChatGPT account’s **Codex weekly allowance** is used and left, when it resets if reported, and how recently the figure was checked. When you scroll past the meter, the percentage used stays beside **Open in Studio** if there’s room. Other product and model limits can differ. Open [Manage usage](https://chatgpt.com/settings/usage) for account details.
 
 - This optional check requires the [Codex CLI](https://developers.openai.com/codex/cli/) signed in with ChatGPT. Layerwork looks in `~/.local/bin/codex` and then your desktop session’s `PATH`. The Debian package does not install Codex. If it only works in your terminal, try starting `layerwork` from that terminal.
 - The [Codex app server](https://learn.chatgpt.com/docs/app-server) reads its own signed-in account and current limits. Layerwork sends only initialization, `account/read` and `account/rateLimits/read` over standard input. The CLI may contact OpenAI for current data. No conversation starts, and Layerwork receives no CLI credentials. This check works without a separate Layerwork sign-in. If a Layerwork account is active, its email must match. The CLI is never used to send design requests.
@@ -28,6 +28,18 @@ Open **AI assistant → Check via Codex**. The meter shows how much of the ChatG
 - Only an explicit seven-day window for the default Codex limit qualifies. Short or model-specific windows, token counts and missing data never become an estimated percentage. The reading and masked account hint stay out of saved projects and backups.
 
 [Desktop](evidence/weekly-usage.png) and [portrait](evidence/weekly-portrait.png) examples use synthetic account data. An independent read-only check using the installed Codex CLI 0.180.0 returned a current seven-day window. To repeat it with your own signed-in CLI, run `cargo test --locked -p layerwork-chatgpt live_weekly_usage -- --ignored --nocapture`. This opt-in check prints neither your account nor your percentage.
+
+## Ask for a color change
+
+1. In **Filaments → Inventory**, mark the spools on hand as in stock. In **Models**, select an existing part.
+2. In **AI assistant → Model**, enable **Share filament colors for recoloring or color bands**. You can filter by profile name or hex value to limit the choices. This option is also available under **From photo**.
+3. Ask for one color, or give a direction, distance and color for each band. On the sample pencil cup, try “Make the top 22 mm Honey and the rest Cobalt.” Ask for any other edits to this part separately.
+4. Choose **Review request**. Verify the selected parts and shared swatches. The request includes the available profile names, revision IDs, hex colors and current color arrangement. Spool labels and lot fields stay local. Avoid personal information in profile names and inspect **Exact text and context** before sending.
+5. After a reply, check the proposed colors in the 3D preview. The proposal replaces the existing colors or inlay. Use **Apply preview** to save it to the draft or **Discard preview** to leave the part as it was. Save a checkpoint to keep this version.
+
+Color sharing starts off. A reply can use only the offered revisions on approved parts. A spool must still be available when you apply the change. A part can have two to four bands along a printer axis. Offsets are measured from the part’s lowest coordinate along that axis. A cut through a flat ledge or a mesh with gaps can fail. Move the cut or try another axis.
+
+These examples use a simulated account. [Review four shared colors](evidence/assistant-colors.png) · [Weekly percentage in the header](evidence/weekly-scrolled.png)
 
 ## What leaves the computer
 

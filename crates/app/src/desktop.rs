@@ -1031,6 +1031,9 @@ impl eframe::App for App {
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         self.launcher(ui);
+                        if self.panel == Panel::Assistant && self.view.is_some() {
+                            self.assistant.compact_usage(ui);
+                        }
                     });
                 });
             });
