@@ -442,7 +442,7 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
         }
         for (printer, plan, time) in m.slots {
             tx.execute(
-                "INSERT INTO slot_plan VALUES(?,?,?)",
+                "INSERT INTO slot_plan(printer_id,plan,confirmed_at) VALUES(?,?,?)",
                 params![printer, plan, time],
             )?;
         }

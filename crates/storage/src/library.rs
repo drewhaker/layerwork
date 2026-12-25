@@ -143,7 +143,7 @@ impl Library {
         Ok(result)
     }
     pub fn save_slot_plan(&self, printer: &str, plan: &[u8]) -> Result<()> {
-        self.connection.execute("INSERT INTO slot_plan(printer_id,plan) VALUES(?1,?2) ON CONFLICT(printer_id) DO UPDATE SET plan=excluded.plan,confirmed_at=CURRENT_TIMESTAMP",params![printer,canonical(plan)?])?;
+        self.connection.execute("INSERT INTO slot_plan(printer_id,plan) VALUES(?1,?2) ON CONFLICT(printer_id) DO UPDATE SET plan=excluded.plan,confirmed_at=CURRENT_TIMESTAMP,printer_revision_id=NULL",params![printer,canonical(plan)?])?;
         Ok(())
     }
     pub fn slot_plan(&self, printer: &str) -> Result<Option<Vec<u8>>> {

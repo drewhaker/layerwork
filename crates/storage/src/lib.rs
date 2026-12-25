@@ -793,3 +793,6 @@ mod material_evidence;
 pub use material_evidence::{MaterialObservation, MaterialTest};
 
 mod publication;
+
+mod printers;
+pub use printers::{PrinterRecord, PrinterRevision, SlotAssignment, SlotConfirmation};
