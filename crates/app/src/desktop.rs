@@ -42,6 +42,7 @@ struct Notice {
     show_studio: bool,
     preserve_handoff: bool,
     saved: Option<filaments::Saved>,
+    copy_source: Option<projects::checkpoint::Source>,
     recent: Option<projects::Listing>,
     past: Option<workspace::Past>,
     preview: Option<Preview>,
@@ -457,6 +458,9 @@ impl App {
                     self.error = false;
                     if let Some(saved) = n.saved {
                         self.filaments.saved(saved);
+                    }
+                    if let Some(source) = n.copy_source {
+                        self.setup.choose_source(Some(source));
                     }
                     if n.text == "Observation saved" {
                         self.notes.clear();

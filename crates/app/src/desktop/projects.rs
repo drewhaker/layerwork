@@ -6,6 +6,7 @@ use crate::skin::{action, bold, paint_icon, regular, strong, MINT, MUTED, PAPER}
 use egui::{vec2, Align, Sense, Ui};
 use layerwork_storage::{Library, ProjectRecord};
 use std::fs;
+pub(super) mod checkpoint;
 pub(super) mod managed;
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,7 @@ pub(super) struct Projects {
     search: String,
     name: String,
     copy_name: String,
+    checkpoint: checkpoint::Choice,
     backups: Vec<PathBuf>,
     restored: Vec<Recovery>,
     pub switch: Option<String>,
@@ -95,7 +97,8 @@ impl Projects {
 
     pub(super) fn reset(&mut self, name: &str) {
         self.name = name.into();
-        self.copy_name = format!("{name} copy");
+        self.copy_name = format!("{} copy", name.chars().take(235).collect::<String>());
+        self.checkpoint = Default::default();
         self.switch = None;
     }
     pub(super) fn update(&mut self, index: Listing) {
@@ -556,8 +559,14 @@ impl App {
         ui.separator();
         ui.add_space(3.);
         ui.collapsing("Duplicate a checkpoint", |ui| {
-            field(ui, "Branch, tag or checkpoint", &mut self.revision);
-            field(ui, "New project name", &mut self.projects.copy_name);
+            ui.label("Copy all plates from");
+            let (field, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 47.), Sense::hover());
+            self.projects
+                .checkpoint
+                .picker(ui, field, None, Some(current));
+            ui.label("New project name");
+            ui.add(line(&mut self.projects.copy_name, ui.available_width()).char_limit(240));
             if action(
                 ui,
                 "Create independent copy",
@@ -568,7 +577,7 @@ impl App {
             )
             .clicked()
             {
-                let revision = self.revision.clone();
+                let revision = self.projects.checkpoint.revision().to_owned();
                 let name = self.projects.copy_name.clone();
                 let base = self.defaults.directory();
                 self.act(move |b| {

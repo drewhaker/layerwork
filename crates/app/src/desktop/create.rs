@@ -5,6 +5,7 @@ use super::*;
 use crate::assistant::Intent;
 use crate::skin::{action, bold, paint_icon, regular, GREEN, MUTED, PAPER};
 use egui::{vec2, Align, Align2, Rect, Stroke, StrokeKind, Ui};
+use projects::checkpoint::{Choice, Source};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Hash)]
 enum Start {
@@ -54,17 +55,23 @@ pub(super) struct Setup {
     name: String,
     pub(super) printer: Printer,
     choice: Start,
-    checkpoint: String,
-    source: Option<PathBuf>,
+    checkpoint: Choice,
+    source: Option<Source>,
     error: String,
 }
 impl Setup {
+    pub(super) fn choose_source(&mut self, source: Option<Source>) {
+        self.source = source;
+        self.checkpoint = Choice::Latest;
+        self.error.clear();
+    }
+
     pub(super) fn new(printer: Printer) -> Self {
         Self {
             name: String::new(),
             printer,
             choice: Start::Blank,
-            checkpoint: "HEAD".into(),
+            checkpoint: Choice::Latest,
             source: None,
             error: String::new(),
         }
@@ -484,14 +491,11 @@ impl App {
         } else {
             (area.width() - 20.) / 2.
         };
-        let source = self
-            .setup
-            .source
-            .as_ref()
-            .and_then(|p| self.projects.recent.iter().find(|r| &r.root == p));
+        let source = self.setup.source.as_ref().map(|s| &s.row);
+        let active = self.view.as_deref().map(|v| self.projects.header_name(v));
         let label = source
             .map(|r| r.name.as_str())
-            .or_else(|| self.view.as_ref().map(|v| v.name.as_str()))
+            .or(active.as_deref())
             .unwrap_or("Choose a project");
         let r = hit(ui, "project to copy", rect(area, 0., 2., width, 47.), label);
         surface(ui, &r, false);
@@ -510,11 +514,11 @@ impl App {
             23.,
             INK,
         );
+        let mut selected = None;
         popup(ui, &r, width - 16., |ui| {
-            if let Some(v) = &self.view {
-                if item(ui, "folder-open", &v.name, self.setup.source.is_none()) {
-                    self.setup.source = None;
-                    self.setup.checkpoint = "HEAD".into();
+            if let Some(title) = &active {
+                if item(ui, "folder-open", title, self.setup.source.is_none()) {
+                    self.setup.choose_source(None);
                 }
             }
             for row in &self.projects.recent {
@@ -525,16 +529,26 @@ impl App {
                     ui,
                     "folder",
                     &row.name,
-                    self.setup.source.as_ref() == Some(&row.root),
+                    self.setup
+                        .source
+                        .as_ref()
+                        .is_some_and(|s| s.row.root == row.root),
                 ) {
-                    self.setup.source = Some(row.root.clone());
-                    self.setup.checkpoint = "HEAD".into();
+                    selected = Some(row.clone());
                 }
             }
             if self.projects.recent.is_empty() && self.view.is_none() {
                 ui.label("Open a project first to copy one of its checkpoints.");
             }
         });
+        if let Some(row) = selected {
+            self.submit(Box::new(move |_| {
+                Ok(Notice {
+                    copy_source: Some(Source::read(row)?),
+                    ..Default::default()
+                })
+            }));
+        }
         let field = rect(
             area,
             if narrow { 0. } else { width + 20. },
@@ -542,12 +556,9 @@ impl App {
             width - 2.,
             47.,
         );
-        let mut row = zone(ui, "checkpoint to copy", field.expand(1.));
-        row.put(
-            field,
-            line(&mut self.setup.checkpoint, width).hint_text("Branch, tag or checkpoint"),
-        )
-        .on_hover_text("HEAD copies the latest checkpoint. Draft changes stay with the original.");
+        self.setup
+            .checkpoint
+            .picker(ui, field, self.setup.source.as_ref(), self.view.as_deref());
     }
 
     fn create_project(&mut self) -> Result<()> {
@@ -558,15 +569,15 @@ impl App {
         }
         let directory = self.defaults.directory()?;
         let choice = form.choice;
-        let source = form.source.clone();
-        let rev = form.checkpoint.trim().to_owned();
+        let source = form.source.as_ref().map(|s| s.row.clone());
+        let rev = form.checkpoint.revision().to_owned();
         let printer = form.printer;
         if choice == Start::Copy {
             anyhow::ensure!(
                 source.is_some() || self.view.is_some(),
                 "Choose a source project first"
             );
-            anyhow::ensure!(!rev.is_empty(), "Enter a checkpoint or HEAD");
+            anyhow::ensure!(!rev.is_empty(), "Choose a checkpoint");
         }
         if matches!(choice, Start::File | Start::Search) {
             self.catalog = catalog::Search::new_file(choice == Start::Search);
@@ -576,7 +587,7 @@ impl App {
             let mut bench = if choice == Start::Copy {
                 let old;
                 let src = if let Some(p) = source {
-                    old = layerwork_storage::Project::open(&p)?;
+                    old = Source::open(&p)?;
                     &old
                 } else {
                     &b.as_ref().context("Choose a source project")?.project
