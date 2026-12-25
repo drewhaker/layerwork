@@ -6,7 +6,7 @@ edition = "2021"
 [dependencies]
 anyhow = "1"
 roxmltree = "0.20"
-rustix = { version = "0.38", features = ["fs"] }
+layerwork-fs = { path = "../fs-ops" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

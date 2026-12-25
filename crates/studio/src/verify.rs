@@ -22,7 +22,7 @@ fn meta(n: Node<'_, '_>, key: &str) -> Option<String> {
 }
 pub fn read_back(path: &Path, p: &plan::Project<'_>) -> Result<()> {
     let plan = &p.objects;
-    let mut z = ZipArchive::new(File::open(path)?)?;
+    let mut z = ZipArchive::new(open_regular(path)?)?;
     ensure!(z.len() == 5, "Unexpected package entries");
     let mut read = |name: &str| -> Result<String> {
         let mut s = String::new();
