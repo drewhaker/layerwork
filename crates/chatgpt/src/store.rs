@@ -2,31 +2,25 @@
 //! Only the process lock lives on disk. Neither command arguments nor error
 //! reports contain credentials, callback codes or model inputs.
 use crate::Account;
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     env,
     fs::{self, File, OpenOptions},
     os::unix::fs::OpenOptionsExt,
     path::PathBuf,
-    process::Stdio,
     time::Duration,
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    process::Command,
-    time::timeout,
-};
+use tokio::time::timeout;
 use uuid::Uuid;
 
-const ATTRIBUTES: &[&str] = &[
-    "application",
-    "layerwork",
-    "service",
-    "chatgpt",
-    "version",
-    "1",
-];
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(test)]
+mod tests;
+#[cfg(target_os = "linux")]
+use linux as platform;
+
 const KEYRING_ERROR: &str =
     "Unlock the desktop keyring or start a Secret Service session and retry.";
 const MAX_RECORD: usize = 1024 * 1024;
@@ -36,6 +30,10 @@ pub struct Vault {
     pub host: String,
     pub entries: Vec<Registration>,
     pub welcomed: bool,
+    // A second slot is used only if an older writer damaged the first.
+    // It is a property of the keyring lookup, never of the JSON itself.
+    #[serde(skip)]
+    recovery: bool,
 }
 
 impl Vault {
@@ -44,6 +42,7 @@ impl Vault {
             host: Uuid::new_v4().urn().to_string(),
             entries: vec![],
             welcomed: false,
+            recovery: false,
         }
     }
     pub fn index(&self, id: &str) -> Result<usize> {
@@ -119,78 +118,42 @@ pub fn lock() -> Result<File> {
     Ok(file)
 }
 
-async fn keyring(program: &str, record: Option<&[u8]>) -> Result<Option<Vec<u8>>> {
-    let mut cmd = Command::new(program);
-    if record.is_some() {
-        cmd.args(["store", "--label=Layerwork ChatGPT accounts"]);
-    } else {
-        cmd.arg("lookup");
-    }
-    let mut child = cmd
-        .args(ATTRIBUTES)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .context("Install libsecret-tools for ChatGPT sign-in")?;
-    let mut input = child.stdin.take().context(KEYRING_ERROR)?;
-    let mut output = child
-        .stdout
-        .take()
-        .context(KEYRING_ERROR)?
-        .take(MAX_RECORD as u64 + 1);
-    let mut errors = child.stderr.take().context(KEYRING_ERROR)?.take(4096);
-    let mut bytes = vec![];
-    let mut diagnostics = vec![];
-    let send = async move {
-        if let Some(data) = record {
-            input.write_all(data).await?;
+fn decode(record: &[u8], recovery: bool) -> Result<Vault> {
+    ensure!(
+        record.len() <= MAX_RECORD,
+        "The saved ChatGPT record exceeds the supported size."
+    );
+    match serde_json::from_slice::<Vault>(record) {
+        Ok(mut vault) => {
+            vault.recovery = recovery;
+            Ok(vault)
         }
-        input.shutdown().await
-    };
-    let (_, _, _, status) = tokio::try_join!(
-        send,
-        output.read_to_end(&mut bytes),
-        errors.read_to_end(&mut diagnostics),
-        child.wait()
-    )
-    .context(KEYRING_ERROR)?;
-    if record.is_none() && status.code() == Some(1) && diagnostics.is_empty() && bytes.is_empty() {
-        return Ok(None);
+        // Ubuntu 24.04 secret-tool may exit successfully after writing only
+        // the first 8192 bytes. Do not use partial tokens, replace that entry
+        // or make the user delete it just to start a new sign-in.
+        Err(_) if !recovery => Ok(Vault { recovery: true, ..Vault::empty() }),
+        Err(_) => anyhow::bail!("The recovery entry for Layerwork ChatGPT accounts is damaged. No records were changed."),
     }
-    ensure!(status.success() && bytes.len() <= MAX_RECORD, KEYRING_ERROR);
-    Ok(Some(bytes))
 }
 
 impl Store for Keyring {
     async fn load(&self) -> Result<Vault> {
-        let bytes = timeout(
-            Duration::from_secs(25),
-            keyring("/usr/bin/secret-tool", None),
-        )
-        .await
-        .context(KEYRING_ERROR)??;
-        match bytes {
-            None => Ok(Vault::empty()),
-            Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| {
-                anyhow::anyhow!(
-                    "The Layerwork keyring record is unreadable. Check the saved keyring entry."
-                )
-            }),
-        }
+        timeout(Duration::from_secs(25), platform::load())
+            .await
+            .context(KEYRING_ERROR)?
     }
+
     async fn save(&self, vault: &Vault) -> Result<()> {
         let record = serde_json::to_vec(vault)?;
-        if record.len() >= MAX_RECORD {
-            bail!("The ChatGPT keyring record is full. Sign out unused accounts.");
-        }
+        ensure!(
+            record.len() <= MAX_RECORD,
+            "The ChatGPT keyring record is full. Sign out unused accounts."
+        );
         timeout(
             Duration::from_secs(25),
-            keyring("/usr/bin/secret-tool", Some(&record)),
+            platform::save(&record, vault.recovery),
         )
         .await
-        .context(KEYRING_ERROR)??;
-        Ok(())
+        .context(KEYRING_ERROR)?
     }
 }

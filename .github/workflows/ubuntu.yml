@@ -13,6 +13,7 @@ jobs:
       - name: Install Ubuntu dependencies
         run: |
           sudo apt-get update
+          sudo apt-get install -y dbus-daemon gnome-keyring libsecret-tools
           sudo apt-get install -y build-essential libocct-data-exchange-dev pkg-config git python3 dpkg-dev ffmpeg util-linux openssl libgl1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libwayland-cursor0
       - name: Build native helper and cache locked crates
         run: |
@@ -26,6 +27,7 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
+          ./scripts/check-keyring.sh
           cargo test -p layerwork-import --locked -- --include-ignored
           ./scripts/smoke-test.sh
           ./scripts/check-link.sh
