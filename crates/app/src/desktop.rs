@@ -94,7 +94,14 @@ enum Panel {
     History,
     Studio,
 }
+#[derive(Clone, Copy)]
+enum Pick {
+    Project,
+    Stl,
+    Studio,
+}
 struct App {
+    picker: Option<mpsc::Receiver<Result<(Pick, Option<String>)>>>,
     tx: mpsc::SyncSender<Job>,
     rx: mpsc::Receiver<Reply>,
     busy: bool,
@@ -150,6 +157,7 @@ impl App {
             .unwrap_or_default()
             .join("Spice rack");
         let mut app = Self {
+            picker: None,
             tx,
             rx,
             busy: false,
@@ -177,6 +185,52 @@ impl App {
         }
         app
     }
+    fn pick(&mut self, ctx: &egui::Context, kind: Pick) {
+        if self.picker.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.picker = Some(rx);
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let mut cmd = std::process::Command::new("zenity");
+            cmd.arg("--file-selection");
+            match kind {
+                Pick::Project => {
+                    cmd.args(["--directory", "--title=Choose a project folder"]);
+                }
+                Pick::Stl => {
+                    cmd.args(["--file-filter=STL | *.stl *.STL", "--title=Import STL"]);
+                }
+                Pick::Studio => {
+                    cmd.arg("--title=Locate Bambu Studio");
+                }
+            }
+            let result = cmd
+                .output()
+                .context("Install zenity to browse, or enter the path in the field")
+                .and_then(|o| {
+                    if o.status.success() {
+                        Ok((
+                            kind,
+                            Some(
+                                String::from_utf8(o.stdout)?
+                                    .trim_end_matches('\n')
+                                    .to_owned(),
+                            ),
+                        ))
+                    } else if o.status.code() == Some(1) {
+                        Ok((kind, None))
+                    } else {
+                        Err(anyhow!(
+                            "File picker unavailable. Enter the path in the field."
+                        ))
+                    }
+                });
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+    }
     fn submit(&mut self, job: Job) {
         if !self.busy && self.tx.try_send(job).is_ok() {
             self.busy = true;
@@ -199,6 +253,22 @@ impl App {
         }));
     }
     fn collect(&mut self) {
+        if let Some(result) = self.picker.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.picker = None;
+            match result {
+                Ok((kind, Some(path))) => match kind {
+                    Pick::Project => self.path = path,
+                    Pick::Stl => self.stl = path,
+                    Pick::Studio => self.exe = path,
+                },
+                Ok((_, None)) => {}
+                Err(e) => {
+                    self.error = true;
+                    self.status = format!("{e:#}");
+                }
+            }
+        }
+
         if let Ok((result, view)) = self.rx.try_recv() {
             self.busy = false;
             match view {
@@ -231,6 +301,9 @@ impl App {
         ui.label("Create a local project or reopen its folder.");
         ui.add_space(15.);
         field(ui, "Project folder", &mut self.path);
+        if ui.button("Browse…").clicked() {
+            self.pick(ui.ctx(), Pick::Project);
+        }
         ui.horizontal_wrapped(|ui| {
             if primary(ui, "Create spice rack") {
                 self.open(Some(true));
@@ -291,10 +364,13 @@ impl App {
                 }
             }
         });
+    }
+    fn inspector(&mut self, ui: &mut egui::Ui, v: &View) {
+        ui.heading("Part details");
         if self.proposal.is_some() {
             ui.heading("Preview");
             ui.label("Applying this change saves a draft on the current branch.");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if primary(ui, "Apply preview") {
                     let proposal = self.proposal.take().unwrap();
                     self.act(move |b| {
@@ -348,6 +424,9 @@ impl App {
         }
         ui.collapsing("Import STL", |ui| {
             field(ui, "STL file", &mut self.stl);
+            if ui.button("Browse…").clicked() {
+                self.pick(ui.ctx(), Pick::Stl);
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.label("Millimeters per file unit");
                 ui.add(egui::DragValue::new(&mut self.scale).speed(0.1));
@@ -407,23 +486,9 @@ impl App {
             }
         });
         ui.separator();
-        ui.heading("Branches");
-        if v.dirty {
-            ui.label("Switching keeps your saved draft on this branch.");
-        }
-        ui.horizontal_wrapped(|ui| {
-            for b in &v.branches {
-                if ui.selectable_label(b == &v.branch, b).clicked() && b != &v.branch {
-                    let name = b.clone();
-                    self.act(move |b| {
-                        b.project.switch(&name)?;
-                        b.reload()?;
-                        Ok(note("Branch opened"))
-                    });
-                }
-            }
-        });
+        self.branch_list(ui, v);
         field(ui, "Branch or tag name", &mut self.ref_name);
+
         field(ui, "From checkpoint, branch or tag", &mut self.revision);
         ui.horizontal_wrapped(|ui| {
             if ui.button("Create branch").clicked() {
@@ -455,6 +520,69 @@ impl App {
                 self.revision = id.clone();
             }
         }
+    }
+    fn branch_list(&mut self, ui: &mut egui::Ui, v: &View) {
+        ui.heading("Branches");
+        if v.dirty {
+            ui.label("Switching keeps your saved draft on this branch.");
+        }
+        ui.horizontal_wrapped(|ui| {
+            for b in &v.branches {
+                if ui.selectable_label(b == &v.branch, b).clicked() && b != &v.branch {
+                    let name = b.clone();
+                    self.act(move |b| {
+                        b.project.switch(&name)?;
+                        b.reload()?;
+                        Ok(note("Branch opened"))
+                    });
+                }
+            }
+        });
+    }
+    fn model_workspace(&mut self, ui: &mut egui::Ui, v: &View) {
+        let width = ui.available_width();
+        if width < 950. {
+            self.model(ui, v);
+            ui.separator();
+            self.inspector(ui, v);
+            return;
+        }
+        let left = (width * 0.17).clamp(155., 230.);
+        let right = (width * 0.235).clamp(220., 360.);
+        let middle = width - left - right - 20.;
+        ui.horizontal_top(|ui| {
+            card(ui, left, |ui| {
+                self.branch_list(ui, v);
+                ui.separator();
+                ui.heading("Checkpoints");
+                for (rev, title) in v.history.iter().take(4) {
+                    ui.label(title);
+                    ui.weak(&rev[..8]);
+                }
+                if !v.tags.is_empty() {
+                    ui.separator();
+                    ui.label(v.tags.join(", "));
+                }
+                if ui.button("Manage history").clicked() {
+                    self.panel = Panel::History;
+                }
+            });
+            card(ui, middle, |ui| self.model(ui, v));
+            card(ui, right, |ui| {
+                self.inspector(ui, v);
+                ui.separator();
+                ui.heading("Checkpoint");
+                if v.dirty {
+                    field(ui, "Message", &mut self.message);
+                    if primary(ui, "Commit changes") {
+                        let msg = self.message.clone();
+                        self.act(move |b| Ok(note(format!("Committed {}", b.commit(&msg)?))));
+                    }
+                } else {
+                    ui.label("All changes saved");
+                }
+            });
+        });
     }
     fn materials(&mut self, ui: &mut egui::Ui, v: &View) {
         ui.heading("Filament library");
@@ -539,6 +667,9 @@ impl App {
     fn studio(&mut self, ui: &mut egui::Ui, v: &View) {
         ui.heading("Open in Bambu Studio");
         field(ui, "Studio executable or AppImage", &mut self.exe);
+        if ui.button("Browse…").clicked() {
+            self.pick(ui.ctx(), Pick::Studio);
+        }
         if self.handoff.is_none() {
             field(ui, "Checkpoint, branch or tag", &mut self.revision);
             ui.horizontal_wrapped(|ui| {
@@ -610,8 +741,7 @@ impl App {
             let exe = self.exe.clone();
             self.act(move |b| {
                 let e = b.export(&rev, Some(printer), &slots, &b.data.join("exports"))?;
-                b.lib
-                    .save_slot_plan(printer_name(&printer), &serde_json::to_vec(&slots)?)?;
+
                 if launch {
                     b.launch(&e.id, Path::new(&exe))?;
                 }
@@ -646,6 +776,17 @@ impl App {
             });
         }
     }
+}
+fn card(ui: &mut egui::Ui, width: f32, contents: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(Color32::WHITE)
+        .stroke(egui::Stroke::new(1., Color32::from_rgb(216, 226, 220)))
+        .corner_radius(5)
+        .inner_margin(12)
+        .show(ui, |ui| {
+            ui.set_width((width - 26.).max(1.));
+            ui.vertical(contents);
+        });
 }
 fn field(ui: &mut egui::Ui, label: &str, text: &mut String) {
     ui.label(label);
@@ -735,7 +876,7 @@ impl eframe::App for App {
                     });
                     ui.separator();
                     match self.panel {
-                        Panel::Model => self.model(ui, &v),
+                        Panel::Model => self.model_workspace(ui, &v),
                         Panel::History => self.history(ui, &v),
                         Panel::Materials => self.materials(ui, &v),
                         Panel::Studio => self.studio(ui, &v),
