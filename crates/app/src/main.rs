@@ -1,3 +1,4 @@
+mod assistant;
 mod compare;
 mod discovery;
 mod document;
