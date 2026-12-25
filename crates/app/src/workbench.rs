@@ -13,7 +13,7 @@ use std::{
 use uuid::Uuid;
 
 pub(crate) mod gallery;
-mod sample;
+pub(crate) mod sample;
 mod slots;
 
 pub fn data_dir() -> Result<PathBuf> {
@@ -484,7 +484,9 @@ impl Bench {
                 &manifest,
             )
             .context("The 3MF is saved. Reopen the project to recover its export record.")?;
-        if remember_slots {
+        // Example materials are project snapshots. Exporting a tutorial
+        // must never import example stock or displace a working tray plan.
+        if remember_slots && !slots.keys().any(|id| sample::slot(id).is_some()) {
             self.remember_slots(&printer, &d.profiles, slots)
                 .with_context(|| {
                     format!(

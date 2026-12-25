@@ -7,7 +7,7 @@ mod plates;
 mod review;
 use super::*;
 use crate::skin::{self, bold, paint_icon, regular, INK, LINE, MUTED};
-use crate::workbench::{printer_name, ExportGate, ExportMode};
+use crate::workbench::{printer_name, sample, ExportGate, ExportMode};
 use eframe::egui::{pos2, vec2, Align2, FontId, Rect, Response, Stroke, StrokeKind, Ui};
 use options::Dialog;
 use review::*;
@@ -233,6 +233,22 @@ impl Handoff {
         } else {
             available.into_iter().take(1).collect()
         };
+        let used: BTreeSet<_> = design
+            .plates()
+            .flat_map(|scene| design.material_order(scene))
+            .collect();
+        let plans = if used.iter().all(|id| sample::slot(id).is_some()) {
+            let example: Slots = used
+                .into_iter()
+                .map(|id| {
+                    let slot = sample::slot(&id);
+                    (id, slot)
+                })
+                .collect();
+            [example.clone(), example]
+        } else {
+            saved.each_ref().map(|s| s.slots.clone())
+        };
         let mut h = Self {
             selected,
             previews,
@@ -244,7 +260,7 @@ impl Handoff {
             design,
             fit,
             slots: Slots::new(),
-            plans: saved.each_ref().map(|s| s.slots.clone()),
+            plans,
             saved,
         };
         h.restore_slots();
@@ -446,6 +462,30 @@ impl App {
 mod tests {
     use super::*;
     use crate::materials::{example_filaments, Link, Process};
+
+    #[test]
+    fn sample_displays_both_plates_and_an_editable_example_plan() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut b = Bench::create(&dir.path().join("Rack"), true, dir.path())?;
+        b.finish_spice_sample()?;
+        let mut h = Handoff::current(&b, &AtomicBool::new(false))?;
+        assert_eq!(h.numbers(), [1, 2]);
+        assert_eq!(h.previews[0].len(), 5);
+        assert_eq!(h.previews[1].len(), 6);
+        let pair = h.ordered_revisions();
+        assert_eq!(pair.len(), 2);
+        assert_eq!(h.slots[&pair[0]], Some(1));
+        assert_eq!(h.slots[&pair[1]], Some(3));
+        h.assign_slot(&pair[0], Some(3));
+        h.select_plates([2].into_iter().collect());
+        assert_eq!(h.slots.len(), 1);
+        assert_eq!(h.slots[&pair[0]], Some(3));
+        h.select_plates([1, 2].into_iter().collect());
+        assert_eq!(h.slots[&pair[1]], Some(1));
+        h.design.resolve_plates(&[1, 2], None, &h.slots)?;
+        assert!(b.lib.slot_confirmation("A1")?.is_none());
+        Ok(())
+    }
 
     #[test]
     fn opening_a_working_draft_does_not_export_or_pin_it() -> Result<()> {

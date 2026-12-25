@@ -802,7 +802,9 @@ impl App {
             }
             ui.heading("Record a print test");
             let current = v.design.scene.parts.get(self.selected);
-            let attached = current.and_then(|p| v.design.link(&p.id));
+            let attached = current
+                .and_then(|p| v.design.link(&p.id))
+                .filter(|link| stock.links().contains(link));
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .selectable_label(e.test_link.is_none(), "Temperature tower")

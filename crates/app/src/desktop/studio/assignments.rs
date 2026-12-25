@@ -9,6 +9,7 @@ fn swatch_color(f: &Filament) -> Color32 {
 impl Handoff {
     pub(super) fn assignments(&mut self, ui: &mut Ui, v: &View, exe: &str, scale: f32) -> bool {
         let ids = self.ordered_revisions();
+        let example = ids.iter().any(|id| sample::slot(id).is_some());
         let compact = ids.len() > 2;
         let title = row(ui, 65. * scale).shrink2(vec2(6. * scale, 0.));
         caption(ui, title, "AMS Lite", bold(34. * scale), INK);
@@ -18,7 +19,11 @@ impl Handoff {
         caption(
             ui,
             subtitle,
-            "Manual assignment",
+            if example {
+                "Manual assignment · Example"
+            } else {
+                "Manual assignment"
+            },
             regular(22. * scale),
             MUTED,
         );
@@ -53,7 +58,7 @@ impl Handoff {
             };
             repeated |= !colors.insert(profile.color.to_ascii_lowercase());
             self.assignment_row(ui, id, i, &v.stock, scale, compact);
-            if !v.stock.is_available(id) {
+            if !v.stock.is_available(id) && sample::slot(id).is_none() {
                 ui.add_space(5.);
                 ui.colored_label(ui.visuals().warn_fg_color,"This revision is outside your current inventory. Check the spool before slicing.");
             }
@@ -96,7 +101,9 @@ impl Handoff {
         }
         ui.add_space(22. * scale);
         let external = self.slots.len() == 1 && self.slots.values().all(Option::is_none);
-        let info = if external {
+        let info = if example {
+            "Check your spools in Studio. Example slots won’t replace your saved plan."
+        } else if external {
             "Check the external spool and clearances in Studio before slicing."
         } else {
             "Confirm physical slots in Studio before slicing."

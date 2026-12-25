@@ -130,7 +130,11 @@ impl Handoff {
                 } else {
                     "parts"
                 };
-                format!("{} {kind}", scene.parts.len())
+                if kind == "pins" && scene.parts.len() == 5 {
+                    "Five pins".to_owned()
+                } else {
+                    format!("{} {kind}", scene.parts.len())
+                }
             };
             let title = format!("Plate {n} · {name}");
             let rect = row(ui, card_h);
