@@ -4,26 +4,83 @@ use anyhow::{bail, ensure, Context, Result};
 use layerwork_domain::{Mesh, MAX_TRIANGLES};
 use std::{
     collections::HashMap,
+    fs::File,
     io::{BufReader, Read, Seek, Write},
-    process::{Command, Stdio},
+    path::{Path, PathBuf},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
 
-pub fn convert(bytes: &[u8], cancelled: &AtomicBool) -> Result<Vec<ImportedPart>> {
+const MAX_OUTPUT: u64 = 20 * 1024 * 1024;
+const DEADLINE: Duration = Duration::from_secs(35);
+const MISSING: &str = "STEP adapter unavailable. Install the complete Layerwork package or build layerwork-step beside the application.";
+
+fn adapter(exe: &Path) -> Result<PathBuf> {
     // Resolve beside the executable, never against a project or the PATH.
-    let exe = std::env::current_exe()?;
     let mut directory = exe.parent().context("Cannot locate the STEP adapter")?;
     if cfg!(test) && directory.ends_with("deps") {
         directory = directory.parent().context("Cannot locate the test build")?;
     }
+    let path = directory.join(format!("layerwork-step{}", std::env::consts::EXE_SUFFIX));
+    ensure!(path.is_file(), MISSING);
+    Ok(path)
+}
+
+fn check_limits(output: &File, cancelled: &AtomicBool, elapsed: Duration) -> Result<()> {
+    ensure!(!cancelled.load(Ordering::Relaxed), "Import canceled");
+    ensure!(
+        elapsed < DEADLINE,
+        "STEP conversion timed out. Simplify the model and try again."
+    );
+    ensure!(
+        output.metadata()?.len() <= MAX_OUTPUT,
+        "STEP conversion exceeds 20 MiB"
+    );
+    Ok(())
+}
+
+fn wait(child: &mut Child, output: &File, cancelled: &AtomicBool) -> Result<ExitStatus> {
+    let start = Instant::now();
+    loop {
+        let status = child.try_wait()?;
+        // Check even on the final iteration, when no further writes are possible.
+        check_limits(output, cancelled, start.elapsed())?;
+        if let Some(status) = status {
+            return Ok(status);
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
+pub fn convert(bytes: &[u8], cancelled: &AtomicBool) -> Result<Vec<ImportedPart>> {
+    ensure!(!cancelled.load(Ordering::Relaxed), "Import canceled");
+    let helper = adapter(&std::env::current_exe()?)?;
     let mut input = tempfile::tempfile()?;
     input.write_all(bytes)?;
     input.rewind()?;
     let mut output = tempfile::tempfile()?;
-    let mut command = Command::new(directory.join("layerwork-step"));
-    command.env_clear().current_dir("/");
+    let mut command = Command::new(helper);
+    command.env_clear();
+    #[cfg(windows)]
+    let scratch = tempfile::tempdir()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Keep relative file access away from the project and inherit no
+        // program search path. The STEP DLLs ship alongside the executable.
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command
+            .current_dir(scratch.path())
+            .creation_flags(CREATE_NO_WINDOW);
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            command.env("SystemRoot", root);
+        }
+    }
+    #[cfg(not(windows))]
+    command.current_dir("/");
+    #[cfg(target_os = "linux")]
     if let Some(paths) = std::env::var_os("LD_LIBRARY_PATH") {
         command.env("LD_LIBRARY_PATH", paths);
     }
@@ -32,20 +89,11 @@ pub fn convert(bytes: &[u8], cancelled: &AtomicBool) -> Result<Vec<ImportedPart>
         .stdout(output.try_clone()?)
         .stderr(Stdio::null())
         .spawn()
-        .context("STEP adapter unavailable. Install the complete Layerwork package or build layerwork-step")?;
-    let start = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if cancelled.load(Ordering::Relaxed) || start.elapsed() > Duration::from_secs(35) {
-            let _ = child.kill();
-            child.wait()?;
-            ensure!(!cancelled.load(Ordering::Relaxed), "Import canceled");
-            bail!("STEP conversion timed out. Simplify the model and try again.");
-        }
-        thread::sleep(Duration::from_millis(25));
-    };
+        .context(MISSING)?;
+    let status = wait(&mut child, &output, cancelled).inspect_err(|_| {
+        let _ = child.kill();
+        let _ = child.wait();
+    })?;
     match status.code() {
         Some(0) => (),
         Some(2) => bail!("Cannot parse this STEP file"),
@@ -54,7 +102,12 @@ pub fn convert(bytes: &[u8], cancelled: &AtomicBool) -> Result<Vec<ImportedPart>
         Some(5) => bail!("Cannot write STEP geometry. Check free temporary disk space."),
         Some(6) => bail!("STEP exceeds 512 solids"),
         Some(7) => bail!("Invalid STEP solid or more than 250,000 triangles required"),
+        Some(8) => bail!("The STEP converter could not run within its resource limits"),
         Some(127) => bail!("Install the Open CASCADE runtime for STEP import"),
+        #[cfg(windows)]
+        Some(code) if matches!(code as u32, 0xc0000135 | 0xc0000139 | 0xc000007b) => {
+            bail!("Missing or incompatible STEP runtime DLLs. Reinstall the complete Layerwork package.")
+        }
         _ => bail!(
             "STEP converter failed or exceeded its resource limits. Try a smaller, valid solid."
         ),
@@ -125,7 +178,40 @@ fn decode(mut input: impl Read) -> Result<Vec<ImportedPart>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
+    #[test]
+    fn locates_only_the_platform_specific_companion_beside_the_app() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path().join("Layerwork · 設計");
+        std::fs::create_dir(&dir)?;
+        let app = dir.join("Layerwork");
+        let name = if cfg!(windows) {
+            "layerwork-step.exe"
+        } else {
+            "layerwork-step"
+        };
+        std::fs::write(root.path().join(name), b"outside")?;
+        assert_eq!(adapter(&app).unwrap_err().to_string(), MISSING);
+        let helper = dir.join(name);
+        std::fs::write(&helper, b"adjacent")?;
+        assert_eq!(adapter(&app)?, helper);
+        assert_eq!(adapter(&dir.join("deps").join("unit-test"))?, helper);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_late_oversize_and_cancelled_step_results() -> Result<()> {
+        let file = tempfile::tempfile()?;
+        let cancelled = AtomicBool::new(false);
+        file.set_len(MAX_OUTPUT)?;
+        check_limits(&file, &cancelled, Duration::ZERO)?;
+        assert!(check_limits(&file, &cancelled, DEADLINE).is_err());
+        file.set_len(MAX_OUTPUT + 1)?;
+        assert!(check_limits(&file, &cancelled, Duration::ZERO).is_err());
+        file.set_len(0)?;
+        cancelled.store(true, Ordering::Relaxed);
+        assert!(check_limits(&file, &cancelled, Duration::ZERO).is_err());
+        Ok(())
+    }
 
     #[test]
     fn rejects_invalid_helper_responses() {
@@ -143,7 +229,10 @@ mod tests {
     #[ignore = "build the isolated Open CASCADE helper first (docs/import.md)"]
     fn step_inch_assembly_and_malformed_input() -> Result<()> {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/blocks.step");
-        let result = crate::read(&fixture, 42.)?;
+        let root = tempfile::tempdir()?;
+        let selected = root.path().join("Équerre · 部品.STP");
+        std::fs::copy(&fixture, &selected)?;
+        let result = crate::read(&selected, 42.)?;
         assert_eq!(result.parts.len(), 2);
         assert_eq!(result.bytes, std::fs::read(fixture)?);
         assert!(result.warnings.iter().any(|w| w.contains("tessellated")));

@@ -3,7 +3,9 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRep_Tool.hxx>
+#include <NCollection_Sequence.hxx>
 #include <STEPControl_Reader.hxx>
+#include <TCollection_AsciiString.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Face.hxx>
@@ -12,18 +14,18 @@
 #include <cstdint>
 #include <cstdio>
 #include <iostream>
-#include <sys/resource.h>
-#include <unistd.h>
 #include <vector>
+
+#include "isolation.hxx"
 
 using Triangle = std::array<double, 9>;
 constexpr std::size_t max_triangles = 250000;
 constexpr unsigned max_parts = 512;
 
-bool limit(int resource, rlim_t value) {
-    rlimit limits{value, value};
-    return setrlimit(resource, &limits) == 0;
-}
+// The only writes to the binary stream are the header, per-solid counts,
+// triangles and end marker. This also bounds output on Windows without rlimits.
+static_assert(sizeof(Triangle) == 72);
+static_assert(8 + max_parts * 4 + max_triangles * sizeof(Triangle) <= limits::output);
 
 bool mesh_solid(const TopoDS_Shape& solid, std::size_t remaining, std::vector<Triangle>& triangles) {
     if (!BRepCheck_Analyzer(solid).IsValid()) return false;
@@ -56,7 +58,7 @@ bool mesh_solid(const TopoDS_Shape& solid, std::size_t remaining, std::vector<Tr
 int convert(std::FILE* output) {
     STEPControl_Reader reader;
     if (reader.ReadStream("model.step", std::cin) != IFSelect_RetDone) return 2;
-    TColStd_SequenceOfAsciiString length, angle, solid_angle;
+    NCollection_Sequence<TCollection_AsciiString> length, angle, solid_angle;
     reader.FileUnits(length, angle, solid_angle);
     if (length.IsEmpty()) return 3;
     reader.SetSystemLengthUnit(1.0); // output millimeters
@@ -87,11 +89,9 @@ int convert(std::FILE* output) {
 int main() {
     // The reader gets file descriptors for one immutable input and one
     // anonymous output. Keep OCCT's own console diagnostics off the data stream.
-    std::FILE* output = fdopen(dup(STDOUT_FILENO), "wb");
-    if (!output || dup2(STDERR_FILENO, STDOUT_FILENO) < 0) return 5;
-    if (!limit(RLIMIT_CORE, 0) || !limit(RLIMIT_AS, 1536UL * 1024 * 1024) ||
-        !limit(RLIMIT_CPU, 30) || !limit(RLIMIT_FSIZE, 20UL * 1024 * 1024)) return 8;
-    alarm(35);
+    std::FILE* output = geometry_stream();
+    if (!output) return 5;
+    if (!restrict_converter()) return 8;
     try {
         return convert(output);
     } catch (...) {
