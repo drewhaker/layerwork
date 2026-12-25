@@ -1,0 +1,685 @@
+//! Native account controls, local review of outbound context and explicit
+//! acceptance of typed suggestions. A separate worker never owns the project.
+use super::*;
+use crate::assistant::{self, Answer, Input, Intent, Outcome, Pending, Request};
+use layerwork_chatgpt::{self as chat, Account, Image, Model};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub(super) struct Packet {
+    request: Request,
+    images: Vec<Image>,
+    labels: Vec<String>,
+    thumbnails: Vec<layerwork_media::Preview>,
+}
+pub(super) enum Update {
+    Ready(Arc<Packet>),
+    Approval(Box<Pending>),
+    Answer(String),
+    Intent(Intent),
+    Label(Box<crate::materials::Claims>, Vec<Vec<u8>>),
+    Evidence(layerwork_media::Photo),
+}
+enum ResultData {
+    Accounts(Vec<Account>),
+    Login(Account),
+    Logout(bool),
+    Models(Vec<Model>),
+    Answer(String),
+    Media(media::Change),
+}
+struct Flight {
+    label: &'static str,
+    receiver: mpsc::Receiver<Result<ResultData>>,
+    cancel: Arc<AtomicBool>,
+}
+#[derive(Default)]
+pub(super) struct Assistant {
+    input: Input,
+    pub media: media::Attachments,
+    accounts: Vec<Account>,
+    current: Option<Account>,
+    models: Vec<Model>,
+    model: Option<Model>,
+    welcome: bool,
+    flight: Option<Flight>,
+    status: String,
+    error: bool,
+    packet: Option<Arc<Packet>>,
+    confirmed: bool,
+    approval: Option<Box<Pending>>,
+    answer: String,
+    response: Option<String>,
+    previews: Vec<egui::TextureHandle>,
+}
+impl Drop for Assistant {
+    fn drop(&mut self) {
+        if let Some(f) = &self.flight {
+            f.cancel.store(true, Ordering::Release);
+        }
+    }
+}
+
+impl Assistant {
+    fn start(
+        &mut self,
+        ctx: &egui::Context,
+        label: &'static str,
+        job: impl FnOnce(&AtomicBool) -> Result<ResultData> + Send + 'static,
+    ) {
+        if self.flight.is_some() {
+            return;
+        }
+        self.error = false;
+        self.status.clear();
+        let (tx, rx) = mpsc::sync_channel(1);
+        let flag = Arc::new(AtomicBool::new(false));
+        let ctx = ctx.clone();
+        self.flight = Some(Flight {
+            label,
+            receiver: rx,
+            cancel: flag.clone(),
+        });
+        thread::spawn(move || {
+            let result = job(&flag);
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+    }
+    pub(super) fn invalidate(&mut self) {
+        self.packet = None;
+        self.confirmed = false;
+        self.approval = None;
+        self.answer.clear();
+        self.response = None;
+        self.media.clear_consent();
+        self.previews.clear();
+    }
+    pub(super) fn reset_project(&mut self) {
+        self.invalidate();
+        self.input = Input::default();
+        self.media = Default::default();
+        if let Some(f) = &self.flight {
+            f.cancel.store(true, Ordering::Release);
+        }
+    }
+    pub(super) fn choose_intent(&mut self, intent: Intent) {
+        self.invalidate();
+        self.input = Input {
+            intent,
+            ..Default::default()
+        };
+        if intent == Intent::Label {
+            self.input.prompt =
+                "Read the printed label. Keep missing or uncertain values unknown.".into();
+        }
+    }
+    fn select(&mut self, ctx: &egui::Context, account: Account) {
+        self.invalidate();
+        self.model = None;
+        self.models.clear();
+        self.welcome = account.welcome;
+        let mut saved = account.clone();
+        saved.welcome = false;
+        self.accounts.retain(|a| a.id != saved.id);
+        self.accounts.push(saved.clone());
+        self.current = Some(saved);
+        if account.plan_enabled && account.signed_in {
+            self.fetch_models(ctx);
+        } else {
+            self.status="This account needs permission for ChatGPT plan usage. Continue again to grant access.".into();
+        }
+    }
+    fn fetch_models(&mut self, ctx: &egui::Context) {
+        if let Some(account) = self.current.clone() {
+            self.start(ctx, "Retrieving available models", move |flag| {
+                Ok(ResultData::Models(chat::models(&account.id, flag)?))
+            });
+        }
+    }
+    fn receive(&mut self, ctx: &egui::Context) {
+        let Some(job) = &self.flight else {
+            return;
+        };
+        let result = match job.receiver.try_recv() {
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err(anyhow!("Assistant worker stopped. Try again."))
+            }
+            Err(mpsc::TryRecvError::Empty) => return,
+            Ok(value) => value,
+        };
+        let canceled = job.cancel.load(Ordering::Acquire);
+        self.flight = None;
+        if canceled
+            && !matches!(
+                &result,
+                Ok(ResultData::Logout(_)) | Ok(ResultData::Login(_))
+            )
+        {
+            self.status = "Canceled. Nothing was applied.".into();
+            self.confirmed = false;
+            return;
+        }
+        match result {
+            Err(e) => {
+                self.error = true;
+                self.confirmed = false;
+                self.status = format!("{e:#}");
+            }
+            Ok(ResultData::Accounts(a)) => {
+                self.accounts = a;
+                if self.accounts.is_empty() {
+                    self.status =
+                        "No saved ChatGPT accounts. Continue with ChatGPT to add one.".into();
+                }
+            }
+            Ok(ResultData::Login(a)) => self.select(ctx, a),
+            Ok(ResultData::Models(models)) => {
+                self.model = models.first().cloned();
+                self.models = models;
+            }
+            Ok(ResultData::Logout(remote)) => {
+                if let Some(previous) = self.current.take() {
+                    if let Some(a) = self.accounts.iter_mut().find(|a| a.id == previous.id) {
+                        a.signed_in = false;
+                        a.plan_enabled = false;
+                    }
+                }
+                self.invalidate();
+                self.model = None;
+                self.models.clear();
+                self.status = if remote {
+                    "Signed out of ChatGPT".into()
+                } else {
+                    "Signed out locally. Remote revocation could not be confirmed. Check your ChatGPT settings.".into()
+                };
+            }
+            Ok(ResultData::Media(change)) => {
+                if let Err(e) = self.media.received(change) {
+                    self.status = e.to_string();
+                    self.error = true;
+                }
+            }
+            Ok(ResultData::Answer(text)) => {
+                self.response = Some(text);
+                self.confirmed = false;
+            }
+        }
+    }
+    pub(super) fn account_ui(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        if let Some(job) = &self.flight {
+            ui.horizontal_wrapped(|ui| {
+                ui.spinner();
+                ui.label(job.label);
+                if ui.button("Cancel").clicked() {
+                    job.cancel.store(true, Ordering::Release);
+                }
+            });
+        }
+        if !self.status.is_empty() {
+            ui.colored_label(
+                if self.error { Color32::DARK_RED } else { TEAL },
+                &self.status,
+            );
+            if self.status.contains("Manage usage") {
+                usage(ui);
+            }
+        }
+        ui.add_enabled_ui(self.flight.is_none()&&self.response.is_none(),|ui|{
+            if let Some(a)=&self.current{
+                ui.strong(format!("ChatGPT · {}",a.label));
+            }else{
+                ui.heading("ChatGPT assistant");
+                ui.label("Optional. Eligible requests use your ChatGPT plan or credits. All local tools work offline.");
+            }
+            ui.horizontal_wrapped(|ui|{
+                let active=self.current.clone();
+                if active.as_ref().is_none_or(|a|!a.signed_in || !a.plan_enabled) && ui.add(egui::Button::new(RichText::new("Continue with ChatGPT").color(Color32::WHITE)).fill(Color32::BLACK)).clicked(){
+                    let id=active.as_ref().map(|a|a.id.clone());
+                    self.start(&ctx,"Complete sign-in in your browser",move|flag|Ok(ResultData::Login(chat::sign_in(id.as_deref(),flag)?)));
+                }
+                if ui.button("Saved accounts").clicked(){
+                    self.start(&ctx,"Reading Ubuntu keyring",|flag|Ok(ResultData::Accounts(chat::accounts(flag)?)));
+                }
+                if let Some(account)=active {
+                    if ui.button("Add another account").clicked(){
+                        self.start(&ctx,"Complete sign-in in your browser",|flag|Ok(ResultData::Login(chat::sign_in(None,flag)?)));
+                    }
+                    if account.signed_in && ui.button("Sign out").clicked(){
+                        self.invalidate();
+                        self.start(&ctx,"Signing out",move|flag|Ok(ResultData::Logout(chat::sign_out(&account.id,flag)?)));
+                    }
+                }
+            });
+            for account in self.accounts.clone(){
+                if self.current.as_ref().is_some_and(|a|a.id==account.id){continue}
+                let label=if account.signed_in{format!("Use {}",account.label)}else{format!("Sign in again · {}",account.label)};
+                if ui.button(label).clicked(){
+                    if account.signed_in{self.select(&ctx,account);}
+                    else{self.start(&ctx,"Complete sign-in in your browser",move|flag|Ok(ResultData::Login(chat::sign_in(Some(&account.id),flag)?)));}
+                }
+            }
+            if self.current.as_ref().is_some_and(|a|a.signed_in && a.plan_enabled) {
+                ui.horizontal_wrapped(|ui|{
+                    ui.strong("Using ChatGPT plan");usage(ui);
+                    if ui.button("Refresh models").clicked(){self.fetch_models(&ctx);}
+                    egui::ComboBox::from_id_salt("chatgpt-model").selected_text(self.model.as_ref().map_or("Choose model",|m|m.display_name.as_str())).show_ui(ui,|ui|{
+                        for model in &self.models {
+                            if ui.selectable_value(&mut self.model,Some(model.clone()),&model.display_name).changed(){self.confirmed=false;}
+                        }
+                    });
+                });
+            }
+        });
+    }
+    pub(super) fn welcome(&mut self, ctx: &egui::Context) {
+        if self.welcome {
+            egui::Modal::new(egui::Id::new("plan-welcome")).show(ctx,|ui|{
+                ui.set_max_width(330.);
+                ui.heading("You're using your ChatGPT plan");
+                ui.label("Eligible requests use your ChatGPT plan or credits. You can manage usage and limits in ChatGPT settings.");
+                usage(ui);
+                if primary(ui,"Got it"){self.welcome=false;}
+            });
+        }
+    }
+}
+
+fn usage(ui: &mut egui::Ui) {
+    if ui.link("Manage usage").clicked() {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(chat::USAGE_URL));
+    }
+}
+
+impl Packet {
+    fn prepare(
+        b: &Bench,
+        input: &Input,
+        selected: usize,
+        photos: &[(String, layerwork_media::Photo)],
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
+        let labels: Vec<_> = photos.iter().map(|(l, _)| l.clone()).collect();
+        let request = Request::capture(b, input, selected, &labels)?;
+        let images = media::encode(photos)?;
+        let mut thumbnails = Vec::new();
+        for image in &images {
+            thumbnails.push(layerwork_media::decode_photo(&image.bytes, cancel)?.thumbnail(512));
+        }
+        Ok(Self {
+            request,
+            images,
+            labels,
+            thumbnails,
+        })
+    }
+}
+
+impl Assistant {
+    fn compose(&mut self, ui: &mut egui::Ui, v: &View, index: usize) {
+        let mut intent = self.input.intent;
+        ui.horizontal_wrapped(|ui| {
+            for (choice, label) in [
+                (Intent::Design, "Model"),
+                (Intent::Reference, "From photo"),
+                (Intent::Inspect, "Ask"),
+                (Intent::History, "History"),
+                (Intent::Test, "Test result"),
+                (Intent::Label, "Scan label"),
+                (Intent::Export, "Handoff"),
+            ] {
+                ui.selectable_value(&mut intent, choice, label);
+            }
+        });
+        if intent != self.input.intent {
+            self.choose_intent(intent);
+        }
+        let i = &mut self.input;
+        ui.label(match intent{
+            Intent::Design=>"Describe an edit or a new dimensioned part.",
+            Intent::Reference=>"Describe the reference photo and the feature you measured.",
+            Intent::Inspect=>"Ask about the selected geometry, fit or revisions. This mode only returns an explanation.",
+            Intent::History=>"Request a branch, tag or checkpoint. Branches and tags use the entire current checkpoint.",
+            Intent::Test=>"Describe your physical test of the selected part at this checkpoint.",
+            Intent::Export=>"Ask to prepare the local Studio handoff. File creation requires a separate confirmation.",
+            Intent::Label=>"Add one or more label photos. Printed claims go to your profile editor for review.",
+        });
+        ui.add(
+            egui::TextEdit::multiline(&mut i.prompt)
+                .desired_width(ui.available_width())
+                .desired_rows(4)
+                .char_limit(8192),
+        );
+        if intent == Intent::Reference
+            || (intent == Intent::Design && v.design.scene.parts.is_empty())
+        {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Measured reference length");
+                ui.add(
+                    egui::DragValue::new(&mut i.reference_mm)
+                        .speed(0.1)
+                        .suffix(" mm"),
+                );
+            });
+            field(ui, "Hidden features (or unknown)", &mut i.hidden);
+            field(
+                ui,
+                "Tolerances and intended fit (or unknown)",
+                &mut i.tolerance,
+            );
+        }
+        if intent != Intent::Label {
+            let p = v
+                .design
+                .scene
+                .parts
+                .get(index)
+                .map_or("No selected part", |p| p.name.as_str());
+            ui.strong(format!(
+                "{} · {} · {} · plate {}",
+                p,
+                v.branch,
+                printer_name(&v.design.scene.printer),
+                v.design.plate()
+            ));
+            ui.label(
+                "Includes the selected dimensions, printer, fit summary, branch and checkpoint.",
+            );
+            ui.checkbox(
+                &mut i.full_plate,
+                "Include all active plate parts for layout or variants",
+            );
+            ui.checkbox(
+                &mut i.profiles,
+                "Include assigned material and process settings",
+            );
+            ui.checkbox(&mut i.tests, "Include selected test notes and outcomes");
+            ui.checkbox(
+                &mut i.include_history,
+                "Include recent checkpoints, branches and tags",
+            );
+            if i.include_history {
+                field(ui, "Compare with a revision (optional)", &mut i.compare);
+            }
+        }
+    }
+    fn review(&mut self, ui: &mut egui::Ui, v: &View) {
+        let Some(packet) = self.packet.clone() else {
+            return;
+        };
+        ui.heading("Review before sharing");
+        ui.label("This is the exact request text. Check for private details and review every included still.");
+        egui::ScrollArea::vertical()
+            .id_salt("context")
+            .max_height(245.)
+            .show(ui, |ui| {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(&packet.request.text).monospace())
+                        .wrap()
+                        .selectable(true),
+                );
+            });
+        ui.collapsing("Model instructions", |ui| {
+            ui.label(assistant::INSTRUCTIONS);
+        });
+        if self.previews.len() != packet.thumbnails.len() {
+            self.previews = packet
+                .thumbnails
+                .iter()
+                .map(|p| {
+                    ui.ctx().load_texture(
+                        "Approved JPEG",
+                        egui::ColorImage::from_rgba_unmultiplied(
+                            [p.width as usize, p.height as usize],
+                            &p.rgba,
+                        ),
+                        Default::default(),
+                    )
+                })
+                .collect();
+        }
+        for (label, texture) in packet.labels.iter().zip(&self.previews) {
+            ui.strong(label);
+            let size = texture.size_vec2();
+            let factor = (ui.available_width() / size.x).min(280. / size.y).min(1.);
+            ui.image((texture.id(), size * factor));
+        }
+        if packet.images.is_empty() {
+            ui.label("No media included.");
+        }
+        let active = self
+            .current
+            .as_ref()
+            .filter(|a| a.signed_in && a.plan_enabled);
+        let ready = active
+            .zip(self.model.as_ref())
+            .map(|(a, m)| (a.id.clone(), m.slug.clone()));
+        if ready.is_none() {
+            ui.label("Sign in and select an eligible model to send. You can review locally without an account.");
+        }
+        let fresh = packet.request.matches(&v.base);
+        if !fresh {
+            ui.colored_label(
+                Color32::DARK_RED,
+                "Project changed. Prepare a fresh request.",
+            );
+        }
+        ui.checkbox(
+            &mut self.confirmed,
+            format!(
+                "I approve sending this text and {} still(s) to ChatGPT",
+                packet.images.len()
+            ),
+        );
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(
+                    self.confirmed && ready.is_some() && fresh,
+                    egui::Button::new("Send to ChatGPT"),
+                )
+                .clicked()
+            {
+                let (id, model) = ready.unwrap();
+                self.confirmed = false;
+                self.start(ui.ctx(), "Waiting for ChatGPT", move |flag| {
+                    let text = chat::complete(
+                        &id,
+                        &model,
+                        assistant::INSTRUCTIONS,
+                        &packet.request.text,
+                        &packet.images,
+                        flag,
+                    )?;
+                    Ok(ResultData::Answer(text))
+                });
+            }
+            if ui.button("Back to editing").clicked() {
+                self.packet = None;
+                self.confirmed = false;
+                self.previews.clear();
+            }
+        });
+    }
+}
+
+impl App {
+    pub(super) fn start_assisted(&mut self, intent: Intent) {
+        let path = PathBuf::from(self.path.trim());
+        self.submit(Box::new(move |b| {
+            *b = Some(Bench::create(&path, false, &data_dir()?)?);
+            Ok(Notice {
+                assistant: Some(Update::Intent(intent)),
+                destination: Some(Panel::Assistant),
+                ..projects::recent("New local project. Review the request before sending.")?
+            })
+        }));
+    }
+    pub(super) fn assistant_update(&mut self, update: Update) {
+        let a = &mut self.assistant;
+        match update {
+            Update::Ready(packet) => {
+                a.packet = Some(packet);
+                a.confirmed = false;
+                a.answer.clear();
+                a.previews.clear();
+                a.status.clear();
+            }
+            Update::Approval(p) => {
+                a.approval = Some(p);
+                a.media.clear_consent();
+            }
+            Update::Answer(text) => {
+                a.invalidate();
+                a.answer = text;
+            }
+            Update::Intent(i) => a.choose_intent(i),
+            Update::Label(fields, images) => {
+                a.invalidate();
+                self.filaments.load_scan(*fields, images);
+                self.panel = Panel::Materials;
+            }
+            Update::Evidence(photo) => {
+                let _ = a.media.received(media::Change::Evidence(photo));
+            }
+        }
+    }
+    pub(super) fn collect_assistant(&mut self, ctx: &egui::Context) {
+        self.assistant.receive(ctx);
+        if self.busy || self.preview.is_some() {
+            return;
+        }
+        let Some(response) = self.assistant.response.take() else {
+            return;
+        };
+        let Some(packet) = self.assistant.packet.clone() else {
+            return;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = Some(cancel.clone());
+        self.act(move |b| {
+            packet.request.current(b)?;
+            let answer = packet.request.interpret(b, &response)?;
+            anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
+            let mut result = note("ChatGPT response received. No changes applied.");
+            result.destination = Some(Panel::Assistant);
+            match answer {
+                Answer::Draft(review) => {
+                    result.preview = Some(Preview::from_review(b, *review, true)?);
+                    result.assistant = Some(Update::Answer(
+                        "Review the suggested changes in Models.".into(),
+                    ));
+                }
+                Answer::Explanation(text) => result.assistant = Some(Update::Answer(text)),
+                Answer::Approval(p) => result.assistant = Some(Update::Approval(p)),
+            }
+            Ok(result)
+        });
+    }
+}
+
+impl App {
+    pub(super) fn assistant_ui(&mut self, ui: &mut egui::Ui, v: &View) {
+        ui.heading("AI assistant");
+        ui.label("Live access depends on your ChatGPT account and workspace. Local design tools stay available without signing in.");
+        let account_before = self.assistant.current.as_ref().map(|a| a.id.clone());
+        self.assistant.account_ui(ui);
+        if self.preview.as_ref().is_some_and(|p| p.assisted)
+            && (account_before != self.assistant.current.as_ref().map(|a| a.id.clone())
+                || self
+                    .assistant
+                    .flight
+                    .as_ref()
+                    .is_some_and(|f| f.label == "Signing out"))
+        {
+            self.preview = None;
+        }
+        ui.separator();
+        if self.preview.is_some() {
+            ui.label("Finish or discard the preview in Models before making another request.");
+            if ui.button("View preview").clicked() {
+                self.panel = Panel::Model;
+            }
+            return;
+        }
+        if self.assistant.flight.is_some() {
+            ui.label("You can switch to Models while this runs.");
+            return;
+        }
+        if let Some(approval) = &self.assistant.approval {
+            ui.heading("Proposed action");
+            ui.label(&approval.description);
+            let label = match self.assistant.packet.as_ref().map(|p| p.request.intent) {
+                Some(Intent::Label) => "Review fields in editor",
+                Some(Intent::Export) => "Review handoff",
+                _ => "Approve this action",
+            };
+            if primary(ui, label) {
+                if let Some(action) = self.assistant.approval.take() {
+                    let packet = self.assistant.packet.take();
+                    self.assistant.invalidate();
+                    self.act(move|b|{
+                        Ok(match action.accept(b)? {
+                            Outcome::InspectExport=>Notice{show_studio:true,..note("Review the version and materials before exporting")},
+                            Outcome::ReviewLabel(fields)=>{
+                                let images=packet.map(|p|p.images.iter().map(|i|i.bytes.clone()).collect()).unwrap_or_default();
+                                Notice{assistant:Some(Update::Label(fields,images)),..note("Check the printed claims and your own settings before saving")}
+                            }
+                            Outcome::Message(text)=>note(text),
+                        })
+                    });
+                }
+            }
+            if ui.button("Discard suggestion").clicked() {
+                self.assistant.invalidate();
+            }
+            return;
+        }
+        if self.assistant.packet.is_some() {
+            self.assistant.review(ui, v);
+            return;
+        }
+        if !self.assistant.answer.is_empty() {
+            ui.heading("Response");
+            ui.label(&self.assistant.answer);
+            if ui.button("Dismiss").clicked() {
+                self.assistant.answer.clear();
+            }
+        }
+        let mut pick = None;
+        let mut task = None;
+        let mut prepare = false;
+        filaments::two_cards(ui, |ui, right| {
+            if right {
+                task = self.assistant.media.ui(ui, &mut pick);
+            } else {
+                self.assistant.compose(ui, v, self.selected);
+                if primary(ui, "Review request") {
+                    prepare = true;
+                }
+            }
+        });
+        if let Some(k) = pick {
+            self.pick(ui.ctx(), k);
+        }
+        if let Some(task) = task {
+            self.assistant
+                .start(ui.ctx(), "Preparing media locally", move |cancel| {
+                    Ok(ResultData::Media(task(cancel)?))
+                });
+        } else if prepare {
+            let input = self.assistant.input.clone();
+            let photos = self.assistant.media.approved();
+            let selected = self.selected;
+            let cancel = Arc::new(AtomicBool::new(false));
+            self.cancel = Some(cancel.clone());
+            self.act(move |b| {
+                let packet = Packet::prepare(b, &input, selected, &photos, &cancel)?;
+                Ok(Notice {
+                    assistant: Some(Update::Ready(Arc::new(packet))),
+                    destination: Some(Panel::Assistant),
+                    ..note("Nothing has left this computer. Review and confirm to send.")
+                })
+            });
+        }
+    }
+}

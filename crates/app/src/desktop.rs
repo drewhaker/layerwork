@@ -1,6 +1,8 @@
 //! Native editor. One worker owns the project and serializes disk operations.
+mod assist;
 mod catalog;
 mod filaments;
+mod media;
 mod modeling;
 mod projects;
 mod revisions;
@@ -26,6 +28,7 @@ type Slots = BTreeMap<String, Option<u8>>;
 type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
 #[derive(Default)]
 struct Notice {
+    assistant: Option<assist::Update>,
     destination: Option<Panel>,
     show_studio: bool,
     saved: Option<filaments::Saved>,
@@ -42,6 +45,7 @@ fn note(text: impl Into<String>) -> Notice {
     }
 }
 struct View {
+    base: crate::review::Base,
     recovery: Vec<String>,
     can_undo: bool,
     can_redo: bool,
@@ -65,6 +69,7 @@ impl View {
     fn read(b: &Bench) -> Result<Self> {
         let objects = revisions::objects(&b.design)?;
         Ok(Self {
+            base: b.base()?,
             project_id: b.project.id().to_owned(),
             recovery: b.recovery.clone(),
             can_undo: b.edits.can_undo(),
@@ -94,6 +99,7 @@ impl View {
 type Reply = (Result<Notice>, Result<Option<Arc<View>>>);
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Panel {
+    Assistant,
     Catalog,
     Projects,
     Model,
@@ -103,6 +109,8 @@ enum Panel {
 }
 #[derive(Clone, Copy)]
 enum Pick {
+    AiPhoto,
+    AiVideo,
     Photo,
     Label,
     MaterialTest,
@@ -112,6 +120,7 @@ enum Pick {
 }
 type PickerReply = Result<(Pick, Option<String>)>;
 struct App {
+    assistant: assist::Assistant,
     catalog: catalog::Search,
     projects: projects::Projects,
     tools: modeling::Tools,
@@ -187,6 +196,7 @@ impl App {
             Default::default(),
         );
         let mut app = Self {
+            assistant: Default::default(),
             catalog: Default::default(),
             projects: Default::default(),
             tools: Default::default(),
@@ -245,10 +255,16 @@ impl App {
                         "--title=Import model",
                     ]);
                 }
-                Pick::Photo | Pick::Label | Pick::MaterialTest => {
+                Pick::AiVideo => {
+                    cmd.args([
+                        "--title=Choose local video",
+                        "--file-filter=Video | *.mp4 *.mov *.mkv *.webm *.avi *.MP4 *.MOV",
+                    ]);
+                }
+                Pick::AiPhoto | Pick::Photo | Pick::Label | Pick::MaterialTest => {
                     cmd.args([
                         "--title=Choose photo",
-                        "--file-filter=Photos | *.jpg *.jpeg *.png *.JPG *.JPEG *.PNG",
+                        "--file-filter=Photos | *.jpg *.jpeg *.png *.webp *.JPG *.JPEG *.PNG *.WEBP",
                     ]);
                 }
                 Pick::Studio => {
@@ -306,6 +322,8 @@ impl App {
             self.picker = None;
             match result {
                 Ok((kind, Some(path))) => match kind {
+                    Pick::AiVideo => self.assistant.media.clip_path = path,
+                    Pick::AiPhoto => self.assistant.media.path = path,
                     Pick::Project => self.path = path,
                     Pick::ModelFile => self.model_path = path,
                     Pick::Photo => self.photo = path,
@@ -340,6 +358,13 @@ impl App {
                         _ => true,
                     };
                     if changed {
+                        self.assistant.reset_project();
+                        self.picker = None;
+                        self.preview = None;
+                        self.comparison = None;
+                        self.handoff = None;
+                        self.filaments = Default::default();
+                        self.model_path.clear();
                         self.selected = 0;
                         self.revision = "HEAD".into();
                         self.camera = Camera::default();
@@ -355,11 +380,27 @@ impl App {
                     if let Some(view) = &v {
                         self.tools.sync(&view.design);
                     }
+                    if let (Some(before), Some(after)) = (&self.view, &v) {
+                        if before.base != after.base {
+                            self.assistant.invalidate();
+                        }
+                    }
                     self.view = v;
                 }
                 Err(e) => {
                     self.error = true;
-                    self.status = e.to_string();
+                    self.assistant.reset_project();
+                    self.preview = None;
+                    self.comparison = None;
+                    self.handoff = None;
+                    self.view = None;
+                    self.submit(Box::new(|b| {
+                        *b = None;
+                        Ok(note(
+                            "Close and reopen the project to refresh its contents.",
+                        ))
+                    }));
+                    self.status = format!("Could not read the updated project. {e}");
                     return;
                 }
             }
@@ -392,6 +433,9 @@ impl App {
                     self.comparison = n.comparison;
                     if self.preview.is_some() {
                         self.panel = Panel::Model;
+                    }
+                    if let Some(update) = n.assistant {
+                        self.assistant_update(update);
                     }
                 }
                 Err(e) => {
@@ -431,6 +475,16 @@ impl App {
                 self.start_project(Panel::Catalog);
             }
         });
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Start from a description").clicked() {
+                self.start_assisted(crate::assistant::Intent::Design);
+            }
+            if ui.button("Start from a photo").clicked() {
+                self.start_assisted(crate::assistant::Intent::Reference);
+            }
+        });
+        ui.separator();
+        self.assistant.account_ui(ui);
         self.recent_ui(ui, None);
         self.restore_ui(ui);
     }
@@ -902,6 +956,7 @@ fn printer_picker(ui: &mut egui::Ui, p: &mut Printer) {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.collect();
+        self.collect_assistant(ctx);
         egui::TopBottomPanel::top("top")
             .frame(egui::Frame::new().fill(INK).inner_margin(12))
             .show(ctx, |ui| {
@@ -963,6 +1018,7 @@ impl eframe::App for App {
                         for (p, label) in [
                             (Panel::Model, "Models"),
                             (Panel::Materials, "Filaments"),
+                            (Panel::Assistant, "AI assistant"),
                             (Panel::History, "History"),
                             (Panel::Catalog,"Import & search"),
                             (Panel::Projects,"Projects"),
@@ -978,6 +1034,7 @@ impl eframe::App for App {
                     });
                     ui.separator();
                     match self.panel {
+                        Panel::Assistant=>self.assistant_ui(ui, &v),
                         Panel::Projects=>self.manage_projects(ui,&v),
                         Panel::Model => self.model_workspace(ui, &v),
                         Panel::Catalog => self.catalog_ui(ui),
@@ -988,6 +1045,7 @@ impl eframe::App for App {
                 });
             });
         });
+        self.assistant.welcome(ctx);
     }
 }
 pub fn run(path: Option<PathBuf>) -> Result<()> {

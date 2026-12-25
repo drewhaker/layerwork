@@ -93,6 +93,7 @@ pub(super) struct Editor {
     properties: Properties,
     parent: Option<String>,
     pub labels: Vec<PathBuf>,
+    scans: Vec<Vec<u8>>,
     duplicate: bool,
     process: Process,
     link: Link,
@@ -161,7 +162,7 @@ fn range(ui: &mut egui::Ui, label: &str, value: &mut Option<Range>, seed: [f64; 
         }
     });
 }
-fn two_cards(ui: &mut egui::Ui, mut draw: impl FnMut(&mut egui::Ui, bool)) {
+pub(super) fn two_cards(ui: &mut egui::Ui, mut draw: impl FnMut(&mut egui::Ui, bool)) {
     let w = ui.available_width();
     if w >= 820. {
         ui.horizontal_top(|ui| {
@@ -176,6 +177,20 @@ fn two_cards(ui: &mut egui::Ui, mut draw: impl FnMut(&mut egui::Ui, bool)) {
 }
 
 impl Editor {
+    pub(super) fn load_scan(&mut self, claims: crate::materials::Claims, images: Vec<Vec<u8>>) {
+        let name = claims.product.clone();
+        self.edit(
+            Filament {
+                name,
+                family: String::new(),
+                ..Default::default()
+            },
+            None,
+        );
+        self.properties.claims = claims;
+        self.scans = images;
+    }
+
     pub(super) fn saved(&mut self, saved: Saved) {
         match saved {
             Saved::Profile(id) => {
@@ -183,6 +198,7 @@ impl Editor {
                 self.parent = Some(id.clone());
                 self.test_profile = id;
                 self.labels.clear();
+                self.scans.clear();
                 self.duplicate = false;
             }
             Saved::Process(p) => {
@@ -217,6 +233,7 @@ impl Editor {
         self.properties = f.properties();
         self.profile = f;
         self.labels.clear();
+        self.scans.clear();
         self.duplicate = false;
         self.parent = parent;
     }
@@ -236,6 +253,12 @@ impl App {
             }
         });
         ui.add_space(4.);
+        if let Some(evidence) = &mut self.assistant.media.evidence {
+            evidence.show(ui);
+            if ui.button("Close photo").clicked() {
+                self.assistant.media.evidence = None;
+            }
+        }
         match self.filaments.tab {
             Tab::Library => self.library(ui, v),
             Tab::Profile => self.profile_ui(ui, v),
@@ -257,6 +280,11 @@ impl App {
                     },
                     None,
                 );
+            }
+            if ui.button("Scan box photo").clicked() {
+                self.assistant
+                    .choose_intent(crate::assistant::Intent::Label);
+                self.panel = Panel::Assistant;
             }
             if ui.button("Try PLA+ and Silk PLA").clicked() {
                 self.act(|b| {
@@ -322,6 +350,7 @@ impl App {
 
     fn profile_ui(&mut self, ui: &mut egui::Ui, v: &View) {
         let mut pick = false;
+        let mut show = None;
         let mut save = None;
         let e = &mut self.filaments;
         if let Some(id) = &e.parent {
@@ -358,7 +387,15 @@ impl App {
                     pick = true;
                 }
                 for hash in &e.properties.labels {
-                    ui.label(format!("Saved photo · {}", short(hash)));
+                    if ui.button(format!("View label · {}", short(hash))).clicked() {
+                        show = Some(hash.clone());
+                    }
+                }
+                if !e.scans.is_empty() {
+                    ui.label(format!("Saving will attach {} reviewed JPEG crop(s) to the library. Confirm your own print settings.",e.scans.len()));
+                    if ui.button("Remove crops").clicked() {
+                        e.scans.clear();
+                    }
                 }
                 e.labels.retain(|path| {
                     ui.horizontal_wrapped(|ui| {
@@ -448,14 +485,35 @@ impl App {
                 .clicked()
             {
                 f.settings = Some(e.properties.clone());
-                save = Some((f.clone(), e.parent.clone(), e.labels.clone()));
+                save = Some((
+                    f.clone(),
+                    e.parent.clone(),
+                    e.labels.clone(),
+                    e.scans.clone(),
+                ));
             }
         });
         if pick {
             self.pick(ui.ctx(), Pick::Label);
         }
-        if let Some((profile, parent, labels)) = save {
+        if let Some(id) = show {
+            self.material_evidence(id);
+        }
+        if let Some((mut profile, parent, labels, scans)) = save {
             self.act(move |b| {
+                profile.check()?;
+                if let Some(properties) = &mut profile.settings {
+                    anyhow::ensure!(
+                        properties.labels.len() + labels.len() + scans.len() <= 8,
+                        "Use up to eight label photos"
+                    );
+                    for bytes in scans {
+                        let id = b.lib.save_reviewed_label(&bytes)?;
+                        if !properties.labels.contains(&id) {
+                            properties.labels.push(id);
+                        }
+                    }
+                }
                 let id = b.save_revision(profile, parent.as_deref(), &labels)?;
                 Ok(Notice {
                     saved: Some(Saved::Profile(id)),
@@ -467,6 +525,16 @@ impl App {
 }
 
 impl App {
+    fn material_evidence(&mut self, hash: String) {
+        self.act(move |b| {
+            let photo =
+                layerwork_media::decode_photo(&b.lib.material_photo(&hash)?, &Default::default())?;
+            Ok(Notice {
+                assistant: Some(assist::Update::Evidence(photo)),
+                ..note("Local evidence loaded above the editor")
+            })
+        });
+    }
     fn process_ui(&mut self, ui: &mut egui::Ui, v: &View) {
         two_cards(ui, |ui, right| {
             if !right {
@@ -695,6 +763,7 @@ fn parse_candidates(value: &str) -> Result<Vec<u16>> {
 impl App {
     fn observation_ui(&mut self, ui: &mut egui::Ui, v: &View) {
         let stock = &v.stock;
+        let mut show = None;
         let mut choose = false;
         let mut record = None;
         let e = &mut self.filaments;
@@ -766,7 +835,9 @@ impl App {
                         }
                     }
                     if let Some(key) = &row.photo_sha256 {
-                        ui.weak(format!("Photo · {}", short(key)));
+                        if ui.button(format!("View photo · {}", short(key))).clicked() {
+                            show = Some(key.clone());
+                        }
                     }
                 }
                 return;
@@ -898,6 +969,9 @@ impl App {
                 ));
             }
         });
+        if let Some(key) = show {
+            self.material_evidence(key);
+        }
         if choose {
             self.pick(ui.ctx(), Pick::MaterialTest);
         }

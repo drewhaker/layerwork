@@ -2,12 +2,24 @@ use super::*;
 use crate::compare;
 
 pub(super) struct Preview {
+    pub assisted: bool,
     review: Review,
     pub objects: Vec<Object>,
     pub errors: Vec<String>,
     changes: Vec<String>,
 }
 impl Preview {
+    pub(super) fn from_review(b: &Bench, review: Review, assisted: bool) -> Result<Self> {
+        let changes = compare::revisions(&b.design, &review.next);
+        let errors = review.next.fit().errors;
+        Ok(Self {
+            objects: objects(&review.next)?,
+            errors,
+            review,
+            changes,
+            assisted,
+        })
+    }
     pub(super) fn design(&self) -> &Design {
         &self.review.next
     }
@@ -66,15 +78,8 @@ impl App {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
                 return Ok(note("Canceled"));
             }
-            let changes = compare::revisions(&b.design, &review.next);
-            let errors = review.next.fit().errors;
             let mut reply = note("Review the changes before applying them");
-            reply.preview = Some(Preview {
-                objects: objects(&review.next)?,
-                errors,
-                review,
-                changes,
-            });
+            reply.preview = Some(Preview::from_review(b, review, false)?);
             Ok(reply)
         });
     }

@@ -125,8 +125,11 @@ impl Request {
         bounded(&input.prompt, 8192)?;
         ensure!(media.len() <= 8, "Approve at most eight stills");
         let intent = input.intent;
-        if intent == Intent::Label {
-            ensure!(!media.is_empty(), "Choose and approve a label photo first");
+        if intent == Intent::Label || intent == Intent::Reference {
+            ensure!(
+                !media.is_empty(),
+                "Choose and approve a reference or label photo first"
+            );
         }
         let id = Uuid::new_v4().to_string();
         let base = b.base()?;
@@ -212,6 +215,9 @@ impl Request {
             targets,
             full_plate: input.full_plate,
         })
+    }
+    pub fn matches(&self, base: &Base) -> bool {
+        &self.base == base
     }
     pub fn current(&self, b: &Bench) -> Result<()> {
         ensure!(
