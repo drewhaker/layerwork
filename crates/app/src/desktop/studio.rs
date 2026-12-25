@@ -32,6 +32,51 @@ fn save_preference(value: &str) -> Result<()> {
     Ok(())
 }
 
+pub(super) struct Entry {
+    id: String,
+    path: String,
+    state: String,
+    label: String,
+}
+
+#[derive(serde::Deserialize)]
+struct Selection {
+    plate: Option<usize>,
+    plates: Option<Vec<usize>>,
+    printer: Option<Printer>,
+}
+
+impl From<layerwork_storage::ExportRecord> for Entry {
+    fn from(r: layerwork_storage::ExportRecord) -> Self {
+        let mut label = format!("Checkpoint {}", filaments::short(&r.revision));
+        if let Ok(meta) = serde_json::from_slice::<Selection>(&r.manifest) {
+            let numbers = meta.plates.unwrap_or_else(|| vec![meta.plate.unwrap_or(1)]);
+            label.push_str(if numbers.len() == 1 {
+                " · Plate "
+            } else {
+                " · Plates "
+            });
+            label.push_str(
+                &numbers
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            if let Some(printer) = meta.printer {
+                label.push_str(" · ");
+                label.push_str(printer_name(&printer));
+            }
+        }
+        Self {
+            id: r.id,
+            path: r.path.display().to_string(),
+            state: r.state,
+            label,
+        }
+    }
+}
+
 pub(super) struct Handoff {
     rev: String,
     design: Design,
@@ -493,8 +538,15 @@ impl App {
             ui.separator();
             ui.heading("Export history");
         }
-        for (id, path, state) in &v.exports {
-            ui.label(path);
+        for Entry {
+            id,
+            path,
+            state,
+            label,
+        } in &v.exports
+        {
+            ui.strong(label);
+            ui.add(egui::Label::new(path).wrap().selectable(true));
             ui.horizontal_wrapped(|ui| {
                 ui.label(state);
                 if ui.button("Retry launch").clicked() {
@@ -542,6 +594,28 @@ impl App {
 mod tests {
     use super::*;
     use crate::materials::{example_filaments, Link, Process};
+
+    #[test]
+    fn history_preserves_source_order_for_new_and_legacy_receipts() {
+        for (manifest, expected) in [
+            (
+                r#"{"plate":3, "plates":[3,1], "printer":"A1"}"#,
+                "Plates 3, 1 · A1",
+            ),
+            (r#"{"plate":2}"#, "Plate 2"),
+            (r#"{}"#, "Plate 1"),
+        ] {
+            let entry = Entry::from(layerwork_storage::ExportRecord {
+                id: "e".into(),
+                revision: "123456789".into(),
+                path: PathBuf::from("plate.3mf"),
+                state: "validated".into(),
+                digest: "".into(),
+                manifest: manifest.as_bytes().to_vec(),
+            });
+            assert!(entry.label.ends_with(expected), "{}", entry.label);
+        }
+    }
 
     #[test]
     fn review_shows_all_slots_and_skips_an_empty_active_plate_without_editing_the_design(

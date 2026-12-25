@@ -62,7 +62,7 @@ struct View {
     design: Design,
     objects: Vec<Object>,
     stock: filaments::Stock,
-    exports: Vec<(String, String, String)>,
+    exports: Vec<studio::Entry>,
     fit: Vec<String>,
 }
 impl View {
@@ -90,7 +90,7 @@ impl View {
                 .lib
                 .exports(b.project.id())?
                 .into_iter()
-                .map(|r| (r.id, r.path.display().to_string(), r.state))
+                .map(studio::Entry::from)
                 .collect(),
             fit: b.design.fit().errors,
         })
