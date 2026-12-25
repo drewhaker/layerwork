@@ -1,7 +1,7 @@
 //! Local project workflows shared by the desktop and command-line entry points.
 use anyhow::{bail, ensure, Context, Result};
 use layerwork_domain::{import_stl, Mesh, Part, Placement, Printer, Scene, Shape};
-use layerwork_storage::{Library, Project};
+use layerwork_storage::{Library, PrinterRevision, Project};
 use layerwork_studio as studio;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -383,6 +383,9 @@ impl Bench {
                 }
             }));
         }
+        // Keep the nominal printer metadata in our receipt. The Studio
+        // package and its checksum must stay compatible with earlier versions.
+        let printer = PrinterRevision::nominal(printer_name(&d.scene.printer))?;
         let mut receipt = None;
         let journal = |a: &studio::Artifact| -> Result<()> {
             if let ExportMode::Replay { digest, .. } = mode {
@@ -390,7 +393,8 @@ impl Bench {
                     "The regenerated file differs from its receipt. Review a new export from the saved checkpoint.");
             }
             let manifest = serde_json::to_vec(&serde_json::json!({
-                "studio":a.manifest, "printer":d.scene.printer, "slot_plan":slots,
+                "studio":a.manifest, "printer":d.scene.printer, "printer_snapshot":printer,
+                "slot_plan":slots,
                 "plate":numbers[0], "plates":numbers, "plate_reviews":plate_reviews,
                 "warnings":warnings,"process":d.process,"links":links,
                 "app_version":env!("CARGO_PKG_VERSION"),"design_sha256":layerwork_storage::digest(&source)
@@ -558,6 +562,9 @@ mod branch_tests;
 
 #[cfg(test)]
 mod plate_tests;
+
+#[cfg(test)]
+mod confirmation_tests;
 
 #[cfg(test)]
 mod tests {
