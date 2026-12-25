@@ -10,6 +10,7 @@ anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 uuid = { version = "1", features = ["v4"] }
+layerwork-import = { path = "../import" }
 layerwork-domain = { path = "../domain" }
 layerwork-storage = { path = "../storage" }
 layerwork-studio = { path = "../studio" }

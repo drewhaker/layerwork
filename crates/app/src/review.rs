@@ -204,6 +204,9 @@ impl Bench {
         let mut assets = vec![];
         if let Some(hash) = source.sources.get(id) {
             assets.push(self.project.asset(&rev, hash)?);
+            if let Some(origin) = source.origins.get(hash) {
+                next.origins.insert(hash.clone(), origin.clone());
+            }
             next.sources.insert(id.into(), hash.clone());
         } else {
             next.sources.remove(id);

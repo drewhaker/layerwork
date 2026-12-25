@@ -1276,6 +1276,7 @@ dependencies = [
  "anyhow",
  "eframe",
  "layerwork-domain",
+ "layerwork-import",
  "layerwork-storage",
  "layerwork-studio",
  "serde",

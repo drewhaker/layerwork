@@ -174,34 +174,59 @@ impl Bench {
         self.edits.reset();
         Ok(rev)
     }
-    pub fn import(&mut self, path: &Path, scale: f64) -> Result<()> {
-        use std::io::Read;
-        let file = fs::File::open(path).context("Open STL file")?;
-        let limit = 32 * 1024 * 1024;
-        let mut bytes = Vec::new();
-        file.take(limit + 1).read_to_end(&mut bytes)?;
-        ensure!(
-            bytes.len() as u64 <= limit,
-            "STL exceeds the 32 MiB import limit"
-        );
-        let mesh = import_stl(&bytes, scale).map_err(anyhow::Error::msg)?;
-        let hash = self.project.put_asset(&bytes)?;
+    pub fn import_preview(
+        &self,
+        path: &Path,
+        scale: f64,
+        mut source: crate::document::Source,
+    ) -> Result<crate::review::Review> {
+        let input = layerwork_import::read(path, scale)?;
+        let hash = layerwork_storage::digest(&input.bytes);
         let mut design = self.design.clone();
-        let mut part = mesh_part(
-            mesh,
-            path.file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into(),
-            Filament::default().id,
-        );
-        // Keep source coordinates intact. Start the new object's footprint beside existing parts.
-        if !design.scene.parts.is_empty() {
-            part.placement.xyz[0] = design.scene.fit().max[0] + design.scene.spacing_mm.max(2.0);
+        let first = design.scene.parts.len();
+        let mut warnings = input.warnings;
+        source.file_name = path
+            .file_name()
+            .context("Missing file name")?
+            .to_string_lossy()
+            .into_owned();
+        if source.file_name.to_ascii_lowercase().ends_with(".stl") {
+            source.scale_mm = Some(scale);
+            warnings.push(format!("STL scale · {scale} mm per file unit"));
         }
-        design.sources.insert(part.id.clone(), hash);
-        design.scene.parts.push(part);
-        self.draft(design)
+        source.warnings = warnings.clone();
+        for item in input.parts {
+            let part = mesh_part(item.mesh, item.name, Filament::default().id);
+            design.sources.insert(part.id.clone(), hash.clone());
+            design.scene.parts.push(part);
+        }
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        for part in &design.scene.parts[first..] {
+            let bounds = part.bounds().map_err(anyhow::Error::msg)?;
+            for i in 0..3 {
+                min[i] = min[i].min(bounds.min[i]);
+                max[i] = max[i].max(bounds.max[i]);
+            }
+        }
+        let [w, d, h] = std::array::from_fn(|i| max[i] - min[i]);
+        let count = design.scene.parts.len() - first;
+        ensure!(count > 0, "This file contains no printable objects");
+        let title = format!(
+            "Import {} · {count} parts · {w:.2} × {d:.2} × {h:.2} mm",
+            source.file_name
+        );
+        if !source.url.is_empty() {
+            warnings.push(format!(
+                "Source: {} · {} · {} · {}",
+                source.url, source.author, source.license, source.restrictions
+            ));
+        }
+        design.origins.insert(hash, source);
+        let mut review = crate::review::Review::new(self, title, design)?;
+        review.assets.push(input.bytes);
+        review.warnings = warnings;
+        Ok(review)
     }
     pub fn pins(&mut self) -> Result<()> {
         let mut design = self.design.clone();
@@ -375,6 +400,27 @@ pub struct Exported {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn import_writes_no_assets_until_approval_and_can_be_redone() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut b = Bench::create(&tmp.path().join("blank"), false, tmp.path())?;
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+        let preview = b.import_preview(&path, 0.5, Default::default())?;
+        assert!(!preview.warnings.is_empty());
+        assert!(b.project.draft()?.is_none());
+        assert_eq!(
+            preview.next.scene.parts[0].bounds().unwrap().size(),
+            [110., 55., 16.]
+        );
+        let hash = layerwork_storage::digest(&fs::read(&path)?);
+        b.accept(preview)?;
+        b.undo()?;
+        assert!(b.design.scene.parts.is_empty());
+        b.redo()?;
+        let rev = b.commit("Import half-size rack")?;
+        assert_eq!(b.project.asset(&rev, &hash)?, fs::read(path)?);
+        Ok(())
+    }
     #[test]
     fn handoff_pins_the_selected_plate_across_reopen() -> Result<()> {
         let temp = tempfile::tempdir()?;

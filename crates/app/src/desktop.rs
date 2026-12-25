@@ -115,7 +115,7 @@ enum Panel {
 enum Pick {
     Photo,
     Project,
-    Stl,
+    ModelFile,
     Studio,
 }
 type PickerReply = Result<(Pick, Option<String>)>;
@@ -135,7 +135,7 @@ struct App {
     panel: Panel,
     camera: Camera,
     selected: usize,
-    stl: String,
+    model_path: String,
     scale: f64,
     ref_name: String,
     revision: String,
@@ -207,7 +207,7 @@ impl App {
             panel: Panel::Model,
             camera: Camera::default(),
             selected: 0,
-            stl: String::new(),
+            model_path: String::new(),
             scale: 1.,
             ref_name: String::new(),
             revision: "HEAD".into(),
@@ -239,8 +239,11 @@ impl App {
                 Pick::Project => {
                     cmd.args(["--directory", "--title=Choose a project folder"]);
                 }
-                Pick::Stl => {
-                    cmd.args(["--file-filter=STL | *.stl *.STL", "--title=Import STL"]);
+                Pick::ModelFile => {
+                    cmd.args([
+                        "--file-filter=Models | *.stl *.STL *.3mf *.3MF *.step *.STEP *.stp *.STP",
+                        "--title=Import model",
+                    ]);
                 }
                 Pick::Photo => {
                     cmd.args([
@@ -304,7 +307,7 @@ impl App {
             match result {
                 Ok((kind, Some(path))) => match kind {
                     Pick::Project => self.path = path,
-                    Pick::Stl => self.stl = path,
+                    Pick::ModelFile => self.model_path = path,
                     Pick::Photo => self.photo = path,
                     Pick::Studio => self.exe = path,
                 },
@@ -622,24 +625,55 @@ impl App {
                 }
             }
         });
-        ui.collapsing("Import STL", |ui| {
-            field(ui, "STL file", &mut self.stl);
-            if ui.button("Browse…").clicked() {
-                self.pick(ui.ctx(), Pick::Stl);
-            }
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Millimeters per file unit");
-                ui.add(egui::DragValue::new(&mut self.scale).speed(0.1));
-                if ui.button("Import into draft").clicked() {
-                    let p = PathBuf::from(self.stl.trim());
+        egui::CollapsingHeader::new("Import model")
+            .default_open(v.objects.is_empty())
+            .show(ui, |ui| {
+                field(ui, "STL, 3MF or STEP file", &mut self.model_path);
+                if ui.button("Browse…").clicked() {
+                    self.pick(ui.ctx(), Pick::ModelFile);
+                }
+                if self
+                    .model_path
+                    .trim()
+                    .to_ascii_lowercase()
+                    .ends_with(".stl")
+                {
+                    ui.label("STL · millimeters per file unit");
+                    ui.add(egui::DragValue::new(&mut self.scale).speed(0.1));
+                }
+                if ui.button("Review import").clicked() {
+                    let p = PathBuf::from(self.model_path.trim());
                     let s = self.scale;
-                    self.act(move |b| {
-                        b.import(&p, s)?;
-                        Ok(note("Imported STL into draft"))
-                    });
+                    self.stage(move |b| b.import_preview(&p, s, Default::default()));
                 }
             });
-        });
+        if let Some(part) = v.design.scene.parts.get(self.selected) {
+            if let Some(src) = v
+                .design
+                .sources
+                .get(&part.id)
+                .and_then(|h| v.design.origins.get(h))
+            {
+                ui.collapsing("Source and conversion", |ui| {
+                    ui.label(&src.file_name);
+                    for field in [
+                        &src.author,
+                        &src.url,
+                        &src.license,
+                        &src.restrictions,
+                        &src.retrieved,
+                    ]
+                    .into_iter()
+                    .filter(|f| !f.is_empty())
+                    {
+                        ui.label(field);
+                    }
+                    for warning in &src.warnings {
+                        ui.label(warning);
+                    }
+                });
+            }
+        }
     }
     fn history(&mut self, ui: &mut egui::Ui, v: &View) {
         ui.heading("Project history");

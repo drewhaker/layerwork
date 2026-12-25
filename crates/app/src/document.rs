@@ -8,6 +8,18 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const SCHEMA: u32 = 2;
 pub const MAX_PLATES: usize = 64;
 
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Source {
+    pub file_name: String,
+    pub scale_mm: Option<f64>,
+    pub warnings: Vec<String>,
+    pub author: String,
+    pub license: String,
+    pub url: String,
+    pub retrieved: String,
+    pub restrictions: String,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Design {
     pub schema: u32,
@@ -19,6 +31,8 @@ pub struct Design {
     active: usize,
     pub profiles: BTreeMap<String, Filament>,
     pub sources: BTreeMap<String, String>,
+    #[serde(default)]
+    pub origins: BTreeMap<String, Source>,
     pub wall_speed: f64,
     #[serde(default)]
     pub clearance: layerwork_domain::FitOptions,
@@ -37,6 +51,7 @@ impl Design {
             active: 0,
             profiles: BTreeMap::from([(filament.id.clone(), filament)]),
             sources: BTreeMap::new(),
+            origins: BTreeMap::new(),
             wall_speed: 40.0,
             clearance: Default::default(),
         }
