@@ -486,9 +486,7 @@ impl Bench {
             let mut pin = d.scene.parts.get(selected).context("Select a pin")?.clone();
             let original = pin.id.clone();
             pin.id = Uuid::new_v4().to_string();
-            if let Some(hash) = d.sources.get(&original).cloned() {
-                d.sources.insert(pin.id.clone(), hash);
-            }
+            d.copy_source(&original, &pin.id);
             d.add_plate()?;
             d.scene.parts.push(pin);
         }
