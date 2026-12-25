@@ -144,12 +144,19 @@ pub(in crate::desktop) fn duplicate(
     Bench::open(&to.path, data)
 }
 
+pub(in crate::desktop) fn is_recovery(b: &Bench) -> bool {
+    let root = b.project.root();
+    root.ends_with("project")
+        && root
+            .parent()
+            .is_some_and(|parent| b.data == parent.join("data-home/layerwork"))
+}
+
 pub(super) fn rename(b: &mut Bench, base: &Path, title: &str) -> Result<()> {
     b.writable()?;
     let src = b.project.root();
     let parent = src.parent().context("Missing project location")?;
-    let recovered = src.ends_with("project") && b.data == parent.join("data-home/layerwork");
-    let managed = !recovered
+    let managed = !is_recovery(b)
         && (base.canonicalize().is_ok_and(|p| p == parent)
             || fs::read_to_string(src.join(".git/layerwork/desktop-project"))
                 .is_ok_and(|id| id == b.project.id()));

@@ -183,6 +183,11 @@ impl App {
         if item(ui, "boxes", "Create Spice rack sample", false) {
             self.spice_sample();
         }
+        if self.view.as_ref().is_some_and(|v| v.recovered)
+            && item(ui, "check", "Resume recovered copy", true)
+        {
+            self.navigate(Panel::Model);
+        }
         let current = self.view.as_ref().map(|v| &v.root);
         let mut chosen = None;
         for (i, row) in self
@@ -203,13 +208,16 @@ impl App {
                 if active { "check" } else { "folder" },
                 &row.name,
                 active,
-            ) && !active
-            {
+            ) {
                 chosen = Some(row.root.clone());
             }
         }
         if let Some(path) = chosen {
-            self.open(path);
+            if current == Some(&path) {
+                self.navigate(Panel::Model);
+            } else {
+                self.open(path);
+            }
         }
         if self.view.is_some() {
             ui.separator();
@@ -325,7 +333,8 @@ impl App {
         } else {
             available.clamp(46., 310.)
         };
-        let title = view.as_ref().map_or("Open project", |v| v.name.as_str());
+        let title = view.as_ref().map(|v| self.projects.header_name(v));
+        let title = title.as_deref().unwrap_or("Open project");
         let measured = ui.fonts(|f| f.layout_no_wrap(title.into(), bold(20.), PAPER).size().x);
         let project_width = project_width.min((measured + 105.).max(201.));
         let project = header_button(

@@ -83,6 +83,16 @@ fn distinguish<'a>(entries: impl Iterator<Item = (&'a Path, &'a mut String)>) {
     }
 }
 impl Projects {
+    pub(super) fn header_name(&self, view: &View) -> String {
+        if view.recovered {
+            return format!("Recovered · {}", view.name);
+        }
+        self.recent
+            .iter()
+            .find(|r| r.root == view.root)
+            .map_or_else(|| view.name.clone(), |r| r.name.clone())
+    }
+
     pub(super) fn reset(&mut self, name: &str) {
         self.name = name.into();
         self.copy_name = format!("{name} copy");
@@ -480,7 +490,20 @@ impl App {
                 .corner_radius(13);
             frame.show(ui, |ui| {
                 ui.set_width(width - 41.);
-                ui.label(strong("Current project", 27.));
+                ui.label(strong(
+                    if v.recovered {
+                        "Recovered copy"
+                    } else {
+                        "Current project"
+                    },
+                    27.,
+                ));
+                if v.recovered {
+                    ui.label(
+                        RichText::new("This copy has its own material library and export history.")
+                            .color(MUTED),
+                    );
+                }
                 ui.add_space(2.);
                 ui.label(RichText::new("Project name").color(MUTED));
                 self.manage_project(ui, v);
@@ -618,13 +641,17 @@ impl App {
         }
         let mut chosen = None;
         for recovery in &self.projects.restored {
+            let active = self
+                .view
+                .as_ref()
+                .is_some_and(|v| v.root == recovery.folder.join("project"));
             if action(
                 ui,
                 &recovery.name,
-                "folder-open",
+                if active { "check" } else { "folder-open" },
                 ui.available_width(),
                 45.,
-                false,
+                active,
             )
             .on_hover_text(&recovery.name)
             .clicked()

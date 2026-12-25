@@ -37,6 +37,10 @@ fn discovery_retains_old_projects_and_each_isolated_recovery() -> Result<()> {
     assert!(managed::check_location(&backup.path.join("other")).is_err());
     assert!(!backup.path.join("other").exists());
     let mut copy = open_recovery(&recovered)?;
+    assert!(!managed::is_recovery(&original));
+    assert!(managed::is_recovery(&copy));
+    let title = Projects::default().header_name(&View::read(&copy)?);
+    assert_eq!(title, "Recovered · Tray");
     assert_eq!(copy.project.id(), original_id);
     assert_eq!(copy.data, recovered.join("data-home/layerwork"));
     let f = Filament {
