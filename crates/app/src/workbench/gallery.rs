@@ -61,7 +61,20 @@ impl Model {
     }
 
     pub fn object(&self) -> Result<Object> {
-        let mut object = Object::new(self.name.into(), self.file.into(), self.mesh()?);
+        let mut mesh = self.mesh()?;
+        // Stand the first clip on its mounting flange for the gallery.
+        // The printable STL lies on its flat side in the project.
+        if self.file == "spice-jar-clip.stl" {
+            let base = mesh
+                .vertices
+                .iter()
+                .map(|v| v[1])
+                .fold(f64::NEG_INFINITY, f64::max);
+            for [x, y, z] in &mut mesh.vertices {
+                (*x, *y, *z) = (-*x, -*z, base - *y);
+            }
+        }
+        let mut object = Object::new(self.name.into(), self.file.into(), mesh);
         object.paint(self.color, None);
         Ok(object)
     }
@@ -183,7 +196,10 @@ mod tests {
             let p = &d.scene.parts[0];
             let bounds = p.bounds().unwrap();
             assert_eq!(object.name, p.name);
-            assert_eq!(object.bounds, [bounds.min, bounds.max]);
+            let shown: [f64; 3] =
+                std::array::from_fn(|i| object.bounds[1][i] - object.bounds[0][i]);
+            let [x, y, z] = bounds.size();
+            assert_eq!(shown, if index == 0 { [x, z, y] } else { [x, y, z] });
             assert_eq!(bounds.min[2], 0.);
             assert_eq!(d.profiles[&p.material].color, model.color);
             assert!(d.fit().errors.is_empty());
