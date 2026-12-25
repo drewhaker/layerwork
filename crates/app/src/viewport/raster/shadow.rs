@@ -38,34 +38,37 @@ impl Frame {
                     light: vec2(1., 0.),
                 }
             }));
-            for tri in &o.mesh.triangles {
-                map.triangle(tri.map(|i| projected[i as usize]), 0, Color32::BLACK);
+            for (face, tri) in o.mesh.triangles.iter().enumerate() {
+                map.triangle(tri.map(|i| projected[i as usize]), 0, o.color(face));
             }
         }
+        // Keep a neutral contact and tint the wider penumbra with the
+        // closest filament. Blur premultiplied channels so the reflected
+        // color stays local even on a plate with different materials.
         let mut contact = Vec::with_capacity(w * h);
         let mut diffuse = Vec::with_capacity(w * h);
         for v in &map.samples {
             if v.owner == EMPTY {
-                contact.push(0.);
-                diffuse.push(0.);
+                contact.push([0.]);
+                diffuse.push([0.; 4]);
             } else {
-                contact.push(168. / (1. - v.depth));
-                diffuse.push(106. / (1. - v.depth / 85.));
+                contact.push([168. / (1. - v.depth)]);
+                let alpha = 117. / (1. - v.depth / 85.);
+                let light = |channel: u8| (0.045 + channel as f32 * 0.0016) * alpha;
+                diffuse.push([
+                    light(v.color.r()),
+                    light(v.color.g()),
+                    light(v.color.b()),
+                    alpha,
+                ]);
             }
         }
         let radius = radius(view) * factor.min_elem();
-        let mut temp = vec![0.; w * h];
-        blur(
-            &mut contact,
-            &mut temp,
-            w,
-            h,
-            (radius * 0.2).round() as usize,
-        );
-        blur(&mut diffuse, &mut temp, w, h, radius.round() as usize);
+        blur(&mut contact, w, h, (radius * 0.2).round() as usize);
+        blur(&mut diffuse, w, h, radius.round() as usize);
         let opacity = (view.pitch.0 * 6.).min(1.);
-        for (a, b) in contact.iter_mut().zip(diffuse) {
-            *a = (*a + b) * opacity;
+        for (shade, [near]) in diffuse.iter_mut().zip(contact) {
+            shade[3] += near;
         }
         let source = |i: usize, samples: usize, pixels: usize| {
             let p = ((i as f32 + 0.5) * samples as f32 / pixels as f32 - 0.5)
@@ -84,14 +87,22 @@ impl Frame {
                 }
                 let (u, t) = source(x, w, width);
                 let i = top + u;
-                let along = |i: usize| contact[i] + (contact[i + 1] - contact[i]) * t;
-                let mut alpha = along(i) * (1. - blend) + along(i + w) * blend;
-                if self.selected.is_none() {
+                let along =
+                    |i: usize, k: usize| diffuse[i][k] + (diffuse[i + 1][k] - diffuse[i][k]) * t;
+                let fade = if self.selected.is_none() {
                     let distance = x.min(width - 1 - x).min(y).min(height - 1 - y);
-                    alpha *= (distance as f32 / edge).min(1.);
-                }
-                if alpha >= 1. {
-                    let shade = Color32::from_rgb(6, 33, 42).gamma_multiply_u8(alpha as u8);
+                    (distance as f32 / edge).min(1.)
+                } else {
+                    1.
+                };
+                let channel = |k| {
+                    let a = along(i, k);
+                    ((a + (along(i + w, k) - a) * blend) * fade * opacity) as u8
+                };
+                let alpha = channel(3);
+                if alpha > 0 {
+                    let shade =
+                        Color32::from_rgba_premultiplied(channel(0), channel(1), channel(2), alpha);
                     *pixel = shade.blend(*pixel);
                 }
             }
@@ -101,23 +112,34 @@ impl Frame {
 
 // Two separable box passes give a smooth falloff at constant cost per pixel.
 // Transpose as we go so both directions read contiguous rows.
-fn blur(image: &mut [f32], scratch: &mut [f32], w: usize, h: usize, radius: usize) {
-    let pass = |src: &[f32], dst: &mut [f32], width, height| {
+fn blur<const N: usize>(image: &mut [[f32; N]], w: usize, h: usize, radius: usize) {
+    let mut scratch = vec![[0.; N]; w * h];
+    let scale = 1. / (2 * radius + 1) as f32;
+    let pass = |src: &[[f32; N]], dst: &mut [[f32; N]], width, height| {
         for (y, row) in src.chunks_exact(width).enumerate() {
-            let mut sum: f32 = row.iter().take(radius).sum();
+            let mut sum = [0.; N];
+            for pixel in row.iter().take(radius) {
+                for i in 0..N {
+                    sum[i] += pixel[i];
+                }
+            }
             for x in 0..width {
                 if x + radius < width {
-                    sum += row[x + radius];
+                    for i in 0..N {
+                        sum[i] += row[x + radius][i];
+                    }
                 }
                 if x > radius {
-                    sum -= row[x - radius - 1];
+                    for i in 0..N {
+                        sum[i] -= row[x - radius - 1][i];
+                    }
                 }
-                dst[x * height + y] = sum / (2 * radius + 1) as f32;
+                dst[x * height + y] = sum.map(|v| v * scale);
             }
         }
     };
     for _ in 0..2 {
-        pass(image, scratch, w, h);
-        pass(scratch, image, h, w);
+        pass(image, &mut scratch, w, h);
+        pass(&scratch, image, h, w);
     }
 }

@@ -329,6 +329,47 @@ fn print_texture_follows_the_model_and_fades_out_on_caps_and_at_card_scale() {
 }
 
 #[test]
+fn floor_reflections_follow_each_filament_without_tinting_other_parts() {
+    let panel = |x, color: &str| {
+        let mut object = Object::new(
+            "Tile".into(),
+            format!("tile-{x}"),
+            Mesh {
+                vertices: vec![[x, 10., 0.], [x + 24., 10., 0.], [x, 34., 0.]],
+                triangles: vec![[0, 1, 2]],
+            },
+        );
+        object.paint(color, None);
+        object
+    };
+    let frame = Frame {
+        projection: Projection {
+            offset: vec2(0., 46.),
+            pitch: (1., 0.),
+            ..projection()
+        },
+        size: [100, 56],
+        extent: vec2(100., 56.),
+        selected: Some(0),
+        objects: vec![],
+    };
+    let floor = |color| {
+        let mut image = ColorImage::new(frame.size, Color32::TRANSPARENT);
+        frame.shadow(&[panel(10., color), panel(62., "#0000FF")], &mut image);
+        image
+    };
+    let first = floor("#FF0000");
+    let second = floor("#00FF00");
+    let red = first[(9, 29)];
+    let green = second[(9, 29)];
+    let blue = first[(61, 29)];
+    assert!(red.r() > red.b() && green.g() > green.r() && blue.b() > blue.r());
+    assert_eq!(red.a(), green.a());
+    assert_eq!(second[(61, 29)], blue);
+    assert_eq!(second[(49, 29)], Color32::TRANSPARENT);
+}
+
+#[test]
 fn soft_floor_shadows_leave_transparent_borders_and_are_not_pickable() {
     let part = layerwork_domain::Scene::pins().parts.remove(0);
     let mesh = part.placed_mesh().unwrap();
