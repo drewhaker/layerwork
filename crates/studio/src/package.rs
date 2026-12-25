@@ -1,0 +1,81 @@
+use super::*;
+use std::fmt::Write;
+
+pub(crate) const CORE: &str = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
+pub(crate) const REL: &str = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+fn meta(key: &str, value: &str) -> String {
+    format!(r#"<metadata key="{key}" value="{}"/>"#, escape(value))
+}
+
+pub(crate) fn settings(p: &Plate) -> Value {
+    let machine = format!("Bambu Lab {}", p.printer);
+    let process = if p.printer == "A1" { "A1" } else { "A1M" };
+    let names: Vec<_> = p.materials.iter().map(|m| m.name.clone()).collect();
+    let families: Vec<_> = p.materials.iter().map(|m| m.family.clone()).collect();
+    let colors: Vec<_> = p.materials.iter().map(|m| m.color.clone()).collect();
+    let bed: Vec<_> = p.materials.iter().map(|m| m.bed_c.to_string()).collect();
+    let hotend: Vec<_> = p.materials.iter().map(|m| m.nozzle_c.to_string()).collect();
+    let edge = if p.printer == "A1" { "256" } else { "180" };
+    json!({"version":"02.09.02.65","printer_model":machine,"printer_settings_id":format!("{machine} 0.4 nozzle"),"printer_variant":"0.4","nozzle_diameter":["0.4"],"print_settings_id":format!("0.20mm Standard @BBL {process}"),"printable_area":["0x0",format!("{edge}x0"),format!("{edge}x{edge}"),format!("0x{edge}")],"printable_height":edge,"curr_bed_type":"Textured PEI Plate","filament_settings_id":names,"filament_ids":vec!["";p.materials.len()],"filament_colour":colors,"filament_type":families,"nozzle_temperature":hotend,"nozzle_temperature_initial_layer":hotend,"textured_plate_temp":bed,"textured_plate_temp_initial_layer":bed,"outer_wall_speed":[p.outer_wall_mm_s.to_string()]})
+}
+pub(crate) fn files(p: &Plate) -> Vec<(&'static str, String)> {
+    let mut model = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="{CORE}" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">Layerwork-0.1.0</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><resources>"#
+    );
+    let mut config = String::from("<config>");
+    let mut build = String::from("<build>");
+    let mut plate = format!(
+        "<plate>{}{}",
+        meta("plater_id", "1"),
+        meta("plater_name", "Layerwork")
+    );
+    for (i, part) in p.parts.iter().enumerate() {
+        let id = i + 1;
+        write!(
+            model,
+            r#"<object id="{id}" type="model" name="{}"><mesh><vertices>"#,
+            escape(&part.name)
+        )
+        .unwrap();
+        for [x, y, z] in &part.vertices {
+            write!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#).unwrap();
+        }
+        model.push_str("</vertices><triangles>");
+        for [a, b, c] in &part.triangles {
+            write!(model, r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#).unwrap();
+        }
+        model.push_str("</triangles></mesh></object>");
+        write!(build, r#"<item objectid="{id}"/>"#).unwrap();
+        write!(
+            config,
+            r#"<object id="{id}">{}{}<part id="{id}" subtype="normal_part">{}{}</part></object>"#,
+            meta("name", &part.name),
+            meta("extruder", &(part.material + 1).to_string()),
+            meta("name", &part.name),
+            meta("extruder", &(part.material + 1).to_string())
+        )
+        .unwrap();
+        write!(
+            plate,
+            "<model_instance>{}{}{}</model_instance>",
+            meta("object_id", &id.to_string()),
+            meta("instance_id", "0"),
+            meta("identify_id", &id.to_string())
+        )
+        .unwrap();
+    }
+    model.push_str("</resources>");
+    model.push_str(&build);
+    model.push_str("</build></model>");
+    config.push_str(&plate);
+    config.push_str("</plate></config>");
+    vec![("[Content_Types].xml",r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Override PartName="/Metadata/model_settings.config" ContentType="application/xml"/><Override PartName="/Metadata/project_settings.config" ContentType="application/json"/></Types>"#.into()),
+    ("_rels/.rels",format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="model" Target="/3D/3dmodel.model" Type="{REL}"/></Relationships>"#)),
+    ("3D/3dmodel.model",model),("Metadata/model_settings.config",config),("Metadata/project_settings.config",settings(p).to_string())]
+}

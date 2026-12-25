@@ -1,0 +1,235 @@
+//! Generate a single editable plate and request a local Studio launch.
+use anyhow::{bail, ensure, Context, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashSet,
+    fs::{self, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::Command,
+    thread,
+    time::Duration,
+};
+use uuid::Uuid;
+use zip::{write::FileOptions, CompressionMethod, ZipWriter};
+
+mod package;
+mod verify;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Plate {
+    pub project_id: String,
+    pub revision: String,
+    pub printer: String,
+    pub materials: Vec<Material>,
+    pub parts: Vec<Part>,
+    pub outer_wall_mm_s: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Material {
+    pub revision: String,
+    pub name: String,
+    pub family: String,
+    pub color: String,
+    pub nozzle_c: u16,
+    pub bed_c: u16,
+    /// A suggested physical slot (1–4). None represents one external spool.
+    pub slot: Option<u8>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Part {
+    pub id: String,
+    pub name: String,
+    pub vertices: Vec<[f64; 3]>,
+    pub triangles: Vec<[u32; 3]>,
+    /// Index into Plate.materials, independent of the suggested physical slot.
+    pub material: usize,
+}
+
+#[derive(Debug)]
+pub struct Artifact {
+    pub path: PathBuf,
+    pub sha256: String,
+    pub manifest: Value,
+}
+
+fn valid_label(s: &str) -> bool {
+    !s.trim().is_empty()
+        && s.len() <= 1024
+        && !s
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
+}
+
+fn check(p: &Plate) -> Result<()> {
+    let limit = match p.printer.as_str() {
+        "A1" => 256.,
+        "A1 mini" => 180.,
+        _ => bail!("Unknown printer"),
+    };
+    ensure!(
+        valid_label(&p.project_id) && valid_label(&p.revision),
+        "Missing or invalid snapshot identifiers"
+    );
+    ensure!(
+        !p.parts.is_empty() && p.parts.len() <= 1024,
+        "Plate must contain 1–1024 parts"
+    );
+    ensure!(
+        (1..=4).contains(&p.materials.len()),
+        "Choose one to four materials"
+    );
+    ensure!(
+        p.outer_wall_mm_s > 0. && p.outer_wall_mm_s <= 500.,
+        "Invalid outer wall speed"
+    );
+    let mut slots = HashSet::new();
+    for m in &p.materials {
+        ensure!(
+            [&m.name, &m.family, &m.revision]
+                .iter()
+                .all(|s| valid_label(s)),
+            "Incomplete material identity"
+        );
+        ensure!(
+            m.color.len() == 7
+                && m.color.starts_with('#')
+                && m.color[1..].bytes().all(|c| c.is_ascii_hexdigit()),
+            "Expected #RRGGBB"
+        );
+        ensure!(
+            (1..=300).contains(&m.nozzle_c) && (1..=100).contains(&m.bed_c),
+            "Temperature outside supported bounds"
+        );
+        if let Some(slot) = m.slot {
+            ensure!(
+                (1..=4).contains(&slot) && slots.insert(slot),
+                "Invalid or duplicate AMS slot"
+            );
+        } else {
+            ensure!(
+                p.materials.len() == 1,
+                "External spool requires one material"
+            );
+        }
+    }
+    let mut ids = HashSet::new();
+    let mut triangles = 0;
+    let mut vertices = 0;
+    for part in &p.parts {
+        ensure!(
+            valid_label(&part.id) && ids.insert(&part.id) && valid_label(&part.name),
+            "Invalid or duplicate part identifier or name"
+        );
+        ensure!(
+            part.material < p.materials.len(),
+            "Unknown material assignment"
+        );
+        triangles += part.triangles.len();
+        vertices += part.vertices.len();
+        ensure!(
+            triangles <= 1_000_000 && vertices <= 3_000_000 && !part.triangles.is_empty(),
+            "Empty or oversized plate"
+        );
+        ensure!(
+            part.vertices
+                .iter()
+                .flatten()
+                .all(|x| x.is_finite() && (-0.000001..=limit + 0.000001).contains(x)),
+            "Geometry exceeds nominal printer envelope"
+        );
+        for face in &part.triangles {
+            ensure!(
+                face.iter().all(|&i| (i as usize) < part.vertices.len()),
+                "Triangle refers to missing vertex"
+            );
+            let [a, b, c] = face.map(|i| part.vertices[i as usize]);
+            let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+            ensure!(
+                [
+                    u[1] * v[2] - u[2] * v[1],
+                    u[2] * v[0] - u[0] * v[2],
+                    u[0] * v[1] - u[1] * v[0]
+                ]
+                .iter()
+                .any(|&x| x != 0.),
+                "Degenerate triangle"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn checksum(path: &Path) -> Result<String> {
+    let mut hash = Sha256::new();
+    io::copy(&mut File::open(path)?, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+pub fn write_project(dir: &Path, plate: &Plate) -> Result<Artifact> {
+    check(plate)?;
+    fs::create_dir_all(dir)?;
+    let temp = tempfile::tempdir_in(dir)?;
+    let id = Uuid::new_v4().to_string();
+    let name = format!("plate-{id}.3mf");
+    let staging = temp.path().join(&name);
+    let mut zip = ZipWriter::new(File::create(&staging)?);
+    for (name, data) in package::files(plate) {
+        zip.start_file(
+            name,
+            FileOptions::default().compression_method(CompressionMethod::Deflated),
+        )?;
+        zip.write_all(data.as_bytes())?;
+    }
+    zip.finish()?.sync_all()?;
+    verify::read_back(&staging, plate)?;
+    let sha256 = checksum(&staging)?;
+    let assignments: Vec<_> = plate
+        .parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| json!({"part":p.id,"object_id":i+1,"material_index":p.material+1}))
+        .collect();
+    let manifest = json!({"export_id":id,"exporter_version":env!("CARGO_PKG_VERSION"),"serializer":"layerwork-single-plate-v1","file":name,"sha256":sha256,"project_id":plate.project_id,"revision":plate.revision,"plate":1,"printer":plate.printer,"nozzle_mm":0.4,"surface":"Textured PEI Plate","materials":plate.materials,"outer_wall_mm_s":plate.outer_wall_mm_s,"assignments":assignments,"advisory":"Confirm physical slot assignments and slicer-dependent clearances in Studio."});
+    let mut f = File::create(temp.path().join("manifest.json"))?;
+    serde_json::to_writer_pretty(&mut f, &manifest)?;
+    f.sync_all()?;
+    File::open(temp.path())?.sync_all()?;
+    let dest = dir.join(&id);
+    fs::rename(temp.path(), &dest)?;
+    File::open(dir)?.sync_all()?;
+    Ok(Artifact {
+        path: dest.join(name),
+        sha256,
+        manifest,
+    })
+}
+
+pub fn launch(executable: &Path, project: &Path, expected_sha256: &str) -> Result<()> {
+    let path = project.canonicalize()?;
+    ensure!(
+        checksum(&path)? == expected_sha256,
+        "Export checksum changed; generate a fresh export"
+    );
+    let mut child = Command::new(executable)
+        .arg(path)
+        .spawn()
+        .context("Could not launch Studio. Locate the executable and retry the saved export")?;
+    thread::sleep(Duration::from_millis(250));
+    if let Some(status) = child.try_wait()? {
+        ensure!(
+            status.success(),
+            "Studio exited immediately ({status}); retry the saved export"
+        );
+    } else {
+        thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+    Ok(())
+}
