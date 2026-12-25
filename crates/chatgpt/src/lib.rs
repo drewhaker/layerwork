@@ -10,6 +10,8 @@ use store::{Keyring, Store};
 use tokio::time::sleep;
 
 mod auth;
+mod usage;
+pub use usage::{unix_now, weekly_usage, WeeklyUsage};
 mod callback;
 mod http;
 mod store;
@@ -100,6 +102,25 @@ pub fn complete(
     images: &[Image],
     cancel: &AtomicBool,
 ) -> Result<String> {
+    complete_with_usage(
+        account_id,
+        model_slug,
+        instructions,
+        prompt_and_context,
+        images,
+        cancel,
+    )
+    .map(|(text, _)| text)
+}
+
+pub fn complete_with_usage(
+    account_id: &str,
+    model_slug: &str,
+    instructions: &str,
+    prompt_and_context: &str,
+    images: &[Image],
+    cancel: &AtomicBool,
+) -> Result<(String, Option<WeeklyUsage>)> {
     run(cancel, async {
         let provider = http::Provider::new()?;
         let token = auth::access(&provider, &Keyring, account_id, cancel).await?;

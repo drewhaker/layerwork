@@ -252,7 +252,8 @@ async fn first_login_to_stream_and_signout_uses_only_the_selected_profile() -> R
         &cancel,
     )
     .await?;
-    assert_eq!(text, "Finished");
+    assert_eq!(text.0, "Finished");
+    assert!(text.1.is_none());
     assert!(sign_out(&service, &store, &account.id, &cancel).await?);
     let saved = store.load().await?;
     assert_eq!(saved.host, host);

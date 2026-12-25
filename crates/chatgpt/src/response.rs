@@ -2,6 +2,7 @@ use crate::{
     http::{self, Failure, Provider, RESOURCE},
     interruptible,
 };
+use crate::{unix_now, WeeklyUsage};
 use anyhow::{bail, ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::{Method, Response};
@@ -126,7 +127,7 @@ pub async fn complete(
     prompt: &str,
     images: &[Image],
     cancel: &AtomicBool,
-) -> Result<String> {
+) -> Result<(String, Option<WeeklyUsage>)> {
     let choices = catalog(service, access, cancel).await?;
     let choice = choices
         .iter()
@@ -151,15 +152,18 @@ pub async fn complete(
     .await
 }
 
-async fn read_stream(mut stream: Response) -> Result<String> {
-    let mut parser = Events::default();
+async fn read_stream(mut stream: Response) -> Result<(String, Option<WeeklyUsage>)> {
+    let mut parser = Events {
+        usage: WeeklyUsage::headers(stream.headers(), unix_now()),
+        ..Default::default()
+    };
     while let Some(chunk) = stream
         .chunk()
         .await
         .map_err(|_| anyhow::anyhow!("ChatGPT stream interrupted. Retry the request."))?
     {
         if let Some(text) = parser.feed(&chunk)? {
-            return Ok(text);
+            return Ok((text, parser.usage));
         }
     }
     bail!("ChatGPT stream ended before completion. Retry the request.")
@@ -169,6 +173,7 @@ async fn read_stream(mut stream: Response) -> Result<String> {
 /// bytes into lines before decoding UTF-8 so transport chunks can cut a glyph.
 #[derive(Default)]
 struct Events {
+    usage: Option<WeeklyUsage>,
     received: usize,
     line: Vec<u8>,
     data: String,
@@ -213,6 +218,11 @@ impl Events {
             .as_str()
             .context("Missing ChatGPT event type")?
         {
+            "codex.rate_limits" => {
+                if let Some(usage) = WeeklyUsage::event(&event, unix_now()) {
+                    self.usage = Some(usage);
+                }
+            }
             "response.output_text.delta" => {
                 self.output
                     .push_str(event["delta"].as_str().context("Missing response text")?);
