@@ -815,6 +815,10 @@ impl App {
         });
         ui.separator();
         self.branch_list(ui, v);
+        ui.label("A new branch includes every plate and part in the chosen checkpoint.");
+        if v.dirty {
+            ui.label("Commit changes first to include this branch’s draft in the new branch.");
+        }
         field(ui, "Branch or tag name", &mut self.ref_name);
 
         field(ui, "From checkpoint, branch or tag", &mut self.revision);
@@ -825,7 +829,10 @@ impl App {
                 self.act(move |b| {
                     b.project.fork(&n, &r)?;
                     b.reload()?;
-                    Ok(note("Branch created"))
+                    Ok(note(format!(
+                        "Branch created with all {} plates",
+                        b.design.count()
+                    )))
                 });
             }
             if ui.button("Tag checkpoint").clicked() {
