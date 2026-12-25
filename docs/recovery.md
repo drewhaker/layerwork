@@ -40,3 +40,11 @@ XDG_DATA_HOME="$recovery" layerwork
 ```
 
 The library snapshot holds metadata and paths to the original files. Use a full portable backup to recover project repositories, source files and generated exports on another computer. If Layerwork encounters a future project or library schema, it restricts access to compatible read operations. Use the release that created that schema or a newer compatible release to edit it.
+
+## Material history and interrupted exports
+
+Each earlier standalone profile keeps its revision ID when the library upgrades. Its original ID also identifies the first revision of that filament. Editing creates a child revision. Archived profiles remain available to checkpoints, links and tests that reference them.
+
+A project backup includes the shared material library, process revisions, ordered links, material observations and original label and test photos. It includes export records only for the selected project. Photos are stored once by their SHA-256 digest. Keep the `objects` directory with `backup.json` and `project.bundle`. New releases can restore format 1 backups and the expanded format 2 material records.
+
+If an export is interrupted, reopen the project. Layerwork checks the reserved output path and digest. A complete matching file returns to export history for your review. A missing or altered file prompts a fresh export. If storage was temporarily inaccessible, reconnect the drive and reopen the project before backing it up. Recovery leaves Studio launch under your control.
