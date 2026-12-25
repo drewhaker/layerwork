@@ -131,3 +131,35 @@ fn imported_draft_survives_checkout_of_another_branch_with_the_same_asset() -> R
     );
     Ok(())
 }
+
+#[test]
+fn undo_and_cross_branch_transfer_only_publish_referenced_sources() -> Result<()> {
+    let tmp = tempdir()?;
+    let p = Project::create(tmp.path(), "Transfers", br#"{"sources":{}}"#)?;
+    let bytes = b"original sources".to_vec();
+    let hash = digest(&bytes);
+    let scene = serde_json::to_vec(&serde_json::json!({"sources":{"left":hash,"right":hash}}))?;
+    p.fork("new-part", "HEAD")?;
+    p.put_draft_with_assets(&scene, std::slice::from_ref(&bytes))?;
+    let old = p.draft()?.unwrap();
+    let missing = serde_json::to_vec(&serde_json::json!({"sources":{"bad":digest(b"missing")}}))?;
+    assert!(p.put_draft_with_assets(&missing, &[]).is_err());
+    assert!(p.commit(&missing, "Missing asset").is_err());
+    assert_eq!(p.draft()?.unwrap(), old);
+    p.save_draft(br#"{"sources":{}}"#)?;
+    let snap = p.snapshot(&p.draft()?.unwrap())?;
+    assert!(p.asset(&snap, &hash).is_err());
+    p.save_draft(&scene)?;
+    let rev = p.commit(&scene, "Redo")?;
+    p.switch("main")?;
+    assert!(p.asset("main", &hash).is_err());
+    assert_eq!(p.asset(&rev, &hash)?, bytes);
+    assert!(p.asset(&rev, "../../project.json").is_err());
+    p.put_draft_with_assets(&scene, &[p.asset(&rev, &hash)?])?;
+    let snap = p.snapshot(&scene)?;
+    assert_eq!(p.asset(&snap, &hash)?, bytes);
+    p.commit(br#"{"sources":{}}"#, "Omit withdrawn transfer")?;
+    assert!(p.asset("main", &hash).is_err());
+    assert_eq!(p.asset("new-part", &hash)?, bytes);
+    Ok(())
+}

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
+    collections::BTreeSet,
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
@@ -12,6 +13,16 @@ use std::{
 };
 use tempfile::NamedTempFile;
 use uuid::Uuid;
+
+const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
+
+fn check_asset_hash(hash: &str) -> Result<()> {
+    ensure!(
+        hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid source asset hash"
+    );
+    Ok(())
+}
 
 pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -221,10 +232,40 @@ impl Project {
     pub fn save_draft(&self, scene: &[u8]) -> Result<()> {
         self.check_head()?;
         let scene = serde_json::from_slice::<serde_json::Value>(scene)?;
+        let head = self.head()?;
+        self.commit_paths(&scene, &head)?;
+        self.write_draft(&scene, &head)
+    }
+    fn write_draft(&self, scene: &serde_json::Value, head: &str) -> Result<()> {
+        #[derive(Serialize)]
+        struct Draft<'a> {
+            base: &'a str,
+            scene: &'a serde_json::Value,
+        }
         write_atomic(
             &self.draft_path()?,
-            &serde_json::to_vec(&serde_json::json!({"base":self.head()?,"scene":scene}))?,
+            &serde_json::to_vec(&Draft { base: head, scene })?,
         )
+    }
+    /// Write immutable payloads first. Only the atomic draft publication makes
+    /// them part of the design. Keep the others available until discard/commit
+    /// so an undo or redo can refer to earlier source bytes.
+    pub fn put_draft_with_assets(&self, scene: &[u8], assets: &[Vec<u8>]) -> Result<()> {
+        self.check_head()?;
+        let document = serde_json::from_slice::<serde_json::Value>(scene)?;
+        let referenced = source_hashes(&document)?;
+        for bytes in assets {
+            if let Some(hashes) = &referenced {
+                ensure!(
+                    hashes.contains(digest(bytes).as_str()),
+                    "Source is absent from draft"
+                );
+            }
+            self.put_asset(bytes)?;
+        }
+        let head = self.head()?;
+        self.commit_paths(&document, &head)?;
+        self.write_draft(&document, &head)
     }
     pub fn draft(&self) -> Result<Option<Vec<u8>>> {
         let path = self.draft_path()?;
@@ -263,9 +304,43 @@ impl Project {
         Ok(())
     }
     pub fn put_asset(&self, bytes: &[u8]) -> Result<String> {
+        ensure!(
+            bytes.len() as u64 <= MAX_SOURCE_BYTES,
+            "Source exceeds 32 MiB"
+        );
         let hash = digest(bytes);
         write_atomic(&self.asset_queue()?.join(&hash), bytes)?;
         Ok(hash)
+    }
+    /// Read original bytes from a pinned revision, independent of the active
+    /// checkout and its possibly newer draft.
+    pub fn asset(&self, revision: &str, hash: &str) -> Result<Vec<u8>> {
+        check_asset_hash(hash)?;
+        let commit = self.resolve(revision)?;
+        let object = format!("{commit}:assets/{hash}");
+        let size: u64 = line(&self.root, &["cat-file", "-s", &object])
+            .context("Source asset is missing from this checkpoint")?
+            .parse()?;
+        ensure!(size <= MAX_SOURCE_BYTES, "Source exceeds 32 MiB");
+        let bytes = git(&self.root, &["cat-file", "blob", &object])?;
+        ensure!(digest(&bytes) == hash, "Source asset checksum mismatch");
+        Ok(bytes)
+    }
+    fn asset_keys(&self, commit: &str) -> Result<BTreeSet<String>> {
+        let names = git(
+            &self.root,
+            &["ls-tree", "-r", "-z", "--name-only", commit, "--", "assets"],
+        )?;
+        std::str::from_utf8(&names)?
+            .split_terminator('\0')
+            .map(|path| {
+                let hash = path
+                    .strip_prefix("assets/")
+                    .context("Invalid source path")?;
+                check_asset_hash(hash)?;
+                Ok(hash.to_owned())
+            })
+            .collect()
     }
     fn asset_queue(&self) -> Result<PathBuf> {
         Ok(self
@@ -288,19 +363,29 @@ impl Project {
         );
         Ok(legacy)
     }
-    fn commit_paths(&self) -> Result<Vec<String>> {
+    fn commit_paths(&self, scene: &serde_json::Value, parent: &str) -> Result<Vec<String>> {
         let queue = self.asset_queue()?;
         let mut paths = vec!["models/scene.json".to_string()];
+        if let Some(referenced) = source_hashes(scene)? {
+            if !referenced.is_empty() {
+                let inherited = self.asset_keys(parent)?;
+                for hash in referenced {
+                    if !inherited.contains(hash) {
+                        ensure!(queue.join(hash).is_file(), "Missing original source {hash}");
+                        paths.push(format!("assets/{hash}"));
+                    }
+                }
+            }
+            return Ok(paths);
+        }
+        // Legacy opaque documents have no source map. Preserve their queue.
         if queue.exists() {
             for entry in fs::read_dir(&queue)? {
                 let hash = entry?
                     .file_name()
                     .into_string()
                     .map_err(|_| anyhow!("invalid import hash"))?;
-                ensure!(
-                    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
-                    "invalid asset hash"
-                );
+                check_asset_hash(&hash)?;
                 let path = format!("assets/{hash}");
                 paths.push(path);
             }
@@ -323,7 +408,10 @@ impl Project {
     /// current branch, index, or editable scene.
     pub fn snapshot(&self, scene: &[u8]) -> Result<String> {
         self.check_head()?;
-        let commit = self.prepare_commit(scene, "Export draft snapshot", &self.head()?)?;
+        let parent = self.head()?;
+        let scene = serde_json::from_slice(scene)?;
+        let paths = self.commit_paths(&scene, &parent)?;
+        let commit = self.prepare_commit(&scene, "Export draft snapshot", &parent, &paths)?;
         git(
             &self.root,
             &[
@@ -334,14 +422,20 @@ impl Project {
         )?;
         Ok(commit)
     }
-    fn prepare_commit(&self, scene: &[u8], message: &str, parent: &str) -> Result<String> {
+    fn prepare_commit(
+        &self,
+        scene: &serde_json::Value,
+        message: &str,
+        parent: &str,
+        paths: &[String],
+    ) -> Result<String> {
         let temp = tempfile::tempdir_in(self.root.join(".git/layerwork"))?;
         let index = temp.path().join("index");
         let source = temp.path().join("scene");
-        write_atomic(&source, &canonical(scene)?)?;
+        write_atomic(&source, &serde_json::to_vec_pretty(scene)?)?;
 
         git_index(&self.root, &["read-tree", parent], Some(&index))?;
-        for path in self.commit_paths()? {
+        for path in paths {
             let file = if path == "models/scene.json" {
                 source.clone()
             } else {
@@ -362,14 +456,7 @@ impl Project {
             )?;
             git_index(
                 &self.root,
-                &[
-                    "update-index",
-                    "--add",
-                    "--cacheinfo",
-                    "100644",
-                    &oid,
-                    &path,
-                ],
+                &["update-index", "--add", "--cacheinfo", "100644", &oid, path],
                 Some(&index),
             )?;
         }
@@ -444,14 +531,16 @@ impl Project {
         ensure!(!message.trim().is_empty(), "enter a checkpoint message");
         self.check_head()?;
         self.recover_pending()?;
-        self.save_draft(scene)?;
         let old = self.head()?;
-        let new = self.prepare_commit(scene, message, &old)?;
+        let scene = serde_json::from_slice(scene)?;
+        let paths = self.commit_paths(&scene, &old)?;
+        self.write_draft(&scene, &old)?;
+        let new = self.prepare_commit(&scene, message, &old, &paths)?;
         let op = PendingCommit {
             branch: self.branch()?,
             old,
             new: new.clone(),
-            paths: self.commit_paths()?,
+            paths,
         };
         write_atomic(&self.journal(), &serde_json::to_vec(&op)?)?;
         git(
@@ -502,6 +591,20 @@ impl Project {
         git(&self.root, &["tag", "--", name, &self.resolve(revision)?])?;
         Ok(())
     }
+}
+
+fn source_hashes(scene: &serde_json::Value) -> Result<Option<BTreeSet<&str>>> {
+    let Some(sources) = scene.get("sources") else {
+        return Ok(None);
+    };
+    let map = sources.as_object().context("Malformed source map")?;
+    let mut hashes = BTreeSet::new();
+    for hash in map.values() {
+        let hash = hash.as_str().context("Invalid source reference")?;
+        check_asset_hash(hash)?;
+        hashes.insert(hash);
+    }
+    Ok(Some(hashes))
 }
 
 mod library;
