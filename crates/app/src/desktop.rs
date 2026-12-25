@@ -3,6 +3,7 @@ mod filaments;
 mod modeling;
 mod projects;
 mod revisions;
+mod studio;
 use crate::review::Review;
 use crate::viewport::{Camera, Object};
 use crate::workbench::{data_dir, printer_name, Bench, Design, Filament};
@@ -16,6 +17,7 @@ use std::{
     sync::{mpsc, Arc},
     thread,
 };
+use studio::Handoff;
 
 const TEAL: Color32 = Color32::from_rgb(25, 107, 97);
 const INK: Color32 = Color32::from_rgb(27, 55, 58);
@@ -23,6 +25,7 @@ type Slots = BTreeMap<String, Option<u8>>;
 type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
 #[derive(Default)]
 struct Notice {
+    show_studio: bool,
     saved: Option<filaments::Saved>,
     recent: Option<Vec<layerwork_storage::ProjectRecord>>,
     preview: Option<Preview>,
@@ -35,12 +38,6 @@ fn note(text: impl Into<String>) -> Notice {
         text: text.into(),
         ..Default::default()
     }
-}
-struct Handoff {
-    rev: String,
-    design: Design,
-    slots: Slots,
-    printer: Printer,
 }
 struct View {
     recovery: Vec<String>,
@@ -209,7 +206,7 @@ impl App {
             revision: "HEAD".into(),
             message: String::new(),
             filaments: filaments::Editor::default(),
-            exe: std::env::var("LAYERWORK_STUDIO").unwrap_or_else(|_| "bambu-studio".into()),
+            exe: studio::preferred_executable(),
             handoff: None,
             preview: None,
             comparison: None,
@@ -376,6 +373,9 @@ impl App {
                     }
                     if n.text.starts_with("Committed ") {
                         self.message.clear();
+                    }
+                    if n.show_studio {
+                        self.panel = Panel::Studio;
                     }
                     self.status = n.text;
                     self.handoff = n.handoff;
@@ -842,190 +842,6 @@ impl App {
             });
         });
     }
-    fn prepare(&mut self, draft: bool) {
-        let r = self.revision.clone();
-        self.act(move |b| {
-            let rev = if draft {
-                b.project.snapshot(&b.design.bytes()?)?
-            } else {
-                b.project.resolve(&r)?
-            };
-            let mut design = Design::read(&b.project.scene(&rev)?)?;
-            if (draft || rev == b.project.head()?) && b.design.plate() <= design.count() {
-                design.select(b.design.plate())?;
-            }
-            let printer = design.scene.printer;
-            let previous: Slots = b
-                .lib
-                .slot_plan(printer_name(&printer))?
-                .map(|s| serde_json::from_slice(&s))
-                .transpose()?
-                .unwrap_or_default();
-            let slots = design
-                .used()
-                .into_iter()
-                .map(|id| {
-                    let slot = previous.get(&id).copied().flatten();
-                    (id, slot)
-                })
-                .collect();
-            Ok(Notice {
-                text: "Review the selected version and material assignments".into(),
-                recent: None,
-                saved: None,
-                preview: None,
-                comparison: None,
-                handoff: Some(Handoff {
-                    rev,
-                    design,
-                    printer,
-                    slots,
-                }),
-            })
-        });
-    }
-    fn studio(&mut self, ui: &mut egui::Ui, v: &View) {
-        ui.heading("Open in Bambu Studio");
-        for message in &v.recovery {
-            ui.label(message);
-        }
-        field(ui, "Studio executable or AppImage", &mut self.exe);
-        if ui.button("Browse…").clicked() {
-            self.pick(ui.ctx(), Pick::Studio);
-        }
-        if self.handoff.is_none() {
-            field(ui, "Checkpoint, branch or tag", &mut self.revision);
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Review checkpoint").clicked() {
-                    self.prepare(false);
-                }
-                if v.dirty && ui.button("Review draft snapshot").clicked() {
-                    self.prepare(true);
-                }
-            });
-        }
-        let mut export = None;
-        if let Some(h) = &mut self.handoff {
-            ui.separator();
-            ui.label(format!(
-                "Plate {} · {} · {} parts",
-                h.design.plate(),
-                &h.rev[..8],
-                h.design.scene.parts.len()
-            ));
-            let mut number = h.design.plate();
-            plate_picker(ui, &mut number, h.design.count());
-            if number != h.design.plate() && h.design.select(number).is_ok() {
-                h.printer = h.design.scene.printer;
-                h.slots = h
-                    .design
-                    .used()
-                    .into_iter()
-                    .map(|id| {
-                        let slot = h.slots.get(&id).copied().flatten();
-                        (id, slot)
-                    })
-                    .collect();
-            }
-            printer_picker(ui, &mut h.printer);
-            ui.label("0.4 mm nozzle · Textured PEI plate");
-            for (id, slot) in &mut h.slots {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        h.design
-                            .profiles
-                            .get(id)
-                            .map(|f| f.name.as_str())
-                            .unwrap_or(id),
-                    );
-                    egui::ComboBox::from_id_salt(id)
-                        .selected_text(slot_label(*slot))
-                        .show_ui(ui, |ui| {
-                            for n in [None, Some(1), Some(2), Some(3), Some(4)] {
-                                ui.selectable_value(slot, n, slot_label(n));
-                            }
-                        });
-                });
-            }
-            ui.label("Confirm the physical slots and settings in Studio before slicing.");
-            h.design.scene.printer = h.printer;
-            let fit = h.design.fit();
-            for e in &fit.errors {
-                ui.colored_label(Color32::DARK_RED, e);
-            }
-            for w in &fit.warnings {
-                ui.label(w);
-            }
-            let valid = fit.errors.is_empty() && !h.design.scene.parts.is_empty();
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(valid, egui::Button::new("Generate and open"))
-                    .clicked()
-                {
-                    export = Some((
-                        h.rev.clone(),
-                        h.design.plate(),
-                        h.printer,
-                        h.slots.clone(),
-                        true,
-                    ));
-                }
-                if ui
-                    .add_enabled(valid, egui::Button::new("Save 3MF only"))
-                    .clicked()
-                {
-                    export = Some((
-                        h.rev.clone(),
-                        h.design.plate(),
-                        h.printer,
-                        h.slots.clone(),
-                        false,
-                    ));
-                }
-            });
-            if ui.button("Cancel review").clicked() {
-                self.handoff = None;
-            }
-        }
-        if let Some((rev, number, printer, slots, launch)) = export {
-            let exe = self.exe.clone();
-            self.act(move |b| {
-                let e = b.export(&rev, number, Some(printer), &slots, &b.data.join("exports"))?;
-
-                if launch {
-                    b.launch(&e.id, Path::new(&exe))?;
-                }
-                Ok(note(format!("Saved {}", e.path.display())))
-            });
-        }
-        if !v.exports.is_empty() {
-            ui.separator();
-            ui.heading("Export history");
-        }
-        for (id, path, state) in &v.exports {
-            ui.label(path);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(state);
-                if ui.button("Retry launch").clicked() {
-                    let exe = self.exe.clone();
-                    let id = id.clone();
-                    self.act(move |b| {
-                        b.launch(&id, Path::new(&exe))?;
-                        Ok(note("Launch requested"))
-                    });
-                }
-                if ui.button("Reproduce 3MF").clicked() {
-                    let id = id.clone();
-                    self.act(move |b| {
-                        Ok(note(format!(
-                            "Saved {}",
-                            b.reproduce(&id, &b.data.join("exports"))?.path.display()
-                        )))
-                    });
-                }
-            });
-        }
-    }
 }
 fn card(ui: &mut egui::Ui, width: f32, contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
@@ -1086,6 +902,9 @@ impl eframe::App for App {
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if self.view.is_some() && primary(ui, "Open in Studio") {
+                            if self.panel != Panel::Studio && self.handoff.is_none() {
+                                self.revision = "HEAD".into();
+                            }
                             self.panel = Panel::Studio;
                         }
                     });
