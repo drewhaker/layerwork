@@ -54,9 +54,12 @@ impl Browser {
             .collect();
         match self.order {
             Sort::Color => rows.sort_by_cached_key(|f| {
-                let hsv = egui::ecolor::Hsva::from(color(f));
-                // Neutrals follow the spectrum, from white through black.
-                if hsv.s < 0.08 || hsv.v < 0.01 {
+                let rgb = color(f);
+                let hsv = egui::ecolor::Hsva::from(rgb);
+                // A small warm or cool cast on white or black should not
+                // place the spool between saturated colors in the spectrum.
+                let spread = rgb.r().max(rgb.g()).max(rgb.b()) - rgb.r().min(rgb.g()).min(rgb.b());
+                if spread <= 12 || hsv.s < 0.08 || hsv.v < 0.01 {
                     (3600, ((1. - hsv.v) * 255.) as u16)
                 } else {
                     ((hsv.h * 3600.) as u16, 0)
@@ -585,9 +588,9 @@ mod tests {
         assert!(browser.visible(&Stock::read(&b)?).is_empty());
         let mut ids = vec![];
         for (name, color) in [
-            ("Midnight", "#101010"),
+            ("Midnight", "#17171a"),
             ("Blue", "#0033ff"),
-            ("Snow", "#fefefe"),
+            ("Snow", "#f4f3ea"),
             ("Lagoon", "#388b85"),
             ("Coral", "#ff5544"),
         ] {
