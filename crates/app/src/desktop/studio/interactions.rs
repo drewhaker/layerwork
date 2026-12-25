@@ -99,6 +99,15 @@ fn plate_and_slot_controls_do_not_publish_and_an_invalid_fit_disables_both_actio
         desktop.frame(&mut h, &view, "Generate and open"),
         Some(true)
     );
+    // A 320 × 400 window at the compact scale leaves this many points
+    // below the header. Show the first plate's fit above the fixed actions.
+    let mut compact = Screen::new(405., 448.);
+    assert_eq!(compact.frame(&mut h, &view, ""), None);
+    assert!(compact.targets.contains_key("Fits A1"));
+    assert_eq!(compact.frame(&mut h, &view, "Plate 1"), None);
+    assert_eq!(h.numbers(), [2]);
+    assert_eq!(compact.frame(&mut h, &view, "Select all"), None);
+    assert_eq!(h.numbers(), [1, 2]);
     let mut portrait = Screen::new(320., 342.);
     assert_eq!(portrait.frame(&mut h, &view, ""), None);
     assert_eq!(portrait.frame(&mut h, &view, "Save 3MF"), Some(false));

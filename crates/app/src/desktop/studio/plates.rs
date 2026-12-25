@@ -2,6 +2,8 @@
 //! report and the generated file, leaving every project scene untouched.
 use super::*;
 
+const STACKED_MIN_HEIGHT: f32 = 192.;
+
 impl Handoff {
     pub(super) fn plate_list(&mut self, ui: &mut Ui, scale: f32, height: f32) {
         let available = self.design.nonempty_plates();
@@ -83,7 +85,11 @@ impl Handoff {
         let gap = 21. * scale;
         let narrow = w < 445.;
         let card_h = if narrow {
-            (w * 0.55 + 68.).clamp(192., 286.)
+            // Leave room for the title and fit of the first plate before
+            // scrolling on very short displays.
+            (w * 0.55 + 68.)
+                .clamp(STACKED_MIN_HEIGHT, 286.)
+                .min((height - 90. * scale).max(144.))
         } else if available.len() == 1 {
             (w * 0.44)
                 .clamp(206., 360.)
@@ -163,7 +169,8 @@ impl Handoff {
         scale: f32,
     ) {
         let rect = response.rect;
-        let narrow = rect.width() < 445.;
+        let compact = rect.width() < 445. && rect.height() < STACKED_MIN_HEIGHT;
+        let stacked = rect.width() < 445. && !compact;
         let (fill, stroke) = if selected {
             (WASH, Color32::TRANSPARENT)
         } else {
@@ -171,8 +178,15 @@ impl Handoff {
         };
         outline(ui, response, fill, stroke);
         let small = rect.width() < 670.;
-        let split = rect.left() + rect.width() * if small { 0.56 } else { 0.648 };
-        let (bed, text) = if narrow {
+        let bed_fraction = if compact {
+            0.46
+        } else if small {
+            0.56
+        } else {
+            0.648
+        };
+        let split = rect.left() + rect.width() * bed_fraction;
+        let (bed, text) = if stacked {
             (
                 rect.shrink2(vec2(12., 10.)).with_max_y(rect.bottom() - 68.),
                 rect.shrink2(vec2(14., 5.)).with_min_y(rect.bottom() - 63.),
@@ -216,10 +230,10 @@ impl Handoff {
                 StrokeKind::Inside,
             );
         }
-        let center = text.center().y - if narrow { 0. } else { 11. * scale };
-        let spacing = if narrow { 14. } else { 22. * scale };
+        let center = text.center().y - if stacked { 0. } else { 11. * scale };
+        let spacing = if stacked { 14. } else { 22. * scale };
         let title_rect = text.translate(vec2(0., center - text.center().y - spacing));
-        let size = if narrow {
+        let size = if stacked {
             20.
         } else {
             (27. * scale).min(text.width() / 7.8).max(17.)
@@ -234,7 +248,7 @@ impl Handoff {
         if width >= text.width() - 2. {
             response.clone().on_hover_text(title);
         }
-        if !narrow && (response.hovered() || response.has_focus()) {
+        if !stacked && (response.hovered() || response.has_focus()) {
             let fit = &self.fit[index][self.index()];
             let [x, y, z] = std::array::from_fn(|k| fit.max[k] - fit.min[k]);
             let dims = format!("{x:.1} × {y:.1} × {z:.1} mm");
@@ -270,7 +284,7 @@ impl Handoff {
             text.with_min_x(text.left() + 33. * scale)
                 .translate(vec2(0., y - text.center().y)),
             &status,
-            regular(if narrow {
+            regular(if stacked {
                 17.
             } else {
                 (24. * scale).min(text.width() / 8.6).max(15.)

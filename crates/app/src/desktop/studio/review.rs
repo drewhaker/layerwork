@@ -117,7 +117,7 @@ impl Handoff {
                 .show(&mut child, |ui| {
                     let title = row(ui, if w < 510. { 108. } else { 129. });
                     self.title(ui, title, v, scale);
-                    self.plate_list(ui, scale, 550.);
+                    self.plate_list(ui, scale, (body.height() - title.height()).min(550.));
                     ui.add_space(18.);
                     ui.painter()
                         .hline(body.x_range(), ui.cursor().top(), Stroke::new(1., LINE));
