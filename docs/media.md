@@ -1,9 +1,10 @@
 # Reviewing photos and video stills
 
-Open **Assistant → Review context → From photo** for a design reference or **Filaments → Scan** for filament packaging. Choose **Photos and video** to select the source. Check the approved stills in [Review request](chatgpt.md#explore-the-assistant-offline) before sending. Check each value from a label against the original before saving a profile.
+Open **Assistant** for a design reference or **Filaments → Scan** for filament packaging. Click the paperclip beside the assistant prompt to open **Photos and video**. Check the approved stills in [Review request](chatgpt.md#explore-the-assistant-offline) before sending. Check each value from a label against the original before saving a profile.
 
 Layerwork prepares media locally. Opening a file, listing cameras or selecting
-a frame makes no network request. Before sharing a still, check the preview
+a frame makes no network request. **Use phone camera** starts a temporary
+transfer on your local network. Before sharing a still, check the preview
 for faces, labels, reflections and addresses. Cropping and metadata removal
 cannot hide information that remains visible in the picture.
 
@@ -12,11 +13,35 @@ cannot hide information that remains visible in the picture.
 | JPEG, PNG or WebP | Up to 16 MiB, 8,192 pixels per side and 16 million pixels. Layerwork applies orientation before showing the crop and places transparent pixels on white. |
 | MP4, MOV, MKV, WebM or AVI | Up to 512 MiB, 30 minutes, 4,096 pixels per side and 16 million pixels. Codec support depends on the installed FFmpeg build. |
 | Camera | One silent still from a selected Linux V4L2 video device. Listing the devices reads their file information without opening a camera. |
-| Video stills and camera captures | Up to 1,920 pixels on the longer side, preserving aspect ratio. |
+| Phone camera | One still per QR code. The browser prepares a JPEG up to 2,048 pixels on the longer side and 8 MiB, without the original filename or camera metadata. |
+| Video stills and V4L2 camera captures | Up to 1,920 pixels on the longer side, preserving aspect ratio. |
 | Reviewed image | The selected region is re-encoded at JPEG quality 90, up to 2,048 pixels on the longer side and 8 MiB. Original file metadata, audio and unselected frames are excluded. |
 
 Choose a regular local file. Symbolic links, device files, playlists, image
 sequences and network URLs cannot be imported as media files.
+
+## Take a photo with a phone
+
+Use a trusted private network. The phone and computer need to be on the
+same IPv4 subnet. The computer can use Ethernet while the phone uses Wi-Fi.
+No phone app, account, internet connection or shared folder is needed.
+
+1. In **Photos and video**, select **Use phone camera**. If several connections appear, choose the one your phone shares.
+2. Scan the QR code with the phone’s camera and open the link in its browser. Allow local network access if prompted.
+3. Tap **Take photo** or **Choose from library**. Check the preview, retake if needed, then tap **Send photo to Layerwork**.
+4. Review the unchecked image on your computer. Crop it if needed. Select **Include this still in my request** only if you want it in the next request. Sending to ChatGPT requires a separate approval.
+
+The code works for one successful transfer and expires after three minutes.
+**Stop phone camera** or leaving the picker closes the receiver. Start again
+for another photo. If the link does not open, check the selected network,
+guest Wi-Fi isolation, VPN routing and whether the computer’s firewall allows
+Layerwork on that private network. If the browser cannot open a photo, try
+a smaller JPEG.
+
+Keep the QR code private. It contains the key the browser uses to encrypt
+the photo. The page loads over local HTTP, so someone who can change traffic
+on the network could replace the page. On public or untrusted networks,
+use **Browse photo** with a local file instead.
 
 ## Selecting the right frame
 
@@ -51,8 +76,10 @@ times out, retry with a shorter or lower-resolution clip.
 
 ## Checking a source build
 
-Run `cargo test --locked -p layerwork-media` on Ubuntu with the packages
+Run `cargo test --locked -p layerwork-media -p layerwork-phone` on Ubuntu with the packages
 above installed. The tests use generated pixels, including a clip with a
 missing frame and one with a fractional frame rate. They check metadata
 removal, valid and invalid crops, cancellation, trim boundaries and rejection
-of invalid inputs. They do not open a real camera or contact a provider.
+of invalid inputs. Phone receiver tests use loopback for pairing, expiry,
+concurrent uploads and cancellation. They do not open a real camera or
+contact a provider.

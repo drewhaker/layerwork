@@ -3,6 +3,8 @@ use layerwork_chatgpt::Image;
 use layerwork_media::{self as media, Crop, Photo, Video};
 use std::sync::atomic::AtomicBool;
 
+mod phone;
+
 pub(super) enum Change {
     Photos(Vec<(String, Photo)>),
     Crop(usize, Photo),
@@ -21,6 +23,7 @@ pub(super) struct Attachments {
     end: u64,
     times: String,
     devices: Vec<PathBuf>,
+    phone: phone::Picker,
     pub evidence: Option<Still>,
 }
 pub(super) struct Still {
@@ -84,6 +87,10 @@ impl Still {
 }
 
 impl Attachments {
+    fn remaining_pixels(&self) -> u64 {
+        64_000_000 - self.photos.iter().map(|s| pixels(&s.photo)).sum::<u64>()
+    }
+
     pub(super) fn received(&mut self, change: Change) -> Result<()> {
         match change {
             Change::Photos(data) => {
@@ -91,16 +98,8 @@ impl Attachments {
                     self.photos.len() + data.len() <= 8,
                     "Remove another attachment to keep at most eight stills"
                 );
-                let pixels = |p: &Photo| {
-                    p.dimensions()
-                        .iter()
-                        .map(|&n| u64::from(n))
-                        .product::<u64>()
-                };
-                let total = self.photos.iter().map(|s| pixels(&s.photo)).sum::<u64>()
-                    + data.iter().map(|(_, p)| pixels(p)).sum::<u64>();
                 anyhow::ensure!(
-                    total <= 64_000_000,
+                    data.iter().map(|(_, p)| pixels(p)).sum::<u64>() <= self.remaining_pixels(),
                     "Reduce the total resolution of these images"
                 );
                 self.photos
@@ -135,11 +134,16 @@ impl Attachments {
             .collect()
     }
     pub(super) fn clear_consent(&mut self) {
+        self.stop_phone();
         for s in &mut self.photos {
             s.include = false;
         }
     }
     pub(super) fn ui(&mut self, ui: &mut egui::Ui, pick: &mut Option<Pick>) -> Option<Task> {
+        let arrival = self.poll_phone();
+        if self.phone_panel(ui) {
+            return None;
+        }
         let mut work: Option<Task> = None;
         ui.heading("Local attachments");
         ui.label(
@@ -162,7 +166,11 @@ impl Attachments {
             if ui.button("List cameras").clicked() {
                 work = Some(Box::new(|_| Ok(Change::Cameras(media::camera_devices()?))));
             }
+            if ui.button("Use phone camera").clicked() {
+                self.open_phone(ui.ctx());
+            }
         });
+        self.phone.feedback(ui);
         for device in &self.devices {
             if ui
                 .button(format!("Capture one still · {}", device.display()))
@@ -239,6 +247,9 @@ impl Attachments {
         let mut remove = None;
         for (i, s) in self.photos.iter_mut().enumerate() {
             ui.separator();
+            if arrival == Some(i) {
+                ui.scroll_to_cursor(Some(egui::Align::Min));
+            }
             ui.push_id(i, |ui| {
                 s.show(ui);
                 let [width, height] = s.photo.dimensions();
@@ -282,6 +293,11 @@ impl Attachments {
         work
     }
 }
+fn pixels(photo: &Photo) -> u64 {
+    let [w, h] = photo.dimensions();
+    u64::from(w) * u64::from(h)
+}
+
 pub(super) fn encode(photos: &[(String, Photo)]) -> Result<Vec<Image>> {
     let mut size = 0;
     let mut images = Vec::new();

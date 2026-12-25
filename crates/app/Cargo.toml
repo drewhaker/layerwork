@@ -17,6 +17,8 @@ layerwork-studio = { path = "../studio" }
 
 layerwork-chatgpt = { path = "../chatgpt" }
 layerwork-media = { path = "../media" }
+layerwork-phone = { path = "../phone" }
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 tempfile = "3"
