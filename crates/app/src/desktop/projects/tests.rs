@@ -145,3 +145,30 @@ fn incomplete_and_symlinked_recoveries_cannot_take_over_the_main_library() -> Re
     assert_eq!(indexed[0].root, original.project.root());
     Ok(())
 }
+
+#[test]
+fn duplicate_titles_are_distinct_and_stable_across_recent_project_order() {
+    let paths = [
+        "/a/Projects/Tray",
+        "/c/Library/Tray",
+        "/b/Projects/Tray",
+        "/b/Projects/Tray · Projects",
+    ];
+    let mut entries = paths.map(|p| (Path::new(p), label(Path::new(p))));
+    distinguish(entries.iter_mut().map(|(path, title)| (*path, title)));
+    let names = entries.clone().map(|(_, title)| title);
+    assert_eq!(
+        names,
+        [
+            "Tray · Projects 2",
+            "Tray · Library",
+            "Tray · Projects 3",
+            "Tray · Projects"
+        ]
+    );
+    let mut reversed = paths.map(|p| (Path::new(p), label(Path::new(p))));
+    reversed.reverse();
+    distinguish(reversed.iter_mut().map(|(path, title)| (*path, title)));
+    reversed.reverse();
+    assert_eq!(entries, reversed);
+}

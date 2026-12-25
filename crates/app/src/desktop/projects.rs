@@ -45,6 +45,42 @@ impl Recovery {
     }
 }
 
+/// Distinguish identical titles without changing the names saved to disk.
+/// A folder label is enough in most cases. Stable numbers cover two drives
+/// with the same folder label, regardless of which copy was opened last.
+fn distinguish<'a>(entries: impl Iterator<Item = (&'a Path, &'a mut String)>) {
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for (folder, title) in entries {
+        groups
+            .entry(title.clone())
+            .or_default()
+            .push((folder, title));
+    }
+    let mut names = groups
+        .keys()
+        .cloned()
+        .collect::<std::collections::HashSet<_>>();
+    for (name, mut group) in groups {
+        if group.len() < 2 {
+            continue;
+        }
+        group.sort_by_key(|(path, _)| *path);
+        for (path, title) in group {
+            let location = path.parent().map(label).unwrap_or_default();
+            let base = if location.is_empty() {
+                name.clone()
+            } else {
+                format!("{name} · {location}")
+            };
+            *title = base.clone();
+            let mut n = 1;
+            while !names.insert(title.clone()) {
+                n += 1;
+                *title = format!("{base} {n}");
+            }
+        }
+    }
+}
 impl Projects {
     pub(super) fn reset(&mut self, name: &str) {
         self.name = name.into();
@@ -109,6 +145,15 @@ fn recent_in(status: &str, data: &Path, defaults: Result<preferences::Defaults>)
     if let Err(e) = active {
         reply.text = format!("Check the project location in Settings. {e}");
     }
+    distinguish(
+        rows.iter_mut()
+            .map(|r| (r.root.as_path(), &mut r.name))
+            .chain(
+                restored
+                    .iter_mut()
+                    .map(|r| (r.folder.as_path(), &mut r.name)),
+            ),
+    );
     reply.recent = Some(Listing {
         rows,
         backups: children(&data.join("backups"), "backup.json"),
