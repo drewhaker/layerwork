@@ -1,4 +1,4 @@
-use crate::{canonical, digest, migration, Metadata, Project};
+use crate::{backup::file_hash, canonical, migration, Metadata, Project};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::{
@@ -60,8 +60,7 @@ pub struct ExportRecord {
 impl ExportRecord {
     pub fn verify(&self) -> Result<()> {
         ensure!(
-            digest(&fs::read(&self.path).context("locate the generated project file")?)
-                == self.digest,
+            file_hash(&self.path).context("locate the generated project file")? == self.digest,
             "export has changed; generate a fresh copy"
         );
         Ok(())
@@ -156,31 +155,6 @@ impl Library {
                 |r| r.get(0),
             )
             .optional()?)
-    }
-    pub fn record_export(
-        &self,
-        id: &str,
-        project_id: &str,
-        revision: &str,
-        path: &Path,
-        hash: &str,
-        manifest: &[u8],
-    ) -> Result<()> {
-        let path = fs::canonicalize(path)?;
-        ensure!(
-            digest(&fs::read(&path)?) == hash,
-            "generated artifact checksum mismatch"
-        );
-        let tx = self.connection.unchecked_transaction()?;
-        tx.execute("INSERT INTO export(export_id,project_id,revision,path,digest,manifest,state) VALUES(?1,?2,?3,?4,?5,?6,'validated')",params![id,project_id,revision,path.as_os_str().as_bytes(),hash,canonical(manifest)?])?;
-        for state in ["generated", "validated"] {
-            tx.execute(
-                "INSERT INTO export_event(export_id,state,detail) VALUES(?1,?2,'')",
-                params![id, state],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
     }
     pub fn export_event(&self, id: &str, state: &str, detail: &str) -> Result<()> {
         let tx = self.connection.unchecked_transaction()?;

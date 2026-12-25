@@ -722,3 +722,5 @@ pub use materials::{LinkedRecord, ProfileRecord};
 
 mod material_evidence;
 pub use material_evidence::{MaterialObservation, MaterialTest};
+
+mod publication;

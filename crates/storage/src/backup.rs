@@ -76,7 +76,7 @@ fn checked_file(path: &Path) -> Result<File> {
     );
     Ok(File::open(path)?)
 }
-fn file_hash(path: &Path) -> Result<String> {
+pub(super) fn file_hash(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
     io::copy(&mut checked_file(path)?, &mut hash)?;
     Ok(format!("{:x}", hash.finalize()))
@@ -118,6 +118,15 @@ pub(crate) fn build_new(
 }
 impl Library {
     pub fn backup(&self, project: &Project, destination: &Path) -> Result<()> {
+        let pending: bool = self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pending_operation WHERE project_id=?)",
+            [project.id()],
+            |row| row.get(0),
+        )?;
+        ensure!(
+            !pending,
+            "Reopen the project to reconcile interrupted exports before backup."
+        );
         build_new(destination, |stage, _| {
             let store = stage.join("objects");
             fs::create_dir(&store)?;
