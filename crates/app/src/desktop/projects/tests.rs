@@ -1,5 +1,6 @@
 use super::*;
 use preferences::Defaults;
+#[cfg(unix)]
 use std::os::unix::fs::symlink;
 
 #[test]
@@ -171,6 +172,7 @@ fn saving_from_an_older_window_preserves_new_locations_and_recovered_copies() ->
     Ok(())
 }
 
+#[cfg(unix)]
 #[test]
 fn incomplete_and_symlinked_recoveries_cannot_take_over_the_main_library() -> Result<()> {
     let temp = tempfile::tempdir()?;

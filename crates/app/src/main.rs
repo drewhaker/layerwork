@@ -8,6 +8,7 @@ mod discovery;
 mod document;
 mod handoff;
 mod materials;
+mod platform;
 mod review;
 pub mod skin;
 mod viewport;

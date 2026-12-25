@@ -10,7 +10,6 @@ use std::fs;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::{
     collections::BTreeMap,
-    env,
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
@@ -19,14 +18,7 @@ pub(crate) mod gallery;
 pub(crate) mod sample;
 mod slots;
 
-pub fn data_dir() -> Result<PathBuf> {
-    let base = env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
-        .context("Set XDG_DATA_HOME or HOME to store the local library")?;
-    Ok(base.join("layerwork"))
-}
+pub(crate) use crate::platform::data_dir;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Filament {

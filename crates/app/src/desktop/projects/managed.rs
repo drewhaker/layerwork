@@ -63,6 +63,27 @@ pub(in crate::desktop) fn check_location(base: &Path) -> Result<()> {
     Ok(())
 }
 
+fn folder_name(title: &str, windows: bool) -> String {
+    let mut leaf = title.replace(['/', '\\'], "-");
+    if windows {
+        leaf = leaf.replace(['<', '>', ':', '"', '|', '?', '*'], "-");
+    }
+    let leaf = leaf.trim_start_matches(['.', ' ']).trim_end();
+    let leaf = &leaf[..leaf.floor_char_boundary(220)];
+    let leaf = if windows {
+        leaf.trim_end_matches([' ', '.'])
+    } else {
+        leaf
+    };
+    if leaf.is_empty() {
+        "Project".into()
+    } else if windows && !layerwork_fs::valid_windows_filename(leaf) {
+        format!("_{leaf}")
+    } else {
+        leaf.to_owned()
+    }
+}
+
 /// Project titles are labels. A slash or leading dot in one never becomes a
 /// directory component, and a second copy has a distinct name in the picker.
 pub(super) fn target(base: &Path, title: &str, current: Option<&Path>) -> Result<Target> {
@@ -75,14 +96,7 @@ pub(super) fn target(base: &Path, title: &str, current: Option<&Path>) -> Result
         "Choose a project name of 1–{MAX_TITLE} printable characters"
     );
     let root = location(base).context("Check the default project location in Settings")?;
-    let mut leaf = title.replace(['/', '\\'], "-");
-    leaf = leaf.trim_start_matches(['.', ' ']).trim_end().to_string();
-    if leaf.is_empty() {
-        leaf = "Project".to_string();
-    }
-    if leaf.len() > 220 {
-        leaf.truncate(leaf.floor_char_boundary(220));
-    }
+    let leaf = folder_name(title, cfg!(windows));
     for n in 1..=100_000 {
         let suffix = if n == 1 {
             String::new()
@@ -185,6 +199,25 @@ pub(super) fn rename(b: &mut Bench, base: &Path, title: &str) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
+    fn windows_folders_accept_printable_titles_without_creating_devices_or_streams() {
+        for title in [
+            "CON.txt",
+            " . NUL",
+            "LPT1",
+            "Plate:<B>?*",
+            "A|B.",
+            "../.",
+            "茶",
+        ] {
+            assert!(layerwork_fs::valid_windows_filename(&folder_name(
+                title, true
+            )));
+        }
+        assert_eq!(folder_name("CON.txt", true), "_CON.txt");
+        assert_eq!(folder_name("A:B", false), "A:B");
+    }
+
+    #[test]
     fn project_titles_cannot_escape_the_location_and_copies_are_distinct() -> Result<()> {
         let t = tempfile::tempdir()?;
         let root = t.path().join("Projects");
@@ -200,7 +233,10 @@ mod tests {
         assert_eq!(b.project.root(), root.join("Clips - A 2 2"));
         rename(&mut b, &root, "../test")?;
         assert_eq!(b.project.root().parent(), Some(root.as_path()));
+        #[cfg(unix)]
         std::os::unix::fs::symlink(t.path().join("missing"), root.join("Design"))?;
+        #[cfg(windows)]
+        fs::create_dir(root.join("Design"))?;
         let d = create(&root, "Design", Printer::A1, false, &data)?;
         assert_eq!(d.project.name(), "Design 2");
         assert!(!t.path().join("missing").exists());

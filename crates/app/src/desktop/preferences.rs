@@ -1,8 +1,12 @@
 //! Local defaults. No account data, prompts, or authorization is persisted here.
 use super::*;
+pub(super) use crate::platform::config_dir;
+use crate::platform::home;
 use anyhow::ensure;
 use serde::{Deserialize, Serialize};
-use std::{env, fs, io::Write, os::unix::fs::OpenOptionsExt};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+use std::{fs, io::Write};
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -38,39 +42,33 @@ impl Default for Defaults {
     }
 }
 
-fn home() -> Result<PathBuf> {
-    env::var_os("HOME")
-        .map(PathBuf::from)
-        .context("Set HOME or choose an absolute directory")
-}
-
-pub(super) fn config_dir() -> Result<PathBuf> {
-    let root = env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .map(Ok)
-        .unwrap_or_else(|| home().map(|p| p.join(".config")))?;
-    ensure!(
-        root.is_absolute(),
-        "Set HOME or XDG_CONFIG_HOME to an absolute path"
-    );
-    Ok(root.join("layerwork"))
+// The settings file itself is replaced by rename. Retain the Linux
+// directory lock for compatibility with older running windows.
+fn settings_lock(parent: &Path) -> std::io::Result<fs::File> {
+    #[cfg(unix)]
+    {
+        fs::File::open(parent)
+    }
+    #[cfg(windows)]
+    {
+        layerwork_fs::open_lock(&parent.join("settings.lock"))
+    }
 }
 
 pub(super) fn write_config(file: &Path, bytes: &[u8]) -> Result<()> {
     let parent = file.parent().context("No settings folder")?;
     fs::create_dir_all(parent)?;
     let staging = parent.join(format!(".settings-{}.tmp", uuid::Uuid::new_v4()));
-    let mut output = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&staging)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut output = options.open(&staging)?;
     let result = (|| -> Result<()> {
         output.write_all(bytes)?;
         output.sync_all()?;
         fs::rename(&staging, file)?;
-        fs::File::open(parent)?.sync_all()?;
+        layerwork_fs::sync_directory(parent)?;
         Ok(())
     })();
     if result.is_err() {
@@ -92,7 +90,10 @@ impl Defaults {
         } else {
             path.to_owned()
         };
-        ensure!(path.is_absolute(), "Use a location beginning with / or ~/");
+        ensure!(
+            path.is_absolute(),
+            "Use an absolute location or begin with ~/"
+        );
         Ok(path)
     }
 
@@ -110,11 +111,10 @@ impl Defaults {
         self.save_to(previous, &config_dir()?.join("settings.json"))
     }
     pub(super) fn save_to(&mut self, previous: &Self, file: &Path) -> Result<()> {
-        // Lock the containing directory: the settings file itself is replaced
-        // by rename. Avoid waiting on another desktop window on the UI thread.
+        // Avoid waiting on another desktop window on the UI thread.
         let parent = file.parent().context("No settings folder")?;
         fs::create_dir_all(parent)?;
-        let lock = fs::File::open(parent)?;
+        let lock = settings_lock(parent)?;
         lock.try_lock()
             .context("Could not lock settings. Try again")?;
 
@@ -269,7 +269,7 @@ mod tests {
         defaults.write(&config)?;
         let mut edit = defaults.clone();
         edit.printer = Printer::A1Mini;
-        let lock = fs::File::open(tmp.path())?;
+        let lock = settings_lock(tmp.path())?;
         lock.try_lock()?;
         assert!(edit.save_to(&defaults, &config).is_err());
         assert_eq!(Defaults::read(&config)?, defaults);
@@ -281,6 +281,7 @@ mod tests {
 
     #[test]
     fn save_rejects_unusable_locations_without_touching_other_projects() -> Result<()> {
+        #[cfg(unix)]
         use std::os::unix::fs::symlink;
         let t = tempfile::tempdir()?;
         let config = t.path().join("config/settings.json");
@@ -294,9 +295,13 @@ mod tests {
             projects::managed::create(&good, "Tray", Printer::A1, false, &t.path().join("data"))?;
         let head = b.project.head()?;
         let project = b.project.root();
+        #[cfg(unix)]
         let alias = t.path().join("alias");
+        #[cfg(unix)]
         symlink(project.join("models"), &alias)?;
+        #[cfg(unix)]
         let missing = t.path().join("dangling");
+        #[cfg(unix)]
         symlink(t.path().join("missing"), &missing)?;
         let occupied = good.join("occupied");
         fs::write(&occupied, b"preserve")?;
@@ -304,7 +309,9 @@ mod tests {
             project.to_owned(),
             project.join(".git"),
             project.join("models/subfolder"),
+            #[cfg(unix)]
             alias.join("via-link"),
+            #[cfg(unix)]
             missing,
             occupied.join("child"),
             occupied.clone(),
@@ -332,6 +339,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
     #[test]
     fn settings_checks_directory_writability_and_leaves_no_probe() -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
