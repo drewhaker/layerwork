@@ -34,7 +34,7 @@ impl Publication {
             .query_row(
                 "SELECT operation_id,project_id,revision,path,digest,manifest
                  FROM pending_operation WHERE operation_id=? OR path=?",
-                params![self.id, crate::paths::encode(&self.path)],
+                params![self.id, layerwork_fs::encode_path(&self.path)],
                 Self::read,
             )
             .optional()?)
@@ -44,7 +44,7 @@ impl Publication {
             .query_row(
                 "SELECT export_id,project_id,revision,path,digest,manifest
                  FROM export WHERE export_id=? OR path=?",
-                params![self.id, crate::paths::encode(&self.path)],
+                params![self.id, layerwork_fs::encode_path(&self.path)],
                 Self::read,
             )
             .optional()?)
@@ -67,7 +67,7 @@ impl Publication {
                     self.id,
                     self.project_id,
                     self.revision,
-                    crate::paths::encode(&self.path),
+                    layerwork_fs::encode_path(&self.path),
                     self.hash,
                     self.manifest
                 ],
@@ -199,7 +199,7 @@ impl Library {
                 "INSERT INTO pending_operation(operation_id,project_id,revision,path,digest,manifest)
                  VALUES(?,?,?,?,?,?)",
                 params![
-                    id, project.id(), intent.revision, crate::paths::encode(&intent.path),
+                    id, project.id(), intent.revision, layerwork_fs::encode_path(&intent.path),
                     hash, intent.manifest,
                 ],
             )?;

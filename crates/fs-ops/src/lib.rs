@@ -9,6 +9,8 @@ use std::{
     process::Command,
 };
 
+mod paths;
+pub use paths::{decode_path, encode_path};
 #[cfg(windows)]
 mod windows;
 

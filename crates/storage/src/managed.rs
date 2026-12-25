@@ -74,7 +74,7 @@ impl Library {
             )
             .optional()?;
         if let Some(root) = stored {
-            let old = crate::paths::decode(root.clone())?;
+            let old = layerwork_fs::decode_path(root.clone())?;
             let valid = if row.root == old {
                 !row.location_replaced()
             } else {
@@ -86,7 +86,7 @@ impl Library {
             ensure!(valid, "Project changed. Refresh Projects.");
             let updated = self.connection.execute(
                 "UPDATE project_index SET archived=?1, root=?2 WHERE project_id=?3 AND root=?4",
-                rusqlite::params![archived, crate::paths::encode(&row.root), row.id, root],
+                rusqlite::params![archived, layerwork_fs::encode_path(&row.root), row.id, root],
             )?;
             ensure!(updated == 1, "Project moved. Refresh Projects.");
             return Ok(());
@@ -105,7 +105,7 @@ impl Library {
             "INSERT INTO project_index(project_id,root,display_name,last_known_head,last_opened,archived)
              VALUES(?1,?2,?3,'','',1)
              ON CONFLICT(project_id) DO UPDATE SET archived=1 WHERE root=excluded.root",
-            rusqlite::params![meta.project_id, crate::paths::encode(&row.root), meta.display_name],
+            rusqlite::params![meta.project_id, layerwork_fs::encode_path(&row.root), meta.display_name],
         )?;
         ensure!(updated == 1, "Project moved. Refresh Projects.");
         Ok(())

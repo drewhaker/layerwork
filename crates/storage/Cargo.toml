@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+layerwork-fs = { path = "../fs-ops" }
 anyhow = "1"
 fs2 = "0.4"
 rusqlite = { version = "0.31", features = ["bundled", "backup"] }

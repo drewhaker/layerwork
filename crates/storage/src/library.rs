@@ -95,7 +95,7 @@ impl Library {
              VALUES(?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(open_order),0) + 1 FROM project_index))
              ON CONFLICT(project_id) DO UPDATE SET root=excluded.root, display_name=excluded.display_name,
              last_known_head=excluded.last_known_head, last_opened=CURRENT_TIMESTAMP, open_order=excluded.open_order",
-            params![project.id(),crate::paths::encode(project.root()),project.name(),project.head()?])?;
+            params![project.id(),layerwork_fs::encode_path(project.root()),project.name(),project.head()?])?;
         Ok(())
     }
     pub fn recent_projects(&self) -> Result<Vec<ProjectRecord>> {

@@ -509,7 +509,7 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
             let filename = format!("{}.3mf", digest(e.id.as_bytes()));
             fs::copy(artifact, data.join("exports").join(&filename))?;
             let path = target.join(relative).join("exports").join(filename);
-            tx.execute("INSERT INTO export(export_id,project_id,revision,path,digest,manifest,state,created_at) VALUES(?,?,?,?,?,?,?,?)",params![e.id,m.project,e.revision,crate::paths::encode(&path),e.artifact,e.manifest,e.state,e.date])?;
+            tx.execute("INSERT INTO export(export_id,project_id,revision,path,digest,manifest,state,created_at) VALUES(?,?,?,?,?,?,?,?)",params![e.id,m.project,e.revision,layerwork_fs::encode_path(&path),e.artifact,e.manifest,e.state,e.date])?;
             for (state, detail, date) in e.events {
                 tx.execute(
                     "INSERT INTO export_event(export_id,state,detail,occurred_at) VALUES(?,?,?,?)",
@@ -521,7 +521,7 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
             "INSERT INTO project_index(project_id,root,last_known_head,display_name,archived) VALUES(?,?,?,?,?)",
             params![
                 p.id(),
-                crate::paths::encode(&target.join("project")),
+                layerwork_fs::encode_path(&target.join("project")),
                 p.head()?,
                 p.name(),
                 m.archived,
