@@ -12,6 +12,14 @@ The restored project has its original ID, local branches, tags, retained export 
 
 Each Layerwork project has one editor lock. After an interrupted edit, reopen the project and switch to the branch you were editing. Saved drafts stay on their originating branch. If Layerwork reports that someone changed the base checkpoint, preserve a copy of the project folder, including its hidden Git directory, before resolving the external Git change. Draft JSON is under `.git/layerwork/drafts/`. A pending checkpoint journal is reconciled on open.
 
+## Whole-project branches
+
+A fork starts at one immutable Git checkpoint, with all of its plates, parts, assignments and attribution. Switching branches preserves each branch’s stored draft. Commit before forking to include uncommitted edits. A portable backup keeps the local branches, their draft imports and all recorded plate selections, even if the exported 3MF used just one plate.
+
+Use distinct branch and tag names. If an older project already has both named `prototype`, specify `refs/heads/prototype` or `refs/tags/prototype` in a revision field. The Studio picker labels these separately. Both refs are included in new backups. If an older backup omitted a ref, create a fresh one from the original project.
+
+If an external Git command renames or deletes a branch with a pending draft or import, Layerwork stops backup and reuse of that name. Close Layerwork and copy the entire project, including `.git`, to a safe location. Restore the original branch name at the reported checkpoint in the copy. Check the recovered draft and source files before backing up. If the original branch name is unknown, retain both matching folders under `.git/layerwork/drafts` and `.git/layerwork/imports` for recovery.
+
 ## Physical test observations
 
 Record the tested checkpoint and stable part ID, a result of `success`, `failure` or `inconclusive`, and a note describing the physical test. Include the hardware or process differences that affected the result. Attach a local PNG, JPEG or WebP photo up to 16 MiB. Each result has its own ID and date. Return to the tested checkpoint to read its observations.

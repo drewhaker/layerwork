@@ -1,0 +1,33 @@
+# Engineering decisions
+
+The [original brief](../Layerwork-design.pdf) gives the scenarios. The [acceptance matrix](acceptance.md) separates repeatable checks from equipment and account checks.
+
+## Desktop and rendering
+
+The Ubuntu amd64 application uses Rust 1.92.0, eframe and egui 0.31.1 with Glow on X11 and Wayland. The native window and desktop entry share the Layerwork icon and class. The current viewport projects mesh vertices on the CPU, sorts faces by average depth and submits colored triangles through egui. This kept input handling and software rendering testable in Xvfb without a separate wgpu pipeline. Very dense scenes can be slow, and overlapping long triangles can obscure one another. The fit check uses the model’s geometry independently of rendering. [Ubuntu tests](testing.md)
+
+One background worker owns the current project and serializes writes. Separate workers handle sign-in, usage checks and local media. The desktop checks proposal identity against the starting project, branch, checkpoint, working state and edit generation. A cancellation before publishing a 3MF prevents a receipt and public file. The final save finishes once it has entered the journal.
+
+## Geometry
+
+Rust recipes retain dimensions, tool shapes and transforms. The editor uses earcutr 0.5 for planar outlines and golf_boolmesh 0.3 for triangle-based solid operations. The [STEP reader](import.md) is a bounded, separately launched C++ helper linked to Ubuntu’s Open CASCADE 7.6 libraries. CAD features are lost during tessellation. STL and 3MF file bytes remain accessible as immutable project assets. [Modeling limits](modeling.md)
+
+Fit checks use nominal A1 and A1 mini envelopes, positioned vertices and conservative convex footprints. A slot suggestion, a nominal fit and a successful 3MF round trip cannot establish physical tray contents, adhesion or slicer clearance. Those checks stay with the maker.
+
+## Local data
+
+Git command arguments are passed directly. The project uses a versioned `models/scene.json` snapshot for ordered plates, recipes, transforms, material bindings, linked tests and attribution references. Keeping these together makes a branch or restore cover the complete assembly in one commit. Original files are content-addressed. The Git index, current branch and retained export snapshots serve different purposes. Exporting a draft keeps a private checkpoint without moving the branch. Branch drafts and pending imports stay under the project’s private Git directory.
+
+The shared library uses rusqlite 0.31 with bundled SQLite. A pre-migration snapshot protects the previous schema. The library stores independent filament and process revisions, project indexes, slot plans, observations and export receipts. A [portable backup](recovery.md) includes the project, retained snapshots, evidence and validated artifacts. An externally renamed or deleted branch with a pending draft blocks backup until that draft can be accounted for. Future design schemas allow inspection of recognized fields only.
+
+## Accounts, media and model sources
+
+The [ChatGPT adapter](chatgpt.md) uses browser authorization, an ephemeral local callback with PKCE and the desktop Secret Service. It does not require an API key. Selecting the optional weekly meter starts a read-only Codex CLI session. The application never uses the CLI to submit design requests. Local answer fixtures and an actual weekly lookup cover different integration paths.
+
+[Reviewed media](media.md) uses locally decoded crops and timestamped FFmpeg stills. [Catalog adapters](discovery.md) use the browser and explicit local file selection because Layerwork has no approved automated download integration. A model cannot invoke a shell, download a file or start Studio.
+
+## Distribution and compatibility
+
+The versioned [Studio serializer](studio.md) writes a local 3MF, reads it back with independent checks, then publishes it. Studio receives the file as a single path argument without slicing or printer control. A failed launch leaves the validated file ready for retry. Historical serializers remain available for exact replay.
+
+The native Debian package includes the Rust executable, STEP helper, a registered desktop entry and scalable and raster icons. Ubuntu supplies Git, shared OCCT libraries, FFmpeg and Secret Service tools. [Declared dependency licenses](dependency-licenses.csv) are taken from Cargo metadata for Linux amd64. The lockfile pins versions. The list includes development dependencies. Ubuntu component notices are in each installed package’s `/usr/share/doc` directory. A project license for public redistribution has not been selected.
