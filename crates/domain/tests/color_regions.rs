@@ -383,3 +383,47 @@ fn ordinary_width_bands_can_still_cut_too_close_to_a_rotated_vertex() {
     // watertight, registered regions without changing the cylinder.
     check_bands(&body, Axis::X, &[offsets[0], offsets[1] + 0.1, offsets[2]]);
 }
+
+#[test]
+fn four_colors_on_tilted_clip_rack_and_hollow_parts_keep_every_seam_registered() {
+    let rack = import_stl(include_bytes!("../../../fixtures/spice-rack.stl"), 1.).unwrap();
+    let shapes = [
+        Scene::clips().parts[4].shape.clone(),
+        Shape::Mesh(rack),
+        drilled_block().shape,
+        Shape::Extrude {
+            outline: vec![
+                [0., 0.],
+                [20., 0.],
+                [20., 30.],
+                [15., 30.],
+                [15., 10.],
+                [5., 10.],
+                [5., 20.],
+                [0., 20.],
+            ],
+            height_mm: 18.,
+        },
+    ];
+    for shape in shapes {
+        let mut body = part(Shape::Oriented {
+            source: Box::new(shape),
+            xyzw: DQuat::from_euler(glam::EulerRot::XYZ, 0.24, 0.13, 0.18).to_array(),
+        });
+        body.placement.rotation_deg = -5.15252;
+        let minimum = body.bounds().unwrap().min;
+        for (k, origin) in [10.625, 11.05, 0.].into_iter().enumerate() {
+            body.placement.xyz[k] += origin - minimum[k];
+        }
+        let bounds = body.bounds().unwrap();
+        for (k, axis) in [Axis::X, Axis::Y, Axis::Z].into_iter().enumerate() {
+            let offsets = [0.18, 0.43, 0.71903].map(|f| bounds.size()[k] * f);
+            let (bands, _) = check_bands(&body, axis, &offsets);
+            assert!(bands.iter().all(|m| m
+                .vertices
+                .iter()
+                .flatten()
+                .all(|v| *v >= -FIT_EPSILON && *v <= 256.)));
+        }
+    }
+}
