@@ -135,6 +135,59 @@ fn grouped_settings() -> ExportSettings {
     }
 }
 
+fn inlay_plate(mini: bool) -> Plate {
+    use layerwork_domain::{PinRecipe, Placement, Shape};
+    let center = if mini { 90. } else { 128. };
+    let mut plate = sample(true);
+    if mini {
+        plate.printer = "A1 mini".into();
+    }
+    let model = layerwork_domain::Part {
+        id: plate.parts[0].id.clone(),
+        name: "Pin body".into(),
+        shape: Shape::Pin(PinRecipe::default()),
+        placement: Placement {
+            xyz: [center, center, 0.],
+            rotation_deg: 0.,
+        },
+        material: plate.materials[0].revision.clone(),
+    };
+    let (body, ring) = model.inlaid_pin().unwrap();
+    for (part, (name, mesh)) in plate
+        .parts
+        .iter_mut()
+        .zip([("Pin body", body), ("Annular inlay", ring)])
+    {
+        part.vertices = mesh.vertices;
+        part.triangles = mesh.triangles;
+        part.name = name.into();
+    }
+    plate.materials[0].name = "Layerwork PLA+".into();
+    plate.materials[0].color = "#187B82".into();
+    plate.materials[1].name = "Layerwork Silk PLA".into();
+    plate.materials[1].color = "#F6A036".into();
+    plate
+}
+
+#[test]
+fn inlaid_pin_reopens_from_immutable_settings() {
+    let temp = tempfile::tempdir().unwrap();
+    for (mini, y) in [(false, "206"), (true, "130")] {
+        let plate = inlay_plate(mini);
+        let first = write_project_with(temp.path(), &plate, &grouped_settings()).unwrap();
+        let settings = serde_json::from_value(first.manifest["settings"].clone()).unwrap();
+        let second = write_project_with(temp.path(), &inlay_plate(mini), &settings).unwrap();
+        assert_eq!(first.sha256, second.sha256);
+        assert_ne!(first.path, second.path);
+        let mut zip = zip::ZipArchive::new(fs::File::open(first.path).unwrap()).unwrap();
+        let config: serde_json::Value =
+            serde_json::from_reader(zip.by_name("Metadata/project_settings.config").unwrap())
+                .unwrap();
+        assert_eq!(config["wipe_tower_x"], serde_json::json!(["15"]));
+        assert_eq!(config["wipe_tower_y"], serde_json::json!([y]));
+    }
+}
+
 #[test]
 fn reject_conflicting_settings_and_broken_component_membership() {
     let temp = tempfile::tempdir().unwrap();
@@ -270,5 +323,10 @@ fn studio_reference_plates() {
             if dual { "dual" } else { "single" },
             a.path.display()
         );
+    }
+    for mini in [false, true] {
+        let plate = inlay_plate(mini);
+        let a = write_project_with(Path::new(&dst), &plate, &grouped_settings()).unwrap();
+        println!("inlay {} {}", plate.printer, a.path.display());
     }
 }

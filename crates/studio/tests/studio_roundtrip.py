@@ -1,67 +1,142 @@
-"""Exercise the locally installed Bambu Studio CLI using the Rust export fixtures."""
+"""Check local Bambu Studio's CLI or desktop Save Project As against a Layerwork project."""
+import argparse
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
+CORE_MODEL = "3D/3dmodel.model"
+COMPONENT_PATH = "{http://schemas.microsoft.com/3dmanufacturing/production/2015/06}path"
+
+
+def translation(link):
+    # Layerwork bakes geometry into bed coordinates. Studio may recenter the
+    # mesh and translate either its build item or its component on save.
+    pose = list(map(float, link.get("transform", "1 0 0 0 1 0 0 0 1 0 0 0").split()))
+    assert len(pose) == 12 and pose[:9] == [1, 0, 0, 0, 1, 0, 0, 0, 1], pose
+    return pose[9:]
+
+
+def metadata(node):
+    return {m.get("key"): m.get("value") for m in node.findall("metadata")}
+
+
+def plate(archive):
+    """Resolve mesh IDs in their own model files, independent of file ordering."""
+    config = ElementTree.fromstring(archive.read("Metadata/model_settings.config"))
+    main = ElementTree.fromstring(archive.read(CORE_MODEL))
+    assert main.get("unit") == "millimeter"
+    objects = {o.get("id"): o for o in config.findall("object")}
+    items = main.findall("./{*}build/{*}item")
+    instances = [metadata(i) for i in config.findall("plate/model_instance")]
+    assert len(config.findall("plate")) == 1
+    assert len(items) == len(instances) == len(objects)
+    assert {i["object_id"] for i in instances} == objects.keys()
+    assert {i.get("objectid") for i in items} == objects.keys()
+    assert all(i["instance_id"] == "0" for i in instances)
+
+    resources = {}
+
+    def resource(link):
+        path = link.get(COMPONENT_PATH, CORE_MODEL).lstrip("/")
+        if path not in resources:
+            model = main if path == CORE_MODEL else ElementTree.fromstring(archive.read(path))
+            assert model.get("unit") == "millimeter"
+            resources[path] = {o.get("id"): o for o in model.findall("./{*}resources/{*}object")}
+        return resources[path][link.get("objectid")]
+
+    result = []
+    for item in items:
+        assert item.get("printable", "1") == "1"
+        obj = objects[item.get("objectid")]
+        data = metadata(obj)
+        links = resource(item).findall("./{*}components/{*}component") or [item]
+        parts = obj.findall("part")
+        assert len(links) == len(parts)
+        for link, part in zip(links, parts):
+            assert link.get("objectid") == part.get("id")
+            info = metadata(part)
+            if len(parts) > 1:
+                assert "extruder" in info
+            extruder = info.get("extruder", data["extruder"])
+            identity = (data["name"], data["extruder"], len(parts), info["name"], extruder)
+            mesh = resource(link).find("{*}mesh")
+            offset = translation(item)
+            if link is not item:
+                offset = [a + b for a, b in zip(offset, translation(link))]
+            vertices = [
+                tuple(float(v.get(key)) + d for key, d in zip("xyz", offset))
+                for v in mesh.findall("./{*}vertices/{*}vertex")
+            ]
+            faces = [
+                tuple(int(t.get(key)) for key in ("v1", "v2", "v3"))
+                for t in mesh.findall("./{*}triangles/{*}triangle")
+            ]
+            assert vertices and faces
+            result.append((identity, vertices, faces))
+    return result
+
 
 def verify(source, target):
     with ZipFile(source) as before, ZipFile(target) as after:
-        def settings(archive):
-            return json.loads(archive.read("Metadata/project_settings.config"))
-
-        original, reopened = settings(before), settings(after)
-        for key in ("printer_model", "nozzle_diameter", "curr_bed_type",
-                    "outer_wall_speed", "filament_colour", "filament_settings_id",
-                    "nozzle_temperature", "nozzle_temperature_initial_layer",
-                    "textured_plate_temp", "textured_plate_temp_initial_layer"):
-            assert original[key] == reopened[key], (key, original[key], reopened[key])
-
-        def assignments(archive):
-            config = ElementTree.fromstring(archive.read("Metadata/model_settings.config"))
-            objects = config.findall("object")
-            assert len(config.findall("plate/model_instance")) == len(objects)
-            return [(o.find("metadata[@key='name']").get("value"),
-                     o.find("metadata[@key='extruder']").get("value")) for o in objects]
-
-        assert assignments(before) == assignments(after)
-        models = [n for n in after.namelist() if n.startswith("3D/Objects/") and n.endswith(".model")]
-        source_model = ElementTree.fromstring(before.read("3D/3dmodel.model"))
-        build = ElementTree.fromstring(after.read("3D/3dmodel.model"))
-        items = build.findall(".//{*}item")
-        objects = source_model.findall(".//{*}object")
-        assert len(items) == len(objects) == len(models)
-        for item, filename, original_object in zip(items, sorted(models), objects):
-            pose = list(map(float, item.attrib["transform"].split()))
-            assert pose[:9] == [1, 0, 0, 0, 1, 0, 0, 0, 1]
-            mesh = ElementTree.fromstring(after.read(filename))
-
-            def vertices(node, offset):
-                return sorted(tuple(float(v.attrib[key]) + dx for key, dx in zip("xyz", offset))
-                              for v in node.findall(".//{*}vertex"))
-
-            assert vertices(mesh, pose[9:]) == vertices(original_object, [0, 0, 0])
-            assert len(mesh.findall(".//{*}triangle")) == len(original_object.findall(".//{*}triangle"))
+        original = json.loads(before.read("Metadata/project_settings.config"))
+        reopened = json.loads(after.read("Metadata/project_settings.config"))
+        for key, value in original.items():
+            # Desktop regenerates this internal override list against its
+            # installed profiles. Compare the actual settings it applied.
+            if key != "different_settings_to_system":
+                assert value == reopened[key], (key, value, reopened[key])
+        expected, actual = plate(before), plate(after)
+        assert len(expected) == len(actual)
+        for (part, vertices, faces), (found, points, triangles) in zip(expected, actual):
+            assert part == found, (part, found)
+            assert len(vertices) == len(points) and faces == triangles, part
+            # Studio converts the 3MF's coordinates to single precision.
+            error = max(math.dist(a, b) for a, b in zip(vertices, points))
+            assert error < 0.00005, (part, error)
+            print(f"{part[3]} · filament {part[4]} · {len(faces)} faces · max error {error:.6f} mm")
+        print("Verified", original["printer_model"], source.name)
 
 
-def main(executable):
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path, nargs="?", help="Bambu Studio executable")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--project", type=Path, help="test a specific Layerwork export")
+    modes.add_argument("--compare", type=Path, nargs=2, metavar=("ORIGINAL", "SAVED"),
+                       help="compare a desktop Save Project As copy without starting Studio")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("Python assertion checks must be enabled")
+    if args.compare:
+        verify(*args.compare)
+        return
+    if args.executable is None:
+        parser.error("provide the path to Studio, or use --compare")
     with TemporaryDirectory(prefix="layerwork-studio-") as work:
-        env = {**os.environ, "LAYERWORK_REFERENCE_DIR": work}
-        subprocess.run(["cargo", "test", "-p", "layerwork-studio", "studio_reference_plates",
-                        "--", "--ignored"], env=env, check=True)
-        sources = sorted(Path(work).glob("*/plate-*.3mf"))
-        assert len(sources) == 2
-        for source in sources:
-            subprocess.run([executable, "--datadir", str(Path(work) / "settings"),
-                            "--outputdir", str(source.parent), "--export-3mf",
-                            "reopened.3mf", str(source)], cwd=work, check=True)
-            verify(source, source.with_name("reopened.3mf"))
-            print("Verified", source.name)
+        root = Path(work)
+        if args.project:
+            sources = [args.project.resolve(strict=True)]
+        else:
+            subprocess.run(["cargo", "test", "--locked", "-p", "layerwork-studio",
+                            "studio_reference_plates", "--", "--ignored"],
+                           env={**os.environ, "LAYERWORK_REFERENCE_DIR": work}, check=True)
+            sources = sorted(root.glob("*/plate-*.3mf"))
+            assert len(sources) == 4
+        env = {**os.environ, "XDG_CONFIG_HOME": str(root / "config"),
+               "XDG_CACHE_HOME": str(root / "cache"), "XDG_DATA_HOME": str(root / "data")}
+        for index, source in enumerate(sources):
+            output = root / f"run-{index}"
+            output.mkdir()
+            subprocess.run([args.executable.resolve(strict=True), "--datadir", root / "preferences",
+                            "--outputdir", output, "--export-3mf", "reopened.3mf", source],
+                           env=env, cwd=output, check=True, timeout=120)
+            verify(source, output / "reopened.3mf")
 
 
 if __name__ == "__main__":
-    main(str(Path(sys.argv[1]).resolve()))
+    main()

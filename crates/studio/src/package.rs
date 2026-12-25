@@ -62,6 +62,12 @@ pub(crate) fn settings(p: &Plate, options: Option<&ExportSettings>) -> Value {
         settings["brim_width"] = json!(process.brim_mm.to_string());
         settings["enable_support"] = json!(u8::from(process.support).to_string());
         settings["enable_prime_tower"] = json!(u8::from(process.prime_tower).to_string());
+        if process.prime_tower {
+            // Project coordinates are relative to the plate's front-left
+            // corner. Studio's default Y of 220 mm is outside an A1 mini.
+            settings["wipe_tower_x"] = json!(["15"]);
+            settings["wipe_tower_y"] = json!([if p.printer == "A1" { "206" } else { "130" }]);
+        }
         // Desktop Studio refreshes unmarked keys from installed system presets,
         // even when its CLI round trip preserves our original JSON. Each entry
         // lists overrides for the process, each filament, then the printer.
