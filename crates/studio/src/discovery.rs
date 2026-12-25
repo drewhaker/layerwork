@@ -27,10 +27,39 @@ pub fn default_executable() -> PathBuf {
         let user = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications"));
         mac_installation(std::iter::once(PathBuf::from("/Applications")).chain(user))
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(target_os = "linux")]
+    {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let data = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")));
+        let roots = data.into_iter().chain([PathBuf::from("/var/lib")]);
+        linux_installation(std::env::split_paths(&path), roots)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         PathBuf::from("bambu-studio")
     }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_installation(
+    search: impl IntoIterator<Item = PathBuf>,
+    data_roots: impl IntoIterator<Item = PathBuf>,
+) -> PathBuf {
+    search
+        .into_iter()
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join("bambu-studio"))
+        .chain(
+            data_roots
+                .into_iter()
+                .filter(|p| p.is_absolute())
+                .map(|dir| dir.join("flatpak/exports/bin/com.bambulab.BambuStudio")),
+        )
+        .find(|p| runnable(p))
+        .unwrap_or_else(|| PathBuf::from("bambu-studio"))
 }
 
 #[cfg(any(windows, test))]
@@ -57,7 +86,7 @@ fn windows_installation(roots: impl IntoIterator<Item = PathBuf>) -> PathBuf {
     fallback
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn runnable(path: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -137,6 +166,26 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
         }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_prefers_the_command_on_path_then_an_executable_flatpak_export() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let bin = tmp.path().join("bin");
+        let data = tmp.path().join("User share");
+        let command = bin.join("bambu-studio");
+        let flatpak = data.join("flatpak/exports/bin/com.bambulab.BambuStudio");
+        let search = || linux_installation([bin.clone()], [data.clone()]);
+        assert_eq!(search(), Path::new("bambu-studio"));
+        fs::create_dir_all(flatpak.parent().unwrap())?;
+        fs::write(&flatpak, b"no executable bit")?;
+        assert_eq!(search(), Path::new("bambu-studio"));
+        install(&flatpak)?;
+        assert_eq!(search(), flatpak);
+        install(&command)?;
+        assert_eq!(search(), command);
         Ok(())
     }
 
