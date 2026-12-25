@@ -225,7 +225,11 @@ fn publish(
     before_publish: impl FnOnce(&Artifact) -> Result<()>,
 ) -> Result<Artifact> {
     fs::create_dir_all(dir)?;
-    let temp = tempfile::tempdir_in(dir)?;
+    // The export journal records a canonical destination. Use that same
+    // spelling in the receipt, return value and any post-publication errors,
+    // including for macOS paths under /var (an alias of /private/var).
+    let dir = dir.canonicalize()?;
+    let temp = tempfile::tempdir_in(&dir)?;
     let id = Uuid::new_v4().to_string();
     let name = format!("plate-{id}.3mf");
     let staging = temp.path().join(&name);
@@ -305,7 +309,7 @@ fn publish(
     before_publish(&artifact)?;
     rename_noreplace(temp.path(), &dest)?;
     let _ = temp.into_path();
-    sync_directory(dir)?;
+    sync_directory(&dir)?;
     Ok(artifact)
 }
 

@@ -83,6 +83,22 @@ fn equivalent_snapshots_generate_identical_packages_at_fresh_paths() {
 }
 
 #[test]
+fn recorded_and_returned_export_paths_agree_through_an_indirect_parent() {
+    let temp = tempfile::tempdir().unwrap();
+    let parent = temp.path().join("nested");
+    fs::create_dir(&parent).unwrap();
+    let mut recorded = None;
+    let artifact = write_project_tracked(&parent.join(".."), &sample(false), None, |a| {
+        recorded = Some(a.path.clone());
+        Ok(())
+    })
+    .unwrap();
+    let actual = artifact.path.canonicalize().unwrap();
+    assert_eq!(recorded.as_ref(), Some(&actual));
+    assert_eq!(artifact.path, actual);
+}
+
+#[test]
 fn aborting_a_tracked_export_keeps_the_destination_clean() {
     let temp = tempfile::tempdir().unwrap();
     let failed = write_project_tracked(temp.path(), &sample(false), None, |artifact| {
