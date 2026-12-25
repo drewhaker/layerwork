@@ -1,7 +1,7 @@
 //! A color boundary needs the same triangles on both sides. Independent
 //! boolean sections can simplify collinear boundary vertices differently.
 use super::{cut_coordinate, signed_volume};
-use crate::{mesh::Builder, Axis, Mesh, Part, MAX_TRIANGLES};
+use crate::{mesh::Builder, Axis, Mesh, Part, FIT_EPSILON, MAX_TRIANGLES};
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 use std::collections::HashMap;
 
@@ -10,56 +10,101 @@ const AMBIGUOUS: &str =
     "Move the color plane away from flat faces, tangencies or overlapping contours";
 const BUDGET: &str = "Color region exceeds the triangle budget. Simplify the source mesh.";
 type Point = [f64; 3];
+const MAX_BANDS: usize = 4;
 
 impl Part {
     /// Cut in printer coordinates, offset from the placed part's minimum on
     /// the selected axis. Both meshes retain the original placement. The
     /// lower mesh ends at the plane and the upper mesh starts there.
     pub fn color_regions(&self, axis: Axis, offset_mm: f64) -> Result<(Mesh, Mesh), String> {
+        let [lower, upper] = self
+            .color_bands(axis, &[offset_mm])?
+            .try_into()
+            .map_err(|_| "A single color boundary requires two regions")?;
+        Ok((lower, upper))
+    }
+
+    /// Form two to four contiguous bands in increasing printer-axis order.
+    /// Each offset is in mm from the minimum of the original placed part.
+    /// Every shared interface is triangulated once, with opposite winding
+    /// on the two volumes. No region is translated or reseated on the bed.
+    pub fn color_bands(&self, axis: Axis, offsets_mm: &[f64]) -> Result<Vec<Mesh>, String> {
+        if !(1..MAX_BANDS).contains(&offsets_mm.len()) {
+            return Err("Choose one to three color boundaries".into());
+        }
         let mut source = self.placed_mesh()?;
         let bounds = source.extents();
-        let plane = cut_coordinate(bounds, axis, offset_mm)?;
+        let planes = offsets_mm
+            .iter()
+            .map(|&offset| cut_coordinate(bounds, axis, offset))
+            .collect::<Result<Vec<_>, _>>()?;
+        if planes
+            .windows(2)
+            .any(|pair| pair[1] - pair[0] <= FIT_EPSILON)
+        {
+            return Err(
+                "Use increasing color offsets with a distinct region between each pair".into(),
+            );
+        }
         let k = axis.index();
         let original = signed_volume(&source);
         // Weld exact duplicate positions from triangle soups. Snap only at
         // floating point roundoff, e.g. a vertex rotated through 90 degrees.
         let scale = bounds.min[k].abs().max(bounds.max[k].abs()).max(1.);
         let tolerance = (scale * f64::EPSILON * 16.).max(1e-12);
-        weld(&mut source, k, plane, tolerance);
+        weld(&mut source, k, &planes, tolerance);
         check_solid(&source)?;
 
-        let mut lower = Builder::new();
-        let mut upper = Builder::new();
+        let mut bands = (0..=planes.len())
+            .map(|_| Builder::new())
+            .collect::<Vec<_>>();
         for indices in &source.triangles {
             let points = indices.map(|i| source.vertices[i as usize]);
-            clip(points, k, plane, &mut lower, &mut upper)?;
+            clip(points, k, &planes, &mut bands)?;
         }
-        cap(&mut lower, &mut upper, k, plane)?;
-        let (lower, upper) = (lower.mesh, upper.mesh);
-        let volume = check_solid(&lower)? + check_solid(&upper)?;
-        let a = lower.extents();
-        let b = upper.extents();
-        if a.max[k] != plane
-            || b.min[k] != plane
-            || (0..3).any(|i| {
-                a.min[i].min(b.min[i]) != bounds.min[i] || a.max[i].max(b.max[i]) != bounds.max[i]
-            })
-            || (volume - original).abs() > original * 1e-8
-        {
+        for (i, &plane) in planes.iter().enumerate() {
+            let (before, after) = bands.split_at_mut(i + 1);
+            cap(&mut before[i], &mut after[0], k, plane)?;
+        }
+        let mut volume = 0.;
+        let mut extent = crate::Bounds {
+            min: [f64::INFINITY; 3],
+            max: [f64::NEG_INFINITY; 3],
+        };
+        let mut regions = Vec::with_capacity(bands.len());
+        let mut start = bounds.min[k];
+        for (i, band) in bands.into_iter().enumerate() {
+            let end = planes.get(i).copied().unwrap_or(bounds.max[k]);
+            volume += check_solid(&band.mesh)?;
+            let b = band.mesh.extents();
+            if b.min[k] != start || b.max[k] != end {
+                return Err("The color boundary does not meet both neighboring regions".into());
+            }
+            for dim in 0..3 {
+                extent.min[dim] = extent.min[dim].min(b.min[dim]);
+                extent.max[dim] = extent.max[dim].max(b.max[dim]);
+            }
+            regions.push(band.mesh);
+            start = end;
+        }
+        if extent != bounds || (volume - original).abs() > original * 1e-8 {
             return Err("The color regions would change the part bounds or volume".into());
         }
-        Ok((lower, upper))
+        Ok(regions)
     }
 }
 
-fn weld(source: &mut Mesh, k: usize, plane: f64, tolerance: f64) {
+fn weld(source: &mut Mesh, k: usize, planes: &[f64], tolerance: f64) {
     let mut welded = Builder::new();
     let remap = source
         .vertices
         .iter()
         .copied()
         .map(|mut p| {
-            if (p[k] - plane).abs() <= tolerance {
+            if let Some(&plane) = planes
+                .iter()
+                .find(|&&plane| (p[k] - plane).abs() <= tolerance)
+            {
                 p[k] = plane;
             }
             welded.vertex(p)
@@ -112,40 +157,47 @@ fn append(mesh: &mut Mesh, triangle: [u32; 3]) -> Result<(), String> {
     Ok(())
 }
 
-// Clipping one triangle produces a convex polygon of at most four vertices.
-fn clip(
-    points: [Point; 3],
-    k: usize,
-    plane: f64,
-    lower: &mut Builder,
-    upper: &mut Builder,
-) -> Result<(), String> {
-    if points.iter().all(|p| p[k] == plane) {
+// A triangle clipped by a band has at most five vertices. Cut all planes
+// against the original edges to avoid introducing vertices on diagonals
+// generated by a previous cut.
+fn clip(points: [Point; 3], k: usize, planes: &[f64], bands: &mut [Builder]) -> Result<(), String> {
+    if planes
+        .iter()
+        .any(|&plane| points.iter().all(|p| p[k] == plane))
+    {
         return Err(AMBIGUOUS.into());
     }
-    let mut faces = [[[0.; 3]; 4]; 2];
-    let mut counts = [0_usize; 2];
+    let mut faces = [[[0.; 3]; 5]; MAX_BANDS];
+    let mut counts = [0_usize; MAX_BANDS];
+    let mut push = |index: usize, point: Point| {
+        faces[index][counts[index]] = point;
+        counts[index] += 1;
+    };
     for i in 0..3 {
         let (p, q) = (points[i], points[(i + 1) % 3]);
-        for (side, keep) in [p[k] <= plane, p[k] >= plane].into_iter().enumerate() {
-            if keep {
-                faces[side][counts[side]] = p;
-                counts[side] += 1;
-            }
+        let band = planes.partition_point(|&cut| cut < p[k]);
+        push(band, p);
+        if planes.get(band) == Some(&p[k]) {
+            push(band + 1, p);
         }
-        // Both neighboring triangles evaluate from the same end of the edge.
-        let (a, b) = if p[k] < q[k] { (p, q) } else { (q, p) };
-        if a[k] < plane && plane < b[k] {
+        // Evaluate from the same endpoint for neighboring triangles,
+        // visiting intersections in the original winding order.
+        let ascending = p[k] < q[k];
+        let (a, b) = if ascending { (p, q) } else { (q, p) };
+        for j in 0..planes.len() {
+            let index = if ascending { j } else { planes.len() - 1 - j };
+            let plane = planes[index];
+            if plane <= a[k] || plane >= b[k] {
+                continue;
+            }
             let t = (plane - a[k]) / (b[k] - a[k]);
             let mut vertex = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
             vertex[k] = plane;
-            for side in 0..2 {
-                faces[side][counts[side]] = vertex;
-                counts[side] += 1;
-            }
+            push(index, vertex);
+            push(index + 1, vertex);
         }
     }
-    for (side, builder) in [lower, upper].into_iter().enumerate() {
+    for (side, builder) in bands.iter_mut().enumerate() {
         let face = &faces[side][..counts[side]];
         for i in 2..face.len() {
             let triangle = [face[0], face[i - 1], face[i]].map(|p| builder.vertex(p));

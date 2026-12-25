@@ -106,9 +106,8 @@ fn translated_rotated_and_tilted_cuts_remain_registered_in_printer_coordinates()
     }
 }
 
-#[test]
-fn caps_preserve_through_holes_and_disconnected_contours() {
-    let drilled = part(Shape::Boolean {
+fn drilled_block() -> Part {
+    part(Shape::Boolean {
         base: Box::new(Shape::Box {
             size: [16., 12., 10.],
         }),
@@ -121,7 +120,12 @@ fn caps_preserve_through_holes_and_disconnected_contours() {
             rotation_deg: 0.,
         },
         op: BooleanOp::Cut,
-    });
+    })
+}
+
+#[test]
+fn caps_preserve_through_holes_and_disconnected_contours() {
+    let drilled = drilled_block();
     let (ratio, area) = inspect(&drilled, Axis::Z, 4.25);
     let bore = 64. * 2. * (std::f64::consts::TAU / 64.).sin();
     assert!((area - (16. * 12. - bore)).abs() < 1e-9);
@@ -235,4 +239,102 @@ fn reject_open_inverted_and_nonmanifold_sources_without_mutating_them() {
     }
     let touching_at_one_vertex = two_cubes([10.; 3]);
     assert!(touching_at_one_vertex.color_regions(Axis::X, 5.).is_err());
+}
+
+/// Check the common faces of each adjacent pair in world coordinates, and
+/// verify that adding boundaries cannot move a previously requested seam.
+fn check_bands(body: &Part, axis: Axis, offsets: &[f64]) -> (Vec<Mesh>, Vec<f64>) {
+    let original = body.clone();
+    let source = body.placed_mesh().unwrap();
+    let bounds = body.bounds().unwrap();
+    let k = match axis {
+        Axis::X => 0,
+        Axis::Y => 1,
+        Axis::Z => 2,
+    };
+    let bands = body.color_bands(axis, offsets).unwrap();
+    assert_eq!(bands.len(), offsets.len() + 1);
+    let mut areas = Vec::new();
+    for (&offset, pair) in offsets.iter().zip(bands.windows(2)) {
+        let plane = bounds.min[k] + offset;
+        let (a, area) = check(&pair[0], k, plane, 1.);
+        let (b, _) = check(&pair[1], k, plane, -1.);
+        assert_eq!(a, b, "adjacent regions must have identical interfaces");
+        let (single, _) = body.color_regions(axis, offset).unwrap();
+        let (independent, _) = check(&single, k, plane, 1.);
+        assert_eq!(a, independent);
+        areas.push(area);
+    }
+    assert_eq!(body, &original);
+    let total = volume(&source);
+    assert!((bands.iter().map(volume).sum::<f64>() - total).abs() < total * 1e-9);
+    for i in 0..3 {
+        let values = bands.iter().flat_map(|m| &m.vertices).map(|p| p[i]);
+        assert_eq!(values.clone().fold(f64::INFINITY, f64::min), bounds.min[i]);
+        assert_eq!(values.fold(f64::NEG_INFINITY, f64::max), bounds.max[i]);
+    }
+    (bands, areas)
+}
+
+#[test]
+fn multi_color_cuts_use_the_placed_minimum_on_every_axis() {
+    let body = part(Shape::Oriented {
+        source: Box::new(Shape::Box {
+            size: [22., 13., 7.],
+        }),
+        xyzw: DQuat::from_rotation_x(0.7).to_array(),
+    });
+    let size = body.bounds().unwrap().size();
+    for (k, axis) in [Axis::X, Axis::Y, Axis::Z].into_iter().enumerate() {
+        let offsets = [0.19, 0.5, 0.81].map(|fraction| size[k] * fraction);
+        let (bands, _) = check_bands(&body, axis, &offsets);
+        for i in 0..2 {
+            assert!((volume(&bands[i]) - volume(&bands[3 - i])).abs() < 1e-8);
+        }
+        assert_eq!(bands, body.color_bands(axis, &offsets).unwrap());
+    }
+    let (low, high) = body.color_regions(Axis::X, 4.).unwrap();
+    assert_eq!(body.color_bands(Axis::X, &[4.]).unwrap(), [low, high]);
+}
+
+#[test]
+fn each_band_preserves_drilled_holes_and_isolated_islands() {
+    let drilled = drilled_block();
+    let (bands, areas) = check_bands(&drilled, Axis::Z, &[1.5, 5.5, 7.]);
+    let expected = 16. * 12. - 64. * 2. * (std::f64::consts::TAU / 64.).sin();
+    assert!(areas.iter().all(|area| (area - expected).abs() < 1e-9));
+    for (mesh, height) in bands.iter().zip([1.5, 4., 1.5, 3.]) {
+        assert!((volume(mesh) - expected * height).abs() < 1e-9);
+    }
+    let (bands, areas) = check_bands(&two_cubes([20., 0., 0.]), Axis::Z, &[2., 6.]);
+    assert_eq!(bands.len(), 3);
+    assert!(areas.iter().all(|area| (area - 200.).abs() < 1e-9));
+    let sphere = part(Shape::Sphere { diameter_mm: 20. });
+    check_bands(&sphere, Axis::Z, &[3.5, 10., 16.5]);
+}
+
+#[test]
+fn one_invalid_boundary_rejects_the_entire_color_request() {
+    let body = part(Shape::Box { size: [10.; 3] });
+    let original = body.clone();
+    for offsets in [
+        &[][..],
+        &[1., 3., 6., 8.],
+        &[1., 4., 4.],
+        &[2., 6., 1.],
+        &[2., 2. + FIT_EPSILON / 10.],
+        &[0., 2.],
+        &[-0.1, 3.],
+        &[3., 10.],
+        &[3., 11.],
+        &[2., f64::NAN, 6.],
+        &[2., f64::INFINITY],
+    ] {
+        assert!(body.color_bands(Axis::Z, offsets).is_err(), "{offsets:?}");
+    }
+    assert_eq!(body, original);
+    let pin = part(Shape::Pin(PinRecipe::default()));
+    assert!(pin.color_bands(Axis::Z, &[1., 2., 7.]).is_err());
+    let islands = two_cubes([20., 0., 0.]);
+    assert!(islands.color_bands(Axis::X, &[5., 15., 25.]).is_err());
 }
