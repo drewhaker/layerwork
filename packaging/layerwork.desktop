@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Layerwork
+Comment=Explore print variants and prepare editable plates
+Exec=layerwork
+Icon=layerwork
+Terminal=false
+Categories=Graphics;3DGraphics;Engineering;

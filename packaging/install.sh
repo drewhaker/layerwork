@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+cargo build --locked --release -p layerwork
+bin="$HOME/.local/bin"
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+install -Dm755 "${CARGO_TARGET_DIR:-target}/release/layerwork" "$bin/layerwork"
+install -Dm644 packaging/layerwork.svg "$data/icons/hicolor/scalable/apps/layerwork.svg"
+mkdir -p "$data/applications"
+# Desktop launchers need an absolute executable path if the session PATH omits ~/.local/bin.
+python3 - "$bin/layerwork" "$data/applications/layerwork.desktop" <<'PY'
+import sys
+from pathlib import Path
+exe = sys.argv[1].replace('\\', '\\\\\\\\').replace('"', '\\\\"').replace('%', '%%').replace('$', '\\\\$').replace('`','\\\\`')
+Path(sys.argv[2]).write_text(Path('packaging/layerwork.desktop').read_text().replace('Exec=layerwork', 'Exec="' + exe + '"'))
+PY
+printf 'Installed %s\n' "$bin/layerwork"
