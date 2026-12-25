@@ -1,0 +1,414 @@
+//! Local project checkpoints and the user's material and export library.
+use anyhow::{anyhow, ensure, Context, Result};
+use fs2::FileExt;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    cell::RefCell,
+    fs::{self, File, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+    process::Command,
+};
+use tempfile::NamedTempFile;
+use uuid::Uuid;
+
+pub fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn canonical(bytes: &[u8]) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec_pretty(&serde_json::from_slice::<
+        serde_json::Value,
+    >(bytes)?)?)
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let dir = path.parent().context("missing parent directory")?;
+    fs::create_dir_all(dir)?;
+    let mut file = NamedTempFile::new_in(dir)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    File::open(dir)?.sync_all()?;
+    Ok(())
+}
+
+fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    git_index(root, args, None)
+}
+fn git_index(root: &Path, args: &[&str], index: Option<&Path>) -> Result<Vec<u8>> {
+    let mut command = Command::new("git");
+    if let Some(index) = index {
+        command.env("GIT_INDEX_FILE", index);
+    }
+    let result = command
+        .current_dir(root)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgSign=false",
+            "-c",
+            "tag.gpgSign=false",
+            "-c",
+            "user.name=Layerwork",
+            "-c",
+            "user.email=layerwork@localhost",
+        ])
+        .args(args)
+        .output()
+        .context("install Git to work with local projects")?;
+    ensure!(
+        result.status.success(),
+        "Git: {}",
+        String::from_utf8_lossy(&result.stderr).trim()
+    );
+    Ok(result.stdout)
+}
+fn line(root: &Path, args: &[&str]) -> Result<String> {
+    Ok(String::from_utf8(git(root, args)?)?.trim().to_owned())
+}
+#[derive(Serialize, Deserialize)]
+struct Metadata {
+    schema_version: u32,
+    project_id: String,
+    display_name: String,
+    units: String,
+    scene: String,
+}
+
+pub struct Project {
+    root: PathBuf,
+    meta: Metadata,
+    _lock: File,
+    expected: RefCell<String>,
+}
+
+impl Project {
+    pub fn create(path: &Path, name: &str, scene: &[u8]) -> Result<Self> {
+        let bytes = canonical(scene)?;
+        ensure!(!name.trim().is_empty(), "enter a project name");
+        fs::create_dir_all(path)?;
+        ensure!(
+            fs::read_dir(path)?.next().is_none(),
+            "choose an empty project directory"
+        );
+        git(path, &["init", "-b", "main"])?;
+        let meta = Metadata {
+            schema_version: 1,
+            project_id: Uuid::new_v4().to_string(),
+            display_name: name.into(),
+            units: "mm".into(),
+            scene: "models/scene.json".into(),
+        };
+        write_atomic(
+            &path.join("project.json"),
+            &serde_json::to_vec_pretty(&meta)?,
+        )?;
+        write_atomic(&path.join("models/scene.json"), &bytes)?;
+        fs::create_dir_all(path.join("assets"))?;
+        git(path, &["add", "--", "project.json", "models/scene.json"])?;
+        git(path, &["commit", "-m", "Create project"])?;
+        Self::open(path)
+    }
+    pub fn open(path: &Path) -> Result<Self> {
+        let root = path.canonicalize()?;
+        ensure!(
+            root.join(".git").is_dir(),
+            "select a Layerwork project root"
+        );
+        let dir = root.join(".git/layerwork");
+        fs::create_dir_all(&dir)?;
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(dir.join("editor.lock"))?;
+        lock.try_lock_exclusive()
+            .context("project is open in another editor")?;
+        let meta: Metadata = serde_json::from_slice(&fs::read(root.join("project.json"))?)?;
+        ensure!(
+            meta.schema_version == 1,
+            "unsupported project version {}; use a compatible editor",
+            meta.schema_version
+        );
+        Uuid::parse_str(&meta.project_id)?;
+        let head = line(&root, &["rev-parse", "--verify", "HEAD"])?;
+        Ok(Self {
+            root,
+            meta,
+            _lock: lock,
+            expected: RefCell::new(head),
+        })
+    }
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+    pub fn id(&self) -> &str {
+        &self.meta.project_id
+    }
+    pub fn name(&self) -> &str {
+        &self.meta.display_name
+    }
+    pub fn head(&self) -> Result<String> {
+        self.resolve("HEAD")
+    }
+    pub fn resolve(&self, revision: &str) -> Result<String> {
+        line(
+            &self.root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                &format!("{revision}^{{commit}}"),
+            ],
+        )
+    }
+    pub fn branch(&self) -> Result<String> {
+        line(&self.root, &["symbolic-ref", "--short", "HEAD"])
+    }
+    fn refs(&self, prefix: &str) -> Result<Vec<String>> {
+        Ok(line(
+            &self.root,
+            &["for-each-ref", "--format=%(refname:strip=2)", prefix],
+        )?
+        .lines()
+        .map(str::to_owned)
+        .collect())
+    }
+    pub fn branches(&self) -> Result<Vec<String>> {
+        self.refs("refs/heads")
+    }
+    pub fn tags(&self) -> Result<Vec<String>> {
+        self.refs("refs/tags")
+    }
+    pub fn scene(&self, revision: &str) -> Result<Vec<u8>> {
+        git(
+            &self.root,
+            &[
+                "show",
+                &format!("{}:models/scene.json", self.resolve(revision)?),
+            ],
+        )
+    }
+    fn draft_path(&self) -> Result<PathBuf> {
+        Ok(self
+            .root
+            .join(".git/layerwork/drafts")
+            .join(digest(self.branch()?.as_bytes())))
+    }
+    pub fn save_draft(&self, scene: &[u8]) -> Result<()> {
+        self.check_head()?;
+        let scene = serde_json::from_slice::<serde_json::Value>(scene)?;
+        write_atomic(
+            &self.draft_path()?,
+            &serde_json::to_vec(&serde_json::json!({"base":self.head()?,"scene":scene}))?,
+        )
+    }
+    pub fn draft(&self) -> Result<Option<Vec<u8>>> {
+        let path = self.draft_path()?;
+        match fs::read(&path) {
+            Ok(bytes) => {
+                let v: serde_json::Value = serde_json::from_slice(&bytes)?;
+                ensure!(
+                    v["base"].as_str() == Some(&self.head()?),
+                    "draft was saved against another checkpoint; recover it from {}",
+                    path.display()
+                );
+                Ok(Some(serde_json::to_vec_pretty(
+                    v.get("scene").context("damaged draft")?,
+                )?))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+    pub fn discard_draft(&self) -> Result<()> {
+        match fs::remove_file(self.draft_path()?) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+    fn check_head(&self) -> Result<()> {
+        ensure!(
+            self.head()? == *self.expected.borrow(),
+            "checkpoint changed externally; reopen the project"
+        );
+        Ok(())
+    }
+    pub fn put_asset(&self, bytes: &[u8]) -> Result<String> {
+        let hash = digest(bytes);
+        let path = self.root.join("assets").join(&hash);
+        if path.exists() {
+            ensure!(digest(&fs::read(path)?) == hash, "asset checksum mismatch");
+        } else {
+            write_atomic(&path, bytes)?;
+        }
+        // Queue only assets imported on this branch. A discarded import never
+        // smuggles an unrelated working-tree file into another revision.
+        write_atomic(&self.asset_queue()?.join(&hash), b"")?;
+        Ok(hash)
+    }
+    fn asset_queue(&self) -> Result<PathBuf> {
+        Ok(self
+            .root
+            .join(".git/layerwork/imports")
+            .join(digest(self.branch()?.as_bytes())))
+    }
+    fn commit_paths(&self) -> Result<Vec<String>> {
+        let queue = self.asset_queue()?;
+        let mut paths = vec!["models/scene.json".to_string()];
+        if queue.exists() {
+            for entry in fs::read_dir(&queue)? {
+                let hash = entry?
+                    .file_name()
+                    .into_string()
+                    .map_err(|_| anyhow!("invalid import hash"))?;
+                ensure!(
+                    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
+                    "invalid asset hash"
+                );
+                let path = format!("assets/{hash}");
+                ensure!(
+                    digest(&fs::read(self.root.join(&path))?) == hash,
+                    "asset checksum mismatch"
+                );
+                paths.push(path);
+            }
+        }
+        Ok(paths)
+    }
+    pub fn history(&self, revision: &str) -> Result<Vec<(String, String)>> {
+        let revision = self.resolve(revision)?;
+        let output = line(&self.root, &["log", "--format=%H%x09%s", &revision])?;
+        output
+            .lines()
+            .map(|row| {
+                row.split_once('\t')
+                    .map(|(id, title)| (id.to_owned(), title.to_owned()))
+                    .context("invalid git log")
+            })
+            .collect()
+    }
+    /// Retain an exportable draft as a private commit without touching the
+    /// current branch, index, or editable scene.
+    pub fn snapshot(&self, scene: &[u8]) -> Result<String> {
+        self.check_head()?;
+        let temp = tempfile::tempdir_in(self.root.join(".git/layerwork"))?;
+        let index = temp.path().join("index");
+        let source = temp.path().join("scene");
+        write_atomic(&source, &canonical(scene)?)?;
+        let parent = self.head()?;
+        git_index(&self.root, &["read-tree", &parent], Some(&index))?;
+        for path in self.commit_paths()? {
+            let file = if path == "models/scene.json" {
+                source.clone()
+            } else {
+                self.root.join(&path)
+            };
+            let oid = line(
+                &self.root,
+                &[
+                    "hash-object",
+                    "-w",
+                    "--no-filters",
+                    "--",
+                    file.to_str().context("unsupported path encoding")?,
+                ],
+            )?;
+            git_index(
+                &self.root,
+                &[
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    "100644",
+                    &oid,
+                    &path,
+                ],
+                Some(&index),
+            )?;
+        }
+        let tree = String::from_utf8(git_index(&self.root, &["write-tree"], Some(&index))?)?;
+        let commit = line(
+            &self.root,
+            &[
+                "commit-tree",
+                tree.trim(),
+                "-p",
+                &parent,
+                "-m",
+                "Export draft snapshot",
+            ],
+        )?;
+        git(
+            &self.root,
+            &[
+                "update-ref",
+                &format!("refs/layerwork/snapshots/{commit}"),
+                &commit,
+            ],
+        )?;
+        Ok(commit)
+    }
+    pub fn commit(&self, scene: &[u8], message: &str) -> Result<String> {
+        ensure!(!message.trim().is_empty(), "enter a checkpoint message");
+        self.check_head()?;
+        self.save_draft(scene)?;
+        let queue = self.asset_queue()?;
+        let paths = self.commit_paths()?;
+        write_atomic(&self.root.join("models/scene.json"), &canonical(scene)?)?;
+        let mut add = vec!["add", "--"];
+        add.extend(paths.iter().map(String::as_str));
+        git(&self.root, &add)?;
+        let mut commit = vec!["commit", "--only", "-m", message, "--"];
+        commit.extend(paths.iter().map(String::as_str));
+        git(&self.root, &commit)?;
+        let head = self.head()?;
+        self.expected.replace(head.clone());
+        if queue.exists() {
+            fs::remove_dir_all(queue)?;
+        }
+        self.discard_draft()?;
+        Ok(head)
+    }
+    fn check_name(&self, name: &str, kind: &str) -> Result<()> {
+        ensure!(
+            !name.starts_with('-') && name != "HEAD",
+            "invalid revision name"
+        );
+        git(
+            &self.root,
+            &["check-ref-format", &format!("refs/{kind}/{name}")],
+        )?;
+        Ok(())
+    }
+    pub fn fork(&self, name: &str, from: &str) -> Result<()> {
+        self.check_head()?;
+        self.check_name(name, "heads")?;
+        let commit = self.resolve(from)?;
+        git(&self.root, &["switch", "-c", name, &commit])?;
+        self.expected.replace(commit);
+        Ok(())
+    }
+    pub fn switch(&self, branch: &str) -> Result<()> {
+        self.check_head()?;
+        self.check_name(branch, "heads")?;
+        ensure!(
+            self.branches()?.iter().any(|b| b == branch),
+            "unknown branch"
+        );
+        git(&self.root, &["switch", "--no-guess", "--", branch])?;
+        self.expected.replace(self.head()?);
+        Ok(())
+    }
+    pub fn tag(&self, name: &str, revision: &str) -> Result<()> {
+        self.check_name(name, "tags")?;
+        git(&self.root, &["tag", "--", name, &self.resolve(revision)?])?;
+        Ok(())
+    }
+}
