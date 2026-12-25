@@ -709,12 +709,7 @@ impl App {
                 }
             });
         if let Some(part) = v.design.scene.parts.get(self.selected) {
-            if let Some(src) = v
-                .design
-                .sources
-                .get(&part.id)
-                .and_then(|h| v.design.origins.get(h))
-            {
+            if let Some(src) = v.design.source(&part.id) {
                 ui.collapsing("Source and conversion", |ui| {
                     ui.label(&src.file_name);
                     for field in [

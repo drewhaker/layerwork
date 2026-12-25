@@ -225,9 +225,17 @@ impl Bench {
             warnings.push(format!("STL scale · {scale} mm per file unit"));
         }
         source.warnings = warnings.clone();
+        if !source.url.is_empty() {
+            warnings.push(format!(
+                "Source: {} · {} · {} · {} · retrieved {}",
+                source.url, source.author, source.license, source.restrictions, source.retrieved
+            ));
+        }
+        let file_name = source.file_name.clone();
+        let record = design.register_source(source);
         for item in input.parts {
             let part = mesh_part(item.mesh, item.name, Filament::default().id);
-            design.sources.insert(part.id.clone(), hash.clone());
+            design.set_source(&part.id, Some(hash.clone()), Some(record.clone()));
             design.scene.parts.push(part);
         }
         let mut min = [f64::INFINITY; 3];
@@ -242,17 +250,7 @@ impl Bench {
         let [w, d, h] = std::array::from_fn(|i| max[i] - min[i]);
         let count = design.scene.parts.len() - first;
         ensure!(count > 0, "This file contains no printable objects");
-        let title = format!(
-            "Import {} · {count} parts · {w:.2} × {d:.2} × {h:.2} mm",
-            source.file_name
-        );
-        if !source.url.is_empty() {
-            warnings.push(format!(
-                "Source: {} · {} · {} · {} · retrieved {}",
-                source.url, source.author, source.license, source.restrictions, source.retrieved
-            ));
-        }
-        design.origins.insert(hash, source);
+        let title = format!("Import {file_name} · {count} parts · {w:.2} × {d:.2} × {h:.2} mm");
         let mut review = crate::review::Review::new(self, title, design)?;
         review.assets.push(input.bytes);
         review.warnings = warnings;
@@ -422,6 +420,66 @@ mod tests {
         assert_eq!(b.project.asset(&rev, &hash)?, fs::read(path)?);
         Ok(())
     }
+    #[test]
+    fn identical_source_bytes_keep_separate_attribution_on_import_and_transfer() -> Result<()> {
+        use crate::document::Source;
+        use layerwork_domain::{Axis, Edit};
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("sources");
+        let mut bench = Bench::create(&root, false, temp.path())?;
+        let blank = bench.project.head()?;
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+        let creator = Source {
+            author: "Print Lab".into(),
+            url: "https://www.thingiverse.com/thing:1234".into(),
+            license: "CC BY 4.0".into(),
+            restrictions: "Credit Print Lab".into(),
+            retrieved: "2023-02-28".into(),
+            ..Default::default()
+        };
+        let cancel = Default::default();
+        let first = bench.import_preview(&path, 0.5, creator, &cancel)?;
+        let id = first.next.scene.parts[0].id.clone();
+        bench.accept(first)?;
+        let original = bench.commit("Catalog version")?;
+        let second = bench.import_preview(&path, 1., Source::default(), &cancel)?;
+        let local = second.next.scene.parts[1].id.clone();
+        bench.accept(second)?;
+        let both = bench.commit("Same STL at different scale")?;
+        let read = Design::read(&bench.project.scene(&both)?)?;
+        assert_eq!(read.sources[&id], read.sources[&local]);
+        let source = read.source(&id).unwrap();
+        assert_eq!(source.author, "Print Lab");
+        assert_eq!(source.scale_mm, Some(0.5));
+        assert!(read.source(&local).unwrap().author.is_empty());
+        assert_eq!(read.source(&local).unwrap().scale_mm, Some(1.));
+
+        bench.project.fork("elsewhere", &blank)?;
+        bench.reload()?;
+        bench.accept(bench.transfer_preview(&both, &local, false)?)?;
+        bench.accept(bench.transfer_preview(&original, &id, false)?)?;
+        bench.accept(bench.edit_preview(Edit::Duplicate {
+            id: id.clone(),
+            new_id: "copy".into(),
+            offset_mm: [0., 60., 0.],
+        })?)?;
+        bench.accept(bench.edit_preview(Edit::Split {
+            id: id.clone(),
+            new_id: "split".into(),
+            axis: Axis::X,
+            offset_mm: 55.,
+        })?)?;
+        bench.commit("Preserve both sources and their derivatives")?;
+        drop(bench);
+        let reopened = Bench::open(&root, temp.path())?;
+        assert_eq!(reopened.design.source(&local).unwrap().scale_mm, Some(1.));
+        assert!(reopened.design.source(&local).unwrap().author.is_empty());
+        for part in [&id[..], "copy", "split"] {
+            assert!(reopened.design.source(part) == Some(source));
+        }
+        Ok(())
+    }
+
     #[test]
     fn handoff_pins_the_selected_plate_across_reopen() -> Result<()> {
         let temp = tempfile::tempdir()?;

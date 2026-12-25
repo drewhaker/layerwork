@@ -5,7 +5,7 @@ use layerwork_domain::Scene;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const SCHEMA: u32 = 3;
+pub const SCHEMA: u32 = 4;
 pub const MAX_PLATES: usize = 64;
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -30,9 +30,15 @@ pub struct Design {
     #[serde(default)]
     active: usize,
     pub profiles: BTreeMap<String, Filament>,
+    // Source bytes are content-addressed. The same bytes can arrive twice
+    // with different licenses, attribution, retrieval dates or STL scales.
     pub sources: BTreeMap<String, String>,
     #[serde(default)]
-    pub origins: BTreeMap<String, Source>,
+    origins: BTreeMap<String, Source>,
+    // One immutable attribution record per import, referenced by each part
+    // from that import. A 512-piece assembly still stores its notes once.
+    #[serde(default)]
+    origin_refs: BTreeMap<String, String>,
     #[serde(default)]
     pub process: Option<crate::materials::Process>,
     #[serde(default)]
@@ -56,6 +62,7 @@ impl Design {
             profiles: BTreeMap::from([(filament.id.clone(), filament)]),
             sources: BTreeMap::new(),
             origins: BTreeMap::new(),
+            origin_refs: BTreeMap::new(),
             process: None,
             links: BTreeMap::new(),
             wall_speed: 40.0,
@@ -67,6 +74,16 @@ impl Design {
         let mut design: Self = serde_json::from_slice(bytes)?;
         ensure!(design.schema > 0, "Invalid design schema");
         // Upgrading the in-memory representation never rewrites the checkpoint.
+        if design.schema < 4 {
+            // Older files used the byte hash as the only attribution key.
+            // Keep those records and bind every existing part before edits.
+            design.origin_refs = design
+                .sources
+                .iter()
+                .filter(|(_, hash)| design.origins.contains_key(*hash))
+                .map(|(id, hash)| (id.clone(), hash.clone()))
+                .collect();
+        }
         if design.schema < SCHEMA {
             design.schema = SCHEMA;
         }
@@ -74,7 +91,49 @@ impl Design {
         Ok(design)
     }
 
+    pub fn source(&self, id: &str) -> Option<&Source> {
+        self.origins.get(self.origin_refs.get(id)?)
+    }
+
+    pub fn register_source(&mut self, source: Source) -> String {
+        let key = uuid::Uuid::new_v4().to_string();
+        self.origins.insert(key.clone(), source);
+        key
+    }
+
+    pub fn set_source(&mut self, id: &str, hash: Option<String>, key: Option<String>) {
+        if let Some(hash) = hash {
+            self.sources.insert(id.into(), hash);
+        } else {
+            self.sources.remove(id);
+        }
+        let previous = if let Some(key) = key {
+            self.origin_refs.insert(id.into(), key)
+        } else {
+            self.origin_refs.remove(id)
+        };
+        if let Some(old) = previous {
+            if !self.origin_refs.values().any(|key| *key == old) {
+                self.origins.remove(&old);
+            }
+        }
+    }
+
+    pub fn copy_source(&mut self, original: &str, copy: &str) {
+        self.set_source(
+            copy,
+            self.sources.get(original).cloned(),
+            self.origin_refs.get(original).cloned(),
+        );
+    }
+
     pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.origin_refs
+                .iter()
+                .all(|(id, key)| self.sources.contains_key(id) && self.origins.contains_key(key)),
+            "A part has an incomplete source record"
+        );
         ensure!(
             self.active < self.count() && self.count() <= MAX_PLATES,
             "Invalid plate index"
@@ -154,7 +213,6 @@ impl Design {
         let template =
             layerwork_domain::Proposal::pin_plate(&source).map_err(anyhow::Error::msg)?;
         let link = self.links.get(id).cloned();
-        let asset = self.sources.get(id).cloned();
         for part in &self.scene.parts {
             self.links.remove(&part.id);
         }
@@ -171,9 +229,7 @@ impl Design {
             if let Some(l) = &link {
                 self.links.insert(part.id.clone(), l.clone());
             }
-            if let Some(hash) = &asset {
-                self.sources.insert(part.id.clone(), hash.clone());
-            }
+            self.copy_source(id, &part.id);
         }
         self.scene = after;
         Ok(())
@@ -248,11 +304,9 @@ impl Design {
     pub fn apply_edit(&mut self, edit: layerwork_domain::Edit) -> Result<()> {
         use layerwork_domain::{Edit, Proposal};
         let inherit = match &edit {
-            Edit::Duplicate { id, new_id, .. } | Edit::Split { id, new_id, .. } => self
-                .sources
-                .get(id)
-                .cloned()
-                .map(|hash| (new_id.clone(), hash)),
+            Edit::Duplicate { id, new_id, .. } | Edit::Split { id, new_id, .. } => {
+                Some((id.clone(), new_id.clone()))
+            }
             _ => None,
         };
         let cloned_link = match &edit {
@@ -279,8 +333,8 @@ impl Design {
         if let Some((id, link)) = cloned_link {
             self.links.insert(id, link);
         }
-        if let Some((id, hash)) = inherit {
-            self.sources.insert(id, hash);
+        if let Some((original, copy)) = inherit {
+            self.copy_source(&original, &copy);
         }
         Ok(())
     }
@@ -329,6 +383,34 @@ impl Design {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_records_follow_the_control_pin_into_new_variants() -> Result<()> {
+        let mut before = Design::new(Scene::pins());
+        let hash = "a".repeat(64);
+        let origin = Source {
+            author: "Fixture Author".into(),
+            ..Source::default()
+        };
+        before.sources.insert("pin-3".into(), hash.clone());
+        before.origins.insert(hash.clone(), origin.clone());
+        let mut legacy = serde_json::to_value(&before)?;
+        legacy["schema"] = serde_json::json!(3);
+        legacy.as_object_mut().unwrap().remove("origin_refs");
+        let mut next = Design::read(&serde_json::to_vec(&legacy)?)?;
+        assert!(next.source("pin-3") == Some(&origin));
+        next.pin_variants("pin-3")?;
+        let next = Design::read(&next.bytes()?)?;
+        assert_eq!(next.origins.len(), 1);
+        for part in &next.scene.parts {
+            assert_eq!(next.sources[&part.id], hash);
+            assert!(next.source(&part.id) == Some(&origin));
+        }
+        let mut broken = next.clone();
+        broken.origins.clear();
+        assert!(Design::read(&broken.bytes()?).is_err());
+        Ok(())
+    }
+
     #[test]
     fn selecting_a_plate_preserves_order_and_stable_ids() -> Result<()> {
         let mut d = Design::new(Scene::pins());

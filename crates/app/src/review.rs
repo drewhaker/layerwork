@@ -259,12 +259,16 @@ impl Bench {
         let mut assets = vec![];
         if let Some(hash) = source.sources.get(id) {
             assets.push(self.project.asset(&rev, hash)?);
-            if let Some(origin) = source.origins.get(hash) {
-                next.origins.insert(hash.clone(), origin.clone());
+            // Do not reuse a foreign record key. Older branches may have
+            // different attribution under the same original byte hash.
+            if next.sources.get(id) != Some(hash) || next.source(id) != source.source(id) {
+                let record = source
+                    .source(id)
+                    .map(|origin| next.register_source(origin.clone()));
+                next.set_source(id, Some(hash.clone()), record);
             }
-            next.sources.insert(id.into(), hash.clone());
         } else {
-            next.sources.remove(id);
+            next.set_source(id, None, None);
         }
         let mut review = Review::new(
             self,
