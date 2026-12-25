@@ -1,4 +1,4 @@
-use crate::{canonical, digest, Project};
+use crate::{canonical, digest, migration, Metadata, Project};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::{
@@ -11,6 +11,40 @@ use std::{
 
 pub struct Library {
     pub(crate) connection: Connection,
+    read_only: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProjectRecord {
+    pub id: String,
+    pub name: String,
+    pub root: PathBuf,
+    pub head: String,
+    pub last_opened: String,
+    pub archived: bool,
+}
+
+/// Version 1 stored only the path and ID. Avoid acquiring the project editor
+/// lock merely to list the name, including when another project is open.
+fn legacy_name(root: &Path, id: &str) -> String {
+    let path = root.join("project.json");
+    if path
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024)
+    {
+        if let Some(meta) = fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Metadata>(&bytes).ok())
+        {
+            if meta.project_id == id {
+                return meta.display_name;
+            }
+        }
+    }
+    root.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[derive(Debug, Clone)]
@@ -38,26 +72,56 @@ impl Library {
         if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(dir)?;
         }
-        let connection = Connection::open(path)?;
+        let mut connection = Connection::open(path)?;
         connection.busy_timeout(Duration::from_secs(5))?;
         connection.execute_batch("PRAGMA foreign_keys=ON;")?;
-        // Serialize the version check with migration, including concurrent first opens.
-        let transaction = connection.unchecked_transaction()?;
-        let version: i32 = transaction.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        ensure!(
-            version <= 1,
-            "library version {version} requires a newer Layerwork"
-        );
-        if version == 0 {
-            transaction.execute_batch(include_str!("../migrations/001-library.sql"))?;
-        }
-        transaction.commit()?;
-        Ok(Self { connection })
+        let read_only = migration::migrate(&mut connection, path)?;
+        Ok(Self {
+            connection,
+            read_only,
+        })
+    }
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
     }
     pub fn index_project(&self, project: &Project) -> Result<()> {
-        self.connection.execute("INSERT INTO project_index(project_id,root,last_known_head) VALUES(?1,?2,?3)
-            ON CONFLICT(project_id) DO UPDATE SET root=excluded.root,last_known_head=excluded.last_known_head,last_opened=CURRENT_TIMESTAMP",
-            params![project.id(),project.root().as_os_str().as_bytes(),project.head()?])?;
+        self.connection.execute(
+            "INSERT INTO project_index(project_id, root, display_name, last_known_head, open_order)
+             VALUES(?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(open_order),0) + 1 FROM project_index))
+             ON CONFLICT(project_id) DO UPDATE SET root=excluded.root, display_name=excluded.display_name,
+             last_known_head=excluded.last_known_head, last_opened=CURRENT_TIMESTAMP, open_order=excluded.open_order",
+            params![project.id(),project.root().as_os_str().as_bytes(),project.name(),project.head()?])?;
+        Ok(())
+    }
+    pub fn recent_projects(&self) -> Result<Vec<ProjectRecord>> {
+        let mut stmt = self.connection.prepare(
+            "SELECT project_id,root,display_name,last_known_head,last_opened,archived
+             FROM project_index ORDER BY open_order DESC, last_opened DESC, rowid DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let id: String = row.get(0)?;
+            let root = PathBuf::from(OsString::from_vec(row.get(1)?));
+            let name: Option<String> = row.get(2)?;
+            Ok(ProjectRecord {
+                name: name.unwrap_or_else(|| legacy_name(&root, &id)),
+                id,
+                root,
+                head: row.get(3)?,
+                last_opened: row.get(4)?,
+                archived: row.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+    pub fn set_archived(&self, id: &str, archived: bool) -> Result<()> {
+        let count = self.connection.execute(
+            "UPDATE project_index SET archived = ? WHERE project_id = ?",
+            params![archived, id],
+        )?;
+        ensure!(
+            count == 1,
+            "Choose an indexed project to archive or restore"
+        );
         Ok(())
     }
     pub fn save_profile(&self, id: &str, profile: &[u8]) -> Result<()> {

@@ -65,3 +65,38 @@ fn duplicate_uses_exact_checkpoint_and_starts_independent_history() -> Result<()
     assert!(!p.root().join("inside").exists());
     Ok(())
 }
+
+#[test]
+fn archive_is_reversible_and_does_not_move_or_edit_the_repository() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let mut a = Project::create(&root.join("a"), "A", b"{}")?;
+    let head = a.head()?;
+    let b = Project::create(&root.join("b"), "B", b"[]")?;
+    let db = Library::open(&root.join("library.sqlite3"))?;
+    assert!(db.set_archived(a.id(), true).is_err());
+    db.index_project(&a)?;
+    db.index_project(&b)?;
+    assert_eq!(db.recent_projects()?[0].id, b.id());
+    db.set_archived(a.id(), true)?;
+    a.rename("Updated name")?;
+    db.index_project(&a)?;
+    let recent = db.recent_projects()?;
+    assert_eq!(recent.len(), 2);
+    assert_eq!(recent[0].id, a.id());
+    assert_eq!(recent[0].root, a.root());
+    assert_eq!(recent[0].name, a.name());
+    assert!(recent[0].archived);
+    assert!(a.root().is_dir());
+    assert_eq!(a.head()?, head);
+    db.backup(&a, &root.join("backup"))?;
+    restore(&root.join("backup"), &root.join("restored"))?;
+    let restored = Library::open(&root.join("restored/data-home/layerwork/library.sqlite3"))?;
+    let original = restored.recent_projects()?;
+    assert!(original[0].archived);
+    assert_eq!(original[0].name, a.name());
+    assert_eq!(original[0].root, root.join("restored/project"));
+    db.set_archived(a.id(), false)?;
+    assert!(!db.recent_projects()?[0].archived);
+    Ok(())
+}

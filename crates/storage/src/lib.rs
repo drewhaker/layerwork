@@ -706,7 +706,8 @@ fn source_hashes(scene: &serde_json::Value) -> Result<Option<BTreeSet<&str>>> {
 }
 
 mod library;
-pub use library::{ExportRecord, Library};
+mod migration;
+pub use library::{ExportRecord, Library, ProjectRecord};
 
 mod backup;
 pub use backup::restore;

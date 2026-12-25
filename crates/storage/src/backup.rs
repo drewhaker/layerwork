@@ -2,7 +2,7 @@
 //! reconstructs local paths and creates a new working tree and SQLite database.
 use crate::{digest, git, line, write_atomic, Library, Project};
 use anyhow::{ensure, Context, Result};
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use rustix::fs::{renameat_with, RenameFlags, CWD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -33,6 +33,8 @@ struct Export {
 struct Manifest {
     version: u32,
     project: String,
+    #[serde(default)]
+    archived: bool,
     branch: String,
     bundle: String,
     drafts: Vec<Draft>,
@@ -176,10 +178,19 @@ impl Library {
                     events,
                 });
             }
+            let archived = tx
+                .query_row(
+                    "SELECT archived FROM project_index WHERE project_id=?",
+                    [project.id()],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .unwrap_or(false);
             tx.commit()?;
             let manifest = Manifest {
                 version: 1,
                 project: project.id().into(),
+                archived,
                 branch: project.branch()?,
                 bundle: file_hash(&bundle)?,
                 drafts,
@@ -300,11 +311,13 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
             }
         }
         tx.execute(
-            "INSERT INTO project_index(project_id,root,last_known_head) VALUES(?,?,?)",
+            "INSERT INTO project_index(project_id,root,last_known_head,display_name,archived) VALUES(?,?,?,?,?)",
             params![
                 p.id(),
                 target.join("project").as_os_str().as_bytes(),
-                p.head()?
+                p.head()?,
+                p.name(),
+                m.archived,
             ],
         )?;
         tx.commit()?;
