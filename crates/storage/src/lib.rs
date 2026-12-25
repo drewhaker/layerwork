@@ -291,6 +291,28 @@ impl Project {
     pub fn tags(&self) -> Result<Vec<String>> {
         self.refs("refs/tags")
     }
+    /// Names that point into this checkpoint's history, excluding later
+    /// checkpoints and unrelated branches.
+    pub fn history_names(&self, revision: &str) -> Result<(Vec<String>, Vec<String>)> {
+        let merged = format!("--merged={}", self.resolve(revision)?);
+        let refs = line(
+            &self.root,
+            &[
+                "for-each-ref",
+                "--format=%(refname)",
+                &merged,
+                "refs/heads",
+                "refs/tags",
+            ],
+        )?;
+        let names = |prefix: &str| {
+            refs.lines()
+                .filter_map(|r| r.strip_prefix(prefix).map(String::from))
+                .collect()
+        };
+        Ok((names("refs/heads/"), names("refs/tags/")))
+    }
+
     pub fn scene(&self, revision: &str) -> Result<Vec<u8>> {
         git(
             &self.root,

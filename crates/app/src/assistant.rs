@@ -7,6 +7,7 @@ use crate::{
 };
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use layerwork_domain::{Axis, Edit, Part, PinRecipe, Placement, Shape};
+use layerwork_storage::digest;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -33,7 +34,7 @@ Use only one operation per part being colored. Request any other edits to that p
 {"tool":"variants","id":"..."} replaces the full active plate with five pin variants, 8.7 through 9.1 mm.
 {"tool":"arrange","spacing_mm":3} arranges the whole active plate, adding plates as needed.
 Variants and arrange require full_plate permission. Axis is X, Y or Z. New part IDs are assigned by the app.
-History intent allows one of {"tool":"branch","name":"trial"}, {"tool":"tag","name":"baseline"}, {"tool":"commit","message":"Save trial"}. Branch and tag use the current checkpoint only.
+History intent allows one of {"tool":"branch","name":"trial"}, {"tool":"tag","name":"baseline"}, {"tool":"branch_and_tag","branch":"trial","tag":"baseline"}, {"tool":"commit","message":"Save trial"}. Branches and tags use project.checkpoint and every saved plate. For both, use branch_and_tag once with distinct unused names. If asked for the same name twice, ask for a different name. Use short names with letters, digits, '.', '_' or '-' and no paths. When project.read_only is true never propose a commit or design edit.
 Test intent allows {"tool":"record_test","id":"...","outcome":"inconclusive","notes":"actual observation"} using only an observation explicitly reported by the user. Outcomes are success, failure, inconclusive.
 Export intent allows {"tool":"prepare_export"} to open local review only.
 Label intent allows {"tool":"label","fields":{"manufacturer":"...","line":"...","product":"...","material":"...","color":"...","lot":"...","diameter_mm":1.75,"nozzle":{"min":190,"max":220}}}. Other ranges: first_nozzle, first_bed, bed, speed (mm/s). Omit unreadable or missing fields. Never fill a claim based on common settings. Temperatures are °C.
@@ -75,8 +76,33 @@ pub struct SharedColor {
     pub name: String,
     pub hex: String,
 }
+/// A pinned source and the live editor are independent. Recheck both before
+/// trusting the response and again before publishing any references.
+#[derive(Clone)]
+struct Checkpoint {
+    revision: String,
+    source_sha256: String,
+    // Only a local freshness guard. Never include this draft in the request.
+    draft_sha256: Option<String>,
+}
+
+impl Checkpoint {
+    fn verify(&self, b: &Bench) -> Result<()> {
+        ensure!(
+            digest(&b.project.scene(&self.revision)?) == self.source_sha256,
+            "The checkpoint changed. Review a fresh request."
+        );
+        ensure!(
+            b.project.draft()?.as_deref().map(digest) == self.draft_sha256,
+            "The draft changed. Review a fresh request."
+        );
+        Ok(())
+    }
+}
+
 pub struct Request {
     base: Base,
+    pinned: Option<Checkpoint>,
     id: String,
     pub text: String,
     pub intent: Intent,
@@ -191,6 +217,54 @@ fn current_colors(d: &Design, part: &Part) -> Result<Value> {
 
 impl Request {
     pub fn capture(b: &Bench, input: &Input, selected: usize, media: &[String]) -> Result<Self> {
+        Self::capture_design(b, input, selected, media, &b.design, None)
+    }
+
+    /// Inspect a saved one-based plate without switching branches or loading
+    /// the checkpoint into the editor. Accept only a full immutable commit ID.
+    pub fn capture_at(
+        b: &Bench,
+        input: &Input,
+        selected: usize,
+        media: &[String],
+        revision: &str,
+        plate: usize,
+    ) -> Result<Self> {
+        ensure!(
+            matches!(input.intent, Intent::History | Intent::Inspect),
+            "Use Inspect or History while viewing a saved checkpoint"
+        );
+        ensure!(
+            matches!(revision.len(), 40 | 64)
+                && revision.bytes().all(|b| b.is_ascii_hexdigit())
+                && b.project.resolve(revision)? == revision,
+            "Choose a saved checkpoint by its full ID"
+        );
+        let source = b.project.scene(revision)?;
+        let mut design = Design::read_supported(&source)?;
+        design.select(plate)?;
+        ensure!(
+            input.full_plate
+                || design.scene.parts.is_empty()
+                || selected < design.scene.parts.len(),
+            "Choose a part on the saved plate"
+        );
+        let pinned = Checkpoint {
+            revision: revision.into(),
+            source_sha256: digest(&source),
+            draft_sha256: b.project.draft()?.as_deref().map(digest),
+        };
+        Self::capture_design(b, input, selected, media, &design, Some(pinned))
+    }
+
+    fn capture_design(
+        b: &Bench,
+        input: &Input,
+        selected: usize,
+        media: &[String],
+        d: &Design,
+        pinned: Option<Checkpoint>,
+    ) -> Result<Self> {
         b.writable()?;
         bounded(&input.prompt, 8192)?;
         ensure!(media.len() <= 8, "Approve at most eight stills");
@@ -203,8 +277,9 @@ impl Request {
         }
         let id = Uuid::new_v4().to_string();
         let base = b.base()?;
-        let d = &b.design;
-        let mut data = json!({"request_id":id,"source_sha256":base.hash,"request":input.prompt,"intent":intent,"stills":media});
+        let checkpoint = pinned.as_ref().map_or(&base.head, |p| &p.revision);
+        let source = pinned.as_ref().map_or(&base.hash, |p| &p.source_sha256);
+        let mut data = json!({"request_id":id,"source_sha256":source,"request":input.prompt,"intent":intent,"stills":media});
         let mut targets = BTreeSet::new();
         let mut available_colors = Vec::new();
         if intent != Intent::Label {
@@ -226,10 +301,17 @@ impl Request {
             } else {
                 json!({"plate_conflict_count":fit.errors.len()})
             };
-            data["project"] = json!({"branch":b.project.branch()?,"checkpoint":base.head,"dirty":b.project.draft()?.is_some(),"plate":d.plate(),"total_plates":d.count(),
+            data["project"] = json!({"checkpoint":checkpoint,"plate":d.plate(),"total_plates":d.count(),
                 "printer":printer_name(&scene.printer),"bed_mm":vec![scene.printer.limit_mm();3],"nozzle_mm":0.4,"surface":crate::materials::SURFACE,
                 "units":"mm","fit":fit_summary,"full_plate":input.full_plate,"selected_id":scene.parts.get(selected).map(|p|&p.id),
                 "parts":parts.iter().map(|p|geometry(p)).collect::<Result<Vec<_>>>()?});
+            if pinned.is_some() {
+                data["project"]["read_only"] = json!(true);
+                data["project"]["dirty"] = json!(false);
+            } else {
+                data["project"]["branch"] = json!(b.project.branch()?);
+                data["project"]["dirty"] = json!(b.project.draft()?.is_some());
+            }
             targets = parts.iter().map(|p| p.id.clone()).collect();
             if input.include_colors && matches!(intent, Intent::Design | Intent::Reference) {
                 ensure!(
@@ -261,17 +343,46 @@ impl Request {
                         json!({"revision":id,"family":f.family,"color":f.color,"nozzle_c":f.nozzle_c,"bed_c":f.bed_c,"tuning":f.properties().tuning,"wall_limit":f.properties().wall_limit_mm_s})
                     };
                     let pair=d.links.get(&part.id).map(|l|json!({"inlay":profile(&l.members[1]),"common_bed":[l.first_bed,l.bed],"process":l.process.settings,"wall_limit":l.limit(&d.profiles).ok(),"compatibility_unknown":l.validate(&d.profiles).ok()}));
-                    list.push(
-                        json!({"part":part.id,"profile":profile(&part.material),"link":pair}),
-                    );
+                    let mut assignment =
+                        json!({"part":part.id,"profile":profile(&part.material),"link":pair});
+                    if let Some(plan) = d.colors.get(&part.id) {
+                        let profiles = plan
+                            .profiles
+                            .iter()
+                            .map(|id| profile(id))
+                            .collect::<Vec<_>>();
+                        assignment["bands"] = json!({"axis":plan.axis,"offsets_mm":plan.offsets_mm,"profiles":profiles});
+                    }
+                    list.push(assignment);
                 }
                 data["materials"] = json!({"assignments":list,"outer_wall":d.wall_speed});
             }
             if input.include_history {
-                let history = b.project.history("HEAD")?;
-                data["history"] = json!({"commits":history.iter().take(12).collect::<Vec<_>>(),"tags":b.project.tags()?.into_iter().take(12).collect::<Vec<_>>(),"branches":b.project.branches()?.into_iter().take(12).collect::<Vec<_>>()});
-                if !input.compare.trim().is_empty() {
-                    let rev = b.project.resolve(input.compare.trim())?;
+                let history = b.project.history(checkpoint)?;
+                let (branches, tags) = if pinned.is_some() {
+                    b.project.history_names(checkpoint)?
+                } else {
+                    (b.project.branches()?, b.project.tags()?)
+                };
+                data["history"] = json!({"commits":history.iter().take(12).collect::<Vec<_>>(),"tags":tags.into_iter().take(12).collect::<Vec<_>>(),"branches":branches.into_iter().take(12).collect::<Vec<_>>()});
+                let compare = input.compare.trim();
+                if !compare.is_empty() {
+                    let rev = if pinned.is_some() {
+                        let comparison = match compare.strip_prefix("HEAD") {
+                            Some(s) if s.is_empty() || s.starts_with(['~', '^']) => {
+                                format!("{checkpoint}{s}")
+                            }
+                            _ => compare.to_owned(),
+                        };
+                        let rev = b.project.resolve(&comparison)?;
+                        ensure!(
+                            history.iter().any(|(id, _)| id == &rev),
+                            "Choose a comparison from this checkpoint's history"
+                        );
+                        rev
+                    } else {
+                        b.project.resolve(compare)?
+                    };
                     let old = crate::workbench::Design::read_supported(&b.project.scene(&rev)?)?;
                     let old_parts = old
                         .plates()
@@ -283,7 +394,7 @@ impl Request {
                 }
             }
             if input.tests {
-                data["tests"]=json!(b.project.tests("HEAD")?.into_iter().filter(|test|targets.contains(&test.part_id)).take(8).map(|t|json!({"part":t.part_id,"outcome":t.outcome,"notes":t.notes,"recorded":t.recorded_at})).collect::<Vec<_>>());
+                data["tests"]=json!(b.project.tests(checkpoint)?.into_iter().filter(|test|targets.contains(&test.part_id)).take(8).map(|t|json!({"part":t.part_id,"outcome":t.outcome,"notes":t.notes,"recorded":t.recorded_at})).collect::<Vec<_>>());
             }
         }
         let text = serde_json::to_string_pretty(&data)?;
@@ -291,6 +402,7 @@ impl Request {
             .context("Reduce the context, filter colors or omit sensitive history or tests")?;
         Ok(Self {
             base,
+            pinned,
             id,
             text,
             intent,
@@ -298,6 +410,11 @@ impl Request {
             targets,
             full_plate: input.full_plate,
         })
+    }
+    fn source_sha256(&self) -> &str {
+        self.pinned
+            .as_ref()
+            .map_or(&self.base.hash, |p| &p.source_sha256)
     }
     pub fn shared_colors(&self) -> &[SharedColor] {
         &self.available_colors
@@ -310,6 +427,9 @@ impl Request {
             self.base == b.base()?,
             "The project changed. Review a fresh request."
         );
+        if let Some(pinned) = &self.pinned {
+            pinned.verify(b)?;
+        }
         Ok(())
     }
 }
@@ -396,6 +516,10 @@ enum Operation {
     Tag {
         name: String,
     },
+    BranchAndTag {
+        branch: String,
+        tag: String,
+    },
     Commit {
         message: String,
     },
@@ -410,6 +534,20 @@ enum Operation {
     PrepareExport {},
 }
 impl Operation {
+    fn history_plan<'a>(&'a self, revision: &'a str) -> Option<HistoryPlan<'a>> {
+        let (branch, tag) = match self {
+            Self::Branch { name } => (Some(name.as_str()), None),
+            Self::Tag { name } => (None, Some(name.as_str())),
+            Self::BranchAndTag { branch, tag } => (Some(branch.as_str()), Some(tag.as_str())),
+            _ => return None,
+        };
+        Some(HistoryPlan {
+            branch,
+            tag,
+            revision,
+        })
+    }
+
     fn target(&self) -> Option<&str> {
         match self {
             Self::ResizePin { id, .. }
@@ -427,7 +565,10 @@ impl Operation {
     }
     fn intent(&self) -> Intent {
         match self {
-            Self::Branch { .. } | Self::Tag { .. } | Self::Commit { .. } => Intent::History,
+            Self::Branch { .. }
+            | Self::Tag { .. }
+            | Self::BranchAndTag { .. }
+            | Self::Commit { .. } => Intent::History,
             Self::RecordTest { .. } => Intent::Test,
             Self::Label { .. } => Intent::Label,
             Self::PrepareExport {} => Intent::Export,
@@ -556,8 +697,16 @@ pub enum Answer {
     Draft(Box<Review>),
     Approval(Box<Pending>),
 }
+#[derive(Clone, Copy, Debug)]
+pub struct HistoryPlan<'a> {
+    pub branch: Option<&'a str>,
+    pub tag: Option<&'a str>,
+    pub revision: &'a str,
+}
+
 pub struct Pending {
     base: Base,
+    pinned: Option<Checkpoint>,
     pub description: String,
     op: Operation,
 }
@@ -575,7 +724,7 @@ impl Request {
             )
         })?;
         ensure!(
-            r.request_id == self.id && r.source_sha256 == self.base.hash,
+            r.request_id == self.id && r.source_sha256 == self.source_sha256(),
             "The response references a different request or design"
         );
         bounded(&r.rationale, 4096)?;
@@ -612,6 +761,12 @@ impl Request {
                 op.intent() == kind,
                 "The proposal falls outside the reviewed request type"
             );
+            if let Some(pinned) = &self.pinned {
+                ensure!(
+                    op.history_plan(&pinned.revision).is_some(),
+                    "A saved checkpoint only permits a branch or tag proposal"
+                );
+            }
             if matches!(op, Operation::Variants { .. } | Operation::Arrange { .. }) {
                 ensure!(self.full_plate, "Allow the full plate for this operation");
             }
@@ -637,6 +792,9 @@ impl Request {
             let detail = match op {
                 Operation::Branch { name } => format!("Create branch “{name}”"),
                 Operation::Tag { name } => format!("Add tag “{name}”"),
+                Operation::BranchAndTag { branch, tag } => {
+                    format!("Create branch “{branch}” and add tag “{tag}” together")
+                }
                 Operation::Commit { message } => format!("Commit “{message}”"),
                 Operation::RecordTest { id, outcome, notes } => {
                     format!("Part {id} · {outcome} · {notes}")
@@ -710,21 +868,31 @@ impl Request {
             "Approve one history, test, label or export operation at a time"
         );
         let op = r.operations.into_iter().next().context("No operation")?;
-        let dirty = b.project.draft()?.is_some();
+        let checkpoint = self
+            .pinned
+            .as_ref()
+            .map_or(&self.base.head, |p| &p.revision);
         match &op {
-            Operation::Tag { name } | Operation::Branch { name } => {
-                ensure!(
-                    name.len() <= 96
-                        && !name.starts_with('-')
-                        && name
-                            .chars()
-                            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)),
-                    "Use a short branch or tag name without paths"
-                );
-                explain.push_str(&format!("\nUses checkpoint {} and every saved plate. Any draft stays on its original branch.",self.base.head));
+            Operation::Tag { .. } | Operation::Branch { .. } | Operation::BranchAndTag { .. } => {
+                let plan = op
+                    .history_plan(checkpoint)
+                    .context("Missing checkpoint action")?;
+                for name in plan.branch.into_iter().chain(plan.tag) {
+                    ensure!(
+                        !name.is_empty()
+                            && name.len() <= 96
+                            && !name.starts_with('-')
+                            && name
+                                .chars()
+                                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)),
+                        "Use a short branch or tag name without paths"
+                    );
+                }
+                b.project.check_new_refs(plan.branch, plan.tag)?;
+                explain.push_str(&format!("\nUses checkpoint {checkpoint} and every saved plate. Any draft stays on its original branch."));
             }
             Operation::Commit { message } => {
-                ensure!(dirty, "There is no draft to commit");
+                ensure!(b.project.draft()?.is_some(), "There is no draft to commit");
                 bounded(message, 256)?;
                 explain.push_str("\nCommits all plates in the current draft.");
             }
@@ -734,7 +902,7 @@ impl Request {
             }
             Operation::RecordTest { outcome, notes, .. } => {
                 ensure!(
-                    !dirty,
+                    b.project.draft()?.is_none(),
                     "Commit the tested design before recording the observation"
                 );
                 ensure!(
@@ -754,6 +922,7 @@ impl Request {
         }
         Ok(Answer::Approval(Box::new(Pending {
             base: self.base.clone(),
+            pinned: self.pinned.clone(),
             description: explain,
             op,
         })))
@@ -761,20 +930,39 @@ impl Request {
 }
 
 impl Pending {
+    pub fn history_plan(&self) -> Option<HistoryPlan<'_>> {
+        self.op.history_plan(
+            self.pinned
+                .as_ref()
+                .map_or(&self.base.head, |p| &p.revision),
+        )
+    }
+
     pub fn accept(self, b: &mut Bench) -> Result<Outcome> {
         ensure!(
             self.base == b.base()?,
             "The project changed. Request a fresh proposal."
         );
+        if let Some(pinned) = &self.pinned {
+            pinned.verify(b)?;
+            ensure!(self.history_plan().is_some(), "Checkpoint is read only");
+        }
         let message = match self.op {
-            Operation::Branch { name } => {
+            Operation::Branch { name } if self.pinned.is_none() => {
                 b.project.fork(&name, &self.base.head)?;
                 b.reload()?;
                 format!("Opened branch {name}")
             }
-            Operation::Tag { name } => {
-                b.project.tag(&name, &self.base.head)?;
-                format!("Added tag {name}")
+            Operation::Branch { .. } | Operation::Tag { .. } | Operation::BranchAndTag { .. } => {
+                let plan = self.history_plan().context("Missing checkpoint action")?;
+                b.project
+                    .create_refs(plan.revision, plan.branch, plan.tag)?;
+                match (plan.branch, plan.tag) {
+                    (Some(branch), Some(tag)) => format!("Created branch {branch} and tag {tag}"),
+                    (Some(name), None) => format!("Created branch {name}"),
+                    (None, Some(name)) => format!("Added tag {name}"),
+                    (None, None) => unreachable!(),
+                }
             }
             Operation::Commit { message } => format!("Committed {}", b.commit(&message)?),
             Operation::RecordTest { id, outcome, notes } => {
@@ -797,6 +985,7 @@ impl Pending {
 mod tests {
     use super::*;
     mod colors;
+    mod history;
 
     fn make_request(b: &Bench, intent: Intent) -> Result<Request> {
         Request::capture(
@@ -811,7 +1000,7 @@ mod tests {
         )
     }
     fn reply(r: &Request, ops: Value, ids: &[&str]) -> String {
-        json!({"request_id":r.id,"source_sha256":r.base.hash,"rationale":"Example suggestion","assumptions":["Dimensions are millimeters"],"affected_ids":ids,"operations":ops}).to_string()
+        json!({"request_id":r.id,"source_sha256":r.source_sha256(),"rationale":"Example suggestion","assumptions":["Dimensions are millimeters"],"affected_ids":ids,"operations":ops}).to_string()
     }
     fn pin(n: f64) -> Value {
         json!({"tool":"resize_pin","id":"pin-3","shank_mm":n})
