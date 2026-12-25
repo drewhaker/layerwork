@@ -5,7 +5,7 @@ use layerwork_storage::{Library, Project};
 use layerwork_studio as studio;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
 };
@@ -294,6 +294,17 @@ impl Bench {
         slots: &BTreeMap<String, Option<u8>>,
         dir: &Path,
     ) -> Result<Exported> {
+        self.write_export(rev, plate_number, override_printer, slots, dir, false)
+    }
+    fn write_export(
+        &self,
+        rev: &str,
+        plate_number: usize,
+        override_printer: Option<Printer>,
+        slots: &BTreeMap<String, Option<u8>>,
+        dir: &Path,
+        legacy_replay: bool,
+    ) -> Result<Exported> {
         let revision = self.project.resolve(rev)?;
         let mut d = Design::read(&self.project.scene(&revision)?)?;
         d.select(plate_number)?;
@@ -302,66 +313,23 @@ impl Bench {
         }
         let fit = d.fit();
         ensure!(fit.errors.is_empty(), "{}", fit.errors.join(" · "));
-        let mut materials = Vec::new();
-        let mut indices = BTreeMap::new();
-        let used = d.used();
-        ensure!(!used.is_empty(), "The plate is empty");
-        let mut assigned = BTreeSet::new();
-        for id in &used {
-            let f = d
-                .profiles
-                .get(id)
-                .context("A material snapshot is missing")?;
-            f.check()?;
-            let slot = slots
-                .get(id)
-                .context("Confirm a spool or slot for every material")?;
-            match slot {
-                Some(n) => {
-                    ensure!(
-                        (1..=4).contains(n) && assigned.insert(*n),
-                        "Assign a distinct AMS Lite slot from 1 to 4"
-                    );
-                }
-                None => ensure!(used.len() == 1, "External spool requires a single material"),
-            }
-            indices.insert(id.clone(), materials.len());
-            materials.push(studio::Material {
-                revision: id.clone(),
-                name: f.name.clone(),
-                family: f.family.clone(),
-                color: f.color.clone(),
-                nozzle_c: f.nozzle_c,
-                bed_c: f.bed_c,
-                slot: *slot,
-            });
+        let mut resolved = d.resolve_materials(slots)?;
+        if legacy_replay {
+            ensure!(
+                d.active_links().next().is_none() && d.process.is_none(),
+                "Linked materials need the multipart serializer"
+            );
+            resolved.settings = None;
         }
-        ensure!(materials.windows(2).all(|m| m[0].bed_c == m[1].bed_c),
-            "The profiles request different bed temperatures. Assign profiles with a reviewed common bed setting.");
-        let mut parts = vec![];
-        for p in &d.scene.parts {
-            let mesh = p.placed_mesh().map_err(anyhow::Error::msg)?;
-            parts.push(studio::Part {
-                id: p.id.clone(),
-                name: p.name.clone(),
-                vertices: mesh.vertices,
-                triangles: mesh.triangles,
-                material: indices[&p.material],
-            });
-        }
-        let plate = studio::Plate {
-            project_id: self.project.id().into(),
-            revision: revision.clone(),
-            printer: printer_name(&d.scene.printer).into(),
-            materials,
-            parts,
-            outer_wall_mm_s: d.wall_speed,
-        };
+        let plate = d.studio_plate(self.project.id(), &revision, &mut resolved)?;
+        let mut warnings = fit.warnings;
+        warnings.append(&mut resolved.warnings);
         let mut receipt = None;
-        let a = studio::write_project_tracked(dir, &plate, None, |a| {
+        let a = studio::write_project_tracked(dir, &plate, resolved.settings.as_ref(), |a| {
             let manifest = serde_json::to_vec(&serde_json::json!({
                 "studio":a.manifest, "printer":d.scene.printer, "slot_plan":slots,
-                "plate":plate_number,"warnings":fit.warnings
+                "plate":plate_number,"warnings":warnings,"process":d.process,"links":d.active_links().collect::<Vec<_>>(),
+                "app_version":env!("CARGO_PKG_VERSION"),"design_sha256":layerwork_storage::digest(&self.project.scene(&revision)?)
             }))?;
             let id = a.manifest["export_id"]
                 .as_str()
@@ -417,12 +385,13 @@ impl Bench {
             .find(|r| r.id == id)
             .context("Unknown export ID")?;
         let manifest: serde_json::Value = serde_json::from_slice(&r.manifest)?;
-        self.export(
+        self.write_export(
             &r.revision,
             manifest["plate"].as_u64().unwrap_or(1) as usize,
             Some(serde_json::from_value(manifest["printer"].clone())?),
             &serde_json::from_value(manifest["slot_plan"].clone())?,
             dir,
+            manifest["studio"]["serializer"] == "layerwork-single-plate-v1",
         )
     }
 }

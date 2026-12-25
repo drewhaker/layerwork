@@ -1342,7 +1342,9 @@ name = "layerwork-studio"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "layerwork-domain",
  "roxmltree",
+ "rustix 0.38.44",
  "serde",
  "serde_json",
  "sha2",
