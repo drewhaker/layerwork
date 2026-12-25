@@ -412,3 +412,6 @@ impl Project {
         Ok(())
     }
 }
+
+mod library;
+pub use library::{ExportRecord, Library};
