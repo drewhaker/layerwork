@@ -1,5 +1,5 @@
 //! Local project workflows shared by the desktop and command-line entry points.
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use layerwork_domain::{import_stl, Mesh, Part, Placement, Printer, Scene, Shape};
 use layerwork_storage::{Library, Project};
 use layerwork_studio as studio;
@@ -78,6 +78,7 @@ pub fn mesh_part(mesh: Mesh, name: String, material: String) -> Part {
     }
 }
 pub struct Bench {
+    pub recovery: Vec<String>,
     pub edits: crate::review::EditHistory,
     pub project: Project,
     pub lib: Library,
@@ -153,7 +154,13 @@ impl Bench {
             Some(bytes) => bytes,
             None => project.scene("HEAD")?,
         };
+        let recovery = if lib.is_read_only() || project.is_read_only() {
+            Vec::new()
+        } else {
+            lib.recover_exports(&project)?
+        };
         Ok(Self {
+            recovery,
             edits: Default::default(),
             project,
             lib,
@@ -351,21 +358,32 @@ impl Bench {
             parts,
             outer_wall_mm_s: d.wall_speed,
         };
-        let a = studio::write_project(dir, &plate).map_err(|e| anyhow!("{e}"))?;
-        let manifest = serde_json::json!({"studio":a.manifest,"printer":d.scene.printer,"slot_plan":slots, "plate":plate_number,"warnings":fit.warnings});
-        let id = a.manifest["export_id"]
-            .as_str()
-            .context("Missing artifact identifier")?
-            .to_owned();
-        self.project.pin_export(&id, &revision)?;
-        self.lib.record_export(
-            &id,
-            self.project.id(),
-            &revision,
-            &a.path,
-            &a.sha256,
-            &serde_json::to_vec(&manifest)?,
-        )?;
+        let mut receipt = None;
+        let a = studio::write_project_tracked(dir, &plate, None, |a| {
+            let manifest = serde_json::to_vec(&serde_json::json!({
+                "studio":a.manifest, "printer":d.scene.printer, "slot_plan":slots,
+                "plate":plate_number,"warnings":fit.warnings
+            }))?;
+            let id = a.manifest["export_id"]
+                .as_str()
+                .context("Missing artifact identifier")?
+                .to_owned();
+            self.lib
+                .begin_export(&self.project, &id, &revision, &a.path, &a.sha256, &manifest)?;
+            receipt = Some((id, manifest));
+            Ok(())
+        })?;
+        let (id, manifest) = receipt.context("The validated export has no receipt")?;
+        self.lib
+            .record_export(
+                &id,
+                self.project.id(),
+                &revision,
+                &a.path,
+                &a.sha256,
+                &manifest,
+            )
+            .context("The 3MF is saved. Reopen the project to recover its export record.")?;
         self.lib
             .save_slot_plan(printer_name(&d.scene.printer), &serde_json::to_vec(slots)?)?;
         Ok(Exported {

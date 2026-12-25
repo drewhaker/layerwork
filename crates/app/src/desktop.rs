@@ -41,6 +41,7 @@ struct Handoff {
     printer: Printer,
 }
 struct View {
+    recovery: Vec<String>,
     can_undo: bool,
     can_redo: bool,
     readonly: bool,
@@ -76,6 +77,7 @@ impl View {
             .collect::<Result<_>>()?;
         Ok(Self {
             project_id: b.project.id().to_owned(),
+            recovery: b.recovery.clone(),
             can_undo: b.edits.can_undo(),
             can_redo: b.edits.can_redo(),
             readonly: b.project.is_read_only() || b.design.schema > crate::document::SCHEMA,
@@ -938,6 +940,9 @@ impl App {
     }
     fn studio(&mut self, ui: &mut egui::Ui, v: &View) {
         ui.heading("Open in Bambu Studio");
+        for message in &v.recovery {
+            ui.label(message);
+        }
         field(ui, "Studio executable or AppImage", &mut self.exe);
         if ui.button("Browse…").clicked() {
             self.pick(ui.ctx(), Pick::Studio);

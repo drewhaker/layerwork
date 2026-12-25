@@ -56,6 +56,9 @@ fn run() -> Result<()> {
         }
         [command, p, tail @ ..] => {
             let mut b = Bench::open(Path::new(p), &data_dir()?)?;
+            for message in &b.recovery {
+                eprintln!("{message}");
+            }
             match (*command, tail) {
                 ("import", [file, scale, flags @ ..])
                     if flags.is_empty() || flags == ["--apply"] =>
