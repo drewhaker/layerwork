@@ -107,6 +107,7 @@ enum Pick {
 }
 type PickerReply = Result<(Pick, Option<String>)>;
 struct App {
+    logo: egui::TextureHandle,
     outcome: String,
     notes: String,
     photo: String,
@@ -165,7 +166,19 @@ impl App {
             .map(PathBuf::from)
             .unwrap_or_default()
             .join("Spice rack");
+        let icon =
+            eframe::icon_data::from_png_bytes(include_bytes!("../../../packaging/layerwork.png"))
+                .expect("embedded logo");
+        let logo = ctx.load_texture(
+            "Layerwork logo",
+            egui::ColorImage::from_rgba_unmultiplied(
+                [icon.width as usize, icon.height as usize],
+                &icon.rgba,
+            ),
+            Default::default(),
+        );
         let mut app = Self {
+            logo,
             outcome: "inconclusive".into(),
             notes: String::new(),
             photo: String::new(),
@@ -902,6 +915,7 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(INK).inner_margin(12))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
+                    ui.image((self.logo.id(), egui::vec2(38., 38.)));
                     ui.label(
                         RichText::new("Layerwork")
                             .color(Color32::WHITE)
@@ -973,8 +987,12 @@ impl eframe::App for App {
     }
 }
 pub fn run(path: Option<PathBuf>) -> Result<()> {
+    let icon =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../../packaging/layerwork.png"))?;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_app_id("layerwork")
+            .with_icon(icon)
             .with_inner_size([1100., 800.])
             .with_min_inner_size([320., 400.]),
         ..Default::default()

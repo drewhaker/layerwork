@@ -6,3 +6,5 @@ Exec=layerwork
 Icon=layerwork
 Terminal=false
 Categories=Graphics;3DGraphics;Engineering;
+StartupWMClass=layerwork
+Keywords=3D;CAD;STL;3MF;Filament;
