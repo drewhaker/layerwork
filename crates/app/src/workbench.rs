@@ -4,6 +4,7 @@ use layerwork_domain::{import_stl, Mesh, Part, Placement, Printer, Scene, Shape}
 use layerwork_storage::{Library, Project};
 use layerwork_studio as studio;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -300,26 +301,34 @@ impl Bench {
         slots: &BTreeMap<String, Option<u8>>,
         dir: &Path,
     ) -> Result<Exported> {
-        self.write_export(rev, numbers, override_printer, slots, dir, None)
+        self.write_export(
+            rev,
+            numbers,
+            override_printer,
+            slots,
+            dir,
+            ExportMode::Fresh,
+        )
     }
 
-    fn write_export(
+    pub fn write_export(
         &self,
         rev: &str,
         numbers: &[usize],
         override_printer: Option<Printer>,
         slots: &BTreeMap<String, Option<u8>>,
         dir: &Path,
-        replay: Option<Replay<'_>>,
+        mode: ExportMode<'_>,
     ) -> Result<Exported> {
+        mode.check()?;
         // Resolve exactly once. All source plates and the receipt refer to
         // one immutable project snapshot, irrespective of later draft edits.
         let revision = self.project.resolve(rev)?;
         let source = self.project.scene(&revision)?;
         let mut d = Design::read(&source)?;
         let plans = d.resolve_plates(numbers, override_printer, slots)?;
-        let remember_slots = replay.is_none();
-        let legacy = replay.as_ref().is_some_and(|r| r.legacy);
+        let remember_slots = !matches!(mode, ExportMode::Replay { .. });
+        let legacy = matches!(mode, ExportMode::Replay { legacy: true, .. });
         ensure!(
             !legacy || numbers.len() == 1,
             "Legacy exports require one plate"
@@ -329,6 +338,7 @@ impl Bench {
         let mut links = Vec::new();
         let mut plate_reviews = Vec::new();
         for (&n, mut resolved) in numbers.iter().zip(plans) {
+            mode.check()?;
             d.select(n)?;
             if let Some(printer) = override_printer {
                 d.scene.printer = printer;
@@ -366,8 +376,8 @@ impl Bench {
         }
         let mut receipt = None;
         let journal = |a: &studio::Artifact| -> Result<()> {
-            if let Some(expected) = replay {
-                ensure!(a.sha256 == expected.digest,
+            if let ExportMode::Replay { digest, .. } = mode {
+                ensure!(a.sha256 == digest,
                     "The regenerated file differs from its receipt. Review a new export from the saved checkpoint.");
             }
             let manifest = serde_json::to_vec(&serde_json::json!({
@@ -380,11 +390,15 @@ impl Bench {
                 .as_str()
                 .context("Missing artifact identifier")?
                 .to_owned();
+            if let ExportMode::Interactive(gate) = mode {
+                gate.begin_publication()?;
+            }
             self.lib
                 .begin_export(&self.project, &id, &revision, &a.path, &a.sha256, &manifest)?;
             receipt = Some((id, manifest));
             Ok(())
         };
+        mode.check()?;
         let a = if legacy {
             studio::write_project_tracked(dir, &plates[0].0, None, journal)?
         } else {
@@ -467,16 +481,61 @@ impl Bench {
             Some(serde_json::from_value(manifest["printer"].clone())?),
             &serde_json::from_value(manifest["slot_plan"].clone())?,
             dir,
-            Some(Replay {
+            ExportMode::Replay {
                 legacy: manifest["studio"]["serializer"] == "layerwork-single-plate-v1",
                 digest: &r.digest,
-            }),
+            },
         )
     }
 }
-struct Replay<'a> {
-    legacy: bool,
-    digest: &'a str,
+
+pub enum ExportMode<'a> {
+    Fresh,
+    Interactive(&'a ExportGate),
+    Replay { legacy: bool, digest: &'a str },
+}
+impl ExportMode<'_> {
+    fn check(&self) -> Result<()> {
+        if let Self::Interactive(gate) = self {
+            ensure!(!gate.cancelled(), "Canceled before saving the 3MF");
+        }
+        Ok(())
+    }
+}
+
+/// Cancel and publication race for one transition. After publication starts
+/// the journal must be completed, and the UI must never report cancellation.
+#[derive(Default)]
+pub struct ExportGate(AtomicU8);
+impl ExportGate {
+    const PREPARING: u8 = 0;
+    const CANCELLED: u8 = 1;
+    const PUBLISHING: u8 = 2;
+    pub fn preparing(&self) -> bool {
+        self.0.load(Ordering::Acquire) == Self::PREPARING
+    }
+    pub fn cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire) == Self::CANCELLED
+    }
+    pub fn cancel(&self) {
+        let _ = self.0.compare_exchange(
+            Self::PREPARING,
+            Self::CANCELLED,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+    }
+    fn begin_publication(&self) -> Result<()> {
+        self.0
+            .compare_exchange(
+                Self::PREPARING,
+                Self::PUBLISHING,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .map(|_| ())
+            .map_err(|_| anyhow::anyhow!("Canceled before saving the 3MF"))
+    }
 }
 
 pub struct Exported {

@@ -1,6 +1,7 @@
 use super::*;
-use crate::workbench::printer_name;
+use crate::workbench::{printer_name, ExportGate, ExportMode};
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, io::Write, path::PathBuf, process::Command};
 
 fn preference_path() -> Result<PathBuf> {
@@ -87,7 +88,7 @@ pub(super) struct Handoff {
     fit: Vec<[layerwork_domain::Fit; 2]>,
 }
 impl Handoff {
-    fn new(b: &Bench, rev: String, mut design: Design) -> Result<Self> {
+    fn new(b: &Bench, rev: String, mut design: Design, cancel: &AtomicBool) -> Result<Self> {
         let plan = |printer| -> Result<Slots> {
             Ok(b.lib
                 .slot_plan(printer_name(&printer))?
@@ -98,6 +99,7 @@ impl Handoff {
         let mut fit = Vec::new();
         let active = design.plate();
         for n in 1..=design.count() {
+            anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
             design.select(n)?;
             let original = design.scene.printer;
             fit.push([Printer::A1, Printer::A1Mini].map(|p| {
@@ -379,7 +381,12 @@ impl Handoff {
 
 impl App {
     pub(super) fn prepare(&mut self, draft: bool) {
+        if self.busy {
+            return;
+        }
         let r = self.studio_revision.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = Some(cancel.clone());
         self.act(move |b| {
             let rev = if draft {
                 b.project.snapshot(&b.design.bytes()?)?
@@ -391,7 +398,7 @@ impl App {
                 design.select(b.design.plate())?;
             }
             Ok(Notice {
-                handoff: Some(Handoff::new(b, rev, design)?),
+                handoff: Some(Handoff::new(b, rev, design, &cancel)?),
                 show_studio: true,
                 ..note("Review the selected version and material assignments")
             })
@@ -490,7 +497,12 @@ impl App {
                         self.act(move |b| {
                             let rev = b.commit(&msg)?;
                             Ok(Notice {
-                                handoff: Some(Handoff::new(b, rev.clone(), b.design.clone())?),
+                                handoff: Some(Handoff::new(
+                                    b,
+                                    rev.clone(),
+                                    b.design.clone(),
+                                    &AtomicBool::new(false),
+                                )?),
                                 ..note(format!("Committed {rev}"))
                             })
                         });
@@ -531,13 +543,16 @@ impl App {
         }
         if let Some((rev, numbers, printer, slots, launch)) = export {
             let exe = self.exe.clone();
+            let gate = Arc::new(ExportGate::default());
+            self.export_gate = Some(gate.clone());
             self.act(move |b| {
-                let e = b.export_plates(
+                let e = b.write_export(
                     &rev,
                     &numbers,
                     Some(printer),
                     &slots,
                     &b.data.join("exports"),
+                    ExportMode::Interactive(&gate),
                 )?;
                 if launch {
                     b.launch(&e.id, Path::new(&exe))?;
@@ -648,7 +663,7 @@ mod tests {
         let mut design = b.design.clone();
         design.add_plate()?;
         let bytes = design.bytes()?;
-        let mut h = Handoff::new(&b, b.project.head()?, design)?;
+        let mut h = Handoff::new(&b, b.project.head()?, design, &AtomicBool::new(false))?;
         assert_eq!(h.numbers(), [1]);
         assert_eq!(h.slots.len(), 1);
         h.selected.extend(h.design.nonempty_plates());

@@ -209,3 +209,40 @@ fn subset_changes_only_its_trays_and_replay_never_overwrites_a_new_confirmation(
     assert_eq!(read()?, single);
     Ok(())
 }
+
+#[test]
+fn cancel_and_publication_are_mutually_exclusive() -> Result<()> {
+    let gate = ExportGate::default();
+    assert!(gate.preparing());
+    gate.cancel();
+    assert!(gate.begin_publication().is_err());
+    let dir = tempfile::tempdir()?;
+    let (b, slots) = three_plates(dir.path())?;
+    let output = dir.path().join("canceled");
+    assert!(b
+        .write_export(
+            "HEAD",
+            &[1, 2, 3],
+            None,
+            &slots,
+            &output,
+            ExportMode::Interactive(&gate)
+        )
+        .is_err());
+    assert!(!output.exists());
+    assert!(b.lib.exports(b.project.id())?.is_empty());
+    let published = ExportGate::default();
+    let result = b.write_export(
+        "HEAD",
+        &[1, 2, 3],
+        None,
+        &slots,
+        &output,
+        ExportMode::Interactive(&published),
+    )?;
+    published.cancel();
+    assert!(!published.cancelled() && !published.preparing());
+    assert!(result.path.is_file());
+    assert_eq!(b.lib.exports(b.project.id())?.len(), 1);
+    Ok(())
+}

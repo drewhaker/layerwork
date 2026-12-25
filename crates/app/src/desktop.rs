@@ -152,6 +152,7 @@ struct App {
     filaments: filaments::Editor,
     exe: String,
     handoff: Option<Handoff>,
+    export_gate: Option<Arc<crate::workbench::ExportGate>>,
     preview: Option<Preview>,
     comparison: Option<Comparison>,
     cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
@@ -238,6 +239,7 @@ impl App {
             filaments: filaments::Editor::default(),
             exe: studio::preferred_executable(),
             handoff: None,
+            export_gate: None,
             preview: None,
             comparison: None,
             cancel: None,
@@ -356,6 +358,13 @@ impl App {
 
         if let Ok((result, view)) = self.rx.try_recv() {
             self.busy = false;
+            if self.export_gate.take().is_some_and(|g| g.cancelled()) {
+                self.status =
+                    "Export canceled before saving. Your plate selection is still available."
+                        .into();
+                self.error = false;
+                return;
+            }
             if self
                 .cancel
                 .take()
@@ -1002,7 +1011,20 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 if self.busy {
                     ui.spinner();
-                    ui.label("Working…");
+                    if let Some(gate) = &self.export_gate {
+                        if gate.preparing() {
+                            ui.label("Preparing and checking the 3MF…");
+                            if ui.button("Cancel export").clicked() {
+                                gate.cancel();
+                            }
+                        } else if gate.cancelled() {
+                            ui.label("Canceling export…");
+                        } else {
+                            ui.label("Saving 3MF…");
+                        }
+                    } else {
+                        ui.label("Working…");
+                    }
                     if let Some(flag) = &self.cancel {
                         if ui.button("Cancel").clicked() {
                             flag.store(true, std::sync::atomic::Ordering::Release);
