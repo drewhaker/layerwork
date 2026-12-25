@@ -7,7 +7,7 @@ use rustix::fs::{renameat_with, RenameFlags, CWD};
 use std::{
     collections::HashMap,
     fs,
-    os::unix::fs::MetadataExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Component, Path},
 };
 
@@ -42,6 +42,28 @@ fn inspect(root: &Path) -> Option<Metadata> {
 }
 
 impl Library {
+    /// A project discovered in a configured location may never have been
+    /// opened in this library. Archiving it only updates the local index.
+    pub fn set_listed_archived(&self, row: &ProjectRecord, archived: bool) -> Result<()> {
+        if !row.head.is_empty() || !archived {
+            return self.set_archived(&row.id, archived);
+        }
+        ensure!(row.root.symlink_metadata()?.is_dir(), "Project unavailable");
+        let meta = inspect(&row.root).context("Could not read project information")?;
+        ensure!(
+            meta.project_id == row.id,
+            "Project changed. Refresh Projects."
+        );
+        let updated = self.connection.execute(
+            "INSERT INTO project_index(project_id,root,display_name,last_known_head,last_opened,archived)
+             VALUES(?1,?2,?3,'','',1)
+             ON CONFLICT(project_id) DO UPDATE SET archived=1 WHERE root=excluded.root",
+            rusqlite::params![meta.project_id, row.root.as_os_str().as_bytes(), meta.display_name],
+        )?;
+        ensure!(updated == 1, "Project moved. Refresh Projects.");
+        Ok(())
+    }
+
     /// A restored bundle retains its original project ID. Inspect its own
     /// index without opening an editor, migrating it, or creating a database.
     pub fn recovered_name(folder: &Path) -> Result<String> {
@@ -181,6 +203,31 @@ impl Library {
 mod tests {
     use super::*;
     const SCENE: &[u8] = br#"{"parts":[]}"#;
+
+    #[test]
+    fn archive_a_discovered_project_without_opening_it_or_saving_a_picker_suffix() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let root = t.path().join("Projects");
+        let project = Project::create(&root.join("Tray"), "Tray", SCENE)?;
+        let library = Library::open(&t.path().join("library.sqlite3"))?;
+        let mut row = library.projects_in(&root)?.remove(0);
+        row.name = "Tray · Projects".into();
+        let id = std::mem::replace(&mut row.id, "missing".into());
+        assert!(library.set_listed_archived(&row, true).is_err());
+        assert!(library.recent_projects()?.is_empty());
+        row.id = id;
+        library.set_listed_archived(&row, true)?;
+        let entry = library.recent_projects()?.remove(0);
+        assert_eq!(entry.name, "Tray");
+        assert!(entry.archived);
+        assert!(entry.last_opened.is_empty());
+        library.set_listed_archived(&entry, false)?;
+        library.index_project(&project)?;
+        let opened = library.recent_projects()?.remove(0);
+        assert!(!opened.archived);
+        assert_eq!(opened.head, project.head()?);
+        Ok(())
+    }
 
     #[test]
     fn managed_rename_moves_drafts_and_keeps_the_project_locked() -> Result<()> {

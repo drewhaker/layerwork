@@ -218,7 +218,7 @@ impl App {
                             if active {self.panel=Panel::Model;}else{choice=Some(row.root.clone());}
                         }
                         if ui.button(if row.archived{"Unarchive"}else{"Archive"}).clicked(){
-                            archive=Some((row.id.clone(),!row.archived));
+                            archive=Some((row.clone(),!row.archived));
                         }
                     });
                 });
@@ -227,10 +227,10 @@ impl App {
                 ui.label(if self.projects.recent.is_empty(){"Create a project or try the Spice rack sample. Your projects will appear here."}else{"No matching projects."});
             }
             if let Some(path)=choice {self.open(path);}
-            if let Some((id,archived))=archive {
+            if let Some((row,archived))=archive {
                 self.submit(Box::new(move |_|{
                     let lib=Library::open(&data_dir()?.join("library.sqlite3"))?;
-                    lib.set_archived(&id,archived)?;
+                    lib.set_listed_archived(&row,archived)?;
                     recent(if archived{"Project archived"}else{"Project restored to the list"})
                 }));
             }
