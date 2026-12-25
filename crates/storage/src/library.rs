@@ -2,9 +2,7 @@ use crate::{backup::file_hash, canonical, migration, Metadata, Project};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::{
-    ffi::OsString,
     fs,
-    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -97,7 +95,7 @@ impl Library {
              VALUES(?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(open_order),0) + 1 FROM project_index))
              ON CONFLICT(project_id) DO UPDATE SET root=excluded.root, display_name=excluded.display_name,
              last_known_head=excluded.last_known_head, last_opened=CURRENT_TIMESTAMP, open_order=excluded.open_order",
-            params![project.id(),project.root().as_os_str().as_bytes(),project.name(),project.head()?])?;
+            params![project.id(),crate::paths::encode(project.root()),project.name(),project.head()?])?;
         Ok(())
     }
     pub fn recent_projects(&self) -> Result<Vec<ProjectRecord>> {
@@ -107,7 +105,7 @@ impl Library {
         )?;
         let rows = stmt.query_map([], |row| {
             let id: String = row.get(0)?;
-            let root = PathBuf::from(OsString::from_vec(row.get(1)?));
+            let root = crate::paths::get(row, 1)?;
             let name: Option<String> = row.get(2)?;
             Ok(ProjectRecord {
                 name: name.unwrap_or_else(|| legacy_name(&root, &id)),
@@ -184,7 +182,7 @@ impl Library {
                 Ok(ExportRecord {
                     id: r.get(0)?,
                     revision: r.get(1)?,
-                    path: PathBuf::from(OsString::from_vec(r.get(2)?)),
+                    path: crate::paths::get(r, 2)?,
                     digest: r.get(3)?,
                     manifest: r.get(4)?,
                     state: r.get(5)?,

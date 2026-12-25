@@ -3,7 +3,6 @@ use layerwork_storage::{Library, Project};
 use rusqlite::{params, Connection};
 use std::{
     fs,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::{Arc, Barrier},
 };
@@ -40,7 +39,7 @@ fn migration_preserves_live_wal_data_and_saves_a_consistent_v1_snapshot() -> Res
         "INSERT INTO project_index(project_id,root,last_known_head) VALUES(?,?,?)",
         params![
             project.id(),
-            project.root().as_os_str().as_bytes(),
+            project.root().to_str().unwrap().as_bytes(),
             project.head()?
         ],
     )?;
