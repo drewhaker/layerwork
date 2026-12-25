@@ -26,6 +26,11 @@ impl Drop for Lookup {
 }
 
 impl Assistant {
+    #[cfg(test)]
+    pub(in crate::desktop) fn use_offline_fixture(&mut self) {
+        self.lookup = Lookup::Failed("The test keyring is offline.".into());
+    }
+
     pub(in crate::desktop) fn checking_accounts(&self) -> bool {
         matches!(self.lookup, Lookup::Reading { .. })
     }
@@ -96,7 +101,7 @@ impl Assistant {
             Lookup::Reading { .. } => {
                 ui.horizontal_wrapped(|ui| {
                     ui.spinner();
-                    ui.label("Reading Ubuntu keyring…");
+                    ui.label("Reading saved ChatGPT accounts…");
                     if ui.button("Cancel").clicked() {
                         self.lookup = Lookup::Done;
                     }

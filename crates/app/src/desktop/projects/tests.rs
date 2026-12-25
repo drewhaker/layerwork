@@ -35,7 +35,7 @@ fn relocate(old: &Defaults, root: &Path, config: &Path) -> Result<Defaults> {
 
 #[test]
 fn discovery_retains_old_projects_and_each_isolated_recovery() -> Result<()> {
-    let temp = tempfile::tempdir()?;
+    let temp = crate::desktop::temporary_root()?;
     let data = temp.path().join("data");
     let config = temp.path().join("config/settings.json");
     let old = temp.path().join("old");
@@ -135,7 +135,7 @@ fn discovery_retains_old_projects_and_each_isolated_recovery() -> Result<()> {
 
 #[test]
 fn saving_from_an_older_window_preserves_new_locations_and_recovered_copies() -> Result<()> {
-    let temp = tempfile::tempdir()?;
+    let temp = crate::desktop::temporary_root()?;
     let data = temp.path().join("data");
     let config = temp.path().join("config/settings.json");
     let old = temp.path().join("Old");
@@ -175,7 +175,7 @@ fn saving_from_an_older_window_preserves_new_locations_and_recovered_copies() ->
 #[cfg(unix)]
 #[test]
 fn incomplete_and_symlinked_recoveries_cannot_take_over_the_main_library() -> Result<()> {
-    let temp = tempfile::tempdir()?;
+    let temp = crate::desktop::temporary_root()?;
     let data = temp.path().join("data");
     let root = temp.path().join("Projects");
     let original = managed::create(&root, "Tray", Printer::A1, false, &data)?;
@@ -253,7 +253,7 @@ fn duplicate_titles_are_distinct_and_stable_across_recent_project_order() {
 
 #[test]
 fn a_moved_project_keeps_its_identity_and_archive_across_locations() -> Result<()> {
-    let t = tempfile::tempdir()?;
+    let t = crate::desktop::temporary_root()?;
     let data = t.path().join("data");
     let old = t.path().join("Archive");
     let new = t.path().join("Current");

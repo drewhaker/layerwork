@@ -824,3 +824,10 @@ pub fn run(path: Option<PathBuf>) -> Result<()> {
     )
     .map_err(|e| anyhow!("{e}"))
 }
+
+// The project store canonicalizes paths. Use a canonical temporary root in
+// tests too, including macOS aliases and Windows verbatim drive prefixes.
+#[cfg(test)]
+fn temporary_root() -> std::io::Result<tempfile::TempDir> {
+    tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)
+}

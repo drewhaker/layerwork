@@ -29,7 +29,10 @@ fn key(key: Key, modifiers: Modifiers) -> [Event; 2] {
 impl Desktop {
     fn new() -> Self {
         let ctx = egui::Context::default();
-        let app = App::new(&ctx, None);
+        let mut app = App::new(&ctx, None);
+        // Changing HOME alone cannot isolate a desktop account, especially
+        // macOS Keychain. Real-service tests start their own private bus.
+        app.assistant.use_offline_fixture();
         let mut d = Self {
             app,
             ctx,
@@ -134,17 +137,29 @@ impl Desktop {
 fn isolated(name: &str, run: fn(PathBuf) -> Result<()>) -> Result<()> {
     const CHILD: &str = "LAYERWORK_WORKSPACE_TEST_HOME";
     let Some(home) = env::var_os(CHILD) else {
-        let temp = tempfile::tempdir()?;
+        let temp = crate::desktop::temporary_root()?;
         let root = temp.path();
-        let output = Command::new(env::current_exe()?)
+        let mut command = Command::new(env::current_exe()?);
+        command.env_clear();
+        #[cfg(windows)]
+        for key in ["SystemRoot", "WINDIR", "ComSpec", "PATHEXT"] {
+            if let Some(value) = env::var_os(key) {
+                command.env(key, value);
+            }
+        }
+        let output = command
             .args([
                 "--exact",
                 &format!("desktop::workflow::{name}"),
                 "--nocapture",
             ])
-            .env_clear()
             .env("PATH", env::var_os("PATH").unwrap_or_default())
             .env("HOME", root)
+            .env("USERPROFILE", root)
+            .env("APPDATA", root.join("appdata"))
+            .env("LOCALAPPDATA", root.join("local"))
+            .env("TMP", root)
+            .env("TEMP", root)
             .env("XDG_CONFIG_HOME", root.join("config"))
             .env("XDG_DATA_HOME", root.join("data"))
             .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
@@ -160,7 +175,7 @@ fn isolated(name: &str, run: fn(PathBuf) -> Result<()>) -> Result<()> {
         return Ok(());
     };
     let home = PathBuf::from(home);
-    assert_eq!(home, env::current_dir()?);
+    assert_eq!(home, env::current_dir()?.canonicalize()?);
     assert!(home.read_dir()?.next().is_none());
     run(home)
 }

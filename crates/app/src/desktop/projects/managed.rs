@@ -219,7 +219,7 @@ mod tests {
 
     #[test]
     fn project_titles_cannot_escape_the_location_and_copies_are_distinct() -> Result<()> {
-        let t = tempfile::tempdir()?;
+        let t = crate::desktop::temporary_root()?;
         let root = t.path().join("Projects");
         let data = t.path().join("Library");
         let mut b = create(&root, "Clips / A", Printer::A1Mini, false, &data)?;
@@ -251,7 +251,7 @@ mod tests {
     }
     #[test]
     fn collision_suffixes_fit_the_title_limit_after_create_copy_and_rename() -> Result<()> {
-        let t = tempfile::tempdir()?;
+        let t = crate::desktop::temporary_root()?;
         let root = t.path().join("Projects");
         let data = t.path().join("data");
         let title = "茶".repeat(240);
@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn changing_the_location_only_affects_future_projects() -> Result<()> {
-        let t = tempfile::tempdir()?;
+        let t = crate::desktop::temporary_root()?;
         let data = t.path().join("data");
         let old = t.path().join("old");
         let new = t.path().join("new");

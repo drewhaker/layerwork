@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn updating_an_older_settings_file_keeps_unknown_fields_and_defaults_missing_ones() -> Result<()>
     {
-        let tmp = tempfile::tempdir()?;
+        let tmp = crate::desktop::temporary_root()?;
         let file = tmp.path().join("settings.json");
         let projects = tmp.path().join("My projects");
         let mut json = serde_json::json!({"directory": projects, "printer": "A1Mini"});
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn repairing_unreadable_settings_preserves_the_original_bytes() -> Result<()> {
-        let tmp = tempfile::tempdir()?;
+        let tmp = crate::desktop::temporary_root()?;
         let file = tmp.path().join("settings.json");
         let original = br#"{"printer":"future printer","profiles":true}"#;
         fs::write(&file, original)?;
@@ -231,7 +231,7 @@ mod tests {
 
     #[test]
     fn local_defaults_roundtrip_and_apply_to_the_initial_checkpoint() -> Result<()> {
-        let home = tempfile::tempdir()?;
+        let home = crate::desktop::temporary_root()?;
         let config = home.path().join("config/settings.json");
         let mut defaults = Defaults::read(&config)?;
         defaults.directory = home.path().join("Projects").display().to_string();
@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn concurrent_settings_save_fails_cleanly_and_can_be_retried() -> Result<()> {
-        let tmp = tempfile::tempdir()?;
+        let tmp = crate::desktop::temporary_root()?;
         let config = tmp.path().join("settings.json");
         let defaults = Defaults {
             directory: tmp.path().join("Projects").display().to_string(),
@@ -283,7 +283,7 @@ mod tests {
     fn save_rejects_unusable_locations_without_touching_other_projects() -> Result<()> {
         #[cfg(unix)]
         use std::os::unix::fs::symlink;
-        let t = tempfile::tempdir()?;
+        let t = crate::desktop::temporary_root()?;
         let config = t.path().join("config/settings.json");
         let good = t.path().join("Projects");
         let defaults = Defaults {
@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn settings_checks_directory_writability_and_leaves_no_probe() -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
-        let t = tempfile::tempdir()?;
+        let t = crate::desktop::temporary_root()?;
         let config = t.path().join("config/settings.json");
         let folder = t.path().join("Projects");
         fs::create_dir(&folder)?;

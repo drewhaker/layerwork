@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(target_os = "linux")]
 use std::{env, process::Command, time::Duration};
 
 fn model(slug: &str) -> Model {
@@ -107,6 +108,7 @@ fn an_unavailable_keyring_does_not_block_offline_work_or_loop() {
 
 // Run the real Secret Service adapter against a private bus, with no browser,
 // network requests, project files or access to the user's accounts.
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "requires dbus-run-session, gnome-keyring-daemon and secret-tool"]
 fn ubuntu_keyring_upgrade() -> Result<()> {
