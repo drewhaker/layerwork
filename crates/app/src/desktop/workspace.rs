@@ -247,7 +247,9 @@ impl App {
                 .model_state
                 .past
                 .as_ref()
-                .map_or_else(|| "HEAD".into(), |p| p.rev.clone());
+                .zip(self.view.as_deref())
+                .map(|(p, v)| projects::checkpoint::Choice::at(&p.rev, v))
+                .unwrap_or_default();
         }
     }
 
@@ -304,11 +306,11 @@ impl App {
                         let field=ui.add(line(value,ui.available_width()-28.).hint_text(label).margin(egui::Margin::symmetric(12,2)));
                         if self.model_state.focus_name{field.request_focus();self.model_state.focus_name=false;}
                         let enabled=!value.trim().is_empty();
-                        if !save{super::field(ui,"From checkpoint, branch or tag",&mut self.revision);}
+                        if !save{self.revision.field(ui,v);}
                         let submit=ui.add_enabled_ui(enabled,|ui|action(ui,title,if save{"bookmark"}else if dialog==Dialog::Branch{"git-branch"}else{"tag"},ui.available_width(),48.,true)).inner;
                         if enabled&&(submit.clicked()||field.lost_focus()&&ui.input(|i|i.key_pressed(egui::Key::Enter))){
                             let name=self.ref_name.trim().to_owned();
-                            let rev=self.revision.trim().to_owned();
+                            let rev=self.revision.value().to_owned();
                             let message=self.message.trim().to_owned();
                             self.act(move|b| match dialog{
                                 Dialog::Checkpoint=>Ok(note(format!("Committed {}",b.commit(&message)?))),

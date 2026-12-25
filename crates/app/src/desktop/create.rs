@@ -570,7 +570,7 @@ impl App {
         let directory = self.defaults.directory()?;
         let choice = form.choice;
         let source = form.source.as_ref().map(|s| s.row.clone());
-        let rev = form.checkpoint.revision().to_owned();
+        let rev = form.checkpoint.value().to_owned();
         let printer = form.printer;
         if choice == Start::Copy {
             anyhow::ensure!(

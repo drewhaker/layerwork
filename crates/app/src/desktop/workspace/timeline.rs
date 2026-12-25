@@ -74,7 +74,7 @@ impl App {
             return;
         }
         self.model_state.past = None;
-        self.revision = "HEAD".into();
+        self.revision = Default::default();
         self.model_state.expanded = false;
         self.selected = initial(&v.design);
         self.camera.fit(None);

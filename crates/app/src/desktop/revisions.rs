@@ -272,7 +272,7 @@ impl App {
     pub(super) fn compare_ui(&mut self, ui: &mut egui::Ui, view: &View) {
         ui.horizontal_wrapped(|ui| {
             if ui.button("Compare with working plate").clicked() {
-                let revision = self.revision.clone();
+                let revision = self.revision.value().to_owned();
                 self.act(move |b| {
                     let rev = b.project.resolve(&revision)?;
                     let mut old = Design::read_supported(&b.project.scene(&rev)?)?;
@@ -296,7 +296,7 @@ impl App {
                 });
             }
             if ui.button("Preview restore").clicked() {
-                let rev = self.revision.clone();
+                let rev = self.revision.value().to_owned();
                 self.stage(move |b| b.restore_preview(&rev));
             }
         });

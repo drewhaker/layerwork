@@ -577,7 +577,7 @@ impl App {
             )
             .clicked()
             {
-                let revision = self.projects.checkpoint.revision().to_owned();
+                let revision = self.projects.checkpoint.value().to_owned();
                 let name = self.projects.copy_name.clone();
                 let base = self.defaults.directory();
                 self.act(move |b| {

@@ -44,7 +44,29 @@ pub(in crate::desktop) enum Choice {
 }
 
 impl Choice {
-    pub(in crate::desktop) fn revision(&self) -> &str {
+    pub(in crate::desktop) fn at(rev: &str, current: &View) -> Self {
+        let short = rev.get(..8).unwrap_or(rev);
+        let title = current
+            .history
+            .iter()
+            .find(|entry| entry.id == rev)
+            .map_or_else(
+                || format!("Checkpoint · {short}"),
+                |c| format!("{} · {short}", c.title),
+            );
+        Self::Saved {
+            rev: rev.to_owned(),
+            title,
+        }
+    }
+
+    pub(in crate::desktop) fn field(&mut self, ui: &mut Ui, current: &View) {
+        ui.label("From checkpoint, branch or tag");
+        let (field, _) = ui.allocate_exact_size(vec2(ui.available_width(), 47.), Sense::hover());
+        self.picker(ui, field, None, Some(current));
+    }
+
+    pub(in crate::desktop) fn value(&self) -> &str {
         match self {
             Self::Latest => "HEAD",
             Self::Saved { rev, .. } | Self::Enter(rev) => rev.trim(),
@@ -87,7 +109,7 @@ impl Choice {
                 (rect(field, width + 7., 0., 47., field.height()), "")
             }
         };
-        let r = hit(ui, "copy revision", rect_for_menu, "Choose a checkpoint");
+        let r = hit(ui, "choose revision", rect_for_menu, "Choose a checkpoint");
         surface(ui, &r, false);
         text(
             ui,
@@ -117,7 +139,7 @@ impl Choice {
             {
                 for name in names {
                     let rev = format!("refs/{prefix}/{name}");
-                    if item(ui, icon, name, self.revision() == rev) {
+                    if item(ui, icon, name, self.value() == rev) {
                         *self = Self::Saved {
                             title: name.clone(),
                             rev,
@@ -128,7 +150,7 @@ impl Choice {
             ui.separator();
             for c in history {
                 let title = format!("{} · {}", c.title, &c.id[..7]);
-                if item(ui, "git-commit-horizontal", &title, self.revision() == c.id) {
+                if item(ui, "git-commit-horizontal", &title, self.value() == c.id) {
                     *self = Self::Saved {
                         title,
                         rev: c.id.clone(),
@@ -171,7 +193,7 @@ mod tests {
             title: chosen.title.clone(),
             rev: chosen.id.clone(),
         };
-        let copied = managed::duplicate(&original, &dest, "Rack copy", choice.revision(), &data)?;
+        let copied = managed::duplicate(&original, &dest, "Rack copy", choice.value(), &data)?;
         assert_eq!(copied.project.scene("HEAD")?, original.scene(&chosen.id)?);
         assert_eq!(original.head()?, head);
         drop(original);

@@ -168,7 +168,7 @@ struct App {
     camera: Camera,
     selected: usize,
     ref_name: String,
-    revision: String,
+    revision: projects::checkpoint::Choice,
     message: String,
     filaments: filaments::Editor,
     color_edit: Option<colors::Editor>,
@@ -248,7 +248,7 @@ impl App {
             camera: Camera::default(),
             selected: 0,
             ref_name: String::new(),
-            revision: "HEAD".into(),
+            revision: Default::default(),
             message: String::new(),
             filaments: filaments::Editor::default(),
             color_edit: None,
@@ -411,7 +411,7 @@ impl App {
                         self.selected = v
                             .as_deref()
                             .map_or(0, |view| workspace::initial(&view.design));
-                        self.revision = "HEAD".into();
+                        self.revision = Default::default();
                         self.studio_revision = "HEAD".into();
                         self.return_panel = Panel::Model;
                         self.return_focus = ReturnFocus::None;
@@ -514,7 +514,9 @@ impl App {
                         }
                     }
                     if let Some(past) = n.past {
-                        self.revision = past.rev.clone();
+                        if let Some(v) = &self.view {
+                            self.revision = projects::checkpoint::Choice::at(&past.rev, v);
+                        }
                         self.selected = workspace::initial(&past.design);
                         self.model_state.past = Some(past);
                         self.model_state.dialog = None;
@@ -780,11 +782,11 @@ impl App {
         }
         field(ui, "Branch or tag name", &mut self.ref_name);
 
-        field(ui, "From checkpoint, branch or tag", &mut self.revision);
+        self.revision.field(ui, v);
         ui.horizontal_wrapped(|ui| {
             if ui.button("Create branch").clicked() {
                 let n = self.ref_name.clone();
-                let r = self.revision.clone();
+                let r = self.revision.value().to_owned();
                 self.act(move |b| {
                     b.project.fork(&n, &r)?;
                     b.reload()?;
@@ -796,7 +798,7 @@ impl App {
             }
             if ui.button("Tag checkpoint").clicked() {
                 let n = self.ref_name.clone();
-                let r = self.revision.clone();
+                let r = self.revision.value().to_owned();
                 self.act(move |b| {
                     b.project.tag(&n, &r)?;
                     Ok(note("Tag saved"))
@@ -812,10 +814,13 @@ impl App {
         } in &v.history
         {
             if ui
-                .selectable_label(self.revision == *id, format!("{}   {}", &id[..8], name))
+                .selectable_label(
+                    self.revision.value() == *id,
+                    format!("{}   {}", &id[..8], name),
+                )
                 .clicked()
             {
-                self.revision = id.clone();
+                self.revision = projects::checkpoint::Choice::at(id, v);
             }
         }
     }
