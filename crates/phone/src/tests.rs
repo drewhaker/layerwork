@@ -221,11 +221,17 @@ fn a_second_upload_cannot_replace_the_first() {
 
 #[test]
 fn closing_picker_wakes_an_idle_receiver_and_cancels_partial_uploads() {
-    let session = listen();
+    let mut session = listen();
     let browser = Browser::scan(&session);
     let mut pending = browser.connect();
     write!(pending, "{}\r\n\r\npartial", browser.headers(200)).unwrap();
+    // Drop signals the receiver without blocking the desktop. On Windows
+    // an accepted connection can close before the listener is released.
+    // Keep the completion channel so we check both sockets after teardown.
+    let completed = std::mem::replace(&mut session.result, mpsc::channel().1);
     drop(session);
+    let stopped = completed.recv_timeout(WAIT).unwrap().unwrap_err();
+    assert_eq!(stopped.to_string(), "Phone camera stopped");
     let read = pending.read(&mut [0; 1]);
     assert!(
         matches!(read, Ok(0))
