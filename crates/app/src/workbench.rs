@@ -318,6 +318,7 @@ impl Bench {
         let source = self.project.scene(&revision)?;
         let mut d = Design::read(&source)?;
         let plans = d.resolve_plates(numbers, override_printer, slots)?;
+        let remember_slots = replay.is_none();
         let legacy = replay.as_ref().is_some_and(|r| r.legacy);
         ensure!(
             !legacy || numbers.len() == 1,
@@ -400,14 +401,36 @@ impl Bench {
                 &manifest,
             )
             .context("The 3MF is saved. Reopen the project to recover its export record.")?;
-        self.lib
-            .save_slot_plan(printer_name(&d.scene.printer), &serde_json::to_vec(slots)?)?;
+        if remember_slots {
+            self.remember_slots(d.scene.printer, slots)
+                .context("The 3MF is saved. The printer assignments could not be remembered.")?;
+        }
         Ok(Exported {
             id,
             path: a.path,
             digest: a.sha256,
         })
     }
+    fn remember_slots(&self, machine: Printer, slots: &BTreeMap<String, Option<u8>>) -> Result<()> {
+        let printer = printer_name(&machine);
+        let mut plan = slots.clone();
+        // Confirming an AMS subset leaves other trays untouched. Moving a
+        // filament releases its previous tray and displaces the old occupant.
+        // The external spool is a separate, mutually exclusive configuration.
+        if slots.values().all(Option::is_some) {
+            if let Some(saved) = self.lib.slot_plan(printer)? {
+                let prior: BTreeMap<String, Option<u8>> = serde_json::from_slice(&saved)?;
+                for (id, slot) in prior {
+                    if matches!(slot, Some(1..=4)) && !plan.values().any(|v| v == &slot) {
+                        plan.entry(id).or_insert(slot);
+                    }
+                }
+            }
+        }
+        self.lib
+            .save_slot_plan(printer, &serde_json::to_vec(&plan)?)
+    }
+
     pub fn launch(&self, id: &str, exe: &Path) -> Result<()> {
         let record = self
             .lib

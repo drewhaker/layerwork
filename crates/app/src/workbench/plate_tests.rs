@@ -180,3 +180,32 @@ fn review_restores_editor_and_checks_machine_temperature_and_late_fit_errors() -
     }
     Ok(())
 }
+
+#[test]
+fn subset_changes_only_its_trays_and_replay_never_overwrites_a_new_confirmation() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (b, plan) = three_plates(dir.path())?;
+    let initial = b.export_plates("HEAD", &[1, 2, 3], None, &plan, dir.path())?;
+    let read =
+        || -> Result<Slots> { Ok(serde_json::from_slice(&b.lib.slot_plan("A1")?.unwrap())?) };
+    let body = b.design.scene.parts[0].material.clone();
+    assert_eq!(plan[&body], Some(1));
+    let mut single = Slots::from([(body.clone(), Some(1))]);
+    b.export("HEAD", 2, None, &single, dir.path())?;
+    assert_eq!(read()?, plan);
+    single.insert(body.clone(), Some(4));
+    b.export("HEAD", 2, None, &single, dir.path())?;
+    let moved = read()?;
+    assert_eq!(moved.len(), 2);
+    assert_eq!(moved[&body], Some(4));
+    assert!(moved.values().any(|s| *s == Some(3)));
+    assert_eq!(b.reproduce(&initial.id, dir.path())?.digest, initial.digest);
+    assert_eq!(read()?, moved);
+    single.insert(body.clone(), Some(3));
+    b.export("HEAD", 2, None, &single, dir.path())?;
+    assert_eq!(read()?, single);
+    single.insert(body, None);
+    b.export("HEAD", 2, None, &single, dir.path())?;
+    assert_eq!(read()?, single);
+    Ok(())
+}

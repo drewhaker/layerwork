@@ -51,6 +51,7 @@ with tempfile.TemporaryDirectory(prefix="layerwork-plates-") as scratch:
     assert [m["slot"] for m in info["materials"]] == [1, 3]
     assert [p["material_indices"] for p in info["plates"]] == [[1], [1, 2], [2]]
     assert [a["material_index"] for a in info["assignments"]] == [1, 1, 2, 2]
+    run("export-plates", project, "HEAD", root / "first", "1")
     assert artifact("export-plates", project, "HEAD", root / "all", "all")[2] == data
     subset, ordered, pair = artifact("export-plates", project, "HEAD", root / "some", "3,1")
     assert ordered["plate_count"] == 2
