@@ -1,0 +1,238 @@
+use glam::{DQuat, DVec3};
+use layerwork_domain::*;
+use std::collections::HashSet;
+
+fn part(shape: Shape) -> Part {
+    Part {
+        id: "body".into(),
+        name: "Fixture".into(),
+        material: "pla".into(),
+        placement: Placement {
+            xyz: [33.17, 101.234, 3.2],
+            rotation_deg: 31.,
+        },
+        shape,
+    }
+}
+
+fn volume(mesh: &Mesh) -> f64 {
+    let origin = DVec3::from_array(mesh.vertices[0]);
+    mesh.triangles
+        .iter()
+        .map(|ids| {
+            let [a, b, c] = ids.map(|id| DVec3::from_array(mesh.vertices[id as usize]) - origin);
+            a.dot(b.cross(c)) / 6.
+        })
+        .sum()
+}
+
+type Facet = [[u64; 3]; 3];
+
+// Compare exact coordinates, independently of vertex and triangle numbering.
+// Also check winding, edge multiplicity, side of the plane and surface area.
+fn check(mesh: &Mesh, k: usize, cut: f64, normal: f64) -> (Vec<Facet>, f64) {
+    mesh.validate().unwrap();
+    assert!(volume(mesh) > 0.);
+    assert!(mesh.vertices.iter().all(|p| normal * (cut - p[k]) >= 0.));
+    let mut edges = HashSet::new();
+    let mut cap = Vec::new();
+    let mut area = 0.;
+    for &[a, b, c] in &mesh.triangles {
+        for edge in [(a, b), (b, c), (c, a)] {
+            assert!(edges.insert(edge));
+        }
+        let points = [a, b, c].map(|id| mesh.vertices[id as usize]);
+        if points.iter().all(|p| p[k] == cut) {
+            let [a, b, c] = points.map(DVec3::from_array);
+            let signed = (b - a).cross(c - a)[k] * 0.5;
+            assert!(signed * normal > 0.);
+            area += signed.abs();
+            let mut signature = points.map(|p| p.map(f64::to_bits));
+            signature.sort();
+            cap.push(signature);
+        }
+    }
+    assert!(edges.iter().all(|&(a, b)| edges.contains(&(b, a))));
+    assert!(!cap.is_empty());
+    cap.sort();
+    (cap, area)
+}
+
+fn inspect(part: &Part, axis: Axis, offset: f64) -> (f64, f64) {
+    let original = part.clone();
+    let source = part.placed_mesh().unwrap();
+    let bounds = part.bounds().unwrap();
+    let k = match axis {
+        Axis::X => 0,
+        Axis::Y => 1,
+        Axis::Z => 2,
+    };
+    let cut = bounds.min[k] + offset;
+    let (lower, upper) = part.color_regions(axis, offset).unwrap();
+    let (a, area) = check(&lower, k, cut, 1.);
+    let (b, _) = check(&upper, k, cut, -1.);
+    assert_eq!(a, b);
+    assert_eq!(&original, part);
+    let total = volume(&source);
+    assert!((total - volume(&lower) - volume(&upper)).abs() < total * 1e-9);
+    for i in 0..3 {
+        let values = lower.vertices.iter().chain(&upper.vertices).map(|p| p[i]);
+        assert_eq!(values.clone().fold(f64::INFINITY, f64::min), bounds.min[i]);
+        assert_eq!(values.fold(f64::NEG_INFINITY, f64::max), bounds.max[i]);
+    }
+    (volume(&lower) / total, area)
+}
+
+#[test]
+fn translated_rotated_and_tilted_cuts_remain_registered_in_printer_coordinates() {
+    let shape = Shape::Box {
+        size: [22., 13., 7.],
+    };
+    for angle in [0., 31., 90.] {
+        let mut body = part(shape.clone());
+        body.placement.rotation_deg = angle;
+        if angle == 31. {
+            body.shape = Shape::Oriented {
+                source: Box::new(shape.clone()),
+                xyzw: DQuat::from_rotation_x(0.7).to_array(),
+            };
+        }
+        let sizes = body.bounds().unwrap().size();
+        for (k, axis) in [Axis::X, Axis::Y, Axis::Z].into_iter().enumerate() {
+            let (ratio, _) = inspect(&body, axis, sizes[k] * 0.5);
+            assert!((ratio - 0.5).abs() < 1e-10);
+            inspect(&body, axis, sizes[k] * 0.27891);
+        }
+    }
+}
+
+#[test]
+fn caps_preserve_through_holes_and_disconnected_contours() {
+    let drilled = part(Shape::Boolean {
+        base: Box::new(Shape::Box {
+            size: [16., 12., 10.],
+        }),
+        tool: Box::new(Shape::Cylinder {
+            diameter_mm: 4.,
+            height_mm: 12.,
+        }),
+        tool_placement: Placement {
+            xyz: [8., 6., -1.],
+            rotation_deg: 0.,
+        },
+        op: BooleanOp::Cut,
+    });
+    let (ratio, area) = inspect(&drilled, Axis::Z, 4.25);
+    let bore = 64. * 2. * (std::f64::consts::TAU / 64.).sin();
+    assert!((area - (16. * 12. - bore)).abs() < 1e-9);
+    assert!((ratio - 0.425).abs() < 1e-10);
+    let mut rack = part(Shape::Mesh(
+        import_stl(include_bytes!("../../../fixtures/spice-rack.stl"), 1.).unwrap(),
+    ));
+    rack.placement.rotation_deg = 0.;
+    let (ratio, area) = inspect(&rack, Axis::X, 110.);
+    assert!((ratio - 0.5).abs() < 1e-10);
+    // The STL has a 4 mm floor, a 32 mm rear wall and two 4 mm side walls.
+    assert!((area - (106. * 4. + 4. * 32.)).abs() < 1e-9);
+    let (_, walls) = inspect(&rack, Axis::Z, 10.);
+    assert!((walls - (2. * 106. * 4. + 220. * 4.)).abs() < 1e-9);
+    let (_, islands) = inspect(&two_cubes([20., 0., 0.]), Axis::Z, 5.);
+    assert!((islands - 200.).abs() < 1e-9);
+    inspect(&part(Shape::Pin(PinRecipe::default())), Axis::Z, 8.);
+}
+
+#[test]
+fn cuts_can_follow_existing_equator_edges_and_weld_unindexed_meshes() {
+    let ball = part(Shape::Sphere { diameter_mm: 20. });
+    let (ratio, _) = inspect(&ball, Axis::Z, 10.);
+    assert!((ratio - 0.5).abs() < 1e-10);
+    let mut body = part(Shape::Cylinder {
+        diameter_mm: 15.,
+        height_mm: 9.,
+    });
+    let indexed = body.mesh().unwrap();
+    let vertices = indexed
+        .triangles
+        .iter()
+        .flatten()
+        .map(|&id| indexed.vertices[id as usize])
+        .collect::<Vec<_>>();
+    let triangles = (0..vertices.len() as u32)
+        .step_by(3)
+        .map(|i| [i, i + 1, i + 2])
+        .collect();
+    body.shape = Shape::Mesh(Mesh {
+        vertices,
+        triangles,
+    });
+    let x = body.bounds().unwrap().size()[0] * 0.5;
+    let (ratio, _) = inspect(&body, Axis::X, x);
+    assert!((ratio - 0.5).abs() < 1e-10);
+    assert_eq!(
+        body.color_regions(Axis::X, x),
+        body.color_regions(Axis::X, x)
+    );
+}
+
+fn two_cubes(shift: [f64; 3]) -> Part {
+    let mut cube = part(Shape::Box { size: [10.; 3] });
+    cube.placement = Placement::default();
+    let mut mesh = cube.mesh().unwrap();
+    let count = mesh.vertices.len() as u32;
+    let other = cube.mesh().unwrap();
+    mesh.vertices.extend(
+        other
+            .vertices
+            .into_iter()
+            .map(|point| std::array::from_fn(|i| point[i] + shift[i])),
+    );
+    mesh.triangles.extend(
+        other
+            .triangles
+            .into_iter()
+            .map(|ids| ids.map(|i| i + count)),
+    );
+    cube.shape = Shape::Mesh(mesh);
+    cube
+}
+
+#[test]
+fn invalid_planes_gaps_flat_shelves_and_crossing_contours_are_rejected() {
+    let body = part(Shape::Box { size: [10.; 3] });
+    for distance in [f64::NAN, f64::INFINITY, -1., 0., 1e-7, 10. - 1e-7, 10., 11.] {
+        assert!(body.color_regions(Axis::Z, distance).is_err());
+    }
+    let separated = two_cubes([20., 0., 0.]);
+    for distance in [10., 15., 20.] {
+        assert!(separated.color_regions(Axis::X, distance).is_err());
+    }
+    let shoulder = part(Shape::Pin(PinRecipe::default()));
+    for height in [2., 6.] {
+        assert!(shoulder.color_regions(Axis::Z, height).is_err());
+    }
+    let crossing = two_cubes([5., 5., 0.]);
+    assert!(crossing.color_regions(Axis::Z, 5.).is_err());
+}
+
+#[test]
+fn reject_open_inverted_and_nonmanifold_sources_without_mutating_them() {
+    let body = part(Shape::Box { size: [10.; 3] });
+    let mut open = body.mesh().unwrap();
+    open.triangles.pop();
+    let mut flipped = body.mesh().unwrap();
+    flipped.triangles[0].swap(1, 2);
+    let mut inverted = body.mesh().unwrap();
+    for triangle in &mut inverted.triangles {
+        triangle.swap(1, 2);
+    }
+    let mut duplicate = body.mesh().unwrap();
+    duplicate.triangles.push(duplicate.triangles[0]);
+    for mesh in [open, flipped, inverted, duplicate] {
+        let body = part(Shape::Mesh(mesh));
+        let old = body.clone();
+        assert!(body.color_regions(Axis::Z, 5.).is_err());
+        assert_eq!(body, old);
+    }
+    let touching_at_one_vertex = two_cubes([10.; 3]);
+    assert!(touching_at_one_vertex.color_regions(Axis::X, 5.).is_err());
+}

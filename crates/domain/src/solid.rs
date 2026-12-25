@@ -2,6 +2,8 @@ use crate::{cuboid, Axis, Mesh, Placement, Scene, Shape, FIT_EPSILON, MAX_TRIANG
 use golf_boolmesh::prelude::{compute_boolean, Manifold, OpType};
 use serde::{Deserialize, Serialize};
 
+mod regions;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum BooleanOp {
     Union,
@@ -89,18 +91,23 @@ pub(crate) fn combine(a: &Mesh, b: &Mesh, op: BooleanOp) -> Result<Mesh, String>
     }
 }
 
-pub(crate) fn section(source: &Mesh, axis: Axis, offset: f64, upper: bool) -> Result<Mesh, String> {
-    let bounds = source.extents();
+fn cut_coordinate(bounds: crate::Bounds, axis: Axis, offset: f64) -> Result<f64, String> {
     let index = axis.index();
     if !offset.is_finite() || offset <= FIT_EPSILON || offset >= bounds.size()[index] - FIT_EPSILON
     {
         return Err("Place the split strictly inside the selected dimension".into());
     }
+    Ok(bounds.min[index] + offset)
+}
+
+pub(crate) fn section(source: &Mesh, axis: Axis, offset: f64, upper: bool) -> Result<Mesh, String> {
+    let bounds = source.extents();
+    let index = axis.index();
+    let cut = cut_coordinate(bounds, axis, offset)?;
     // Intersect with an oversized half-box. Only its interior face crosses the
     // original solid, so the kernel also caps holes and disconnected contours.
     let mut low = bounds.min.map(|n| n - 1.);
     let mut high = bounds.max.map(|n| n + 1.);
-    let cut = bounds.min[index] + offset;
     if upper {
         low[index] = cut;
     } else {
