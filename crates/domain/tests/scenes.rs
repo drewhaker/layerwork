@@ -125,3 +125,32 @@ fn candidates_retain_lip_and_slot_and_reject_stale_changes() {
     assert_eq!(before.parts[0..2], s.parts[0..2]);
     assert_eq!(before.parts[3..], s.parts[3..]);
 }
+#[test]
+fn resolve_material_ranges_and_shared_speed() {
+    let a = Some(Range { min: 50., max: 60. });
+    let b = Some(Range { min: 55., max: 65. });
+    let overlap = Range { min: 55., max: 60. };
+    assert_eq!(
+        resolve_bed(&[a, b], None),
+        Ok(BedDecision::Propose {
+            overlap,
+            celsius: 55.
+        })
+    );
+    assert_eq!(
+        resolve_bed(&[a, b], Some(58.)),
+        Ok(BedDecision::Confirmed {
+            overlap,
+            celsius: 58.
+        })
+    );
+    assert!(resolve_bed(&[a, b], Some(62.)).is_err());
+    assert!(resolve_bed(&[a, Some(Range { min: 70., max: 80. })], None).is_err());
+    assert_eq!(
+        resolve_bed(&[a, None], Some(59.)),
+        Ok(BedDecision::Unknown {
+            reviewed_celsius: Some(59.)
+        })
+    );
+    assert_eq!(outer_wall_limit(&[Some(80.), Some(40.)]), Ok(Some(40.)));
+}

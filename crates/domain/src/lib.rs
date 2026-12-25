@@ -1,9 +1,11 @@
 //! Versioned scene data and deterministic CPU geometry in millimeters.
 mod fit;
+mod material;
 mod mesh;
 mod stl;
 
 pub use fit::*;
+pub use material::*;
 pub use mesh::*;
 use serde::{Deserialize, Serialize};
 pub use stl::*;
