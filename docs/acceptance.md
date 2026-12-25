@@ -1,4 +1,10 @@
-# 0.1.0 verification record
+# Release verification
+
+## 0.2.0 · Design and revision tools
+
+On Ubuntu 24.04.5, the workspace suite exercises sketch validation, solid operations, placement, multiple plates, stale edits, source recovery on undo, and migration from the original library. The OCCT helper test imports two inch-based STEP instances and checks their millimeter coordinates. The [import](import.md) and [modeling](modeling.md) notes record the limits. The migration check runs `scripts/check-upgrade.sh /path/to/previous/layerwork` and compares both the direct and portable restored export with the old file. The test uses disposable projects.
+
+## 0.1.0 verification record
 
 The first delivery covers the local spice-rack workflow. The original [design brief](../Layerwork-design.pdf) also describes later releases. The table records the evidence available for each acceptance ID on 24 December 2026.
 

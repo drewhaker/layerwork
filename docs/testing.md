@@ -4,14 +4,16 @@ The packaged application runs on x86-64 Ubuntu 24.04. Building from source requi
 
 ```sh
 sudo apt update
-sudo apt install build-essential pkg-config git python3 dpkg-dev libgl1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libwayland-cursor0 zenity
+sudo apt install build-essential libocct-data-exchange-dev pkg-config git python3 dpkg-dev libgl1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libwayland-cursor0 zenity
 ```
 
 Install rustup using its official installer if you do not have it, then start a new terminal in the repository. [Rustup installation](https://rustup.rs/)
 
 ```sh
 rustup show active-toolchain
+./crates/import/step/build.sh "${CARGO_TARGET_DIR:-target}/debug"
 cargo test --workspace --locked
+cargo test -p layerwork-import --locked -- --include-ignored
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ./scripts/smoke-test.sh
@@ -36,7 +38,7 @@ Follow the spice-rack walkthrough in the README. On a narrow window, switch betw
 
 ## Troubleshooting
 
-- **APT reports “Download is performed unsandboxed as root.”** The `_apt` account could not read the local package through a private folder, so APT used root to read the file. Run `dpkg-query -W -f='${Status} ${Version}\n' layerwork`. If you see `install ok installed 0.1.0`, the installation succeeded. Keep your home folder permissions as they are. The temporary copy in the installation steps avoids this notice.
+- **APT reports “Download is performed unsandboxed as root.”** The `_apt` account could not read the local package through a private folder, so APT used root to read the file. Run `dpkg-query -W -f='${Status} ${Version}\n' layerwork`. If you see `install ok installed 0.2.0`, the installation succeeded. Keep your home folder permissions as they are. The temporary copy in the installation steps avoids this notice.
 - **Project is open in another editor.** Close the other Layerwork window before opening the same folder or running a project CLI command.
 - **No 3MF appeared.** Check the fit errors and material assignments. Each used material needs its own AMS slot, or use one material on the external spool.
 - **Studio did not launch.** The export history shows the saved file. Browse to the Studio executable or executable AppImage and retry. The same file can also be opened from Studio’s File menu.

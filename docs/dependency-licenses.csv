@@ -35,12 +35,14 @@ dlib,0.5.3,MIT
 document-features,0.2.12,MIT OR Apache-2.0
 downcast-rs,1.2.1,MIT/Apache-2.0
 dpi,0.1.2,Apache-2.0 AND MIT
+earcutr,0.5.0,ISC
 ecolor,0.31.1,MIT OR Apache-2.0
 eframe,0.31.1,MIT OR Apache-2.0
 egui,0.31.1,MIT OR Apache-2.0
 egui-wgpu,0.31.1,MIT OR Apache-2.0
 egui-winit,0.31.1,MIT OR Apache-2.0
 egui_glow,0.31.1,MIT OR Apache-2.0
+either,1.19.0,MIT OR Apache-2.0
 emath,0.31.1,MIT OR Apache-2.0
 epaint,0.31.1,MIT OR Apache-2.0
 epaint_default_fonts,0.31.1,(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0
@@ -61,11 +63,13 @@ gethostname,1.1.0,Apache-2.0
 getrandom,0.2.17,MIT OR Apache-2.0
 getrandom,0.4.4,MIT OR Apache-2.0
 gl_generator,0.14.0,Apache-2.0
+glam,0.32.1,MIT OR Apache-2.0
 glow,0.16.0,MIT OR Apache-2.0 OR Zlib
 glutin,0.32.3,Apache-2.0
 glutin-winit,0.5.0,MIT
 glutin_egl_sys,0.7.1,Apache-2.0
 glutin_glx_sys,0.6.1,Apache-2.0
+golf_boolmesh,0.3.0,MPL-2.0
 gpu-alloc,0.6.2,MIT OR Apache-2.0
 gpu-alloc-types,0.3.1,MIT OR Apache-2.0
 gpu-descriptor,0.3.2,MIT OR Apache-2.0
@@ -88,6 +92,7 @@ idna,1.1.0,MIT OR Apache-2.0
 idna_adapter,1.2.2,Apache-2.0 OR MIT
 image,0.25.10,MIT OR Apache-2.0
 indexmap,2.15.0,Apache-2.0 OR MIT
+itertools,0.14.0,MIT OR Apache-2.0
 itoa,1.0.19,MIT OR Apache-2.0
 jobserver,0.1.36,MIT OR Apache-2.0
 khronos-egl,6.0.0,MIT/Apache-2.0
