@@ -65,14 +65,22 @@ impl App {
             order: Sort::Name,
             ..Default::default()
         };
-        let visible = b.visible(&v.stock);
+        let mut visible = b.visible(&v.stock);
+        visible.sort_by_key(|f| {
+            editor
+                .link
+                .members
+                .iter()
+                .position(|id| id == &f.id)
+                .unwrap_or(2)
+        });
         if visible.is_empty() {
             ui.label("No matching spools in stock.");
         }
         egui::ScrollArea::vertical()
             .id_salt("link-spools")
-            .min_scrolled_height(320.)
-            .max_height(320.)
+            .min_scrolled_height(334.)
+            .max_height(334.)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 for f in visible {
