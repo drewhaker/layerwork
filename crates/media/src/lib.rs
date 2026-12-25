@@ -10,9 +10,11 @@ use std::{
     time::Instant,
 };
 
+mod camera;
 mod photo;
 mod process;
 mod video;
+pub use camera::{camera_devices, capture};
 pub use photo::{decode_photo, load_photo, Crop, Photo, Preview};
 pub use video::{inspect_video, Frame, Video};
 
