@@ -87,6 +87,10 @@ impl Desktop {
                     .find_map(|(s, p)| s.ends_with(label).then_some(p))
             })
             .unwrap_or_else(|| panic!("No visible {label} among {:?}", self.targets.keys()));
+        self.click_at(pos);
+    }
+
+    fn click_at(&mut self, pos: Pos2) {
         let mut events = vec![Event::PointerMoved(pos)];
         events.extend([true, false].map(|pressed| Event::PointerButton {
             pos,
@@ -104,6 +108,21 @@ impl Desktop {
         self.draw(events);
     }
 
+    fn add_spool(&mut self, name: &str, color: &str) {
+        self.click("Add new");
+        self.click_at(self.targets["Profile name"] + vec2(0., 32.));
+        self.draw(vec![Event::Text(name.into())]);
+        assert!(self.targets.contains_key(name));
+        self.replace("#388B85", color);
+        self.draw(vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0., -750.),
+            modifiers: Modifiers::NONE,
+        }]);
+        self.draw(vec![]);
+        self.click("Save reviewed profile");
+    }
+
     fn alt(&mut self, which: Key) {
         self.draw(key(which, Modifiers::ALT).to_vec());
     }
@@ -112,8 +131,7 @@ impl Desktop {
     }
 }
 
-#[test]
-fn managed_workspace() -> Result<()> {
+fn isolated(name: &str, run: fn(PathBuf) -> Result<()>) -> Result<()> {
     const CHILD: &str = "LAYERWORK_WORKSPACE_TEST_HOME";
     let Some(home) = env::var_os(CHILD) else {
         let temp = tempfile::tempdir()?;
@@ -121,7 +139,7 @@ fn managed_workspace() -> Result<()> {
         let output = Command::new(env::current_exe()?)
             .args([
                 "--exact",
-                "desktop::workflow::managed_workspace",
+                &format!("desktop::workflow::{name}"),
                 "--nocapture",
             ])
             .env_clear()
@@ -143,6 +161,15 @@ fn managed_workspace() -> Result<()> {
     let home = PathBuf::from(home);
     assert_eq!(home, env::current_dir()?);
     assert!(home.read_dir()?.next().is_none());
+    run(home)
+}
+
+#[test]
+fn managed_workspace() -> Result<()> {
+    isolated("managed_workspace", managed_steps)
+}
+
+fn managed_steps(home: PathBuf) -> Result<()> {
     let projects = home.join("Job files");
     let mut d = Desktop::new();
     assert!(d.targets.contains_key("Create new project"));
@@ -252,5 +279,95 @@ fn managed_workspace() -> Result<()> {
     d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
     assert!(!d.view().dirty);
     assert_ne!(d.view().head, previous);
+    Ok(())
+}
+
+#[test]
+fn shared_filaments() -> Result<()> {
+    isolated("shared_filaments", filament_steps)
+}
+
+fn filament_steps(home: PathBuf) -> Result<()> {
+    let mut d = Desktop::new();
+    d.click("Filaments");
+    assert!(d.app.panel == Panel::Materials);
+    assert!(d.app.view.is_none());
+    assert!(!d.targets.contains_key("Assign selection"));
+    d.add_spool("Ocean blue", "#24528D");
+    let store = crate::materials::open_library(&data_dir()?)?;
+    let spool = |name: &str| -> Result<_> {
+        let id = store
+            .profile_records()?
+            .into_iter()
+            .find(|p| serde_json::from_slice::<Filament>(&p.profile).is_ok_and(|f| f.name == name))
+            .context("Expected a saved spool")?;
+        Ok((id.id, store.stock(&id.filament_id)?))
+    };
+    let (id, mut blue) = spool("Ocean blue")?;
+    assert!(d.app.standalone_stock.as_ref().unwrap().is_available(&id));
+    assert!(store.recent_projects()?.is_empty());
+    assert!(!home.join("Documents/Layerwork").exists());
+    drop(d);
+
+    let mut d = Desktop::new();
+    d.alt(Key::Num2);
+    assert_eq!(
+        d.app
+            .standalone_stock
+            .as_ref()
+            .unwrap()
+            .profile(&id)
+            .unwrap()
+            .color,
+        "#24528D"
+    );
+    d.click("Settings");
+    d.replace("~/Documents/Layerwork", "~/Moved");
+    d.click("Save changes");
+    d.click("Create new");
+    d.replace("Drawer organizer", "First");
+    d.click("Create project");
+    assert!(d.view().stock.is_available(&id));
+    let head = d.view().head.clone();
+    d.alt(Key::Num6);
+    d.click("Back up project and library");
+    let backup = d
+        .targets
+        .keys()
+        .find(|s| s.contains("Restore First"))
+        .cloned()
+        .unwrap();
+    // A change after the backup must win over that backup's stock and labels.
+    blue.spool_label = "Dry box 2".into();
+    blue.available = false;
+    store.save_stock(&blue)?;
+    d.click(&backup);
+    assert!(d.view().recovered);
+    assert!(!d.view().stock.is_available(&id));
+    assert_eq!(d.view().stock.stock_label(&id), Some("Dry box 2"));
+    d.alt(Key::Num2);
+    d.add_spool("Warm white", "#F5F2ED");
+    let (white, _) = spool("Warm white")?;
+    assert!(d.view().stock.is_available(&white));
+    assert_eq!(d.view().head, head);
+    assert!(!d.view().dirty);
+
+    d.click("Recovered · First");
+    d.click("Close project");
+    assert!(d.app.view.is_none());
+    d.alt(Key::Num2);
+    let shelf = d.app.standalone_stock.as_ref().unwrap();
+    assert!(shelf.is_available(&white));
+    assert!(!shelf.is_available(&id));
+    d.alt(Key::Num6);
+    d.click("First");
+    assert!(d.view().stock.is_available(&white));
+    assert!(!d.view().stock.is_available(&id));
+    assert_eq!(d.view().head, head);
+    assert!(!d.view().dirty);
+    d.alt(Key::Num6);
+    d.click("Spice rack sample");
+    assert!(d.view().stock.is_available(&white));
+    assert_eq!(d.view().stock.stock_label(&id), Some("Dry box 2"));
     Ok(())
 }
