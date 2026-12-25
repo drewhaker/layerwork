@@ -58,8 +58,16 @@ class Layerwork < Formula
   end
 
   test do
+    ENV["XDG_DATA_HOME"] = (testpath/"data").to_s
     assert_equal version.to_s, shell_output("#{bin}/layerwork --version").strip
     assert_predicate bin/"layerwork-step", :executable?
+    if OS.mac?
+      assert_path_exists prefix/"Layerwork.app/Contents/Resources/Layerwork.icns"
+      system "plutil", "-lint", prefix/"Layerwork.app/Contents/Info.plist"
+    else
+      assert_path_exists share/"icons/hicolor/scalable/apps/layerwork.svg"
+      assert_match "Exec=#{opt_bin}/layerwork", (share/"applications/layerwork.desktop").read
+    end
     system bin/"layerwork", "new", "Tray"
     system bin/"layerwork", "import", "Tray", pkgshare/"blocks.step", "1", "--apply"
     system bin/"layerwork", "commit", "Tray", "Imported STEP assembly"
