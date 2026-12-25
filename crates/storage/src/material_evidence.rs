@@ -112,6 +112,17 @@ impl Library {
         insert_photo(&self.connection, &read_photo(path)?)
     }
 
+    /// Locally re-encoded JPEG evidence, including camera and cropped stills.
+    pub fn save_reviewed_label(&self, jpeg: &[u8]) -> Result<String> {
+        ensure!(
+            jpeg.len() <= 8 * 1024 * 1024
+                && jpeg.starts_with(b"\xff\xd8\xff")
+                && jpeg.ends_with(b"\xff\xd9"),
+            "Choose a reviewed JPEG up to 8 MiB"
+        );
+        insert_photo(&self.connection, jpeg)
+    }
+
     pub fn material_photo(&self, hash: &str) -> Result<Vec<u8>> {
         check_asset_hash(hash)?;
         let bytes: Vec<u8> = self
