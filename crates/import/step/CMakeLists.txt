@@ -41,12 +41,18 @@ endif()
 if(WIN32)
   # Copy the release DLL closure, including any optional vcpkg dependencies.
   # The Visual C++ runtime comes from the redistributable, never System32.
+  if(POLICY CMP0207)
+    cmake_policy(SET CMP0207 NEW)
+  endif()
+  # Older CMake versions also return mixed paths such as
+  # C:\Windows\system32/advapi32.dll. Stop recursion at the OS boundary.
+  set(system32_regex [=[[/\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\]]=])
   get_filename_component(OCCT_BIN_DIR "${OCCT_LIB_DIR}/../bin" ABSOLUTE)
   install(TARGETS layerwork-step
     RUNTIME_DEPENDENCIES
       DIRECTORIES "${OCCT_BIN_DIR}"
       PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-"
-      POST_EXCLUDE_REGEXES "/[Ss][Yy][Ss][Tt][Ee][Mm]32/" "^.:/[Ww][Ii][Nn][Dd][Oo][Ww][Ss]/"
+      POST_EXCLUDE_REGEXES "${system32_regex}" "^.:/[Ww][Ii][Nn][Dd][Oo][Ww][Ss]/"
     RUNTIME DESTINATION .)
   if(MSVC)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
