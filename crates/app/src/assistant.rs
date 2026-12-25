@@ -974,6 +974,7 @@ mod tests {
     use super::*;
     mod colors;
     mod history;
+    mod snapshot;
 
     fn make_request(b: &Bench, intent: Intent) -> Result<Request> {
         Request::capture(
