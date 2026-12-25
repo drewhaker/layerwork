@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+umask 022
 cd "$(dirname "$0")/.."
 [ "$(dpkg --print-architecture)" = amd64 ] || { echo "This build targets Ubuntu amd64." >&2; exit 1; }
 # UTC release day by default. Respect a reproducible-build environment.
@@ -10,8 +11,10 @@ if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
 fi
 python3 packaging/build-release.py
 version=$(cargo metadata --locked --no-deps --format-version=1 | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="layerwork"))')
-stage=$(mktemp -d)
-trap 'rm -rf -- "$stage"' EXIT
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+stage=$tmp/package
+mkdir "$stage"
 install -Dm755 "${CARGO_TARGET_DIR:-target}/release/layerwork" "$stage/usr/bin/layerwork"
 ./crates/import/step/build.sh "$stage/usr/bin"
 strip --strip-unneeded "$stage/usr/bin/layerwork" "$stage/usr/bin/layerwork-step"

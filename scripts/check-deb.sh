@@ -10,10 +10,11 @@ pkg=${1:-"dist/layerwork_${version}_amd64.deb"}
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 dpkg-deb --extract "$pkg" "$root"
+test "$(stat -c %a "$root")" = 755
 [ "$("$root/usr/bin/layerwork" --version)" = "$version" ]
 for exe in layerwork layerwork-step; do
     file="$root/usr/bin/$exe"
-    test -x "$file"
+    test "$(stat -c %a "$file")" = 755
     for dir in "$(pwd -P)" "${CARGO_HOME:-$HOME/.cargo}" "$HOME"; do
         if [ "${#dir}" -gt 1 ] && LC_ALL=C grep -aqF -- "$dir/" "$file"; then
             echo "$exe contains a local build path" >&2
@@ -21,7 +22,7 @@ for exe in layerwork layerwork-step; do
         fi
     done
 done
-for file in README.md CHANGELOG.md docs/dependency-licenses.csv docs/*.md; do
+for file in README.md CHANGELOG.md docs/*.md docs/dependency-licenses.csv docs/evidence/*.png packaging/layerwork.svg; do
     cmp "$file" "$root/usr/share/doc/layerwork/$file"
 done
 cmp packaging/layerwork.desktop "$root/usr/share/applications/layerwork.desktop"
