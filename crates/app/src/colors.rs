@@ -103,6 +103,29 @@ impl Shelf {
 }
 
 impl Bench {
+    pub fn color_preview(&self, id: &str, plan: &ColorPlan) -> Result<crate::review::Review> {
+        let mut next = self.design.clone();
+        self.set_colors(&mut next, id, plan.axis, &plan.offsets_mm, &plan.profiles)?;
+        let part = next
+            .scene
+            .parts
+            .iter()
+            .find(|p| p.id == id)
+            .context("Select a part")?;
+        let title = if plan.profiles.len() == 1 {
+            format!("Recolor {}", part.name)
+        } else {
+            format!(
+                "Split {} into {} color bands",
+                part.name,
+                plan.profiles.len()
+            )
+        };
+        let mut review = crate::review::Review::new(self, title, next)?;
+        review.require_stock(plan.profiles.iter().cloned());
+        Ok(review)
+    }
+
     /// Edit a candidate only. Geometry is verified with the whole project
     /// by Review::new before it can be shown or saved.
     pub fn set_colors(

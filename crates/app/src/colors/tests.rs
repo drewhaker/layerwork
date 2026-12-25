@@ -10,11 +10,14 @@ fn sample(root: &std::path::Path) -> Result<(Bench, [String; 2])> {
 }
 
 fn proposal(b: &Bench, ids: &[String]) -> Result<Review> {
-    let mut d = b.design.clone();
-    b.set_colors(&mut d, "pin-3", Axis::Z, &[8.], ids)?;
-    let mut r = Review::new(b, "Two colors", d)?;
-    r.require_stock(ids.iter().cloned());
-    Ok(r)
+    b.color_preview(
+        "pin-3",
+        &ColorPlan {
+            axis: Axis::Z,
+            offsets_mm: vec![8.],
+            profiles: ids.to_vec(),
+        },
+    )
 }
 
 #[test]
@@ -23,6 +26,8 @@ fn availability_matters_for_new_edits_but_never_changes_history() -> Result<()> 
     let (mut b, ids) = sample(dir.path())?;
     let before = b.design.bytes()?;
     let pending = proposal(&b, &ids)?;
+    let diff = crate::compare::revisions(&b.design, &pending.next).join(" ");
+    assert!(diff.contains("8 mm") && diff.contains("Honey") && diff.contains("#F2B950"));
     let spool = b
         .lib
         .profile_records()?

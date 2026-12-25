@@ -21,6 +21,28 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
         }
         changes.extend(plate_changes);
     }
+    let before = a
+        .plates()
+        .flat_map(|p| &p.parts)
+        .map(|p| (&p.id, p))
+        .collect::<BTreeMap<_, _>>();
+    for part in b.plates().flat_map(|p| &p.parts) {
+        if let Some(old) = before.get(&part.id) {
+            if old.material != part.material
+                || a.colors.get(&part.id) != b.colors.get(&part.id)
+                || a.links.get(&part.id) != b.links.get(&part.id)
+            {
+                changes.push(format!(
+                    "{} · {} → {}",
+                    part.name,
+                    paint(a, old),
+                    paint(b, part)
+                ));
+            }
+        } else if b.colors.contains_key(&part.id) {
+            changes.push(format!("{} · {}", part.name, paint(b, part)));
+        }
+    }
     if a.process != b.process {
         changes.push(format!(
             "Process changed to {}",
@@ -50,6 +72,38 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
         ));
     }
     changes
+}
+fn paint(design: &Design, part: &Part) -> String {
+    let name = |id: &String| {
+        let f = &design.profiles[id];
+        format!("{} {} ({})", f.name, f.color, id.get(..8).unwrap_or(id))
+    };
+    if let Some(plan) = design.colors.get(&part.id) {
+        let cuts = plan
+            .offsets_mm
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let colors = plan
+            .profiles
+            .iter()
+            .map(name)
+            .collect::<Vec<_>>()
+            .join(" / ");
+        return format!(
+            "{:?} bands · cuts at {cuts} mm from minimum · {colors}",
+            plan.axis
+        );
+    }
+    if let Some(link) = design.links.get(&part.id) {
+        return format!(
+            "{} + {} inlay",
+            name(&part.material),
+            name(&link.members[1])
+        );
+    }
+    name(&part.material)
 }
 fn compare_plate(
     a: &layerwork_domain::Scene,
@@ -86,12 +140,6 @@ fn compare_plate(
 fn compare_part(old: &Part, new: &Part, out: &mut Vec<String>) {
     if old.name != new.name {
         out.push(format!("Renamed {} → {}", old.name, new.name));
-    }
-    if old.material != new.material {
-        out.push(format!(
-            "{} material: {} → {}",
-            new.name, old.material, new.material
-        ));
     }
     if old.placement != new.placement {
         out.push(format!(
