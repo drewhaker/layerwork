@@ -19,7 +19,6 @@ pub(super) struct Meter {
     check: Option<Check>,
     refresh: bool,
     error: Option<String>,
-    scrolled: bool,
 }
 impl Meter {
     fn start(&mut self, ctx: &egui::Context, active: Option<&Account>) {
@@ -42,13 +41,6 @@ impl Meter {
         self.check = None;
         self.report = Some(usage);
         self.error = None;
-    }
-    pub(super) fn compact(&self, now: u64) -> Option<String> {
-        let report = self
-            .report
-            .as_ref()
-            .filter(|r| self.scrolled && r.current(now))?;
-        Some(format!("{} used", percent(report.used_percent)))
     }
     fn poll(&mut self, now: u64) {
         if let Some(check) = &self.check {
@@ -86,6 +78,12 @@ impl Meter {
                 .is_none_or(|r| now.saturating_sub(r.checked_at) >= 300)
         {
             self.start(ui.ctx(), active);
+        }
+        if let Some(report) = &self.report {
+            let next = report
+                .resets_at
+                .map_or(30, |end| end.saturating_sub(now).clamp(1, 30));
+            ui.ctx().request_repaint_after(Duration::from_secs(next));
         }
         now
     }
@@ -221,7 +219,6 @@ impl Meter {
                 usage(ui);
             }
         });
-        let mut scrolled = false;
         if let Some(r) = &self.report {
             let color = if r.used_percent >= 90. {
                 Color32::from_rgb(165, 75, 17)
@@ -233,13 +230,12 @@ impl Meter {
                 // labels the height of a touch target.
                 ui.spacing_mut().interact_size.y = 20.;
                 ui.horizontal_wrapped(|ui| {
-                    let reading = ui.colored_label(
+                    ui.colored_label(
                         color,
                         RichText::new(percentages(r.used_percent))
                             .size(18.)
                             .strong(),
                     );
-                    scrolled = !ui.clip_rect().contains_rect(reading.rect);
                     if let Some(end) = r.resets_at {
                         ui.label(format!("Resets in {}", countdown(end - now)));
                     }
@@ -254,17 +250,13 @@ impl Meter {
             let until = r.resets_at.map_or(30, |end| (end - now).min(30));
             ui.ctx().request_repaint_after(Duration::from_secs(until));
         }
-        if scrolled != self.scrolled {
-            self.scrolled = scrolled;
-            ui.ctx().request_repaint();
-        }
         if let Some(r) = &self.report {
             let source = if r.account_hint.is_empty() {
                 "ChatGPT response".into()
             } else {
                 format!("Local Codex · {}", r.account_hint)
             };
-            let elapsed = (now - r.checked_at) / 60;
+            let elapsed = now.saturating_sub(r.checked_at) / 60;
             let age = if elapsed == 0 {
                 "just now".into()
             } else {
@@ -322,10 +314,6 @@ mod tests {
     fn a_reset_or_a_failed_check_clears_old_readings() {
         let mut m = Meter::default();
         m.response(value());
-        assert!(m.compact(120).is_none());
-        m.scrolled = true;
-        assert_eq!(m.compact(120).as_deref(), Some("32.5% used"));
-        assert!(m.compact(220).is_none());
         m.poll(219);
         assert_eq!(
             percentages(m.report.as_ref().unwrap().used_percent),
@@ -348,6 +336,32 @@ mod tests {
         assert_eq!(countdown(1), "1m");
         assert_eq!(countdown(90000), "1d 1h");
     }
+    #[test]
+    fn the_conversation_strip_renders_the_live_value_without_scrolling() {
+        let ctx = egui::Context::default();
+        crate::skin::install(&ctx);
+        for width in [170., 249., 865.] {
+            let mut meter = Meter::default();
+            let now = chat::unix_now();
+            meter.response(chat::WeeklyUsage {
+                checked_at: now,
+                resets_at: Some(now + 7500),
+                ..value()
+            });
+            let frame = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let (row, _) =
+                        ui.allocate_exact_size(egui::vec2(width, 39.), egui::Sense::hover());
+                    assert!(!meter.strip(ui, row, None));
+                });
+            });
+            assert!(frame.shapes.iter().any(
+                |shape| matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text()=="32.5% used")
+            ));
+            assert!(meter.check.is_none());
+        }
+    }
+
     #[test]
     fn a_change_of_account_stops_the_previous_lookup() {
         let mut a = Assistant::default();

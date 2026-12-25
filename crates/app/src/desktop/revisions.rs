@@ -148,7 +148,9 @@ impl App {
                 .parts
                 .iter()
                 .all(|part| matches!(part.shape, Shape::Pin(_)));
-        let featured = pins && p.assisted;
+        let featured = pins
+            && p.assisted
+            && (self.assistant.local || self.view.as_ref().is_some_and(|v| v.objects.len() != 5));
         ui.separator();
         ui.add_space(3.);
         let title = if featured {
@@ -228,6 +230,7 @@ impl App {
             if self.message.trim().is_empty() {
                 self.message = preview.review.title.clone();
             }
+            let selection = preview.objects.get(self.selected).map(|o| o.id.clone());
             self.act(move |b| {
                 let added = preview.added().map(str::to_owned);
                 b.accept(preview.review)?;
@@ -237,7 +240,10 @@ impl App {
                         ..Default::default()
                     }
                 } else {
-                    note("Preview applied to draft")
+                    Notice {
+                        selection,
+                        ..note("Preview applied to draft")
+                    }
                 })
             });
         } else if discard {

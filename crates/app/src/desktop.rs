@@ -38,6 +38,7 @@ struct Notice {
     assistant: Option<assist::Update>,
     destination: Option<Panel>,
     added: Option<String>,
+    selection: Option<String>,
     show_studio: bool,
     preserve_handoff: bool,
     saved: Option<filaments::Saved>,
@@ -483,6 +484,11 @@ impl App {
                     self.recipe = None;
                     self.preview = n.preview;
                     self.comparison = n.comparison;
+                    if let (Some(id), Some(v)) = (n.selection, &self.view) {
+                        if let Some(index) = v.objects.iter().position(|o| o.id == id) {
+                            self.selected = index;
+                        }
+                    }
                     if let (Some(id), Some(v)) = (n.added, &self.view) {
                         self.catalog.plate = None;
                         if let Some(index) = v.objects.iter().position(|obj| obj.id == id) {
@@ -856,6 +862,8 @@ fn printer_picker(ui: &mut egui::Ui, p: &mut Printer) {
 }
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let identity = self.assistant.identity().map(str::to_owned);
+        let remote = !self.assistant.local;
         self.collect();
         self.collect_assistant(ctx);
         self.keys(ctx);
@@ -869,9 +877,17 @@ impl eframe::App for App {
                 }
                 self.workspace(ui);
             });
-        self.overlays(ctx);
         self.account_dialog(ctx);
         self.assistant.welcome(ctx);
+        self.overlays(ctx);
+        if remote
+            && self.preview.as_ref().is_some_and(|p| p.assisted)
+            && identity.as_deref() != self.assistant.identity()
+        {
+            self.preview = None;
+            self.status = "Assistant preview cleared after account change".into();
+            self.error = false;
+        }
     }
 }
 pub fn run(path: Option<PathBuf>) -> Result<()> {

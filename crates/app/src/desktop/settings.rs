@@ -94,7 +94,8 @@ impl App {
         }
         let response = egui::Modal::new(egui::Id::new("account")).show(ctx, |ui| {
             ui.set_width((ctx.screen_rect().width() - 48.).min(655.));
-            let height = ctx.screen_rect().height() - 110.;
+            ui.set_max_height(ctx.screen_rect().height() - 65.);
+            let height = ctx.screen_rect().height() - 135.;
             egui::ScrollArea::vertical()
                 .max_height(height.max(120.))
                 .show(ui, |ui| {

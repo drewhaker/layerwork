@@ -535,10 +535,10 @@ impl App {
                 );
                 text(
                     ui,
-                    rect(tile, 49., 0., tile.width() - 50., h),
+                    rect(tile, 47., 0., tile.width() - 39., h),
                     Align::Min,
                     label,
-                    if selected { bold(18.) } else { regular(18.) },
+                    if selected { bold(18.) } else { regular(17.5) },
                     INK,
                 );
             } else {

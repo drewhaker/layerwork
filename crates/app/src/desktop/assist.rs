@@ -1,8 +1,10 @@
 //! Native account controls, local review of outbound context and explicit
 //! acceptance of typed suggestions. A separate worker never owns the project.
+mod conversation;
 mod weekly;
 use super::*;
 use crate::assistant::{self, Answer, Input, Intent, Outcome, Pending, Request};
+use conversation::Dialog;
 use layerwork_chatgpt::{self as chat, Account, Image, Model};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -19,6 +21,7 @@ pub(super) enum Update {
     Approval(Box<Pending>),
     Answer(String),
     Intent(Intent),
+    LocalPins(&'static str),
     Label(Box<crate::materials::Claims>, Vec<Vec<u8>>),
     Evidence(layerwork_media::Photo),
 }
@@ -38,6 +41,9 @@ struct Flight {
 #[derive(Default)]
 pub(super) struct Assistant {
     weekly: weekly::Meter,
+    dialog: Option<Dialog>,
+    question: String,
+    pub(super) local: bool,
     default_profiles: bool,
     input: Input,
     pub media: media::Attachments,
@@ -115,6 +121,9 @@ impl Assistant {
     }
     pub(super) fn invalidate(&mut self) {
         self.packet = None;
+        self.dialog = None;
+        self.local = false;
+        self.question.clear();
         self.confirmed = false;
         self.input.include_colors = false;
         self.approval = None;
@@ -245,24 +254,7 @@ impl Assistant {
     }
     pub(super) fn account_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        if let Some(job) = &self.flight {
-            ui.horizontal_wrapped(|ui| {
-                ui.spinner();
-                ui.label(job.label);
-                if ui.button("Cancel").clicked() {
-                    job.cancel.store(true, Ordering::Release);
-                }
-            });
-        }
-        if !self.status.is_empty() {
-            ui.colored_label(
-                if self.error { Color32::DARK_RED } else { TEAL },
-                &self.status,
-            );
-            if self.status.contains("Manage usage") {
-                usage(ui);
-            }
-        }
+        self.progress(ui);
         ui.add_enabled_ui(self.flight.is_none()&&self.response.is_none(),|ui|{
             if let Some(a)=&self.current{
                 ui.strong(format!("ChatGPT · {}",a.label));
@@ -333,20 +325,6 @@ impl Assistant {
         } else {
             account(self, ui);
             self.weekly.ui(ui, self.current.as_ref());
-        }
-    }
-    pub(super) fn compact_usage(&self, ui: &mut egui::Ui) {
-        if let Some(value) = self.weekly.compact(chat::unix_now()) {
-            let label = match ui.available_width() {
-                w if w >= 200. => format!("Codex weekly · {value}"),
-                w if w >= 130. => format!("Weekly · {value}"),
-                w if w >= 80. => value,
-                _ => return,
-            };
-            ui.label(RichText::new(label).strong().color(Color32::WHITE))
-                .on_hover_text(
-                    "Weekly Codex usage on your ChatGPT plan. Scroll up for reset details.",
-                );
         }
     }
     pub(super) fn welcome(&mut self, ctx: &egui::Context) {
@@ -458,7 +436,7 @@ impl Assistant {
             }
         });
         if intent != self.input.intent {
-            self.choose_intent(intent);
+            self.change_intent(intent);
         }
         let i = &mut self.input;
         ui.label(match intent{
@@ -474,7 +452,7 @@ impl Assistant {
         let mut review = false;
         let prompt = ui
             .horizontal(|ui| {
-                let space = if wide { 124. } else { 0. };
+                let space = if wide { 165. } else { 10. };
                 let text = ui.add(
                     egui::TextEdit::multiline(&mut i.prompt)
                         .desired_width(ui.available_width() - space)
@@ -678,7 +656,7 @@ impl Assistant {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
-                    self.confirmed && ready.is_some() && fresh,
+                    self.confirmed && ready.is_some() && fresh && self.flight.is_none(),
                     egui::Button::new("Send to ChatGPT"),
                 )
                 .clicked()
@@ -705,6 +683,7 @@ impl Assistant {
                     }))
             {
                 self.focus_prompt = true;
+                self.question.clear();
                 self.packet = None;
                 self.confirmed = false;
                 self.previews.clear();
@@ -718,6 +697,8 @@ impl App {
         let a = &mut self.assistant;
         match update {
             Update::Ready(packet) => {
+                a.dialog = Some(Dialog::Review);
+                a.question.clone_from(&packet.prompt);
                 a.packet = Some(packet);
                 a.confirmed = false;
                 a.answer.clear();
@@ -726,13 +707,30 @@ impl App {
             }
             Update::Approval(p) => {
                 a.approval = Some(p);
+                a.input.prompt.clear();
+                a.dialog = None;
                 a.media.clear_consent();
             }
             Update::Answer(text) => {
+                let question = std::mem::take(&mut a.question);
                 a.invalidate();
+                a.input.prompt.clear();
+                a.question = question;
                 a.answer = text;
             }
-            Update::Intent(i) => a.choose_intent(i),
+            Update::LocalPins(label) => {
+                a.invalidate();
+                a.question = format!("{label}.");
+                a.local = true;
+            }
+            Update::Intent(i) => {
+                a.choose_intent(i);
+                if i == Intent::Reference || i == Intent::Label {
+                    a.dialog = Some(Dialog::Attachments);
+                } else {
+                    a.focus_prompt = true;
+                }
+            }
             Update::Label(fields, images) => {
                 a.invalidate();
                 self.filaments.load_scan(*fields, images);
@@ -760,14 +758,14 @@ impl App {
             packet.request.current(b)?;
             let answer = packet.request.interpret(b, &response)?;
             anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
-            let mut result = note("ChatGPT response received. No changes applied.");
-            result.destination = Some(Panel::Assistant);
+            let mut result = Notice {
+                destination: Some(Panel::Assistant),
+                ..Default::default()
+            };
             match answer {
                 Answer::Draft(review) => {
                     result.preview = Some(Preview::from_review(b, *review, true)?);
-                    result.assistant = Some(Update::Answer(
-                        "Review the suggested changes in Models.".into(),
-                    ));
+                    result.assistant = Some(Update::Answer(String::new()));
                 }
                 Answer::Explanation(text) => result.assistant = Some(Update::Answer(text)),
                 Answer::Approval(p) => result.assistant = Some(Update::Approval(p)),
@@ -778,44 +776,22 @@ impl App {
 }
 
 impl App {
-    pub(super) fn assistant_ui(&mut self, ui: &mut egui::Ui, v: &View) {
-        let account_before = self.assistant.current.as_ref().map(|a| a.id.clone());
-        self.assistant.account_and_usage(ui);
-        if self.preview.as_ref().is_some_and(|p| p.assisted)
-            && (account_before != self.assistant.current.as_ref().map(|a| a.id.clone())
-                || self
-                    .assistant
-                    .flight
-                    .as_ref()
-                    .is_some_and(|f| f.label == "Signing out"))
-        {
-            self.preview = None;
-        }
-        ui.separator();
-        if let Some(preview) = &self.preview {
-            if let Some(explanation) = preview.explanation() {
-                ui.label(explanation);
-            }
-            self.chat_preview(ui);
+    fn approval_ui(&mut self, ui: &mut egui::Ui) {
+        let Some(approval) = &self.assistant.approval else {
             return;
-        }
-        if self.assistant.flight.is_some() {
-            ui.label("You can switch to Models while this runs.");
-            return;
-        }
-        if let Some(approval) = &self.assistant.approval {
-            ui.heading("Proposed action");
-            ui.label(&approval.description);
-            let label = match self.assistant.packet.as_ref().map(|p| p.request.intent) {
-                Some(Intent::Label) => "Review fields in editor",
-                Some(Intent::Export) => "Review handoff",
-                _ => "Approve this action",
-            };
-            if primary(ui, label) {
+        };
+        ui.label(&approval.description);
+        let label = match self.assistant.packet.as_ref().map(|p| p.request.intent) {
+            Some(Intent::Label) => "Review fields in editor",
+            Some(Intent::Export) => "Review handoff",
+            _ => "Approve this action",
+        };
+        ui.horizontal_wrapped(|ui|{
+            if crate::skin::action(ui, label,"check",0.,47.,true).clicked() {
                 if let Some(action) = self.assistant.approval.take() {
                     let packet = self.assistant.packet.take();
                     self.assistant.invalidate();
-                    self.act(move|b|{
+                    self.act(move |b| {
                         Ok(match action.accept(b)? {
                             Outcome::InspectExport=>Notice{show_studio:true,..note("Review the version and materials before exporting")},
                             Outcome::ReviewLabel(fields)=>{
@@ -827,59 +803,43 @@ impl App {
                     });
                 }
             }
-            if ui.button("Discard suggestion").clicked() {
-                self.assistant.invalidate();
-            }
-            return;
-        }
-        if self.assistant.packet.is_some() {
-            self.assistant.review(ui, v);
-            if !self.assistant.reviewing() {
-                self.status = "Request returned to editing".into();
-                self.error = false;
-            }
-            return;
-        }
-        if !self.assistant.answer.is_empty() {
-            ui.heading("Response");
-            ui.label(&self.assistant.answer);
-            if ui.button("Dismiss").clicked() {
-                self.assistant.answer.clear();
-            }
-        }
-        let mut pick = None;
-        let mut task = None;
-        let mut prepare = false;
-        filaments::two_cards(ui, |ui, right| {
-            if right {
-                task = self.assistant.media.ui(ui, &mut pick);
-            } else {
-                prepare = self.assistant.compose(ui, v, self.selected);
-            }
+            if ui.button("Discard suggestion").clicked() {self.assistant.invalidate();}
         });
-        if let Some(k) = pick {
-            self.pick(ui.ctx(), k);
+    }
+
+    fn submit_request(&mut self) {
+        if self.busy
+            || self.preview.is_some()
+            || self.assistant.flight.is_some()
+            || self.assistant.reviewing()
+        {
+            return;
         }
-        if let Some(task) = task {
-            self.assistant
-                .start(ui.ctx(), "Preparing media locally", move |cancel| {
-                    Ok(ResultData::Media(task(cancel)?))
-                });
-        } else if prepare {
-            let input = self.assistant.input.clone();
-            let photos = self.assistant.media.approved();
-            let selected = self.selected;
-            let cancel = Arc::new(AtomicBool::new(false));
-            self.cancel = Some(cancel.clone());
-            self.act(move |b| {
-                let packet = Packet::prepare(b, &input, selected, &photos, &cancel)?;
-                Ok(Notice {
-                    assistant: Some(Update::Ready(Arc::new(packet))),
-                    destination: Some(Panel::Assistant),
-                    ..note("Nothing has left this computer. Review and confirm to send.")
-                })
-            });
+        let input = self.assistant.input.clone();
+        if input.prompt.trim().is_empty() {
+            self.assistant.focus_prompt = true;
+            self.status = "Describe what you would like to make or change.".into();
+            self.error = false;
+            return;
         }
+        let photos = self.assistant.media.approved();
+        if matches!(input.intent, Intent::Reference | Intent::Label) && photos.is_empty() {
+            self.assistant.dialog = Some(Dialog::Attachments);
+            self.status = "Choose and approve a still to include.".into();
+            self.error = false;
+            return;
+        }
+        let selected = self.selected;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = Some(cancel.clone());
+        self.act(move |b| {
+            let packet = Packet::prepare(b, &input, selected, &photos, &cancel)?;
+            Ok(Notice {
+                assistant: Some(Update::Ready(Arc::new(packet))),
+                destination: Some(Panel::Assistant),
+                ..Default::default()
+            })
+        });
     }
 }
 

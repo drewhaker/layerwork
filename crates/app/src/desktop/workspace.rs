@@ -206,17 +206,12 @@ impl App {
             bounds.height() - 107.,
         );
         let mut page = zone(ui, "details", details);
-        if self.model_state.past.is_some() || assistant {
+        if self.model_state.past.is_some() {
             egui::ScrollArea::vertical()
-                .id_salt((assistant, self.preview.is_some()))
-                .show(&mut page, |ui| {
-                    if self.model_state.past.is_some() {
-                        self.past_info(ui, v);
-                    } else {
-                        self.assistant.compact_usage(ui);
-                        self.assistant_ui(ui, v);
-                    }
-                });
+                .id_salt("past")
+                .show(&mut page, |ui| self.past_info(ui, v));
+        } else if assistant {
+            self.conversation(&mut page, v);
         } else {
             self.parts(&mut page, v);
         }
@@ -244,6 +239,7 @@ impl App {
         let modal=egui::Modal::new(egui::Id::new(("edit-dialog",dialog)))
             .frame(egui::Frame::window(&ctx.style()).inner_margin(22)).show(ctx,|ui|{
             ui.set_width((ctx.screen_rect().width()-66.).min(if wide {710.}else{488.}));
+            ui.set_max_height(ctx.screen_rect().height()-76.);
             if self.busy {ui.disable();}
             let title=match dialog {
                 Dialog::Tools=>"Part tools", Dialog::History=>"History tools",
