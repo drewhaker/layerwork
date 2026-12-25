@@ -1,0 +1,109 @@
+//! Exercise the painted controls with real egui input. The review can return an
+//! explicit save or launch request, but drawing and navigation must be read-only.
+use super::*;
+use layerwork_domain::Scene;
+
+struct Screen {
+    ctx: egui::Context,
+    bounds: Rect,
+    targets: BTreeMap<String, egui::Pos2>,
+}
+
+impl Screen {
+    fn new(w: f32, h: f32) -> Self {
+        let ctx = egui::Context::default();
+        skin::install(&ctx);
+        Self {
+            ctx,
+            bounds: Rect::from_min_size(egui::Pos2::ZERO, vec2(w, h)),
+            targets: BTreeMap::new(),
+        }
+    }
+
+    fn frame(&mut self, h: &mut Handoff, v: &View, label: &str) -> Option<bool> {
+        let mut input = egui::RawInput {
+            screen_rect: Some(self.bounds),
+            ..Default::default()
+        };
+        if !label.is_empty() {
+            let pos = self
+                .targets
+                .iter()
+                .find(|(s, _)| s.starts_with(label))
+                .unwrap_or_else(|| panic!("No visible {label} among {:?}", self.targets))
+                .1;
+            input.events.push(egui::Event::PointerMoved(*pos));
+            input
+                .events
+                .extend([true, false].map(|pressed| egui::Event::PointerButton {
+                    pos: *pos,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    modifiers: egui::Modifiers::NONE,
+                }));
+        }
+        let mut action = None;
+        let frame = self.ctx.run(input, |ctx| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    action = h.review(ui, v, "test-studio");
+                });
+        });
+        self.targets.clear();
+        for drawing in frame.shapes {
+            if let egui::Shape::Text(t) = drawing.shape {
+                let pos = t.pos + t.galley.size() * 0.5;
+                if drawing.clip_rect.contains(pos) && self.bounds.contains(pos) {
+                    self.targets
+                        .entry(t.galley.text().to_owned())
+                        .or_insert(pos);
+                }
+            }
+        }
+        action
+    }
+}
+
+#[test]
+fn plate_and_slot_controls_do_not_publish_and_an_invalid_fit_disables_both_actions() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut bench = Bench::create(&dir.path().join("Rack"), false, dir.path())?;
+    let mut design = Design::new(Scene::rack());
+    design.add_plate()?;
+    design.scene = Design::new(Scene::pins()).scene;
+    bench.draft(design)?;
+    let view = View::read(&bench)?;
+    let mut h = Handoff::current(&bench, &AtomicBool::new(false))?;
+    let mut desktop = Screen::new(1460., 924.);
+    for label in ["", "Plate 1"] {
+        assert_eq!(desktop.frame(&mut h, &view, label), None);
+    }
+    assert_eq!(h.numbers(), [2]);
+    for label in ["Select all", "Print settings", "", "Print settings"] {
+        assert_eq!(desktop.frame(&mut h, &view, label), None);
+    }
+    assert!(!h.settings_open);
+    assert_eq!(h.numbers(), [1, 2]);
+    h.set_printer(Printer::A1Mini);
+    for label in ["", "Save 3MF only", "Generate and open"] {
+        assert_eq!(desktop.frame(&mut h, &view, label), None);
+    }
+    h.set_printer(Printer::A1);
+    for label in ["", "A3", "", "1 · Example PLA", ""] {
+        assert_eq!(desktop.frame(&mut h, &view, label), None);
+    }
+    assert_eq!(h.slots[&Filament::default().id], Some(3));
+    assert_eq!(desktop.frame(&mut h, &view, "Save 3MF only"), Some(false));
+    assert_eq!(
+        desktop.frame(&mut h, &view, "Generate and open"),
+        Some(true)
+    );
+    let mut portrait = Screen::new(320., 342.);
+    assert_eq!(portrait.frame(&mut h, &view, ""), None);
+    assert_eq!(portrait.frame(&mut h, &view, "Save 3MF"), Some(false));
+    assert_eq!(portrait.frame(&mut h, &view, "Open in Studio"), Some(true));
+    assert!(bench.lib.exports(bench.project.id())?.is_empty());
+    assert!(bench.lib.slot_confirmation("A1")?.is_none());
+    Ok(())
+}

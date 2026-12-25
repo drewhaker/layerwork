@@ -1,5 +1,7 @@
 //! Studio review owns an isolated project version and a tentative per-printer plan.
 mod assignments;
+#[cfg(test)]
+mod interactions;
 mod options;
 mod plates;
 mod review;
