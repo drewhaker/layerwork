@@ -495,7 +495,12 @@ impl Camera {
         };
         let baseline = environment::baseline(size, self.axis.is_some());
         let bottom = baseline - (size.y * 0.03).clamp(8., 18.);
-        let top = (size.y * 0.15).min(78.);
+        // A newly focused broad part sits below the import notice. Vary
+        // clearance with the tray tilt so fitting a pin stays unchanged.
+        let mut top = (size.y * 0.15).min(78.);
+        if focus.is_some() && self.axis.is_none() {
+            top += (size.y * 0.125).min(92.) * tray;
+        }
         let vertical = (size.y * 0.73).min((bottom - top) * 0.95);
         let [sw, sd, sh] = scene.size();
         let perspective = if self.axis.is_none() {
@@ -831,6 +836,24 @@ mod tests {
                 view.scale
             );
             camera.fit(None);
+        }
+    }
+
+    #[test]
+    fn focused_clip_clears_the_import_notice_and_the_lower_ruler() {
+        let mesh = layerwork_domain::import_stl(
+            include_bytes!("../../../fixtures/gallery/spice-jar-clip.stl"),
+            1.,
+        )
+        .unwrap();
+        let objects = [Object::new("Clip".into(), "clip".into(), mesh)];
+        let size = vec2(814., 732.);
+        let mut camera = Camera::default();
+        camera.fit(Some(&objects[0]));
+        let view = camera.projection(size, &objects, 256.);
+        let safe = (145. + 30. + 3.)..(environment::baseline(size, false) - 10.);
+        for &point in &objects[0].mesh.vertices {
+            assert!(safe.contains(&view.project(point).0.y));
         }
     }
 
