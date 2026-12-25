@@ -79,12 +79,13 @@ fn rulers(painter: &Painter, rect: Rect, view: Projection) {
     } else {
         at(0.18, 0.85)
     };
-    let corner = if ortho { origin } else { at(0.064, 0.605) };
+    let inset = (48. * scale / size.x).max(0.064);
+    let corner = if ortho { origin } else { at(inset, 0.605) };
     let x_end = pos2(rect.right() - 69. * scale, origin.y);
     let z_end = if ortho {
         at(0.068, 0.21)
     } else {
-        at(0.064, 0.265)
+        at(inset, 0.265)
     };
     let horizontal = if ortho && view.yaw.0 > 0.99 {
         "Y (mm)"
@@ -127,6 +128,7 @@ fn rulers(painter: &Painter, rect: Rect, view: Projection) {
         for n in 0..=count {
             let value = step * n as f32;
             if (n == 0 && (i == 1 || (ortho && i == 2)))
+                || (i == 0 && length - mm * value < 17. * scale)
                 || (i == 1 && length - mm * value < 22. * scale)
             {
                 continue;
@@ -145,7 +147,11 @@ fn rulers(painter: &Painter, rect: Rect, view: Projection) {
                 Align2::LEFT_TOP,
                 horizontal.to_string(),
             ),
-            1 => label(at(0.083, 0.765), Align2::RIGHT_CENTER, "Y (mm)".to_string()),
+            1 => label(
+                at((63. * scale / size.x).max(0.083), 0.765),
+                Align2::RIGHT_CENTER,
+                "Y (mm)".to_string(),
+            ),
             _ => label(
                 end + vec2(10., -13.) * scale,
                 Align2::CENTER_BOTTOM,
@@ -184,7 +190,13 @@ pub(super) fn anchor(view: Projection, object: &Object, mm: f64) -> Vec2 {
         .unwrap_or(target)
 }
 
-pub(super) fn diameter(painter: &Painter, rect: Rect, anchor: Pos2, mm: f64) {
+pub(super) fn diameter(
+    painter: &Painter,
+    rect: Rect,
+    anchor: Pos2,
+    mm: f64,
+    raster: &super::raster::Cache,
+) {
     if rect.width() < 250. || rect.height() < 235. {
         return;
     }
@@ -202,25 +214,43 @@ pub(super) fn diameter(painter: &Painter, rect: Rect, anchor: Pos2, mm: f64) {
     );
     let label = painter.layout_no_wrap(text, skin::bold(21.5 * scale), skin::INK);
     let size = label.size() + vec2(24., 10.) * scale;
-    let origin = anchor + vec2(4., -115.) * scale;
     let bounds = rect.shrink(12. * scale);
-    let left = origin
-        .x
-        .clamp(bounds.left(), (bounds.right() - size.x).max(bounds.left()));
-    let pos = pos2(left, origin.y.max(bounds.top() + 54. * scale));
-    if pos.y + size.y + 9. * scale > anchor.y {
+    let cube = super::cube::Cube::new(rect).rect;
+    let y = (anchor.y - 115. * scale).max(bounds.top() + 64. * scale);
+    if y + size.y + 9. * scale > anchor.y || size.x > bounds.width() {
         return;
     }
-    let mut callout = Rect::from_min_size(pos, size);
-    let cube = super::cube::Cube::new(rect).rect;
-    if callout.intersects(cube) {
-        callout = callout.translate(vec2(cube.left() - 8. - callout.right(), 0.));
-        if callout.left() < bounds.left() || anchor.y < cube.bottom() {
-            return;
-        }
-    }
+    // Prefer the upper right. A rotated row can put the next pin directly
+    // behind the label, in which case try the other side before hiding it.
+    let positions = [
+        4. * scale,
+        -size.x - 4. * scale,
+        35. * scale,
+        -size.x - 35. * scale,
+    ];
+    let Some(callout) = positions
+        .into_iter()
+        .map(|dx| {
+            let x = (anchor.x + dx).clamp(bounds.left(), bounds.right() - size.x);
+            Rect::from_min_size(pos2(x, y), size)
+        })
+        .find(|area| {
+            !area.intersects(cube)
+                && !(0..=4).any(|j| {
+                    (0..=10).any(|i| {
+                        let local =
+                            area.min - rect.min + size * vec2(i as f32 / 10., j as f32 / 4.);
+                        raster.owner_at(local).is_some()
+                    })
+                })
+        })
+    else {
+        return;
+    };
     let foot = pos2(
-        (anchor.x + 21. * scale).clamp(callout.left() + 10., callout.right() - 10.),
+        anchor
+            .x
+            .clamp(callout.left() + 14. * scale, callout.right() - 14. * scale),
         callout.bottom(),
     );
     let stroke = Stroke::new(3. * scale, skin::AMBER);

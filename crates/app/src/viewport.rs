@@ -467,17 +467,24 @@ impl Camera {
             })
             .unwrap_or(scene);
         let [w, d, h] = bounds.size();
+        // Look a little further down at broad, shallow trays and brackets
+        // to show their inside surfaces without changing model proportions.
+        let tray = ((d / w.max(0.001) - 0.4) / 0.6).clamp(0., 1.)
+            * ((d.min(w) / h.max(0.001) - 1.2) / 1.7).clamp(0., 1.);
+        let tilt = if self.axis.is_some() { 0. } else { tray * 0.19 };
+        let home = PITCH + tilt;
         // Fit once at the home angle. Keeping this scale during orbit avoids
         // making the model pulse as the projected dimensions change.
         let width = (w * YAW.cos() + d * YAW.sin()).max(0.001);
-        let height = ((w * YAW.sin() + d * YAW.cos()) * PITCH.sin() + h * PITCH.cos()).max(0.001);
+        let height = ((w * YAW.sin() + d * YAW.cos()) * home.sin() + h * home.cos()).max(0.001);
         let (width, height) = match self.axis {
             Some(cube::Axis::X) => (d, h),
             Some(cube::Axis::Y) => (w, h),
             Some(cube::Axis::Z) => (w, d),
             None => (width, height),
         };
-        let scale = (size.x * 0.90 / width.max(0.001)).min(size.y * 0.73 / height.max(0.001));
+        let scale = (size.x * (0.90 - tilt * 0.88) / width.max(0.001))
+            .min(size.y * 0.73 / height.max(0.001));
         let [w, d, h] = scene.size();
         let perspective = if self.axis.is_none() {
             0.13 / w.hypot(d).hypot(h).max(0.001)
@@ -490,7 +497,9 @@ impl Camera {
             scale: scale * self.zoom,
             perspective,
             yaw: self.yaw.sin_cos(),
-            pitch: self.pitch.sin_cos(),
+            pitch: (self.pitch + tilt)
+                .min(std::f32::consts::FRAC_PI_2)
+                .sin_cos(),
         }
     }
 
@@ -531,7 +540,7 @@ impl Camera {
         ) {
             let anchor = environment::anchor(view, object, diameter);
             if self.raster.owner_at(anchor) == Some(*selected) {
-                environment::diameter(&painter, rect, rect.min + anchor, diameter);
+                environment::diameter(&painter, rect, rect.min + anchor, diameter, &self.raster);
             }
         }
         cube.draw(&painter, hover, self.axis);
@@ -759,5 +768,22 @@ mod tests {
         camera.orbit(vec2(10., 10.));
         assert_eq!(camera.axis, None);
         assert!(camera.projection(vec2(814., 732.), &[], 256.).perspective > 0.);
+    }
+
+    #[test]
+    fn shallow_wide_objects_fit_and_reveal_their_inside() {
+        let part = layerwork_domain::Scene::rack().parts.remove(0);
+        let mesh = part.placed_mesh().unwrap();
+        let objects = [Object::new(part.name, part.id, mesh)];
+        for size in [vec2(800., 710.), vec2(365., 510.), vec2(840., 260.)] {
+            let view = Camera::default().projection(size, &objects, 256.);
+            assert!(view.pitch.0 > PITCH.sin());
+            let inside = Rect::from_min_size(Pos2::ZERO, size).shrink(4.);
+            assert!(objects[0]
+                .mesh
+                .vertices
+                .iter()
+                .all(|&p| inside.contains(view.project(p).0.to_pos2())));
+        }
     }
 }
