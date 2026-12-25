@@ -17,6 +17,10 @@ pub(super) struct Stock {
     tests: Vec<MaterialObservation>,
 }
 impl Stock {
+    pub(super) fn links(&self) -> &[Link] {
+        &self.links
+    }
+
     /// Lookup by profile revision. Historical tray confirmations can refer to
     /// older, unavailable or archived revisions that are absent from palette().
     pub(super) fn profile(&self, id: &str) -> Option<&Filament> {
@@ -235,6 +239,22 @@ pub(super) fn two_cards(ui: &mut egui::Ui, mut draw: impl FnMut(&mut egui::Ui, b
 }
 
 impl Editor {
+    pub(super) fn start_link(&mut self, id: &str, design: &Design) {
+        self.tab = Tab::Pair;
+        self.link = Link {
+            members: [id.to_owned(), String::new()],
+            printer: design.scene.printer,
+            process: design.process.clone().unwrap_or_default(),
+            ..Link::default()
+        };
+    }
+
+    pub(super) fn edit_link(&mut self, link: &Link) {
+        self.tab = Tab::Pair;
+        self.link = link.clone();
+        self.link.confirmed = false;
+    }
+
     pub(super) fn show_inventory(&mut self) {
         self.tab = Tab::Inventory;
     }
@@ -408,6 +428,7 @@ impl App {
                 ui.weak(format!("{}  ·  {}  ·  {}  ·  {} label photos",short(&row.id),row.parent.as_deref().map(|p|format!("from {}",short(p))).unwrap_or_else(||"First revision".into()),row.created_at,x.labels.len()));
                 ui.horizontal_wrapped(|ui|{
                     if can_assign { self.assign_actions(ui, f); }
+                    if stock.is_available(&row.id) && ui.button("Link filaments").clicked() {self.filaments.start_link(&row.id, &v.design);}
                     if ui.button("View or revise").clicked(){self.filaments.edit(f.clone(),Some(row.id.clone()));}
                     if ui.button("Tower test").clicked(){
                         self.filaments.tab=Tab::Tests;self.filaments.test_link=None;self.filaments.test_profile=row.id.clone();
@@ -677,7 +698,7 @@ impl App {
             if right {
                 ui.heading("Saved combinations");
                 ui.label("The test plate keeps the selected pin upright with its original rotation. The body comes first, followed by its 0.6 mm inlay.");
-                for link in &stock.links {
+                for link in stock.links() {
                     ui.separator();
                     ui.strong(format!(
                         "{} + {}",
@@ -732,8 +753,7 @@ impl App {
                             }
                         }
                         if ui.button("Revise link").clicked() {
-                            self.filaments.link = link.clone();
-                            self.filaments.link.confirmed = false;
+                            self.filaments.edit_link(link);
                         }
                         if ui.button("Record result").clicked() {
                             self.filaments.tab = Tab::Tests;
