@@ -118,6 +118,7 @@ impl Publication {
             result => result?,
         };
         if !metadata.is_file()
+            || !layerwork_fs::is_plain_file(&self.path)
             || self.path.canonicalize()? != self.path
             || file_hash(&self.path)? != self.hash
         {
@@ -143,8 +144,11 @@ fn destination(path: &Path) -> Result<PathBuf> {
     let file = absolute.file_name().context("Choose an export file name")?;
     let dir = absolute.parent().context("Choose an export folder")?;
     let canonical = match dir.symlink_metadata() {
-        Ok(metadata) => {
-            ensure!(metadata.is_dir(), "Choose a regular export directory");
+        Ok(_) => {
+            ensure!(
+                layerwork_fs::is_plain_dir(dir),
+                "Choose a regular export directory"
+            );
             dir.canonicalize()?
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => dir

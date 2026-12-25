@@ -1,6 +1,6 @@
 use anyhow::Result;
 use layerwork_storage::{digest, Library, Project};
-use std::{fs, os::unix::fs::symlink};
+use std::fs;
 
 #[test]
 fn interrupted_export_after_publication_recovers_without_launch_or_duplicate_events() -> Result<()>
@@ -96,16 +96,20 @@ fn interrupted_or_changed_export_releases_only_its_own_pending_ref() -> Result<(
     assert_eq!(fs::read(&file)?, b"changed");
     assert!(db.exports(p.id())?.is_empty());
     assert!(p.resolve(&pin).is_err());
-    let link = root.join("link.3mf");
-    symlink(&file, &link)?;
-    assert!(db.begin_export(&p, "x", &rev, &link, &hash, b"{}").is_err());
-    fs::remove_file(&link)?;
-    db.begin_export(&p, "x", &rev, &link, &hash, b"{}")?;
-    symlink(&file, &link)?;
-    assert!(db.recover_exports(&p)?[0].contains("integrity"));
-    assert!(link.is_symlink());
-    assert!(db.exports(p.id())?.is_empty());
-    assert!(db.recover_exports(&p)?.is_empty());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let link = root.join("link.3mf");
+        symlink(&file, &link)?;
+        assert!(db.begin_export(&p, "x", &rev, &link, &hash, b"{}").is_err());
+        fs::remove_file(&link)?;
+        db.begin_export(&p, "x", &rev, &link, &hash, b"{}")?;
+        symlink(&file, &link)?;
+        assert!(db.recover_exports(&p)?[0].contains("integrity"));
+        assert!(link.is_symlink());
+        assert!(db.exports(p.id())?.is_empty());
+        assert!(db.recover_exports(&p)?.is_empty());
+    }
     Ok(())
 }
 
