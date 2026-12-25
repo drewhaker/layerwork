@@ -143,7 +143,7 @@ fn scan_button(ui: &mut Ui) -> egui::Response {
 }
 
 impl App {
-    pub(in crate::desktop) fn materials(&mut self, ui: &mut Ui, v: &View) {
+    pub(super) fn materials(&mut self, ui: &mut Ui, v: &LibraryView<'_>) {
         let tab = self.filaments.tab;
         let margin = ((ui.available_width() * 0.02) as i8).clamp(10, 28);
         let scroll = self
@@ -279,17 +279,12 @@ impl App {
             });
     }
 
-    fn library_ui(&mut self, ui: &mut Ui, v: &View) {
+    fn library_ui(&mut self, ui: &mut Ui, v: &LibraryView<'_>) {
         self.library_header(ui);
         let b = &mut self.filaments.browser;
-        let rows = b.visible(&v.stock);
+        let rows = b.visible(v.stock);
         if !rows.iter().any(|f| f.id == b.selected) {
-            let assigned = v
-                .design
-                .scene
-                .parts
-                .get(self.selected)
-                .map(|p| p.material.as_str());
+            let assigned = v.part(self.selected).map(|p| p.material.as_str());
             if let Some(f) = rows
                 .iter()
                 .find(|f| Some(f.id.as_str()) == assigned)
@@ -298,7 +293,7 @@ impl App {
                 b.selected.clone_from(&f.id);
             }
         }
-        let add = b.shelf(ui, &rows, &v.stock);
+        let add = b.shelf(ui, &rows, v.stock);
         if add {
             self.filaments.edit(
                 Filament {
@@ -324,7 +319,7 @@ impl App {
                     b.query.clear();
                 }
             } else {
-                ui.label("Choose Add new to enter a profile, scan the label on a box, or mark a saved spool in stock.");
+                ui.label("Your library is shared across projects. Add a filament, scan its label, or mark a saved spool in stock.");
                 ui.horizontal_wrapped(|ui| {
                     if skin::action(ui, "Scan box photo", "camera", 0., 46., true).clicked() {
                         self.scan_label();
@@ -353,7 +348,7 @@ impl App {
         }
     }
 
-    fn details(&mut self, ui: &mut Ui, v: &View, f: &Filament) {
+    fn details(&mut self, ui: &mut Ui, v: &LibraryView<'_>, f: &Filament) {
         let width = ui.available_width();
         let wide = width >= 670.;
         let x = f.properties();
@@ -452,14 +447,8 @@ impl App {
         self.test_history(ui, v, f);
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            if let Some(p) = v
-                .design
-                .scene
-                .parts
-                .get(self.selected)
-                .filter(|_| !v.readonly)
-            {
-                ui.label(format!("{} · Plate {}", p.name, v.design.plate()));
+            if let (Some(p), Some(design)) = (v.part(self.selected), v.design) {
+                ui.label(format!("{} · Plate {}", p.name, design.plate()));
                 self.assign_actions(ui, f);
             }
             if ui
@@ -474,7 +463,7 @@ impl App {
         });
     }
 
-    fn test_history(&mut self, ui: &mut Ui, v: &View, f: &Filament) {
+    fn test_history(&mut self, ui: &mut Ui, v: &LibraryView<'_>, f: &Filament) {
         ui.horizontal_wrapped(|ui| {
             ui.label(skin::strong(
                 "Test history",
@@ -489,7 +478,7 @@ impl App {
                     self.filaments.tab = Tab::Tests;
                     self.filaments.test_link = None;
                     self.filaments.test_profile.clone_from(&f.id);
-                    self.filaments.test_process = v.design.process.clone().unwrap_or_default();
+                    self.filaments.test_process = v.process();
                 }
             });
         });

@@ -132,7 +132,7 @@ fn history_row(ui: &mut Ui, row: &MaterialObservation, f: &Filament, open: bool)
 }
 
 impl App {
-    pub(super) fn tower_results(&mut self, ui: &mut Ui, v: &View, f: &Filament) {
+    pub(super) fn tower_results(&mut self, ui: &mut Ui, v: &LibraryView<'_>, f: &Filament) {
         let mut any = false;
         for row in v
             .stock
@@ -185,7 +185,7 @@ impl App {
                             if let Some(temp) = details.confirmed_c {
                                 ui.label(format!("Confirmed · {temp} °C"));
                             } else if ui.button("Review these candidates").clicked() {
-                                self.filaments.follow_up(&v.stock, row, details);
+                                self.filaments.follow_up(v.stock, row, details);
                             }
                         }
                     }

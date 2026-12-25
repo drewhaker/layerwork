@@ -3,7 +3,9 @@ mod library;
 pub(super) mod spool;
 mod trays;
 use super::*;
-use crate::materials::{example_filaments, Joint, Link, Observation, Process, Properties, SURFACE};
+use crate::materials::{
+    example_filaments, Joint, Link, MaterialStore, Observation, Process, Properties, SURFACE,
+};
 use layerwork_domain::{BedDecision, Range};
 use layerwork_storage::{MaterialObservation, MaterialTest, ProfileRecord};
 
@@ -38,6 +40,10 @@ impl Stock {
     }
 
     pub(super) fn read(b: &Bench) -> Result<Self> {
+        Self::load(b.materials())
+    }
+
+    fn load(b: MaterialStore<'_>) -> Result<Self> {
         let revisions = b.lib.profile_records()?;
         let profiles = revisions
             .iter()
@@ -56,7 +62,7 @@ impl Stock {
             .map(|l| serde_json::from_slice(&l.body))
             .collect::<Result<_, _>>()?;
         Ok(Self {
-            shelf: inventory::Shelf::read(b, &revisions)?,
+            shelf: inventory::Shelf::from_library(b.lib, &revisions)?,
             trays: trays::read(b),
             profiles,
             revisions,
@@ -263,14 +269,23 @@ impl Editor {
         }
     }
 
-    pub(super) fn start_link(&mut self, id: &str, design: &Design) {
+    pub(super) fn project_changed(&mut self) {
+        // A bond result is tied to a particular pin on a particular plate.
+        if self.test_link.take().is_some() {
+            self.notes.clear();
+            self.photo.clear();
+            self.outcome.clear();
+        }
+    }
+
+    pub(super) fn start_link(&mut self, id: &str, printer: Printer, process: Process) {
         self.tab = Tab::Pair;
         self.link_target = usize::from(!id.is_empty());
         self.link_filter.clear();
         self.link = Link {
             members: [id.to_owned(), String::new()],
-            printer: design.scene.printer,
-            process: design.process.clone().unwrap_or_default(),
+            printer,
+            process,
             ..Link::default()
         };
     }
@@ -356,9 +371,75 @@ impl Editor {
     }
 }
 
+/// The shelf is independent of the editor. Only actions that work on a
+/// selection or change a plate need a writable design.
+struct LibraryView<'a> {
+    stock: &'a Stock,
+    design: Option<&'a Design>,
+    printer: Printer,
+}
+
+impl LibraryView<'_> {
+    fn part(&self, index: usize) -> Option<&layerwork_domain::Part> {
+        self.design?.scene.parts.get(index)
+    }
+
+    fn process(&self) -> Process {
+        self.design
+            .and_then(|d| d.process.clone())
+            .unwrap_or_default()
+    }
+}
+
 impl App {
+    /// Serialize writes with project changes and always reload the committed
+    /// inventory. A project already reloads its stock through View::read.
+    fn library_job(
+        &mut self,
+        op: impl FnOnce(MaterialStore<'_>) -> Result<Notice> + Send + 'static,
+    ) {
+        self.submit(Box::new(move |bench| {
+            if let Some(bench) = bench {
+                return op(bench.materials());
+            }
+            let lib = crate::materials::open_library(&data_dir()?)?;
+            let store = MaterialStore { lib: &lib };
+            let mut notice = op(store)?;
+            notice.standalone_stock = Some(Arc::new(Stock::load(store)?));
+            Ok(notice)
+        }));
+    }
+
+    pub(super) fn refresh_library(&mut self) {
+        self.library_job(|_| Ok(Notice::default()));
+    }
+
+    pub(super) fn filament_workspace(&mut self, ui: &mut egui::Ui) {
+        let view = self.view.clone();
+        let shelf = self.standalone_stock.clone();
+        let Some(stock) = view.as_ref().map(|v| &v.stock).or(shelf.as_deref()) else {
+            ui.add_space(24.);
+            ui.vertical_centered(|ui| {
+                if self.busy {
+                    ui.spinner();
+                } else if ui.button("Reload filament library").clicked() {
+                    self.refresh_library();
+                }
+            });
+            return;
+        };
+        let library = LibraryView {
+            stock,
+            printer: view
+                .as_ref()
+                .map_or(self.defaults.printer, |v| v.design.scene.printer),
+            design: view.as_ref().filter(|v| !v.readonly).map(|v| &v.design),
+        };
+        self.materials(ui, &library);
+    }
+
     fn example_pair(&mut self) {
-        self.act(|b| {
+        self.library_job(|b| {
             let [a, c] = example_filaments();
             let pair = [b.save_profile(a)?, b.save_profile(c)?];
             Ok(Notice {
@@ -404,9 +485,9 @@ impl App {
             });
         }
     }
-    fn revisions_ui(&mut self, ui: &mut egui::Ui, v: &View) {
-        let stock = &v.stock;
-        let part = v.design.scene.parts.get(self.selected);
+    fn revisions_ui(&mut self, ui: &mut egui::Ui, v: &LibraryView<'_>) {
+        let stock = v.stock;
+        let part = v.part(self.selected);
         ui.horizontal_wrapped(|ui| {
             ui.heading("Filament library");
             if primary(ui, "Add manually") {
@@ -428,11 +509,11 @@ impl App {
             }
             ui.checkbox(&mut self.filaments.archived, "Show archived revisions");
         });
-        if let Some(p) = part.filter(|_| !v.readonly) {
+        if let (Some(p), Some(design)) = (part, v.design) {
             ui.label(format!(
                 "Assign to {} on plate {}. A single profile replaces all color regions.",
                 p.name,
-                v.design.plate()
+                design.plate()
             ));
         }
         ui.label("Manage spool availability and labels in Inventory. Assign colors from the latest active revisions.");
@@ -441,7 +522,7 @@ impl App {
                 continue;
             }
             let f = &stock.profiles[&row.id];
-            let can_assign = !v.readonly && stock.is_available(&row.id) && part.is_some();
+            let can_assign = stock.is_available(&row.id) && part.is_some();
             ui.push_id(&row.id,|ui|card(ui,ui.available_width(),|ui|{
                 ui.horizontal_wrapped(|ui|{
                     swatch(ui,f);
@@ -458,22 +539,22 @@ impl App {
                 ui.weak(format!("{}  ·  {}  ·  {}  ·  {} label photos",short(&row.id),row.parent.as_deref().map(|p|format!("from {}",short(p))).unwrap_or_else(||"First revision".into()),row.created_at,x.labels.len()));
                 ui.horizontal_wrapped(|ui|{
                     if can_assign { self.assign_actions(ui, f); }
-                    if stock.is_available(&row.id) && ui.button("Link filaments").clicked() {self.filaments.start_link(&row.id, &v.design);}
+                    if stock.is_available(&row.id) && ui.button("Link filaments").clicked() {self.filaments.start_link(&row.id, v.printer, v.process());}
                     if ui.button("View or revise").clicked(){self.filaments.edit(f.clone(),Some(row.id.clone()));}
                     if ui.button("Tower test").clicked(){
                         self.filaments.tab=Tab::Tests;self.filaments.test_link=None;self.filaments.test_profile=row.id.clone();
-                        self.filaments.test_process=v.design.process.clone().unwrap_or_default();
+                        self.filaments.test_process=v.process();
                     }
                     if ui.button(if row.archived {"Unarchive revision"}else{"Archive revision"}).clicked() {
                         let id=row.id.clone();let archive=!row.archived;
-                        self.act(move|b|{b.lib.set_profile_archived(&id,archive)?;Ok(note("Updated the library. Existing checkpoints keep their profiles."))});
+                        self.library_job(move|b|{b.lib.set_profile_archived(&id,archive)?;Ok(note("Updated the library. Existing checkpoints keep their profiles."))});
                     }
                 });
             }));
         }
     }
 
-    fn profile_ui(&mut self, ui: &mut egui::Ui, v: &View) {
+    fn profile_ui(&mut self, ui: &mut egui::Ui, v: &LibraryView<'_>) {
         let mut pick = false;
         let mut show = None;
         let mut save = None;
@@ -625,7 +706,7 @@ impl App {
             self.material_evidence(id);
         }
         if let Some((mut profile, parent, labels, scans)) = save {
-            self.act(move |b| {
+            self.library_job(move |b| {
                 profile.check()?;
                 if let Some(properties) = &mut profile.settings {
                     anyhow::ensure!(
@@ -651,7 +732,7 @@ impl App {
 
 impl App {
     fn material_evidence(&mut self, hash: String) {
-        self.act(move |b| {
+        self.library_job(move |b| {
             let photo =
                 layerwork_media::decode_photo(&b.lib.material_photo(&hash)?, &Default::default())?;
             Ok(Notice {
@@ -660,7 +741,7 @@ impl App {
             })
         });
     }
-    fn process_ui(&mut self, ui: &mut egui::Ui, v: &View) {
+    fn process_ui(&mut self, ui: &mut egui::Ui, v: &LibraryView<'_>) {
         two_cards(ui, |ui, right| {
             if !right {
                 ui.heading("Saved processes");
@@ -680,9 +761,9 @@ impl App {
                         if ui.button("Revise").clicked() {
                             self.filaments.process = p.clone();
                         }
-                        if v.design.process.as_ref() == Some(p) {
+                        if v.design.and_then(|d| d.process.as_ref()) == Some(p) {
                             ui.colored_label(TEAL, "In use");
-                        } else if ui.button("Preview on project").clicked() {
+                        } else if v.design.is_some() && ui.button("Preview on project").clicked() {
                             let p = p.clone();
                             self.stage(move |b| {
                                 let mut d = b.design.clone();
@@ -710,7 +791,7 @@ impl App {
             );
             if primary(ui, "Save process") {
                 let p = p.clone();
-                self.act(move |b| {
+                self.library_job(move |b| {
                     Ok(Notice {
                         saved: Some(Saved::Process(b.save_process(p)?)),
                         ..note("Process saved. Preview to apply it to the project.")
@@ -733,8 +814,8 @@ fn parse_candidates(value: &str) -> Result<Vec<u16>> {
 }
 
 impl App {
-    fn observation_ui(&mut self, ui: &mut egui::Ui, v: &View) {
-        let stock = &v.stock;
+    fn observation_ui(&mut self, ui: &mut egui::Ui, v: &LibraryView<'_>) {
+        let stock = v.stock;
         let mut show = None;
         let mut choose = false;
         let mut record = None;
@@ -801,9 +882,12 @@ impl App {
                 return;
             }
             ui.heading("Record a print test");
-            let current = v.design.scene.parts.get(self.selected);
+            if v.design.is_none() {
+                e.test_link = None;
+            }
+            let current = v.part(self.selected);
             let attached = current
-                .and_then(|p| v.design.link(&p.id))
+                .and_then(|p| v.design?.link(&p.id))
                 .filter(|link| stock.links().contains(link));
             ui.horizontal_wrapped(|ui| {
                 if ui
@@ -822,16 +906,18 @@ impl App {
                 }
             });
             let mut details;
-            let printer = v.design.scene.printer;
+            let printer = v.printer;
+            let plate = v
+                .design
+                .map_or_else(String::new, |d| format!(" · plate {}", d.plate()));
             ui.label(format!(
-                "{} · 0.4 mm nozzle · Textured PEI · plate {}",
-                printer_name(&printer),
-                v.design.plate()
+                "{} · 0.4 mm nozzle · Textured PEI{plate}",
+                printer_name(&printer)
             ));
             let (profile_id, link_id, process_id) = if let Some(id) = &e.test_link {
                 let Some(link) = attached.filter(|l| {
                     &l.id == id
-                        && Some(&l.process) == v.design.process.as_ref()
+                        && Some(&l.process) == v.design.and_then(|d| d.process.as_ref())
                         && l.printer == printer
                 }) else {
                     ui.label("Apply the one-pin preview and select that pin before recording a result for this link.");
@@ -847,7 +933,7 @@ impl App {
                     link.process.name, link.bed, link.process.outer_mm_s
                 ));
                 details = Observation {
-                    joint: current.and_then(|p| Joint::from_part(p, v.design.number(p)).ok()),
+                    joint: current.and_then(|p| Joint::from_part(p, v.design?.number(p)).ok()),
                     ..Default::default()
                 };
                 (None, Some(id.clone()), link.process.id.clone())
@@ -936,7 +1022,7 @@ impl App {
             self.pick(ui.ctx(), Pick::MaterialTest);
         }
         if let Some((mut test, details, photo)) = record {
-            self.act(move |b| {
+            self.library_job(move |b| {
                 details.validate()?;
                 if let Some(id) = &test.profile_id {
                     anyhow::ensure!(!id.is_empty(), "Choose the tested profile");

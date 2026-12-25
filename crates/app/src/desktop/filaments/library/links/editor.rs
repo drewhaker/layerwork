@@ -13,7 +13,11 @@ fn on_file<'a>(stock: &'a Stock, link: &Link) -> Option<&'a Link> {
 }
 
 impl App {
-    pub(in crate::desktop::filaments::library) fn link_ui(&mut self, ui: &mut Ui, v: &View) {
+    pub(in crate::desktop::filaments::library) fn link_ui(
+        &mut self,
+        ui: &mut Ui,
+        v: &LibraryView<'_>,
+    ) {
         let w = ui.available_width();
         if w >= 1060. {
             ui.horizontal_top(|ui| {
@@ -33,7 +37,7 @@ impl App {
         }
     }
 
-    fn link_sidebar(&mut self, ui: &mut Ui, v: &View) {
+    fn link_sidebar(&mut self, ui: &mut Ui, v: &LibraryView<'_>) {
         let w = ui.available_width();
         ui.horizontal(|ui| {
             if skin::action(ui, "", "arrow-left", 44., 44., false)
@@ -48,7 +52,7 @@ impl App {
                     .on_hover_text("New linked profile")
                     .clicked()
                 {
-                    self.filaments.start_link("", &v.design);
+                    self.filaments.start_link("", v.printer, v.process());
                 }
             });
         });
@@ -65,7 +69,7 @@ impl App {
             order: Sort::Name,
             ..Default::default()
         };
-        let mut visible = b.visible(&v.stock);
+        let mut visible = b.visible(v.stock);
         visible.sort_by_key(|f| {
             editor
                 .link
@@ -146,7 +150,7 @@ impl App {
         });
     }
 
-    fn saved_cards(&mut self, ui: &mut Ui, v: &View) {
+    fn saved_cards(&mut self, ui: &mut Ui, v: &LibraryView<'_>) {
         if v.stock.links().is_empty() {
             ui.label("No saved links yet.");
         }
@@ -200,9 +204,9 @@ impl App {
 }
 
 impl App {
-    fn link_form(&mut self, ui: &mut Ui, v: &View, sidebar: bool) {
+    fn link_form(&mut self, ui: &mut Ui, v: &LibraryView<'_>, sidebar: bool) {
         let width = ui.available_width();
-        let pin = SelectedPin::get(&v.design, self.selected);
+        let pin = v.design.and_then(|d| SelectedPin::get(d, self.selected));
         let e = &mut self.filaments;
         let l = &mut e.link;
         let before = l.clone();
@@ -220,7 +224,7 @@ impl App {
                     .choose(ui, SelectedPin::role(pin), &mut l.members[1], true);
             }
             if ui.button("New link").clicked() {
-                self.filaments.start_link("", &v.design);
+                self.filaments.start_link("", v.printer, v.process());
                 return;
             }
         }
@@ -246,7 +250,7 @@ impl App {
         if l != &before {
             l.confirmed = false;
         }
-        let outcome = on_file(&v.stock, l).and_then(|saved| result(&v.stock, saved, pin));
+        let outcome = on_file(v.stock, l).and_then(|saved| result(v.stock, saved, pin));
         ui.horizontal_wrapped(|ui| {
             ui.label(skin::strong(
                 pair_name(pair),
@@ -349,7 +353,7 @@ impl App {
         if before != *l {
             l.confirmed = false;
         }
-        if let Some(saved) = on_file(&v.stock, l) {
+        if let Some(saved) = on_file(v.stock, l) {
             self.link_controls(ui, v, saved, outcome);
             return;
         }
@@ -370,7 +374,7 @@ impl App {
             .inner
             .clicked();
         if let Some(process) = save_process {
-            self.act(move |b| {
+            self.library_job(move |b| {
                 Ok(Notice {
                     saved: Some(Saved::Process(b.save_process(process)?)),
                     ..note("New process revision saved")
@@ -378,7 +382,7 @@ impl App {
             });
         } else if save {
             let link = l.clone();
-            self.act(move |b| save_link(b, link));
+            self.library_job(move |b| save_link(b, link));
         } else {
             ui.label("Save the linked profile to prepare a one-pin test.");
         }
@@ -402,8 +406,8 @@ fn setting<T: egui::emath::Numeric>(ui: &mut Ui, label: &str, value: &mut T, uni
     ui.label(unit);
 }
 
-fn save_link(b: &Bench, link: Link) -> Result<Notice> {
-    let current = Stock::read(b)?;
+fn save_link(b: MaterialStore<'_>, link: Link) -> Result<Notice> {
+    let current = Stock::load(b)?;
     anyhow::ensure!(
         link.members.iter().all(|id| current.is_available(id)),
         "The selected stock changed. Choose current revisions."
@@ -436,15 +440,15 @@ mod tests {
         assert_eq!(on_file(&stock, &edit), Some(&first));
         edit.process.outer_mm_s = 36.;
         assert!(on_file(&stock, &edit).is_none());
-        assert!(save_link(&b, edit.clone()).is_err());
+        assert!(save_link(b.materials(), edit.clone()).is_err());
         edit.confirmed = true;
-        assert!(save_link(&b, edit.clone()).is_err());
+        assert!(save_link(b.materials(), edit.clone()).is_err());
         edit.process = b.save_process(edit.process)?;
         b.lib.set_profile_archived(&edit.members[0], true)?;
-        assert!(save_link(&b, edit.clone()).is_err());
+        assert!(save_link(b.materials(), edit.clone()).is_err());
         assert_eq!(Stock::read(&b)?.links(), std::slice::from_ref(&first));
         b.lib.set_profile_archived(&edit.members[0], false)?;
-        save_link(&b, edit)?;
+        save_link(b.materials(), edit)?;
         let updated = Stock::read(&b)?;
         assert_eq!(updated.links().len(), 2);
         assert!(updated.links().contains(&first));

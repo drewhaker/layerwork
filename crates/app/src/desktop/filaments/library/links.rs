@@ -326,7 +326,13 @@ fn shared(ui: &Ui, area: Rect, l: &Link) {
 }
 
 impl App {
-    pub(super) fn linked_cards(&mut self, ui: &mut Ui, v: &View, f: &Filament, links: &[&Link]) {
+    pub(super) fn linked_cards(
+        &mut self,
+        ui: &mut Ui,
+        v: &LibraryView<'_>,
+        f: &Filament,
+        links: &[&Link],
+    ) {
         let width = ui.available_width();
         let heading = format!("Profiles using {}", title(f));
         let new = |ui: &mut Ui| skin::action(ui, "Link filaments", "plus", 0., 48., true).clicked();
@@ -349,7 +355,7 @@ impl App {
             .inner
         };
         if link {
-            self.filaments.start_link(&f.id, &v.design);
+            self.filaments.start_link(&f.id, v.printer, v.process());
         }
         ui.add_space(7.);
         if links.is_empty() {
@@ -360,8 +366,8 @@ impl App {
                 continue;
             };
             ui.push_id(&l.id, |ui| {
-                let part = SelectedPin::get(&v.design, self.selected);
-                let outcome = result(&v.stock, l, part);
+                let part = v.design.and_then(|d| SelectedPin::get(d, self.selected));
+                let outcome = result(v.stock, l, part);
                 let mut open = *self
                     .filaments
                     .browser
@@ -522,20 +528,21 @@ impl App {
     fn link_controls(
         &mut self,
         ui: &mut Ui,
-        v: &View,
+        v: &LibraryView<'_>,
         link: &Link,
         outcome: Option<&MaterialObservation>,
     ) {
+        if v.design.is_none() {
+            ui.label("Open an editable project to apply this link or test a pin.");
+            return;
+        }
         let selected = self.selected;
         let pin = v
-            .design
-            .scene
-            .parts
-            .get(selected)
+            .part(selected)
             .is_some_and(|p| matches!(p.shape, Shape::Pin(_)));
         let available = link.members.iter().all(|id| v.stock.is_available(id));
-        let matches = v.design.scene.printer == link.printer;
-        let valid = available && matches && !v.readonly;
+        let matches = v.printer == link.printer;
+        let valid = available && matches;
         let pass = valid && pin && outcome.is_some_and(|o| o.test.outcome == "success");
         let note = if !available {
             "Choose current in-stock revisions before applying this link."
@@ -649,7 +656,11 @@ mod tests {
         let a = b.save_profile(a)?;
         let c = b.save_profile(c)?;
         let mut editor = Editor::default();
-        editor.start_link(&a, &b.design);
+        editor.start_link(
+            &a,
+            b.design.scene.printer,
+            b.design.process.clone().unwrap_or_default(),
+        );
         assert_eq!(editor.link.members, [a.clone(), String::new()]);
         editor.link.members[1] = c;
         editor.link.rationale = "Reviewed the common bed and wall speed".into();

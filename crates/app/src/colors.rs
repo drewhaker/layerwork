@@ -54,10 +54,6 @@ pub(crate) struct Shelf {
 }
 
 impl Shelf {
-    pub(crate) fn read(b: &Bench, revisions: &[ProfileRecord]) -> Result<Self> {
-        Self::from_library(b.materials().lib, revisions)
-    }
-
     pub(crate) fn from_library(lib: &Library, revisions: &[ProfileRecord]) -> Result<Self> {
         let spools: BTreeMap<_, _> = lib
             .inventory()?

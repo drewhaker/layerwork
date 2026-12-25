@@ -147,6 +147,9 @@ impl App {
             }
         }
         self.panel = panel;
+        if panel == Panel::Materials {
+            self.refresh_library();
+        }
     }
 
     pub(super) fn keys(&mut self, ctx: &egui::Context) {
@@ -160,7 +163,9 @@ impl App {
         ctx.input_mut(|keys| {
             let editable = self.view.as_ref().is_some_and(|v| !v.readonly);
             for (panel, _, key) in TABS {
-                if keys.consume_key(Modifiers::ALT, key) && (editable || panel == Panel::Projects) {
+                if keys.consume_key(Modifiers::ALT, key)
+                    && (editable || matches!(panel, Panel::Projects | Panel::Materials))
+                {
                     self.navigate(panel);
                 }
             }
@@ -291,7 +296,7 @@ impl App {
             );
             popup(ui, &menu, 244., |ui| {
                 for (panel, label, _) in TABS {
-                    if (writable || panel == Panel::Projects)
+                    if (writable || matches!(panel, Panel::Projects | Panel::Materials))
                         && item(ui, nav_icon(panel), label, self.panel == panel)
                     {
                         self.navigate(panel);
@@ -587,12 +592,8 @@ impl App {
             if r.clicked() {
                 if self.panel == Panel::Assistant && p == Panel::History {
                     self.model_state.expanded = true;
-                } else if self.view.is_none() && matches!(p, Panel::Model | Panel::Materials) {
+                } else if self.view.is_none() && p == Panel::Model {
                     self.navigate(Panel::Projects);
-                    if p == Panel::Materials {
-                        self.status = "Open a project to view its filament library.".into();
-                        self.error = false;
-                    }
                 } else {
                     self.navigate(p);
                 }
@@ -627,6 +628,10 @@ impl App {
             self.settings_ui(&mut page);
             return;
         }
+        if self.panel == Panel::Materials {
+            self.filament_workspace(&mut page);
+            return;
+        }
         if self.panel == Panel::Create
             || v.is_none() && !matches!(self.panel, Panel::Projects | Panel::Settings)
         {
@@ -644,10 +649,6 @@ impl App {
                 if self.panel == Panel::Catalog {
                     self.catalog_ui(ui.ctx(), v);
                 }
-                return;
-            }
-            if !v.readonly && self.panel == Panel::Materials {
-                self.materials(&mut page, v);
                 return;
             }
             if !v.readonly && self.panel == Panel::Studio {

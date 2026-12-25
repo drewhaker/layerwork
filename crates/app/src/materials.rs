@@ -577,6 +577,7 @@ impl Bench {
     pub fn save_profile(&self, f: Filament) -> Result<String> {
         self.materials().save_profile(f)
     }
+    #[cfg(test)]
     pub fn save_revision(
         &self,
         f: Filament,

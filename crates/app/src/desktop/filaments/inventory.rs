@@ -148,14 +148,14 @@ fn spool_card(
 }
 
 impl App {
-    pub(super) fn inventory_ui(&mut self, ui: &mut egui::Ui, v: &View) {
-        let stock = &v.stock;
-        let part = v.design.scene.parts.get(self.selected);
+    pub(super) fn inventory_ui(&mut self, ui: &mut egui::Ui, v: &LibraryView<'_>) {
+        let stock = v.stock;
+        let part = v.part(self.selected);
         ui.heading("Available colors");
         if stock.shelf.eligible.is_empty() {
             ui.label("Mark a spool in stock and save it to add a color here.");
-        } else if v.readonly {
-            ui.label("This project is read-only. You can still manage your spools.");
+        } else if v.design.is_none() {
+            ui.label("Your spools are available in every project.");
         } else if let Some(p) = part {
             ui.label(format!(
                 "Choose a color to assign it to {}. This replaces all color regions on the part.",
@@ -166,7 +166,7 @@ impl App {
         }
         ui.horizontal_wrapped(|ui| {
             for (f, spool) in stock.palette() {
-                if chip(ui, f, spool, part.is_some() && !v.readonly) {
+                if chip(ui, f, spool, part.is_some()) {
                     let id = f.id.clone();
                     let i = self.selected;
                     self.act(move |b| {
@@ -217,7 +217,7 @@ impl App {
             });
         }
         if let Some(spool) = save {
-            self.act(move |b| {
+            self.library_job(move |b| {
                 b.lib.save_stock(&spool)?;
                 Ok(Notice {
                     saved: Some(Saved::Stock(spool.filament_id)),

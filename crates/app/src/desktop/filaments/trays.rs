@@ -15,7 +15,7 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    fn read(b: &Bench, name: &str) -> Result<Self> {
+    fn read(b: MaterialStore<'_>, name: &str) -> Result<Self> {
         let mut plan = Self::default();
         let slots = if let Some(saved) = b.lib.slot_confirmation(name)? {
             plan.confirmed = Some(saved.confirmed_at);
@@ -46,7 +46,7 @@ impl Plan {
 }
 
 // A broken tray record should affect only this printer in the tray editor.
-pub(super) fn read(b: &Bench) -> BTreeMap<&'static str, Result<Plan>> {
+pub(super) fn read(b: MaterialStore<'_>) -> BTreeMap<&'static str, Result<Plan>> {
     MACHINES
         .iter()
         .map(printer_name)
@@ -96,10 +96,10 @@ impl Draft {
         Ok(assignments)
     }
 
-    fn save(&self, b: &Bench, printer: Printer) -> Result<Notice> {
+    fn save(&self, b: MaterialStore<'_>, printer: Printer) -> Result<Notice> {
         // Re-read on the worker so an old draft cannot revive an out-of-stock
         // spool or overwrite a more recent Studio confirmation.
-        let slots = self.assignments(&Stock::read(b)?, printer)?;
+        let slots = self.assignments(&Stock::load(b)?, printer)?;
         let name = printer_name(&printer);
         let text = if slots.is_empty() {
             b.lib.clear_slot_plan(name)?;
@@ -271,16 +271,12 @@ fn picker(
 }
 
 impl App {
-    pub(super) fn tray_editor(&mut self, ui: &mut egui::Ui, v: &View) {
+    pub(super) fn tray_editor(&mut self, ui: &mut egui::Ui, v: &LibraryView<'_>) {
         egui::CollapsingHeader::new("AMS Lite trays")
             .default_open(false)
             .show(ui, |ui| {
-                if let Some((printer, draft)) =
-                    self.filaments
-                        .trays
-                        .show(ui, &v.stock, v.design.scene.printer)
-                {
-                    self.act(move |b| draft.save(b, printer));
+                if let Some((printer, draft)) = self.filaments.trays.show(ui, v.stock, v.printer) {
+                    self.library_job(move |b| draft.save(b, printer));
                 }
             });
     }

@@ -45,10 +45,6 @@ impl Bench {
         materials.lib.confirm_slots(&printer.revision_id, &plan)?;
         Ok(())
     }
-
-    pub(crate) fn legacy_assignments(&self, printer: &str) -> Result<Vec<SlotAssignment>> {
-        self.materials().legacy_assignments(printer)
-    }
 }
 
 impl MaterialStore<'_> {

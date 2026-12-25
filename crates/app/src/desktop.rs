@@ -37,6 +37,7 @@ type Slots = BTreeMap<String, Option<u8>>;
 type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
 #[derive(Default)]
 struct Notice {
+    standalone_stock: Option<Arc<filaments::Stock>>,
     assistant: Option<assist::Update>,
     destination: Option<Panel>,
     added: Option<String>,
@@ -157,6 +158,7 @@ struct App {
     rx: mpsc::Receiver<Reply>,
     busy: bool,
     view: Option<Arc<View>>,
+    standalone_stock: Option<Arc<filaments::Stock>>,
     status: String,
     error: bool,
     last_status: String,
@@ -237,6 +239,7 @@ impl App {
             rx,
             busy: false,
             view: None,
+            standalone_stock: None,
             status: String::new(),
             error: false,
             last_status: String::new(),
@@ -416,7 +419,8 @@ impl App {
                         self.preview = None;
                         self.comparison = None;
                         self.handoff = None;
-                        self.filaments = Default::default();
+                        self.filaments.project_changed();
+                        self.standalone_stock = None;
                         self.color_edit = None;
                         if !matches!(&result, Ok(n) if n.destination==Some(Panel::Catalog)) {
                             self.catalog = Default::default();
@@ -472,6 +476,9 @@ impl App {
             match result {
                 Ok(n) => {
                     self.error = false;
+                    if let Some(stock) = n.standalone_stock {
+                        self.standalone_stock = Some(stock);
+                    }
                     if let Some(saved) = n.saved {
                         self.filaments.saved(saved);
                     }

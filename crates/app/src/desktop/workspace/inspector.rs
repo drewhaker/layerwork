@@ -353,7 +353,11 @@ impl App {
                     } else {
                         ""
                     };
-                    self.filaments.start_link(id, &v.design);
+                    self.filaments.start_link(
+                        id,
+                        v.design.scene.printer,
+                        v.design.process.clone().unwrap_or_default(),
+                    );
                     self.panel = Panel::Materials;
                 }
             } else {
