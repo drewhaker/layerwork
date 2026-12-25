@@ -11,6 +11,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/002-projects.sql"),
     include_str!("../migrations/003-materials.sql"),
     include_str!("../migrations/004-export-publication.sql"),
+    include_str!("../migrations/005-inventory.sql"),
 ];
 
 fn version(connection: &Connection) -> Result<usize> {

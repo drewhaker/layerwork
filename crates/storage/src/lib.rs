@@ -786,6 +786,9 @@ mod management;
 mod materials;
 pub use materials::{LinkedRecord, ProfileRecord};
 
+mod inventory;
+pub use inventory::FilamentStock;
+
 mod material_evidence;
 pub use material_evidence::{MaterialObservation, MaterialTest};
 
