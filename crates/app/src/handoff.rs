@@ -122,9 +122,8 @@ impl Design {
     }
 
     pub fn resolve_materials(&self, slots: &Slots) -> Result<Handoff> {
-        let mut remaining = self.used();
-        validate_slots(&remaining, slots)?;
-        let mut order = Vec::new();
+        let order = self.material_order(&self.scene);
+        validate_slots(&order.iter().cloned().collect(), slots)?;
         let mut overrides = BTreeMap::new();
         let mut warnings = vec![];
 
@@ -155,9 +154,6 @@ impl Design {
                     .push("Incomplete bed ranges. Material compatibility remains unknown.".into());
             }
             for id in &link.members {
-                if remaining.remove(id) {
-                    order.push(id.clone());
-                }
                 let values = (link.first_bed, link.bed);
                 ensure!(
                     overrides.insert(id, values).is_none_or(|old| old == values),
@@ -165,7 +161,6 @@ impl Design {
                 );
             }
         }
-        order.extend(remaining);
         let mut materials = vec![];
         let mut filaments = vec![];
         let mut bed = None;

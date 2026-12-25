@@ -115,7 +115,8 @@ impl Recalled {
             }
             return;
         };
-        ui.collapsing(format!("Local tray plan · {stamp}"), |ui| {
+        let when = stamp.split('.').next().unwrap_or(stamp).replace('T', " ");
+        ui.collapsing(format!("Local tray plan · {when} UTC"), |ui| {
             ui.label(format!(
                 "{revision} · Confirm what is physically loaded in Studio."
             ));
@@ -394,8 +395,15 @@ impl Handoff {
         if multiple {
             ui.label("Use one distinct AMS Lite slot per filament across the entire project.");
         }
-        let mut ids = self.slots.keys().cloned().collect::<Vec<_>>();
-        ids.sort_by_key(|id| self.design.profiles.get(id).map(|f| &f.name));
+        let mut seen = BTreeSet::new();
+        let ids = self
+            .design
+            .plates()
+            .enumerate()
+            .filter(|(i, _)| self.selected.contains(&(i + 1)))
+            .flat_map(|(_, scene)| self.design.material_order(scene))
+            .filter(|id| seen.insert(id.clone()))
+            .collect::<Vec<_>>();
         let mut colors = BTreeSet::new();
         if ids
             .iter()
@@ -404,7 +412,7 @@ impl Handoff {
         {
             ui.label("Several profiles share a color. Match them by revision and spool label.");
         }
-        for id in ids {
+        for (i, id) in ids.into_iter().enumerate() {
             let Some(f) = self.design.profiles.get(&id) else {
                 continue;
             };
@@ -412,6 +420,7 @@ impl Handoff {
                 continue;
             };
             ui.horizontal_wrapped(|ui| {
+                ui.label(format!("Studio {}", i + 1));
                 filaments::swatch(ui, f);
                 ui.strong(&f.name);
                 if let Some(label) = stock.stock_label(&id) {
@@ -768,6 +777,9 @@ mod tests {
         b.export(&rev, 1, None, &slots, dir.path())?;
         let mut h = preview()?;
         assert_eq!(h.slots, slots);
+        let materials = h.design.resolve_materials(&slots)?.materials;
+        assert_eq!(materials[0].revision, a);
+        assert_eq!(materials[1].revision, c);
         assert!(h.saved[0].confirmed.as_ref().unwrap().0.ends_with('Z'));
         let bands = h.material_parts(&a);
         assert!(

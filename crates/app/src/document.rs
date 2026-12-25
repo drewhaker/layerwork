@@ -275,20 +275,36 @@ impl Design {
         Ok(())
     }
 
-    pub fn used(&self) -> BTreeSet<String> {
-        self.scene
-            .parts
-            .iter()
-            .map(|p| p.material.clone())
-            .chain(self.active_links().map(|l| l.members[1].clone()))
-            .chain(
-                self.scene
-                    .parts
-                    .iter()
-                    .filter_map(|p| self.colors.get(&p.id))
-                    .flat_map(|plan| plan.profiles.iter().skip(1).cloned()),
-            )
+    /// Preserve the original Studio order for historical exports. Links
+    /// specify their own material order, followed by remaining revisions in
+    /// key order. New banded objects use their physical low-to-high order.
+    pub fn material_order(&self, scene: &Scene) -> Vec<String> {
+        let mut linked = Vec::new();
+        let mut remaining = Vec::new();
+        let mut banded = false;
+        for part in &scene.parts {
+            if let Some(link) = self.links.get(&part.id) {
+                linked.extend(link.members.iter().cloned());
+            } else if let Some(plan) = self.colors.get(&part.id) {
+                banded = true;
+                remaining.extend(plan.profiles.iter().cloned());
+            } else {
+                remaining.push(part.material.clone());
+            }
+        }
+        if !banded {
+            remaining.sort_unstable();
+        }
+        let mut seen = BTreeSet::new();
+        linked
+            .into_iter()
+            .chain(remaining)
+            .filter(|id| seen.insert(id.clone()))
             .collect()
+    }
+
+    pub fn used(&self) -> BTreeSet<String> {
+        self.material_order(&self.scene).into_iter().collect()
     }
 
     pub fn count(&self) -> usize {

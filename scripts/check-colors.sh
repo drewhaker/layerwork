@@ -57,7 +57,8 @@ def check_package(manifest, file):
         config = ET.fromstring(archive.read("Metadata/model_settings.config"))
         settings = json.loads(archive.read("Metadata/project_settings.config"))
     materials = manifest["materials"]
-    assert [m["color"] for m in sorted(materials, key=lambda m: m["slot"])] == colors
+    assert [m["color"] for m in materials] == colors
+    assert [m["slot"] for m in materials] == [1, 2, 3, 4]
     assert settings["filament_colour"] == [m["color"] for m in materials]
     assert settings["textured_plate_temp"] == ["55"] * 4
     assert len(config.findall("plate")) == manifest["plate_count"] == 2
