@@ -1,5 +1,6 @@
 //! Immutable material settings travel with the design. The library owns identity,
 //! ancestry and evidence. A confirmed link only overrides shared print settings.
+mod recovery;
 use crate::{
     review::Review,
     workbench::{printer_name, Bench, Design, Filament},

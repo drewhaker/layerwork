@@ -550,6 +550,18 @@ impl App {
                         RichText::new("This copy shares your filament library and keeps its own export history.")
                             .color(MUTED),
                     );
+                    if ui.button("Import missing filaments")
+                        .on_hover_text("Add spools found only in this backup. They start out of stock. Existing spools and tray plans stay unchanged.")
+                        .clicked() {
+                        self.act(|b| {
+                            let count = b.materials().import_missing(&b.lib)?;
+                            Ok(if count == 0 {
+                                note("All spools in this backup are already in your library")
+                            } else {
+                                note(format!("Imported {count} missing spools. Mark them in stock in Filaments → Inventory."))
+                            })
+                        });
+                    }
                 }
                 ui.add_space(2.);
                 ui.label(RichText::new("Project name").color(MUTED));
