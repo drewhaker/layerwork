@@ -3,7 +3,7 @@
 use crate::workbench::{Bench, Design, Filament};
 use anyhow::{ensure, Context, Result};
 use layerwork_domain::{Axis, Mesh, Part};
-use layerwork_storage::{FilamentStock, ProfileRecord};
+use layerwork_storage::{FilamentStock, Library, ProfileRecord};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -55,8 +55,11 @@ pub(crate) struct Shelf {
 
 impl Shelf {
     pub(crate) fn read(b: &Bench, revisions: &[ProfileRecord]) -> Result<Self> {
-        let spools: BTreeMap<_, _> = b
-            .lib
+        Self::from_library(b.materials().lib, revisions)
+    }
+
+    pub(crate) fn from_library(lib: &Library, revisions: &[ProfileRecord]) -> Result<Self> {
+        let spools: BTreeMap<_, _> = lib
             .inventory()?
             .into_iter()
             .map(|s| (s.filament_id.clone(), s))

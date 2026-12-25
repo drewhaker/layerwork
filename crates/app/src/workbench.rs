@@ -1,13 +1,16 @@
 //! Local project workflows shared by the desktop and command-line entry points.
+use crate::materials::{open_library, MaterialStore};
 use anyhow::{bail, ensure, Context, Result};
 use layerwork_domain::{import_stl, Mesh, Part, Placement, Printer, Scene, Shape};
 use layerwork_storage::{Library, PrinterRevision, Project};
 use layerwork_studio as studio;
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use std::fs;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::{
     collections::BTreeMap,
-    env, fs,
+    env,
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
@@ -162,26 +165,17 @@ impl Bench {
         Self::load(project, restored.as_deref().unwrap_or(data))
     }
     fn load(project: Project, data: &Path) -> Result<Self> {
-        fs::create_dir_all(data)?;
-        let lib = Library::open(&data.join("library.sqlite3"))?;
+        let lib = open_library(data)?;
         let bytes = match project.draft()? {
             Some(bytes) => bytes,
             None => project.scene("HEAD")?,
         };
         let design = Design::read(&bytes)?;
         let readonly = project.is_read_only() || lib.is_read_only() || design.supported().is_err();
-        if !readonly {
-            lib.index_project(&project)?;
-            let process = crate::materials::Process::default();
-            lib.save_process(&process.id, &serde_json::to_vec(&process)?)?;
-            lib.save_profile(
-                &Filament::default().id,
-                &serde_json::to_vec(&Filament::default())?,
-            )?;
-        }
         let recovery = if readonly {
             Vec::new()
         } else {
+            lib.index_project(&project)?;
             lib.recover_exports(&project)?
         };
         Ok(Self {
@@ -192,6 +186,9 @@ impl Bench {
             design,
             data: data.into(),
         })
+    }
+    pub(crate) fn materials(&self) -> MaterialStore<'_> {
+        MaterialStore { lib: &self.lib }
     }
     pub fn writable(&self) -> Result<()> {
         self.design.supported()?;
@@ -308,9 +305,6 @@ impl Bench {
             .clone();
         design.pin_variants(&id)?;
         self.draft(design)
-    }
-    pub fn save_profile(&self, f: Filament) -> Result<String> {
-        self.save_revision(f, None, &[])
     }
     pub fn assign(&mut self, index: usize, id: &str) -> Result<()> {
         let mut design = self.design.clone();

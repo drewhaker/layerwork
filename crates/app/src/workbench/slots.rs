@@ -1,6 +1,7 @@
 //! A fresh export updates this machine's local tray plan. A replay must
 //! never change the inventory or the plan, even for a transferred project.
 use super::{Bench, Filament, PrinterRevision};
+use crate::materials::MaterialStore;
 use anyhow::{Context, Result};
 use layerwork_storage::SlotAssignment;
 use std::collections::BTreeMap;
@@ -44,6 +45,12 @@ impl Bench {
         Ok(())
     }
 
+    pub(crate) fn legacy_assignments(&self, printer: &str) -> Result<Vec<SlotAssignment>> {
+        self.materials().legacy_assignments(printer)
+    }
+}
+
+impl MaterialStore<'_> {
     // Earlier plans were unvalidated JSON and could refer to missing profiles.
     // Preserve a tray only when there is one unambiguous, known occupant.
     pub(crate) fn legacy_assignments(&self, printer: &str) -> Result<Vec<SlotAssignment>> {

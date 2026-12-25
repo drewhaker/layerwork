@@ -8,9 +8,13 @@ use anyhow::{ensure, Context, Result};
 use layerwork_domain::{
     outer_wall_limit, resolve_bed, BedDecision, Mesh, Part, PinRecipe, Printer, Range, Shape,
 };
+use layerwork_storage::Library;
 use layerwork_studio::{FilamentSettings, ProcessSettings};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 use uuid::Uuid;
 
 pub const SURFACE: &str = "Textured PEI Plate";
@@ -437,44 +441,27 @@ impl Design {
     }
 }
 
-impl Bench {
-    /// These operations change the joint, with no new choice of stock. A
-    /// transferred pin can always go back to its own solid body material.
-    pub fn inlay_preview(&self, id: &str, edit: InlayEdit) -> Result<Review> {
-        let mut d = self.design.clone();
-        let pin = d
-            .scene
-            .parts
-            .iter()
-            .find(|p| p.id == id)
-            .context("Select a pin on this plate")?;
-        let selected = d.links.get_mut(id).context("Choose a linked pin")?;
-        let title = match edit {
-            InlayEdit::Shape(number) => {
-                selected.number = number;
-                format!("Use {} on {}", selected.label(), pin.name)
-            }
-            InlayEdit::NumberPlate => {
-                let mut count = 0;
-                for p in &d.scene.parts {
-                    if let Some(inlay) = d.links.get_mut(&p.id) {
-                        ensure!(count < 5, "Number up to five linked pins on a plate");
-                        count += 1;
-                        inlay.number = Some(count);
-                    }
-                }
-                format!("Number {count} linked pins in plate order")
-            }
-            InlayEdit::Remove => {
-                d.links.remove(id);
-                format!("Remove inlay on {}", pin.name)
-            }
-        };
-        ensure!(
-            self.design.links != d.links,
-            "Those inlays are already applied"
-        );
-        Review::new(self, title, d)
+/// A shelf is usable before the first project is created. Opening it again
+/// verifies the immutable examples without resetting stock or archive flags.
+pub(crate) fn open_library(data: &Path) -> Result<Library> {
+    let lib = Library::open(&data.join("library.sqlite3"))?;
+    if !lib.is_read_only() {
+        let process = Process::default();
+        lib.save_process(&process.id, &serde_json::to_vec(&process)?)?;
+        let filament = Filament::default();
+        lib.save_profile(&filament.id, &serde_json::to_vec(&filament)?)?;
+    }
+    Ok(lib)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct MaterialStore<'a> {
+    pub(crate) lib: &'a Library,
+}
+
+impl MaterialStore<'_> {
+    pub fn save_profile(&self, f: Filament) -> Result<String> {
+        self.save_revision(f, None, &[])
     }
 
     pub fn save_revision(
@@ -544,6 +531,65 @@ impl Bench {
             &serde_json::to_vec(&link)?,
         )?;
         Ok(link)
+    }
+}
+
+impl Bench {
+    /// These operations change the joint, with no new choice of stock. A
+    /// transferred pin can always go back to its own solid body material.
+    pub fn inlay_preview(&self, id: &str, edit: InlayEdit) -> Result<Review> {
+        let mut d = self.design.clone();
+        let pin = d
+            .scene
+            .parts
+            .iter()
+            .find(|p| p.id == id)
+            .context("Select a pin on this plate")?;
+        let selected = d.links.get_mut(id).context("Choose a linked pin")?;
+        let title = match edit {
+            InlayEdit::Shape(number) => {
+                selected.number = number;
+                format!("Use {} on {}", selected.label(), pin.name)
+            }
+            InlayEdit::NumberPlate => {
+                let mut count = 0;
+                for p in &d.scene.parts {
+                    if let Some(inlay) = d.links.get_mut(&p.id) {
+                        ensure!(count < 5, "Number up to five linked pins on a plate");
+                        count += 1;
+                        inlay.number = Some(count);
+                    }
+                }
+                format!("Number {count} linked pins in plate order")
+            }
+            InlayEdit::Remove => {
+                d.links.remove(id);
+                format!("Remove inlay on {}", pin.name)
+            }
+        };
+        ensure!(
+            self.design.links != d.links,
+            "Those inlays are already applied"
+        );
+        Review::new(self, title, d)
+    }
+
+    pub fn save_profile(&self, f: Filament) -> Result<String> {
+        self.materials().save_profile(f)
+    }
+    pub fn save_revision(
+        &self,
+        f: Filament,
+        parent: Option<&str>,
+        labels: &[PathBuf],
+    ) -> Result<String> {
+        self.materials().save_revision(f, parent, labels)
+    }
+    pub fn save_process(&self, process: Process) -> Result<Process> {
+        self.materials().save_process(process)
+    }
+    pub fn save_link(&self, link: Link) -> Result<Link> {
+        self.materials().save_link(link)
     }
     pub fn link_preview(&self, id: &str, selected: usize, test: bool, all: bool) -> Result<Review> {
         let mut d = self.design.clone();
@@ -655,6 +701,46 @@ pub fn example_filaments() -> [Filament; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_standalone_library_keeps_stock_revisions_and_examples_on_reopen() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let data = tmp.path().join("layerwork");
+        let library = open_library(&data)?;
+        assert!(library.recent_projects()?.is_empty());
+        let example = Filament::default().id;
+        let mut stock = library.stock(&example)?;
+        assert!(!stock.is_available());
+        stock.available = true;
+        stock.spool_label = "Shelf 2".into();
+        library.save_stock(&stock)?;
+        library.set_profile_archived(&example, true)?;
+        let store = MaterialStore { lib: &library };
+        let [first, second] = example_filaments();
+        let parent = store.save_profile(first)?;
+        let child = store.save_revision(second, Some(&parent), &[])?;
+        let process = store.save_process(Process::default())?;
+        drop(library);
+
+        let reopened = open_library(&data)?;
+        assert!(reopened.recent_projects()?.is_empty());
+        assert_eq!(reopened.stock(&example)?, stock);
+        assert_eq!(reopened.processes()?.len(), 2);
+        assert_eq!(
+            serde_json::from_slice::<Process>(&reopened.process(&process.id)?)?,
+            process
+        );
+        let records = reopened.profile_records()?;
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[0].id, child);
+        assert_eq!(records[0].parent.as_ref(), Some(&parent));
+        assert_eq!(records[0].filament_id, records[1].filament_id);
+        assert!(records[2].archived);
+        let shelf = crate::colors::Shelf::from_library(&reopened, &records)?;
+        assert_eq!(shelf.eligible, std::collections::BTreeSet::from([child]));
+        Ok(())
+    }
+
     #[test]
     fn printed_claims_user_settings_and_observations_stay_separate() -> Result<()> {
         let mut obs = Observation {
