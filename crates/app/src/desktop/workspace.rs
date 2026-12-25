@@ -41,10 +41,16 @@ impl Past {
     }
 }
 
+pub(super) struct ImportNotice {
+    pub id: String,
+    pub label: String,
+    pub until: Option<f64>,
+}
+
 #[derive(Default)]
 pub(super) struct State {
     pub past: Option<Past>,
-    pub added: Option<(String, Option<f64>)>,
+    pub added: Option<ImportNotice>,
     pub dialog: Option<Dialog>,
     pub expanded: bool,
     focus_name: bool,

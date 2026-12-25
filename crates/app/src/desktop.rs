@@ -496,14 +496,15 @@ impl App {
                         if let Some(index) = v.objects.iter().position(|obj| obj.id == id) {
                             self.selected = index;
                             self.camera.fit(v.objects.get(index));
-                            self.model_state.added = Some((
-                                format!(
+                            self.model_state.added = Some(workspace::ImportNotice {
+                                id,
+                                label: format!(
                                     "{} added to Plate {}",
                                     v.objects[index].name,
                                     v.design.plate()
                                 ),
-                                None,
-                            ));
+                                until: None,
+                            });
                         }
                     }
                     if let Some(past) = n.past {

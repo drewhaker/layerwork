@@ -518,18 +518,17 @@ impl App {
                 self.latest(v);
             }
         }
-        if can_edit && v.can_undo {
-            if let Some((label, until)) = &mut self.model_state.added {
-                let now = ui.input(|i| i.time);
-                let end = *until.get_or_insert(now + 6.);
-                if now >= end {
-                    self.model_state.added = None;
-                } else {
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_secs_f64(end - now));
-                    if import_message(ui, floor, label, compact) {
-                        self.undo_edit();
-                    }
+        if let Some(added) = &mut self.model_state.added {
+            let now = ui.input(|i| i.time);
+            let end = *added.until.get_or_insert(now + 6.);
+            let selected = v.objects.get(self.selected);
+            if !can_edit || !v.can_undo || now >= end || selected.is_none_or(|o| o.id != added.id) {
+                self.model_state.added = None;
+            } else {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(end - now));
+                if import_message(ui, floor, &added.label, compact) {
+                    self.undo_edit();
                 }
             }
         }
