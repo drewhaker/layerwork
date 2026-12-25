@@ -146,8 +146,9 @@ impl Raster {
         (owner != EMPTY).then_some(owner as usize)
     }
 
-    // The outline sits outside the *visible* silhouette, including holes.
-    // A hidden part, internal cap or a boundary between colors cannot add ink.
+    // Outline the visible silhouette, including holes. Keep the stroke outside
+    // the part on the floor and just inside it where another part is behind it.
+    // Hidden faces, internal caps and boundaries between colors cannot add ink.
     fn outline(&mut self, objects: &[Object], selected: usize, density: f32) {
         if !objects
             .iter()
@@ -157,7 +158,7 @@ impl Raster {
             return;
         }
         let outer = (density * 3. + 0.5).min(24.);
-        let radius = outer.ceil() as isize;
+        let inner = (density * 1.5).min(outer);
         let w = self.width;
         for y in 0..self.height {
             for x in 0..w {
@@ -173,14 +174,42 @@ impl Raster {
                 } else {
                     continue;
                 };
-                let exposed = |n: usize| self.samples[n].owner == EMPTY;
-                if !(x > 0 && exposed(i - 1)
-                    || x + 1 < w && exposed(i + 1)
-                    || y > 0 && exposed(i - w)
-                    || y + 1 < self.height && exposed(i + w))
-                {
+                let mut floor = false;
+                let mut contact = false;
+                let mut check = |n: usize| match self.samples[n].owner {
+                    EMPTY => floor = true,
+                    other if other != owner => contact = true,
+                    _ => {}
+                };
+                if x > 0 {
+                    check(i - 1);
+                }
+                if x + 1 < w {
+                    check(i + 1);
+                }
+                if y > 0 {
+                    check(i - w);
+                }
+                if y + 1 < self.height {
+                    check(i + w);
+                }
+                if !(floor || contact) {
                     continue;
                 }
+                if !contact {
+                    // Add a fine dark rim only where the stock color would
+                    // otherwise hide the outline, such as amber on orange.
+                    let p = &mut self.samples[i].color;
+                    let contrast = p
+                        .r()
+                        .abs_diff(color.r())
+                        .saturating_add(p.g().abs_diff(color.g()))
+                        .saturating_add(p.b().abs_diff(color.b()));
+                    if contrast < 110 {
+                        *p = p.blend(Color32::from_black_alpha(110 - contrast));
+                    }
+                }
+                let radius = if floor { outer } else { inner }.ceil() as isize;
                 for dy in -radius..=radius {
                     let ny = y.wrapping_add_signed(dy);
                     if ny >= self.height {
@@ -193,10 +222,11 @@ impl Raster {
                             continue;
                         }
                         let sample = &mut self.samples[ny * w + nx];
-                        if sample.owner != EMPTY || sample.color == INVALID {
-                            continue;
+                        if (floor && sample.owner == EMPTY && sample.color != INVALID)
+                            || (contact && sample.owner == owner && distance <= inner * inner)
+                        {
+                            sample.color = color;
                         }
-                        sample.color = color;
                     }
                 }
             }

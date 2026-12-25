@@ -132,6 +132,59 @@ fn only_visible_solids_contribute_outlines_or_selection() {
 }
 
 #[test]
+fn an_overlapping_part_keeps_its_outline_without_painting_the_part_behind_it() {
+    let objects = [face(0.), face(1.)];
+    let mut raster = Raster::default();
+    raster.reset([20, 20]);
+    raster.samples.fill(Sample {
+        depth: 0.,
+        owner: 0,
+        color: Color32::GRAY,
+    });
+    for y in 10..30 {
+        for x in 10..30 {
+            raster.samples[y * raster.width + x] = Sample {
+                depth: 1.,
+                owner: 1,
+                color: if x < 20 {
+                    Color32::GREEN
+                } else {
+                    Color32::BLUE
+                },
+            };
+        }
+    }
+    raster.outline(&objects, 1, 2.);
+    let row = &raster.samples[20 * raster.width..21 * raster.width];
+    assert_eq!(row[9].color, Color32::GRAY);
+    assert_eq!(row[10].color, SELECTED);
+    assert_eq!(row[19].color, Color32::GREEN);
+    assert_eq!(row[20].color, Color32::BLUE);
+    assert_eq!(row[29].color, SELECTED);
+    assert_eq!(row[30].color, Color32::GRAY);
+    assert_eq!(raster.pick(vec2(9., 20.)), Some(0));
+    assert_eq!(raster.pick(vec2(10., 20.)), Some(1));
+}
+
+#[test]
+fn amber_stock_gets_a_contrasting_rim_with_the_original_color_inside() {
+    let mut raster = Raster::default();
+    raster.reset([20, 20]);
+    raster.triangle(
+        [v(10., 0., 1.), v(10., 40., 1.), v(40., 20., 1.)],
+        0,
+        SELECTED,
+    );
+    raster.outline(&[face(0.)], 0, 2.);
+    let row = &raster.samples[20 * raster.width..21 * raster.width];
+    assert_eq!(row[9].color, SELECTED);
+    assert!(row[10].color.r() < SELECTED.r());
+    assert_eq!(row[11].color, SELECTED);
+    assert_eq!(raster.pick(vec2(9., 20.)), None);
+    assert_eq!(raster.pick(vec2(10., 20.)), Some(0));
+}
+
+#[test]
 fn scrolling_and_picking_reuse_texture_but_repainting_and_overlay_changes_refresh_it() {
     let ctx = egui::Context::default();
     let mut cache = Cache::default();
