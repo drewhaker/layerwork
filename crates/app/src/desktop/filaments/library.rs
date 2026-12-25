@@ -114,6 +114,15 @@ fn search(ui: &mut Ui, text: &mut String, width: f32) {
     );
 }
 
+fn scan_button(ui: &mut Ui) -> egui::Response {
+    // The scan button and the adjacent tools menu need a complete row.
+    // Otherwise a wrapped layout can squeeze the caption to a single letter.
+    if ui.available_size_before_wrap().x < 260. {
+        ui.end_row();
+    }
+    skin::action(ui, "Scan box photo", "camera", 0., 44., false)
+}
+
 impl App {
     pub(in crate::desktop) fn materials(&mut self, ui: &mut Ui, v: &View) {
         let tab = self.filaments.tab;
@@ -153,10 +162,7 @@ impl App {
                                 Tab::Library => unreachable!(),
                             };
                             ui.label(skin::strong(heading, 30.));
-                            if tab == Tab::Profile
-                                && skin::action(ui, "Scan box photo", "camera", 0., 44., false)
-                                    .clicked()
-                            {
+                            if tab == Tab::Profile && scan_button(ui).clicked() {
                                 self.scan_label();
                             }
                             self.tools_menu(ui);
@@ -579,6 +585,34 @@ fn tabs(ui: &mut Ui, linked: &mut bool, count: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_scanning_stays_on_one_line_and_leaves_room_for_tools() {
+        for heading in ["Add filament", "Edit filament"] {
+            for width in [320., 380., 534., 1400.] {
+                let ctx = egui::Context::default();
+                skin::install(&ctx);
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 400.))),
+                    ..Default::default()
+                };
+                let _ = ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            let back = skin::action(ui, "Filaments", "arrow-left", 0., 44., false);
+                            ui.label(skin::strong(heading, 30.));
+                            let scan = scan_button(ui);
+                            let menu = ui.menu_button(skin::icon("ellipsis", 24.), |_| {}).response;
+                            assert!(scan.rect.height() <= 46.);
+                            assert!(scan.rect.width() >= 180.);
+                            assert!((scan.rect.center().y - menu.rect.center().y).abs() < 1.);
+                            assert_eq!(scan.rect.top() > back.rect.bottom(), width < 600.);
+                        });
+                    });
+                });
+            }
+        }
+    }
 
     #[test]
     fn shelf_filters_real_stock_and_sorts_hues_before_neutrals() -> Result<()> {
