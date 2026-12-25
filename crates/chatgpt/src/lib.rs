@@ -34,6 +34,12 @@ fn run<T>(cancel: &AtomicBool, operation: impl Future<Output = Result<T>>) -> Re
     // Hold through every read / rotate / save and request so two desktop
     // processes cannot exchange a rotating token or disconnect concurrently.
     let _lock = store::lock()?;
+    run_worker(operation)
+}
+
+// Read-only Codex queries do not touch the keyring or the OAuth session.
+// Avoid holding the account lock while another process retrieves the limit.
+fn run_worker<T>(operation: impl Future<Output = Result<T>>) -> Result<T> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

@@ -229,7 +229,7 @@ async fn lookup(active: Option<&Account>) -> Result<WeeklyUsage> {
 
 /// This runs only after the user explicitly chooses the Codex usage source.
 pub fn weekly_usage(active: Option<&Account>, cancel: &AtomicBool) -> Result<WeeklyUsage> {
-    crate::run(cancel, async {
+    crate::run_worker(async {
         timeout(
             Duration::from_secs(20),
             interruptible(cancel, lookup(active)),
@@ -300,6 +300,49 @@ mod tests {
         a.label = "maker@example.org · abc123".into();
         assert_eq!(check_identity(&cli, Some(&a)).unwrap(), "m…@example.org");
         assert!(check_identity(&json!({"account":{"type":"apiKey"}}), None).is_err());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn local_usage_reads_only_account_and_rate_limits() -> Result<()> {
+        let data = [
+            json!({"id":0,"result":{}}),
+            json!({"method":"some/notification"}),
+            json!({"id":1,"result":{"account":{"type":"chatgpt","email":"maker@example.org"}}}),
+            json!({"id":2,"result":{"rateLimits":{"secondary":{"usedPercent":34,"windowDurationMins":10080}}}}),
+        ].map(|v| v.to_string()).join("\n");
+        let mut writer = Vec::new();
+        let reading = exchange(data.as_bytes(), &mut writer, None).await?;
+        assert_eq!(reading.used_percent, 34.);
+        assert_eq!(reading.account_hint, "m…@example.org");
+        let raw = String::from_utf8(writer)?;
+        let calls = raw
+            .lines()
+            .map(serde_json::from_str::<Value>)
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(
+            calls.iter().map(|c| &c["method"]).collect::<Vec<_>>(),
+            [
+                "initialize",
+                "initialized",
+                "account/read",
+                "account/rateLimits/read"
+            ]
+        );
+        assert_eq!(calls[2]["params"], json!({"refreshToken":false}));
+        assert!(!raw.contains("maker@example.org"));
+        let mut writer = Vec::new();
+        let other = Account {
+            id: "2".into(),
+            label: "other@example.org · 42".into(),
+            signed_in: true,
+            plan_enabled: true,
+            welcome: false,
+        };
+        assert!(exchange(data.as_bytes(), &mut writer, Some(&other))
+            .await
+            .is_err());
+        assert!(!String::from_utf8(writer)?.contains("account/rateLimits/read"));
+        Ok(())
     }
 
     #[test]
