@@ -236,6 +236,9 @@ impl App {
     }
 
     pub(super) fn open_editor(&mut self, d: Dialog) {
+        if self.pending_preview() {
+            return;
+        }
         self.model_state.dialog = Some(d);
         self.model_state.focus_name = true;
         if matches!(d, Dialog::Branch | Dialog::Tag) {

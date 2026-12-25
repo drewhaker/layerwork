@@ -248,6 +248,9 @@ impl App {
             });
         } else if discard {
             let preview = self.preview.take().unwrap();
+            if preview.assisted {
+                self.assistant.invalidate();
+            }
             if let Some(v) = &self.view {
                 if v.design.plate() != preview.design().plate()
                     || !v.objects.get(self.selected).is_some_and(|o| {

@@ -90,6 +90,17 @@ fn header_button(ui: &Ui, bounds: Rect, symbol: &str, label: &str, framed: bool)
 }
 
 impl App {
+    /// Reviews can include unsaved imported bytes and assistant responses.
+    /// Keep them available until the user explicitly applies or discards them.
+    pub(super) fn pending_preview(&mut self) -> bool {
+        if self.preview.is_none() {
+            return false;
+        }
+        self.status = "Apply or discard the preview before leaving this design.".into();
+        self.error = false;
+        true
+    }
+
     pub(super) fn open_studio(&mut self) {
         if self.preview.is_some() {
             self.status = "Apply or discard the preview before opening Studio".into();
@@ -117,9 +128,7 @@ impl App {
     }
 
     fn navigate(&mut self, panel: Panel) {
-        if panel == Panel::Catalog && self.preview.is_some() {
-            self.status = "Apply or discard the preview before importing".into();
-            self.error = false;
+        if !matches!(panel, Panel::Model | Panel::Assistant) && self.pending_preview() {
             return;
         }
         if self.panel == Panel::Studio {
@@ -174,6 +183,10 @@ impl App {
     }
 
     fn project_menu(&mut self, ui: &mut Ui) {
+        if self.preview.is_some() {
+            ui.label("Apply or discard the preview before switching projects.");
+            return;
+        }
         if item(ui, "circle-plus", "Create new project", false) {
             self.navigate(Panel::Create);
         }
@@ -231,7 +244,7 @@ impl App {
     }
 
     pub(super) fn choose_branch(&mut self, v: &View, name: &str) {
-        if name == v.branch {
+        if name == v.branch || self.pending_preview() {
             return;
         }
         if v.dirty {
@@ -736,6 +749,8 @@ impl App {
     fn notification(&mut self, ui: &mut Ui, max: f32) {
         let (symbol, color) = if self.error {
             ("circle-alert", ui.visuals().error_fg_color)
+        } else if self.preview.is_some() {
+            ("info", TEAL)
         } else {
             ("circle-check", GREEN)
         };

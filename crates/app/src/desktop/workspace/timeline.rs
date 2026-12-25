@@ -56,6 +56,9 @@ fn section(ui: &mut Ui, label: &str, icon: &str, expanded: bool, add: bool) -> b
 
 impl App {
     pub(super) fn view_checkpoint(&mut self, revision: String, plate: usize) {
+        if self.pending_preview() {
+            return;
+        }
         self.act(move |b| {
             let rev = b.project.resolve(&revision)?;
             let mut design = Design::read_supported(&b.project.scene(&rev)?)?;
@@ -67,6 +70,9 @@ impl App {
         });
     }
     pub(in crate::desktop) fn latest(&mut self, v: &View) {
+        if self.pending_preview() {
+            return;
+        }
         self.model_state.past = None;
         self.revision = "HEAD".into();
         self.model_state.expanded = false;
