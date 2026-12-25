@@ -1,7 +1,7 @@
 use layerwork_domain::*;
 use std::collections::HashMap;
 
-fn assert_closed(mesh: Mesh) {
+fn assert_closed(mesh: Mesh) -> f64 {
     mesh.validate().unwrap();
     let mut edges = HashMap::new();
     let mut volume = 0.;
@@ -21,13 +21,139 @@ fn assert_closed(mesh: Mesh) {
     }
     assert!(volume > 0.);
     assert!(edges.values().all(|&n| n == (1, 1)));
+    volume / 6.
+}
+
+fn block_pair() -> Scene {
+    let mut scene = Scene::rack();
+    scene.parts[0].shape = Shape::Box { size: [10.; 3] };
+    let mut tool = scene.parts[0].clone();
+    tool.id = "tool".into();
+    tool.placement.xyz[0] += 5.;
+    scene.parts.push(tool);
+    scene
+}
+
+fn combine(op: BooleanOp) -> Edit {
+    Edit::Boolean {
+        target: "rack".into(),
+        tool: "tool".into(),
+        op,
+    }
+}
+
+#[test]
+fn coplanar_union_and_cut_preserve_recipes_ids_and_volume() {
+    let scene = block_pair();
+    for (op, expected) in [(BooleanOp::Union, 1500.), (BooleanOp::Cut, 500.)] {
+        let proposal = Proposal::edit(&scene, combine(op)).unwrap();
+        let result = proposal.preview();
+        assert_eq!(result.parts.len(), 1);
+        assert_eq!(result.parts[0].id, "rack");
+        let Shape::Boolean { base, tool, .. } = &result.parts[0].shape else {
+            panic!()
+        };
+        assert_eq!(base.as_ref(), &scene.parts[0].shape);
+        assert_eq!(tool.as_ref(), &scene.parts[1].shape);
+        let roundtrip: Scene =
+            serde_json::from_slice(&serde_json::to_vec(result).unwrap()).unwrap();
+        let volume = assert_closed(roundtrip.parts[0].placed_mesh().unwrap());
+        assert!((volume - expected).abs() < 1e-6);
+    }
+    assert_eq!(scene, block_pair());
+}
+
+#[test]
+fn a_hole_follows_a_rotated_target_and_is_capped_on_each_side_of_a_split() {
+    let mut scene = block_pair();
+    scene.parts[0].placement.rotation_deg = 90.;
+    scene.parts[1].placement.xyz = [5., 15., -1.];
+    scene.parts[1].shape = Shape::Cylinder {
+        diameter_mm: 4.,
+        height_mm: 12.,
+    };
+    Proposal::edit(&scene, combine(BooleanOp::Cut))
+        .unwrap()
+        .apply(&mut scene)
+        .unwrap();
+    let volume = assert_closed(scene.parts[0].placed_mesh().unwrap());
+    assert!((volume - 874.54).abs() < 0.1);
+    scene.parts[0].placement.xyz[0] += 5.;
+    let split = Edit::Split {
+        id: "rack".into(),
+        new_id: "upper".into(),
+        axis: Axis::Z,
+        offset_mm: 4.,
+    };
+    Proposal::edit(&scene, split)
+        .unwrap()
+        .apply(&mut scene)
+        .unwrap();
+    assert!(scene.fit().errors.is_empty());
+    assert_eq!(scene.parts[1].bounds().unwrap().min[2], 0.);
+    for (part, fraction) in scene.parts.iter().zip([0.4, 0.6]) {
+        let section_volume = assert_closed(part.placed_mesh().unwrap());
+        assert!((section_volume - volume * fraction).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn split_imported_rack_into_two_mini_plates() {
+    let mut scene = Scene::rack();
+    let mesh = import_stl(include_bytes!("../../../fixtures/spice-rack.stl"), 1.).unwrap();
+    let expected = assert_closed(mesh.clone());
+    scene.parts[0].shape = Shape::Mesh(mesh);
+    scene.printer = Printer::A1Mini;
+    let split = Edit::Split {
+        id: "rack".into(),
+        new_id: "other".into(),
+        axis: Axis::X,
+        offset_mm: 110.,
+    };
+    let proposal = Proposal::edit(&scene, split).unwrap();
+    let plates = proposal
+        .preview()
+        .pack_plates(&FitOptions::default())
+        .unwrap();
+    assert_eq!(plates.len(), 2);
+    for plate in plates {
+        let half = assert_closed(plate.parts[0].placed_mesh().unwrap());
+        assert!((half - expected / 2.).abs() < 1e-6);
+        assert_eq!(plate.parts[0].bounds().unwrap().size(), [110., 110., 32.]);
+        assert!(plate.fit().errors.is_empty());
+    }
+    assert_eq!(scene.parts.len(), 1);
+}
+
+#[test]
+fn reject_empty_disjoint_and_open_cuts_without_mutating_the_original() {
+    let mut scene = block_pair();
+    for x in [10., 30.] {
+        scene.parts[1].placement.xyz[0] = x;
+        let original = scene.clone();
+        assert!(Proposal::edit(&scene, combine(BooleanOp::Cut)).is_err());
+        assert_eq!(scene, original);
+    }
+    let mut mesh = scene.parts[0].mesh().unwrap();
+    mesh.triangles.pop();
+    scene.parts[0].shape = Shape::Mesh(mesh);
+    assert!(Proposal::edit(&scene, combine(BooleanOp::Union)).is_err());
+    for offset_mm in [-1., 0., 10., 11., f64::NAN, 5.] {
+        let split = Edit::Split {
+            id: "rack".into(),
+            new_id: "other".into(),
+            axis: Axis::X,
+            offset_mm,
+        };
+        assert!(Proposal::edit(&scene, split).is_err());
+    }
 }
 #[test]
 fn sample_meshes_are_closed_and_fit_in_their_original_orientation() {
     for scene in [Scene::rack(), Scene::pins(), Scene::clips()] {
         assert_eq!(scene.fit().errors, Vec::<String>::new());
         for p in scene.parts {
-            assert_closed(p.mesh().unwrap())
+            assert_closed(p.mesh().unwrap());
         }
     }
 }

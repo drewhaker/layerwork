@@ -1,4 +1,4 @@
-use crate::{FitOptions, Part, Placement, Proposal, Scene, Shape};
+use crate::{BooleanOp, FitOptions, Part, Placement, Proposal, Scene, Shape};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -59,6 +59,17 @@ pub enum Edit {
     Assign {
         id: String,
         material: String,
+    },
+    Boolean {
+        target: String,
+        tool: String,
+        op: BooleanOp,
+    },
+    Split {
+        id: String,
+        new_id: String,
+        axis: Axis,
+        offset_mm: f64,
     },
 }
 
@@ -136,6 +147,13 @@ impl Scene {
                 anchor,
             } => self.align(&id, &reference, axis, anchor)?,
             Edit::Assign { id, material } => self.part_mut(&id)?.material = material,
+            Edit::Boolean { target, tool, op } => self.combine_parts(&target, &tool, op)?,
+            Edit::Split {
+                id,
+                new_id,
+                axis,
+                offset_mm,
+            } => self.split_part(&id, new_id, axis, offset_mm)?,
             Edit::Arrange { spacing_mm } => {
                 self.spacing_mm = spacing_mm;
                 let mut plates = self.pack_plates(opts)?;

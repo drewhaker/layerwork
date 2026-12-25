@@ -1,0 +1,184 @@
+use crate::{cuboid, Axis, Mesh, Placement, Scene, Shape, FIT_EPSILON, MAX_TRIANGLES};
+use golf_boolmesh::prelude::{compute_boolean, Manifold, OpType};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum BooleanOp {
+    Union,
+    Cut,
+}
+
+// An origin near the object keeps volume comparisons stable after translations.
+fn signed_volume(mesh: &Mesh) -> f64 {
+    let origin = mesh.vertices[0];
+    mesh.triangles
+        .iter()
+        .map(|tri| {
+            let [a, b, c]: [[f64; 3]; 3] =
+                tri.map(|i| std::array::from_fn(|k| mesh.vertices[i as usize][k] - origin[k]));
+            a[0] * (b[1] * c[2] - b[2] * c[1])
+                + a[1] * (b[2] * c[0] - b[0] * c[2])
+                + a[2] * (b[0] * c[1] - b[1] * c[0])
+        })
+        .sum::<f64>()
+        / 6.
+}
+
+fn operand(mesh: &Mesh) -> Result<Manifold, String> {
+    mesh.validate()?;
+    if signed_volume(mesh) <= 0. {
+        return Err("A solid needs a closed, outward-facing surface".into());
+    }
+    let indices: Vec<_> = mesh
+        .triangles
+        .as_flattened()
+        .iter()
+        .map(|&i| i as usize)
+        .collect();
+    Manifold::new(mesh.vertices.as_flattened(), &indices)
+        .map_err(|_| "A solid needs a closed mesh with consistent edges".into())
+}
+
+fn evaluate(a: &Mesh, b: &Mesh, op: OpType) -> Result<Mesh, String> {
+    if a.triangles.len() + b.triangles.len() > 125_000
+        || a.triangles.len() * b.triangles.len() > 64_000_000
+    {
+        return Err(
+            "Solid operation exceeds the detail budget. Simplify one of the inputs.".into(),
+        );
+    }
+    // A rejected or pathological mesh must leave the editor and its draft usable.
+    let result = std::panic::catch_unwind(|| {
+        let left = operand(a)?;
+        let right = operand(b)?;
+        compute_boolean(&left, &right, op).map_err(|e| format!("Solid operation failed: {e}"))
+    })
+    .map_err(|_| "Solid operation failed. Check both meshes for overlapping faces.")??;
+    if result.nf > MAX_TRIANGLES || !result.is_manifold() {
+        return Err("Solid result exceeds the detail budget or has open edges".into());
+    }
+    let mesh = Mesh {
+        vertices: result.ps.iter().map(|point| point.to_array()).collect(),
+        triangles: result
+            .hs
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|[a, b, c]| [a.tail as u32, b.tail as u32, c.tail as u32])
+            .collect(),
+    };
+    mesh.validate()?;
+    if signed_volume(&mesh) <= 0. {
+        return Err("Solid operation left no printable volume".into());
+    }
+    Ok(mesh)
+}
+
+pub(crate) fn combine(a: &Mesh, b: &Mesh, op: BooleanOp) -> Result<Mesh, String> {
+    match op {
+        BooleanOp::Union => evaluate(a, b, OpType::Add),
+        BooleanOp::Cut => {
+            let result = evaluate(a, b, OpType::Subtract)?;
+            if signed_volume(&result) >= signed_volume(a) * (1. - 1e-12) {
+                return Err(
+                    "The cutting tool does not remove material. Check its placement.".into(),
+                );
+            }
+            Ok(result)
+        }
+    }
+}
+
+pub(crate) fn section(source: &Mesh, axis: Axis, offset: f64, upper: bool) -> Result<Mesh, String> {
+    let bounds = source.extents();
+    let index = axis.index();
+    if !offset.is_finite() || offset <= FIT_EPSILON || offset >= bounds.size()[index] - FIT_EPSILON
+    {
+        return Err("Place the split strictly inside the selected dimension".into());
+    }
+    // Intersect with an oversized half-box. Only its interior face crosses the
+    // original solid, so the kernel also caps holes and disconnected contours.
+    let mut low = bounds.min.map(|n| n - 1.);
+    let mut high = bounds.max.map(|n| n + 1.);
+    let cut = bounds.min[index] + offset;
+    if upper {
+        low[index] = cut;
+    } else {
+        high[index] = cut;
+    }
+    let clip = cuboid(std::array::from_fn(|k| high[k] - low[k]))?.placed(Placement {
+        xyz: low,
+        rotation_deg: 0.,
+    })?;
+    evaluate(source, &clip, OpType::Intersect)
+}
+
+impl Scene {
+    pub(crate) fn combine_parts(
+        &mut self,
+        target: &str,
+        tool: &str,
+        op: BooleanOp,
+    ) -> Result<(), String> {
+        if target == tool {
+            return Err("Choose different parts for the base and tool".into());
+        }
+        let tool = self.parts.remove(self.part_index(tool)?);
+        let index = self.part_index(target)?;
+        let target = &mut self.parts[index];
+        if op == BooleanOp::Union && target.material != tool.material {
+            return Err("Assign the same material to both parts before joining them".into());
+        }
+        let [x, y, z]: [f64; 3] =
+            std::array::from_fn(|k| tool.placement.xyz[k] - target.placement.xyz[k]);
+        let (sin, cos) = target.placement.rotation_deg.to_radians().sin_cos();
+        let tool_placement = Placement {
+            xyz: [x * cos + y * sin, y * cos - x * sin, z],
+            rotation_deg: tool.placement.rotation_deg - target.placement.rotation_deg,
+        };
+        target.shape = Shape::Boolean {
+            base: Box::new(target.shape.clone()),
+            tool: Box::new(tool.shape),
+            tool_placement,
+            op,
+        };
+        Ok(())
+    }
+
+    pub(crate) fn split_part(
+        &mut self,
+        id: &str,
+        new_id: String,
+        axis: Axis,
+        offset_mm: f64,
+    ) -> Result<(), String> {
+        let index = self.part_index(id)?;
+        let part = &mut self.parts[index];
+        let bounds = part.bounds()?;
+        let mut second = part.clone();
+        let recipe = |upper| Shape::Section {
+            source: Box::new(part.shape.clone()),
+            rotation_deg: part.placement.rotation_deg,
+            axis,
+            offset_mm,
+            upper,
+        };
+        second.shape = recipe(true);
+        part.shape = recipe(false);
+        // The recipe stores the old yaw to preserve the original cutting plane.
+        part.placement.rotation_deg = 0.;
+        second.placement.rotation_deg = 0.;
+        second.id = new_id;
+        second.name.push_str(" (upper)");
+        part.name.push_str(" (lower)");
+        let gap = self.spacing_mm.max(2.);
+        if axis == Axis::Z {
+            second.placement.xyz[0] += bounds.size()[0] + gap;
+            second.placement.xyz[2] -= offset_mm;
+        } else {
+            second.placement.xyz[axis.index()] += gap;
+        }
+        self.parts.insert(index + 1, second);
+        Ok(())
+    }
+}

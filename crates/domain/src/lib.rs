@@ -4,6 +4,7 @@ mod fit;
 mod layout;
 mod material;
 mod mesh;
+mod solid;
 mod stl;
 
 pub use edit::*;
@@ -12,6 +13,7 @@ pub use layout::*;
 pub use material::*;
 pub use mesh::*;
 use serde::{Deserialize, Serialize};
+pub use solid::BooleanOp;
 pub use stl::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,10 +75,28 @@ pub enum Shape {
         tongue_mm: f64,
         peg_mm: f64,
     },
+    /// Both operands are recipes in target-local coordinates. Repositioning
+    /// the resulting part never changes the relative location of the tool.
+    Boolean {
+        base: Box<Shape>,
+        tool: Box<Shape>,
+        tool_placement: Placement,
+        op: BooleanOp,
+    },
+    Section {
+        source: Box<Shape>,
+        rotation_deg: f64,
+        axis: Axis,
+        offset_mm: f64,
+        upper: bool,
+    },
 }
-impl Part {
-    pub fn mesh(&self) -> Result<Mesh, String> {
-        let mesh = match &self.shape {
+impl Shape {
+    fn tessellate(&self, depth: usize) -> Result<Mesh, String> {
+        if depth > 10 {
+            return Err("A part can have at most ten nested solid features".into());
+        }
+        let mesh = match self {
             Shape::Mesh(m) => {
                 m.validate()?;
                 m.clone()
@@ -90,19 +110,51 @@ impl Part {
             Shape::Sphere { diameter_mm } => sphere(*diameter_mm)?,
             Shape::Extrude { outline, height_mm } => extrude(outline, *height_mm)?,
             Shape::Clip { tongue_mm, peg_mm } => clip(*tongue_mm, *peg_mm)?,
+            Shape::Boolean {
+                base,
+                tool,
+                tool_placement,
+                op,
+            } => {
+                let base = base.tessellate(depth + 1)?;
+                let tool = tool.tessellate(depth + 1)?.placed(*tool_placement)?;
+                solid::combine(&base, &tool, *op)?
+            }
+            Shape::Section {
+                source,
+                rotation_deg,
+                axis,
+                offset_mm,
+                upper,
+            } => {
+                let mesh = source.tessellate(depth + 1)?.placed(Placement {
+                    xyz: [0.; 3],
+                    rotation_deg: *rotation_deg,
+                })?;
+                solid::section(&mesh, *axis, *offset_mm, *upper)?
+            }
         };
         Ok(mesh)
     }
+}
+impl Part {
+    pub fn mesh(&self) -> Result<Mesh, String> {
+        self.shape.tessellate(0)
+    }
     pub fn placed_mesh(&self) -> Result<Mesh, String> {
-        let mut mesh = self.mesh()?;
-        let [dx, dy, dz] = self.placement.xyz;
-        let (s, c) = self.placement.rotation_deg.to_radians().sin_cos();
-        for v in &mut mesh.vertices {
+        self.mesh()?.placed(self.placement)
+    }
+}
+impl Mesh {
+    fn placed(mut self, placement: Placement) -> Result<Self, String> {
+        let [dx, dy, dz] = placement.xyz;
+        let (s, c) = placement.rotation_deg.to_radians().sin_cos();
+        for v in &mut self.vertices {
             let [x, y, z] = *v;
             *v = [x * c - y * s + dx, x * s + y * c + dy, z + dz];
         }
-        mesh.validate()?;
-        Ok(mesh)
+        self.validate()?;
+        Ok(self)
     }
 }
 fn sample(id: &str, name: &str, shape: Shape, xyz: [f64; 3]) -> Part {
