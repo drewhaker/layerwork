@@ -17,6 +17,12 @@ Use **Settings → Debug logs** when an action fails or the Assistant answers wi
 
 ### Read a ChatGPT result
 
+Open **Chats**. The newest exchange is at the top. Each entry shows the selected mode, your message, any reply Layerwork could display and the last recorded outcome. Expand **Steps** to see the sequence of actions and timings.
+
+![Offline examples showing a blocked edit in Ask and a discarded preview in Model, with separate buttons to copy each exchange](evidence/debug-chats.png)
+
+The screenshot shows two offline examples. The **Ask** request failed because the reply attempted a change. The **Model** request produced a preview that the user discarded. Both left the design unchanged.
+
 | What you see | What it means |
 | --- | --- |
 | **Ask (read-only)** | This request can answer questions. To request an edit, select the intended part on the active plate and use **Model**. |
@@ -30,7 +36,11 @@ For a Studio problem, look for **3MF saved to export history** before a launch f
 
 ## Share only what you choose
 
-**Copy without chat** copies the matching events, including the action names, results and reasons, without either side of the conversation. **Copy with chat** also includes the recorded messages. Both buttons include all matching pages. Inspect the clipboard contents before pasting into a report. Layerwork never sends the logs automatically.
+- **Copy this chat** in **Chats** copies one exchange with its messages, related steps and outcome. Use this to report one unexpected reply.
+- **Copy without chat** copies the matching events, including the action names, results and reasons, without either side of the conversation.
+- **Copy with chat** also includes the recorded messages. Both buttons below the list include all matching pages.
+
+Inspect the clipboard contents before pasting into a report. Layerwork never sends the logs automatically.
 
 The technical entries include the Layerwork version, operating system, times and randomly generated session and action IDs. The logger excludes sign-in records, automatic project context, pairing codes, attachment bytes and raw service responses. Received text is the validated reply shown in the app. For an unrecognized error, the log gives a generic explanation. Note the message on screen while it is visible.
 

@@ -4,7 +4,7 @@
 
 - Turn on [Debug logs](docs/debug-logs.md) in Settings to trace actions, results and reasons for failures across projects. Logging is off by default. While enabled, it saves new chat messages and replies in plain text on this computer.
 - Follow an Assistant request from the selected mode through the response, proposed changes and your decision. See when a request was blocked or when a reply offered an explanation without an edit.
-- Review all activity, problems or chats. Copy matching events with or without chat text. Stop logging to keep existing entries, or clear both log files. Layerwork keeps up to 2 MiB and never adds these logs to ChatGPT requests.
+- Review all activity, problems or chats. Copy one exchange with its steps, or copy matching events with or without chat text. Stop logging to keep existing entries, or clear both log files. Layerwork keeps up to 2 MiB and never adds these logs to ChatGPT requests.
 
 ## 0.9.0 · 2026-12-25
 
