@@ -34,7 +34,7 @@ Duplicating a checkpoint starts a project with a new ID, one branch and one init
 
 Archiving hides a project from the active list. You can unarchive it later. The local library records the archive state, path and last opened checkpoint. Reopening a folder after moving it refreshes the path for its project ID. A portable backup also preserves the archive state.
 
-## Upgrading from 0.1.0
+## Upgrading an existing library
 
 Close other Layerwork windows, especially older releases. Before first opening an existing library with a newer schema, Layerwork saves a verified SQLite snapshot beside the database in `${XDG_DATA_HOME:-~/.local/share}/layerwork`. A 0.1.0 snapshot has a name like `library-v1-<uuid>.sqlite3.bak`. It includes any pending committed SQLite write-ahead log pages. One transaction applies the schema updates. If a migration fails, the previous schema stays available. Resolve the reported cause and reopen the project to retry.
 
@@ -63,4 +63,8 @@ All profile revisions for the same filament share one availability setting and a
 
 Archiving a filament makes it unavailable until you restore it. Restoring it brings back the previous availability setting. Archiving one profile revision affects only that revision. Confirm the physical spool and AMS slot separately during handoff.
 
-Portable backup format 3 preserves availability, archive status and the spool label. Restoring a format 1 or 2 backup or upgrading an older library initializes existing filaments as available with a blank label. The built-in example PLA starts unavailable. Mark it available only if you have a matching spool. These initial choices apply once and you can change them at any time.
+Portable backup format 3 added availability, archive status and spool labels. Restoring a format 1 or 2 backup or upgrading an older library initializes existing filaments as available with a blank label. The built-in example PLA starts unavailable. Mark it available only if you have a matching spool. These initial choices apply once and you can change them at any time.
+
+Layerwork 0.6.0 writes backup format 4. It also saves printer revisions and the last confirmed tray assignments, including their UTC confirmation times. Formats 1–3 remain readable. An earlier slot suggestion may lack a confirmed revision or date. Check each tray in **Filaments → Inventory → AMS Lite trays** before confirming it.
+
+Color assignments belong to the checkpoint, while stock and tray records belong to the shared library. Restoring a branch brings back its original colors. Reproducing a previous export leaves the current printer plan alone. If you bring an existing project to a new library without restoring the backup, check which spools are actually available and mark them in stock before assigning new colors.
