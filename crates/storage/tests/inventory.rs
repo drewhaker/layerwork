@@ -137,3 +137,59 @@ fn upgrading_v4_saves_the_old_database_and_initializes_inventory_once() -> Resul
     );
     Ok(())
 }
+
+#[test]
+fn checkpoint_import_never_claims_stock_or_reparents_existing_materials() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Library::open(&dir.path().join("library.sqlite3"))?;
+    db.save_profile_revision("red-v1", "red", None, br#"{"temp":220}"#)?;
+    db.save_profile_revision("red-v2", "red", Some("red-v1"), br#"{"temp":225}"#)?;
+    db.set_profile_archived("red-v1", true)?;
+    let mut active = db.stock("red")?;
+    active.spool_label = "Shelf 2".into();
+    db.save_stock(&active)?;
+    let before = db.profile_records()?;
+
+    // The transferred revision ID collides with an existing *filament* ID.
+    let snapshots = [
+        ("red", br#"{"temp":200}"#.to_vec()),
+        ("red-v2", br#"{ "temp": 225 }"#.to_vec()),
+        ("red-v1", br#"{"temp":220}"#.to_vec()),
+    ];
+    db.import_profile_snapshots(&snapshots)?;
+    let after = db.profile_records()?;
+    assert_eq!(&after[1..], &before);
+    assert_eq!(after[0].id, "red");
+    let mut imported = db.stock(&after[0].filament_id)?;
+    assert_ne!(imported.filament_id, "red");
+    assert!(!imported.available);
+    imported.available = true;
+    imported.spool_label = "Bought later".into();
+    db.save_stock(&imported)?;
+    db.import_profile_snapshots(&snapshots)?;
+    assert_eq!(db.stock("red")?, active);
+    assert_eq!(db.stock(&imported.filament_id)?, imported);
+    assert_eq!(db.profile_records()?, after);
+    Ok(())
+}
+
+#[test]
+fn conflicting_checkpoint_settings_roll_back_the_whole_import() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Library::open(&dir.path().join("library.sqlite3"))?;
+    db.save_profile("blue", br#"{"temp":220}"#)?;
+    let profiles = db.profile_records()?;
+    let stock = db.inventory()?;
+    for conflict in [
+        ("blue", br#"{"temp":222}"#.to_vec()),
+        ("blue", b"invalid".to_vec()),
+        ("", b"{}".to_vec()),
+    ] {
+        assert!(db
+            .import_profile_snapshots(&[("new", b"{}".to_vec()), conflict])
+            .is_err());
+        assert_eq!(db.profile_records()?, profiles);
+        assert_eq!(db.inventory()?, stock);
+    }
+    Ok(())
+}

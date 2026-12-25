@@ -2,7 +2,7 @@
 //! owns the JSON payloads. SQLite enforces identity, membership and ordering.
 use crate::{canonical, Library};
 use anyhow::{ensure, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +79,45 @@ impl Library {
         tx.commit()?;
         Ok(())
     }
+
+    /// Bind transferred checkpoint revisions to this library without asserting
+    /// that the user owns the spools. Existing ancestry and stock stay local.
+    /// Reject conflicting settings before committing any newly imported rows.
+    pub fn import_profile_snapshots(&self, snapshots: &[(&str, Vec<u8>)]) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
+        for (id, bytes) in snapshots {
+            ensure!(!id.trim().is_empty(), "Choose a material revision");
+            let profile = canonical(bytes)?;
+            let matches: Option<bool> = tx
+                .query_row(
+                    "SELECT profile=? FROM profile_revision WHERE revision_id=?",
+                    params![profile, id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(same) = matches {
+                ensure!(
+                    same,
+                    "The local material revision {id} has different settings"
+                );
+                continue;
+            }
+            // An incoming revision ID could itself be a local filament ID.
+            // Assign a fresh identity instead of linking unrelated spools.
+            let identity = uuid::Uuid::new_v4().to_string();
+            tx.execute(
+                "INSERT INTO filament(filament_id,available) VALUES(?,0)",
+                [&identity],
+            )?;
+            tx.execute(
+                "INSERT INTO profile_revision(revision_id,filament_id,profile) VALUES(?,?,?)",
+                params![id, identity, profile],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn profile_records(&self) -> Result<Vec<ProfileRecord>> {
         let mut stmt=self.connection.prepare(
             "SELECT revision_id,filament_id,parent_id,archived,profile,created_at FROM profile_revision ORDER BY rowid DESC")?;
