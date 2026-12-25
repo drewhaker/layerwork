@@ -141,10 +141,13 @@ def write(make):
     )
     path = OUT / (name + ".stl")
     dtype = [("normal", "<f4", (3,)), ("points", "<f4", (3, 3)), ("attr", "<u2")]
+    # A finer chord on the jar clip keeps the lip of its long inner bevel
+    # smooth in the close-up view without enlarging all six examples.
+    linear, angular = (0.009, 0.32) if make is spice_jar_clip else (0.035, 0.38)
     with TemporaryDirectory() as folder:
         raw = Path(folder) / path.name
         if not centered.val().exportStl(
-            str(raw), tolerance=0.035, angularTolerance=0.38, relative=False, parallel=False
+            str(raw), tolerance=linear, angularTolerance=angular, relative=False, parallel=False
         ):
             raise RuntimeError(f"Could not write {path}")
         rows = np.fromfile(raw, dtype=dtype, offset=84)
