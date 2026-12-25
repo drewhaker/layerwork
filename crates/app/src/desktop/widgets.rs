@@ -34,6 +34,43 @@ pub(super) fn hit(ui: &Ui, id: impl Hash, bounds: Rect, label: &str) -> Response
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// A single primary approval action. Leave room for the full action name
+/// before the play glyph, even in the narrow inspector.
+pub(super) fn preview_action(ui: &Ui, row: Rect, label: &str, short: &str) -> Response {
+    let response = hit(ui, ("preview", label), row, label);
+    let fill = if response.hovered() || response.has_focus() {
+        Color32::from_rgb(0, 116, 105)
+    } else {
+        TEAL
+    };
+    ui.painter().rect_filled(row, 10, fill);
+    let font = bold(if row.width() < 190. { 18. } else { 20. });
+    let width = ui.fonts(|f| f.layout_no_wrap(label.into(), font.clone(), PAPER).size().x);
+    let icon = row.width() >= width + 47.;
+    let caption = if row.width() < width + 12. {
+        short
+    } else {
+        label
+    };
+    let area = row.shrink2(vec2(3., 0.));
+    let area = if icon {
+        area.with_max_x(area.right() - 32.)
+    } else {
+        area
+    };
+    text(ui, area, Align::Center, caption, font, PAPER);
+    if icon {
+        paint_icon(
+            ui,
+            row.center() + vec2(width * 0.5 + 11., 0.),
+            "play",
+            21.,
+            PAPER,
+        );
+    }
+    response
+}
+
 /// Keep long project, material and part names on one line. The underlying
 /// accessible control retains its full name.
 pub(super) fn text(ui: &Ui, bounds: Rect, align: Align, label: &str, font: FontId, color: Color32) {

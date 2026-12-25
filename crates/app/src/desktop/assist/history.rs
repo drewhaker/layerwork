@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     assistant::HistoryPlan,
-    desktop::widgets::{hit, rect, rule, text, zone},
+    desktop::widgets::{hit, preview_action, rect, rule, text},
     skin::{action, bold, paint_icon, regular, LINE, MINT, MUTED, PAPER},
 };
 use egui::{vec2, Align, Color32, Rect, Sense, Stroke, StrokeKind, Ui};
@@ -63,7 +63,7 @@ pub(super) fn plan(ui: &mut Ui, logo: &egui::TextureHandle, proposal: HistoryPla
         Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
         PAPER,
     );
-    let left = if narrow { 125. } else { 182. };
+    let left = if narrow { 125. } else { 0.59 * card.width() };
     for (i, (symbol, name, value)) in fields.iter().enumerate() {
         let row = rect(card, 3., 3. + i as f32 * 47., card.width() - 6., 47.);
         if i > 0 {
@@ -117,12 +117,13 @@ pub(super) fn plan(ui: &mut Ui, logo: &egui::TextureHandle, proposal: HistoryPla
     }
     ui.add_space(6.);
     let (row, _) = ui.allocate_exact_size(vec2(w, 51.), Sense::hover());
-    let mut slot = zone(
+    preview_action(
         ui,
-        "history preview",
         rect(row, gutter, 0., w - gutter, 51.),
-    );
-    action(&mut slot, "Review changes", "play", w - gutter, 51., true).clicked()
+        "Review changes",
+        "Review",
+    )
+    .clicked()
 }
 
 impl App {

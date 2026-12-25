@@ -1,10 +1,10 @@
-use super::widgets::{hit, rect, text};
+use super::widgets::{preview_action, rect};
 use super::*;
 use crate::{
     compare,
-    skin::{self, action, bold, regular, strong, MUTED, PAPER},
+    skin::{self, action, regular, strong, MUTED},
 };
-use egui::{vec2, Align};
+use egui::vec2;
 
 pub(super) struct Preview {
     pub assisted: bool,
@@ -197,31 +197,7 @@ impl App {
             ui.allocate_exact_size(vec2(ui.available_width(), 52.), egui::Sense::hover());
         let narrow = row.width() < 319.;
         let w = row.width() - if narrow { 96. } else { 126. };
-        let apply = hit(
-            ui,
-            "apply review",
-            rect(row, 0., 0., w, 52.),
-            "Apply preview",
-        );
-        let fill = if apply.hovered() || apply.has_focus() {
-            Color32::from_rgb(0, 116, 105)
-        } else {
-            TEAL
-        };
-        ui.painter().rect_filled(apply.rect, 10, fill);
-        let icon = w >= 190.;
-        let label = if w < 142. { "Apply" } else { "Apply preview" };
-        text(
-            ui,
-            rect(row, 3., 0., w - if icon { 35. } else { 6. }, 52.),
-            Align::Center,
-            label,
-            bold(if w < 190. { 18. } else { 20. }),
-            PAPER,
-        );
-        if icon {
-            skin::paint_icon(ui, apply.rect.center() + vec2(79., 0.), "play", 21., PAPER);
-        }
+        let apply = preview_action(ui, rect(row, 0., 0., w, 52.), "Apply preview", "Apply");
         let gap = if narrow { 8. } else { 14. };
         let mut side = super::widgets::zone(
             ui,

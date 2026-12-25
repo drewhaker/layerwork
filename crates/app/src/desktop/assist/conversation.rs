@@ -2,7 +2,7 @@
 //! can call the provider, and only a second, explicit action can apply edits.
 use super::*;
 use crate::{
-    desktop::widgets::{hit, item, popup, rect, text, zone},
+    desktop::widgets::{hit, item, popup, preview_action, rect, text, zone},
     skin::{action, bold, paint_icon, regular, strong, MUTED, PAPER},
 };
 use egui::{vec2, Align, Rect, Sense, Stroke, StrokeKind, Ui};
@@ -228,7 +228,16 @@ impl App {
                 ui.add_space(4.);
                 self.thread_ui(ui, v);
                 if self.model_state.past.is_some() {
-                    ui.add_space(14.);
+                    // Keep the entire tools card above the sticky usage meter
+                    // when there is room. The feed still scrolls on short screens.
+                    let space = (ui.available_height() - 199.).clamp(12., 48.);
+                    ui.add_space(space * 0.5);
+                    ui.painter().hline(
+                        ui.max_rect().x_range(),
+                        ui.cursor().top(),
+                        Stroke::new(1., crate::skin::LINE),
+                    );
+                    ui.add_space(space * 0.5);
                     self.history_tools(ui);
                 }
             });
@@ -267,16 +276,8 @@ impl App {
             }
             bubble(ui, &self.logo, false, &p.description);
             ui.add_space(5.);
-            if action(
-                ui,
-                "Review changes",
-                "play",
-                ui.available_width(),
-                50.,
-                true,
-            )
-            .clicked()
-            {
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.), Sense::hover());
+            if preview_action(ui, row, "Review changes", "Review").clicked() {
                 self.assistant.dialog = Some(Dialog::Approval);
             }
             if ui.link("Discard suggestion").clicked() {
