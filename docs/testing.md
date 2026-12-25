@@ -1,5 +1,28 @@
 # Build and test on Ubuntu 24.04
 
+## Check the desktop in five minutes
+
+Start Layerwork from the app menu. You can run these checks offline with no printer or account. To isolate this exercise from your usual projects and settings, run the following in a terminal instead. Keep the terminal open so you can repeat the last command to test a restart.
+
+```sh
+demo=$(mktemp -d)
+echo "Test data is in $demo"
+start_layerwork_demo() {
+  HOME="$demo" XDG_CONFIG_HOME="$demo/config" XDG_DATA_HOME="$demo/data" XDG_CACHE_HOME="$demo/cache" layerwork
+}
+start_layerwork_demo
+```
+
+1. In **Settings**, change **Default project location** to `~/My projects` and save. Create a blank project named `Tray / base`. Press **Alt+6** and rename it `Kitchen tray`. The app should manage its folder without asking you to pick one. Try creating a second project with the same name. Both should be available separately.
+2. Choose **Projects → Spice rack sample**. On Pin 3, open **Inlay · Honey → Shoulder ring**. Check the preview, then **Discard**. The number should return. Select the **Five pin sizes** checkpoint for the earlier row of pins. Choose **Back to latest** to return to the numbered layout.
+3. Press **Alt+S**. Look for five pins on plate 1 and six clips on plate 2. Verify both boxes are checked. Select **Save 3MF only**. The history should show one file for plates 1 and 2. Close the history with **Escape**. [How to check the file in Studio](studio.md#two-plates-from-the-spice-rack-sample)
+4. In **Projects**, choose **Duplicate a checkpoint** and create an independent copy of the latest checkpoint. Reopen the copy by name. Check both plates, change one dimension and apply the preview. **Back up project and library**, then restore the dated entry. Check that the recovered copy has your draft. The original sample should be unchanged.
+5. Restart Layerwork. **Projects** should show the original and the independent copy, with the recovery listed separately. Open the original by name. In **Alt+S → Export history**, choose **Reproduce 3MF**.
+
+From a source checkout, `cargo test --locked -p layerwork desktop::workflow::managed_workspace` exercises the desktop widgets with a private home. The [project guide](recovery.md#manage-projects-by-name) explains location changes and which names follow folder changes.
+
+## Build from source
+
 The packaged application runs on x86-64 Ubuntu 24.04. Building from source requires Git, a linker, Python 3, and Rust 1.92.0. Install the system tools and use rustup so the repository’s toolchain file takes effect.
 
 ```sh
@@ -59,7 +82,7 @@ With Layerwork installed, run the following commands in one terminal. The exampl
 )
 ```
 
-In **History**, create a new branch from HEAD and inspect plates 1–3 in **Models**. Move the clip on the new branch, commit, then switch back. The other branch should keep all three plates and the original placement. Use **Alt+S → Review checkpoint → All nonempty plates** and inspect the A1 and A3 assignments. Uncheck plate 2 and save. Reopen the review and select all three plates. The same tray assignments should return. Open one file at a time in Studio and check the plate order. Never assume the suggested trays match your printer.
+In **History**, create a new branch from HEAD and inspect plates 1–3 in **Models**. Move the clip on the new branch, commit, then switch back. The other branch should keep all three plates and the original placement. Use **Alt+S → Select all** and inspect the A1 and A3 assignments. Uncheck plate 2 and save. Reopen the review and select all three plates. The same tray assignments should return. Open one file at a time in Studio and check the plate order. Never assume the suggested trays match your printer.
 
 The desktop selects plates in project order. For a different order use `export-plates PROJECT REVISION OUTPUT_DIR 3,1`. The CLI accepts `all` when every plate is populated. An explicitly selected empty plate, duplicate number or invalid plate blocks the entire export. One file supports 1–36 plates with a shared printer, process, both bed temperatures and up to four filament revisions. With a single preloaded material, the external spool is also available. The regression check in `scripts/check-plates.sh` inspects the resulting archive and reproduces each file byte for byte after backup and restore.
 
@@ -68,8 +91,8 @@ The desktop selects plates in project order. For a different order use `export-p
 Start the [isolated pencil cup example](../README.md#try-the-four-color-pencil-cup) and keep the temporary data directory active for the whole test. Running `color-demo` directly in your everyday library would add four example profiles and save new A1 assignments.
 
 1. Open **Filaments → Inventory → AMS Lite trays**. The A1 plan should show Cobalt, Lagoon, Honey and Coral. Give the A1 mini a single Honey spool in tray 1 and select **Confirm trays**. Switch back to the A1 and verify its four entries. Return to A1 mini and choose **Empty all trays → Clear saved plan**.
-2. In **Models**, select the cup, choose a single swatch and discard its preview. The cup should still have four stripes. In **Edit color bands**, try a two-color X split at 40 mm. Apply it and undo it. The [blue tray and four stripes](evidence/studio-color-prepare.png) should still be on their original plates.
-3. In **AI assistant → Model**, enable color sharing and ask for a Honey rim 22 mm high with a Cobalt base. Choose **Review request**. Inspect the four offered swatches and the selected part. Press **Escape** to keep editing. This check needs no account or sent message. [Using ChatGPT](chatgpt.md#ask-for-a-color-change)
+2. In **Models**, select the cup, use **Edit color bands → 1** to preview a single color and discard its preview. The cup should still have four stripes. In **Edit color bands**, try a two-color X split at 40 mm. Apply it and undo it. The [blue tray and four stripes](evidence/studio-color-prepare.png) should still be on their original plates.
+3. In **Assistant → Review context → Model**, enable color sharing and ask for a Honey rim 22 mm high with a Cobalt base. Choose **Review request**. Inspect the four offered swatches and the selected part. Press **Escape** to keep editing. This check needs no account or sent message. [Using ChatGPT](chatgpt.md#ask-for-a-color-change)
 4. Mark Coral out of stock and select **Save stock**. It should disappear from new choices. The old checkpoint should still show a Coral rim. Under **Open in Studio → Export history**, reproduce the original export.
 
 In a source checkout, `./scripts/check-colors.sh` checks each mesh, common boundaries, the open center of the cup, material positions and both plates. It changes stock, restores a backup and compares the new 3MF byte for byte. Pass the path to an installed binary to test it, for example `./scripts/check-colors.sh /usr/bin/layerwork`.
@@ -80,21 +103,23 @@ With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./s
 
 ## Assistant and media checks
 
-Run `cargo test -p layerwork-chatgpt -p layerwork-media --locked` for offline provider and local image and video fixtures. Use `cargo test -p layerwork --locked assistant` for proposal scope, stale edits and explicit approval. See [ChatGPT setup and usage](chatgpt.md) for optional account checks. You can inspect [the outgoing request](evidence/assistant-review.png) before connecting an account.
+Run `cargo test -p layerwork-chatgpt -p layerwork-media --locked` for offline provider and local image and video fixtures. Use `cargo test -p layerwork --locked assistant` for proposal scope, stale edits and explicit approval. See [ChatGPT setup and usage](chatgpt.md) for optional account checks. You can inspect [the outgoing request](evidence/assistant-approval.png) before connecting an account.
 
-To check the weekly display, open **AI assistant → Check via Codex** with a signed-in Codex CLI. Look for a percentage used and left, plus reset information when supplied. Scroll down until the reading leaves the pane. The header should show the percentage used if there is room. Return to the top and choose **Stop**. Both readings should disappear. Without a seven-day limit the app should explain why the reading is unavailable. [Weekly usage examples](chatgpt.md#weekly-usage)
+For an optional live account check, choose **Assistant → Check via Codex** with a signed-in Codex CLI. Look for the percentage used above the message field. It should remain visible as you scroll the conversation. Click it to see the remaining percentage and reset information when supplied. Check the same reading in **Settings**. Choose **Stop** and verify both readings clear. Without a seven-day limit the app should explain why the reading is unavailable. [Weekly usage examples](chatgpt.md#weekly-usage)
 
 ## Desktop checks
 
-Follow the spice-rack walkthrough in the README. On a narrow window, switch between Models, Filaments and History and scroll to the controls. At full width, inspect the selected part alongside the plate. Dismiss a preview and check that the checkpoint remains current. Try a missing Studio path, select the correct executable, and use **Retry launch** on the saved export. Use the [Studio round-trip check](studio.md) to inspect machine, material and process values in a real Studio build.
+Follow the spice-rack walkthrough in the README. On a narrow window, switch between Models, Filaments and History and scroll to the controls. At full width, inspect the selected part alongside the plate. Dismiss a preview and check that the checkpoint remains current. Try a missing Studio path, select the correct executable, and use **Export history → Open in Studio** on the saved export. Use the [Studio round-trip check](studio.md) to inspect machine, material and process values in a real Studio build.
 
-For keyboard and scaling checks, run `WINIT_X11_SCALE_FACTOR=1.5 layerwork` in an X11 session and repeat at `1`. Resize to 1280 × 800 and to 440 × 800. Switch workspaces with Alt+1 through Alt+6. Open the Studio review with Alt+S. Press Escape, then Enter to reopen the review from the focused button. In AI assistant, type a prompt and choose Review request. Escape should let you continue typing directly in the original prompt. On a physical touchscreen, tap to select, drag to orbit, then pan and pinch with two fingers. Lift and replace one finger and switch away mid-gesture. Check that the view resumes without a jump and that no draft is created.
+For keyboard and scaling checks, run `WINIT_X11_SCALE_FACTOR=1.5 layerwork` in an X11 session and repeat at `1`. Resize to 1280 × 800 and to 440 × 800. Switch workspaces with Alt+1 through Alt+6. Open the Studio review with Alt+S. Press Escape, then Enter to reopen the review from the focused button. In Assistant, type a prompt and press Enter to review it. Escape should let you continue typing directly in the original prompt. On a physical touchscreen, tap to select, drag to orbit, then pan and pinch with two fingers. Lift and replace one finger and switch away mid-gesture. Check that the view resumes without a jump and that no draft is created.
 
 ### Native Wayland
 
 In a Wayland session, open the [sample cup](../README.md#try-the-four-color-pencil-cup) with `env -u DISPLAY layerwork gui "$demo/Pencil cup"` in place of the last command inside the example. In the display settings, try 100%, 150% and 200% scaling. Under **Edit color bands** choose **X → Equal → Preview colors**. Four vertical bands should replace the horizontal stripes in the preview. Discard the preview and check that the stripes return.
 
-The packaged app ran under Sway 1.9 with Xwayland disabled, no `DISPLAY` and a 1,280 × 860 logical display. Native Wayland buffers followed the three scales at 1,280 × 860, 1,920 × 1,290 and 2,560 × 1,720 pixels. The compositor reported `app_id=layerwork`. [Color preview at 150%](evidence/wayland-bands.png)
+The 0.7.0 desktop ran under headless Sway with Xwayland disabled at 1,280 × 800 logical pixels. At 100%, 150% and 200%, change plate selections, choose a different tray, type an unsent prompt and preview a clip height change. Check that each survives a scale change and that an applied draft survives restart. [Studio review at 150%](evidence/wayland-spice.png)
+
+The earlier 0.6.0 package ran under Sway 1.9 with Xwayland disabled, no `DISPLAY` and a 1,280 × 860 logical display. Native Wayland buffers followed the three scales at 1,280 × 860, 1,920 × 1,290 and 2,560 × 1,720 pixels. The compositor reported `app_id=layerwork`. [Color preview at 150%](evidence/wayland-bands.png)
 
 ## Troubleshooting
 

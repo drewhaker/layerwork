@@ -8,6 +8,8 @@ The Ubuntu amd64 application uses Rust 1.92.0, eframe and egui 0.31.1 with Glow.
 
 The camera rasterizes solid triangles on the CPU with four depth samples per pixel and a 72 MiB sample buffer limit per camera. It caches the result between view or geometry changes. Depth testing keeps the visible walls of hollow, multicolor objects in front of their internal surfaces. Selection follows the visible solid even under a comparison overlay. Fit checks run on the actual placed geometry.
 
+The workspace uses [Roboto and Lucide](licenses/README.md). Project start cards and the ChatGPT mark use supplied artwork. Interactive plate previews, individual part thumbnails, material colors and inlays come from the project data. The offline [example models](import.md#try-an-example-offline) are generated locally from the shapes in `scripts/generate-gallery.py`.
+
 One background worker owns the current project and serializes writes. Separate workers handle sign-in, usage checks and local media. The desktop checks proposal identity against the starting project, branch, checkpoint, working state and edit generation. A cancellation before publishing a 3MF prevents a receipt and public file. The final save finishes once it has entered the journal.
 
 ## Geometry
@@ -18,13 +20,17 @@ Fit checks use nominal A1 and A1 mini envelopes, positioned vertices and conserv
 
 Color bands use a separate planar cut on the placed mesh. Spade 2.15.1 triangulates the intersection with constrained edges, including holes. Each interface is reused with opposite winding on the neighboring pieces. Volume, closed edges and single-precision placement checks guard against gaps and collapsed faces. The Studio writer groups these regions as parts of one build item.
 
+Numbered pins use closed outlines for digits 1–5 on the faceted side of the shank. Each number replaces 0.6 mm of the body and requires at least 0.8 mm of backing toward the slot. Constrained triangulation follows the facets and preserves the opening in the 4. Body and inlay share a boundary with opposite winding. The shoulder ring recipe remains available for older checkpoints.
+
 ## Local data
+
+The desktop keeps a default project location and the previous locations for discovery. It creates a single safe folder name for each project, reserves new folders before writing, and records the project identity. A managed rename updates the folder and the library under the project lock. External repositories and recovered bundles can keep their locations. Dated backups and restored copies appear in [Projects](recovery.md). The CLI retains explicit paths for scripting.
 
 Git command arguments are passed directly. The project uses a versioned `models/scene.json` snapshot for ordered plates, recipes, transforms, material bindings, linked tests and attribution references. Keeping these together makes a branch or restore cover the complete assembly in one commit. Original files are content-addressed. The Git index, current branch and retained export snapshots serve different purposes. Exporting a draft keeps a private checkpoint without moving the branch. Branch drafts and pending imports stay under the project’s private Git directory.
 
 The shared library uses rusqlite 0.31 with bundled SQLite. A pre-migration snapshot protects the previous schema. The library stores independent filament and process revisions, project indexes, slot plans, observations and export receipts. A [portable backup](recovery.md) includes the project, retained snapshots, evidence and validated artifacts. An externally renamed or deleted branch with a pending draft blocks backup until that draft can be accounted for. Future design schemas allow inspection of recognized fields only.
 
-Design schema 5 pins each band’s filament revision and its cut positions. Library schema 6 tracks stock separately and binds tray confirmations to printer revisions. Backup format 4 includes the printer registry. Earlier checkpoints migrate in memory when read. Historical exports keep their original serializer and filament order.
+Design schema 6 adds an optional digit to each linked pin. Schema 5 pinned each band’s filament revision and cut positions. Library schema 6 tracks stock separately and binds tray confirmations to printer revisions. Backup format 4 includes the printer registry. Earlier checkpoints migrate in memory when read. Historical exports keep their original serializer and filament order.
 
 ## Accounts, media and model sources
 
