@@ -222,12 +222,10 @@ impl App {
             ),
             Default::default(),
         );
-        let loaded = preferences::Defaults::load();
-        let warning = loaded
-            .as_ref()
-            .err()
-            .map(|err| format!("Could not read settings. {err}"));
-        let defaults = loaded.unwrap_or_default();
+        let (defaults, load_error) = match preferences::Defaults::load() {
+            Ok(saved) => (saved, None),
+            Err(error) => (preferences::Defaults::default(), Some(error)),
+        };
         let mut app = Self {
             log: data_dir()
                 .map(|root| diagnostics::Log::new(root.join("debug-logs")))
@@ -278,12 +276,10 @@ impl App {
             recipe: None,
         };
         app.assistant.log = app.log.clone();
-        if let Some(warning) = warning {
-            app.log
-                .start("Load settings")
-                .failed(&anyhow!(warning.clone()));
+        if let Some(error) = load_error {
+            app.log.start("Load settings").failed(&error);
             app.error = true;
-            app.status = warning;
+            app.status = format!("Could not read settings. {error}");
         }
         if let Some(path) = path {
             app.open(path);

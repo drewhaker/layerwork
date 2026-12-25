@@ -152,6 +152,19 @@ impl App {
                 self.latest(&v);
             }
         }
+        if self.panel != panel {
+            self.log.start("Change workspace").succeed(match panel {
+                Panel::Projects => "Projects",
+                Panel::Create => "Create project",
+                Panel::Model => "Models",
+                Panel::Materials => "Filaments",
+                Panel::History => "History",
+                Panel::Assistant => "Assistant",
+                Panel::Settings => "Settings",
+                Panel::Catalog => "Import part",
+                Panel::Studio => "Studio review",
+            });
+        }
         self.panel = panel;
         if panel == Panel::Materials {
             self.refresh_library();

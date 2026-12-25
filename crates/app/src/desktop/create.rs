@@ -479,6 +479,7 @@ impl App {
                     || entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
                 {
                     if let Err(e) = self.create_project() {
+                        self.log.start("Create project").failed(&e);
                         self.setup.error = e.to_string();
                     }
                 }

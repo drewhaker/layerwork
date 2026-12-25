@@ -197,6 +197,11 @@ fn local_debug_logs() -> Result<()> {
         assert!(records.contains("Preferences saved"));
         assert!(!records.contains("Documents"));
         assert!(!records.contains(&home.display().to_string()));
+        d.click("Create new");
+        d.click("Create project");
+        let invalid = d.app.log.read()?;
+        assert!(invalid.contains("Enter a project name."));
+        assert!(invalid.contains("\"status\":\"failed\""));
         drop(d);
 
         let mut d = Desktop::new();

@@ -241,7 +241,9 @@ impl App {
             [file] => file.path.as_ref().and_then(|p| p.to_str()),
             _ => None,
         };
+        let trace = self.log.start("Drop model file");
         let Some(path) = path else {
+            trace.blocked("Drop one local STL, 3MF or STEP file at a time");
             self.error = true;
             self.status = "Drop one local STL, 3MF or STEP file at a time".into();
             return;
@@ -251,6 +253,7 @@ impl App {
         }
         self.panel = Panel::Catalog;
         self.catalog.choose(path.to_owned());
+        trace.succeed("Model selected for import review");
     }
 
     pub(super) fn catalog_ui(&mut self, ctx: &egui::Context, v: &View) {
