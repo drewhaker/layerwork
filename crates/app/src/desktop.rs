@@ -32,6 +32,8 @@ struct Handoff {
     printer: Printer,
 }
 struct View {
+    project_id: String,
+    observations: Vec<layerwork_storage::TestObservation>,
     name: String,
     branch: String,
     head: String,
@@ -61,6 +63,8 @@ impl View {
             })
             .collect::<Result<_>>()?;
         Ok(Self {
+            project_id: b.project.id().to_owned(),
+            observations: b.project.tests("HEAD")?,
             name: b.project.name().into(),
             branch: b.project.branch()?,
             head: b.project.head()?,
@@ -96,12 +100,16 @@ enum Panel {
 }
 #[derive(Clone, Copy)]
 enum Pick {
+    Photo,
     Project,
     Stl,
     Studio,
 }
 type PickerReply = Result<(Pick, Option<String>)>;
 struct App {
+    outcome: String,
+    notes: String,
+    photo: String,
     picker: Option<mpsc::Receiver<PickerReply>>,
     tx: mpsc::SyncSender<Job>,
     rx: mpsc::Receiver<Reply>,
@@ -158,6 +166,9 @@ impl App {
             .unwrap_or_default()
             .join("Spice rack");
         let mut app = Self {
+            outcome: "inconclusive".into(),
+            notes: String::new(),
+            photo: String::new(),
             picker: None,
             tx,
             rx,
@@ -202,6 +213,12 @@ impl App {
                 }
                 Pick::Stl => {
                     cmd.args(["--file-filter=STL | *.stl *.STL", "--title=Import STL"]);
+                }
+                Pick::Photo => {
+                    cmd.args([
+                        "--title=Select test photo",
+                        "--file-filter=Photos | *.jpg *.jpeg *.png *.JPG *.JPEG *.PNG",
+                    ]);
                 }
                 Pick::Studio => {
                     cmd.arg("--title=Locate Bambu Studio");
@@ -260,6 +277,7 @@ impl App {
                 Ok((kind, Some(path))) => match kind {
                     Pick::Project => self.path = path,
                     Pick::Stl => self.stl = path,
+                    Pick::Photo => self.photo = path,
                     Pick::Studio => self.exe = path,
                 },
                 Ok((_, None)) => {}
@@ -273,7 +291,24 @@ impl App {
         if let Ok((result, view)) = self.rx.try_recv() {
             self.busy = false;
             match view {
-                Ok(v) => self.view = v,
+                Ok(v) => {
+                    let changed = match (&self.view, &v) {
+                        (Some(a), Some(b)) => a.project_id != b.project_id || a.branch != b.branch,
+                        (None, None) => false,
+                        _ => true,
+                    };
+                    if changed {
+                        self.selected = 0;
+                        self.revision = "HEAD".into();
+                        self.camera = Camera::default();
+                        self.notes.clear();
+                        self.photo.clear();
+                        self.message.clear();
+                        self.ref_name.clear();
+                        self.panel = Panel::Model;
+                    }
+                    self.view = v;
+                }
                 Err(e) => {
                     self.error = true;
                     self.status = e.to_string();
@@ -283,6 +318,10 @@ impl App {
             match result {
                 Ok(n) => {
                     self.error = false;
+                    if n.text == "Observation saved" {
+                        self.notes.clear();
+                        self.photo.clear();
+                    }
                     self.status = n.text;
                     self.handoff = n.handoff;
                     self.recipe = None;
@@ -422,6 +461,52 @@ impl App {
                     }
                 });
             }
+        }
+        if let Some(part) = v.design.scene.parts.get(self.selected) {
+            ui.collapsing("Record physical test", |ui| {
+                for test in v.observations.iter().filter(|t| t.part_id == part.id) {
+                    ui.strong(format!("{} · {}", test.outcome, test.recorded_at));
+                    if test.photo_sha256.is_some() {
+                        ui.label("Photo attached");
+                    }
+                    ui.label(&test.notes);
+                }
+                if v.dirty {
+                    ui.label("Commit the draft to record a result against this version.");
+                    return;
+                }
+                ui.label(format!("{} · {}", part.name, &v.head[..8]));
+                egui::ComboBox::from_label("Outcome")
+                    .selected_text(&self.outcome)
+                    .show_ui(ui, |ui| {
+                        for value in ["success", "failure", "inconclusive"] {
+                            ui.selectable_value(&mut self.outcome, value.to_owned(), value);
+                        }
+                    });
+                ui.label("Observation");
+                ui.text_edit_multiline(&mut self.notes);
+                field(ui, "Photo (optional)", &mut self.photo);
+                if ui.button("Choose photo…").clicked() {
+                    self.pick(ui.ctx(), Pick::Photo);
+                }
+                if primary(ui, "Save observation") {
+                    let rev = v.head.clone();
+                    let id = part.id.clone();
+                    let outcome = self.outcome.clone();
+                    let notes = self.notes.clone();
+                    let photo = self.photo.trim().to_owned();
+                    self.act(move |b| {
+                        b.project.record_test(
+                            &rev,
+                            &id,
+                            &outcome,
+                            &notes,
+                            (!photo.is_empty()).then(|| Path::new(&photo)),
+                        )?;
+                        Ok(note("Observation saved"))
+                    });
+                }
+            });
         }
         ui.collapsing("Import STL", |ui| {
             field(ui, "STL file", &mut self.stl);
