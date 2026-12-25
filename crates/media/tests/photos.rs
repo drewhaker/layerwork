@@ -122,5 +122,11 @@ fn rejects_special_files_oversized_invalid_and_canceled_photos() -> Result<()> {
     assert!(decode_photo(&fixture(ImageFormat::Png, 8193, 1)?, &RUN).is_err());
     let bytes = fixture(ImageFormat::Png, 32, 16)?;
     assert!(decode_photo(&bytes, &AtomicBool::new(true)).is_err());
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("original.png");
+    let link = dir.path().join("link.png");
+    fs::write(&source, bytes)?;
+    std::os::unix::fs::symlink(&source, &link)?;
+    assert!(load_photo(&link, &RUN).is_err());
     Ok(())
 }

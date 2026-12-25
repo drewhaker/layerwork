@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PHOTO_BYTES: u64 = 16 * 1024 * 1024;
+pub(super) const PHOTO_BYTES: u64 = 16 * 1024 * 1024;
 const PHOTO_SIDE: u32 = 8192;
 pub(super) const PHOTO_PIXELS: u64 = 16_000_000;
 const MAX_EDGE: u32 = 2048;

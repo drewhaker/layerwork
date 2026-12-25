@@ -11,7 +11,10 @@ use std::{
 };
 
 mod photo;
+mod process;
+mod video;
 pub use photo::{decode_photo, load_photo, Crop, Photo, Preview};
+pub use video::{inspect_video, Frame, Video};
 
 fn checkpoint(cancel: &AtomicBool, deadline: Instant) -> Result<()> {
     ensure!(!cancel.load(Ordering::Relaxed), "Media selection canceled");
@@ -26,14 +29,14 @@ fn open_local(path: &Path, limit: u64) -> Result<File> {
     // Reject devices before open. Nonblocking mode plus a second descriptor
     // check also protects against a FIFO swapped in after the initial stat.
     ensure!(
-        path.metadata()
+        path.symlink_metadata()
             .context("Choose a local file you can read")?
             .is_file(),
         "Choose a regular local file"
     );
     let input = OpenOptions::new()
         .read(true)
-        .custom_flags(OFlags::NONBLOCK.bits() as i32)
+        .custom_flags((OFlags::NONBLOCK | OFlags::NOFOLLOW).bits() as i32)
         .open(path)
         .context("Open a local file you can read")?;
     let meta = input.metadata()?;
