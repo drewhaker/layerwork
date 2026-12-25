@@ -59,7 +59,7 @@ fn discovery_retains_old_projects_and_each_isolated_recovery() -> Result<()> {
     assert!(managed::check_location(&recovered).is_err());
     assert!(managed::check_location(&backup.path.join("other")).is_err());
     assert!(!backup.path.join("other").exists());
-    let mut copy = open_recovery(&recovered)?;
+    let mut copy = open_recovery(&recovered, &data)?;
     assert!(!managed::is_recovery(&original));
     assert!(managed::is_recovery(&copy));
     let title = Projects::default().header_name(&View::read(&copy)?);
@@ -72,6 +72,15 @@ fn discovery_retains_old_projects_and_each_isolated_recovery() -> Result<()> {
     };
     copy.lib.save_profile(&f.id, &serde_json::to_vec(&f)?)?;
     assert!(original.lib.profile(&f.id).is_err());
+    // A legacy archive may contain its own profiles. Opening it must not
+    // switch shelves, silently import stock, or revert the active inventory.
+    assert!(View::read(&copy)?.stock.profile(&f.id).is_none());
+    let shared = copy.save_profile(Filament {
+        name: "Live spool".into(),
+        ..Filament::default()
+    })?;
+    assert!(copy.lib.profile(&shared).is_err());
+    assert!(View::read(&original)?.stock.profile(&shared).is_some());
     let settings = relocate(&defaults, &new, &config)?;
     assert_eq!(settings.previous_locations, vec![old.clone()]);
     // A legacy setting might point at the bundle itself. Renaming the
@@ -94,10 +103,11 @@ fn discovery_retains_old_projects_and_each_isolated_recovery() -> Result<()> {
     assert_eq!(list.rows.len(), 3);
     assert!(list.rows.iter().any(|r| r.root == external));
     assert!(list.rows.iter().any(|r| r.root == original_path));
-    let reopened = open_recovery(&recovered)?;
+    let reopened = open_recovery(&recovered, &data)?;
     assert_eq!(reopened.project.name(), "Repaired tray");
     assert!(reopened.lib.profile(&f.id).is_ok());
-    assert!(open_recovery(&second)?.lib.profile(&f.id).is_err());
+    assert!(View::read(&reopened)?.stock.profile(&shared).is_some());
+    assert!(open_recovery(&second, &data)?.lib.profile(&f.id).is_err());
     let main = Bench::open(&original_path, &data)?;
     assert_eq!(main.project.name(), "Tray");
     assert!(main.lib.profile(&f.id).is_err());
@@ -191,10 +201,10 @@ fn incomplete_and_symlinked_recoveries_cannot_take_over_the_main_library() -> Re
     assert_eq!(listing.recent.unwrap().restored[0].folder, recovered);
     let local = recovered.join("data-home");
     fs::rename(&local, temp.path().join("missing"))?;
-    assert!(open_recovery(&recovered).is_err());
+    assert!(open_recovery(&recovered, &data).is_err());
     assert!(!local.exists());
     symlink(temp.path().join("missing"), &local)?;
-    assert!(open_recovery(&recovered).is_err());
+    assert!(open_recovery(&recovered, &data).is_err());
     assert!(recent_in("", &data, Ok(defaults))?
         .recent
         .unwrap()
@@ -204,7 +214,7 @@ fn incomplete_and_symlinked_recoveries_cannot_take_over_the_main_library() -> Re
     fs::remove_file(&local)?;
     let other_data = local.join("layerwork");
     let other = Bench::create(&temp.path().join("Other"), false, &other_data)?;
-    assert!(open_recovery(&recovered).is_err());
+    assert!(open_recovery(&recovered, &data).is_err());
     assert_eq!(other.lib.recent_projects()?.len(), 1);
     let indexed = original.lib.recent_projects()?;
     assert_eq!(indexed.len(), 1);

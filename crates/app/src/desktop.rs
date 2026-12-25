@@ -347,7 +347,7 @@ impl App {
     fn open(&mut self, path: PathBuf) {
         self.submit(Box::new(move |b| {
             let data = data_dir()?;
-            *b = Some(Bench::open(&path, &data)?);
+            *b = Some(projects::with_inventory(Bench::open(&path, &data)?, &data)?);
             projects::recent("")
         }));
     }
@@ -357,7 +357,11 @@ impl App {
     fn open_listed(&mut self, row: layerwork_storage::ProjectRecord, show_studio: bool) {
         self.submit(Box::new(move |b| {
             let project = layerwork_storage::Project::open_listed(&row)?;
-            *b = Some(Bench::from_project(project, &data_dir()?)?);
+            let data = data_dir()?;
+            *b = Some(projects::with_inventory(
+                Bench::from_project(project, &data)?,
+                &data,
+            )?);
             Ok(Notice {
                 show_studio,
                 ..projects::recent("Project opened")?

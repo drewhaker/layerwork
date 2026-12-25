@@ -210,13 +210,23 @@ fn recent_in(status: &str, data: &Path, defaults: Result<preferences::Defaults>)
     Ok(reply)
 }
 
-fn open_recovery(folder: &Path) -> Result<Bench> {
+/// A desktop recovery uses the same shelf regardless of whether it was
+/// opened by path, via the projects page, or immediately after a restore.
+pub(super) fn with_inventory(mut bench: Bench, data: &Path) -> Result<Bench> {
+    bench.use_shared_materials(data)?;
+    Ok(bench)
+}
+
+fn open_recovery(folder: &Path, data: &Path) -> Result<Bench> {
     // Never fall back to the main library if a recovered project or its
     // database disappears between discovery and the user's click.
     Library::recovered_name(folder).context(
         "Cannot verify this recovered copy. Check its library or restore the backup again.",
     )?;
-    Bench::open(&folder.join("project"), &folder.join("data-home/layerwork"))
+    with_inventory(
+        Bench::open(&folder.join("project"), &folder.join("data-home/layerwork"))?,
+        data,
+    )
 }
 
 fn label(p: &Path) -> String {
@@ -537,7 +547,7 @@ impl App {
                 ));
                 if v.recovered {
                     ui.label(
-                        RichText::new("This copy has its own material library and export history.")
+                        RichText::new("This copy shares your filament library and keeps its own export history.")
                             .color(MUTED),
                     );
                 }
@@ -634,7 +644,8 @@ impl App {
                 let root = data_dir()?.join("backups");
                 let title = backup_title(b.project.name(), &crate::discovery::today());
                 let to = managed::target(&root, &title, None)?;
-                b.lib.backup(&b.project, &to.path)?;
+                b.lib
+                    .backup_with_materials(&b.project, &to.path, b.materials().lib)?;
                 recent("Backup verified and saved")
             });
         }
@@ -649,7 +660,7 @@ impl App {
         ui.label(strong("Backups and recovered copies", 26.));
         ui.label(
             RichText::new(
-                "Restore creates a separate copy with its own material library and export history.",
+                "Restore creates a separate copy with its own export history. Your current filament library stays in place.",
             )
             .font(regular(18.))
             .color(MUTED),
@@ -676,8 +687,8 @@ impl App {
                 let prefix = &name[..name.floor_char_boundary(210)];
                 let to = managed::target(&base?, &format!("{prefix} recovered"), None)?;
                 layerwork_storage::restore(&path, &to.path)?;
-                *b = Some(open_recovery(&to.path)?);
-                recent("Recovered a separate copy with its own library")
+                *b = Some(open_recovery(&to.path, &data_dir()?)?);
+                recent("Recovered a separate copy. Your filament library is unchanged.")
             }));
         }
         let mut chosen = None;
@@ -709,7 +720,7 @@ impl App {
                 self.panel = Panel::Model;
             } else {
                 self.submit(Box::new(move |b| {
-                    *b = Some(open_recovery(&folder)?);
+                    *b = Some(open_recovery(&folder, &data_dir()?)?);
                     recent("")
                 }));
             }
