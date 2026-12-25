@@ -23,6 +23,9 @@ impl Assistant {
         self.invalidate();
         self.input.prompt.clear();
         self.focus_prompt = true;
+        self.log
+            .start("Clear assistant conversation")
+            .succeed("Current conversation cleared from memory");
     }
 
     pub(super) fn remember(&mut self, reply: &str) {
@@ -47,20 +50,31 @@ impl Assistant {
         }
     }
 
-    pub(super) fn send_target(&self) -> Result<SendTarget> {
-        anyhow::ensure!(
-            !self.checking_accounts(),
-            "Wait for the saved account check, then press Send."
-        );
+    pub(super) fn send_trace(&self) -> Trace {
+        self.log.start(match self.input.intent {
+            Intent::Inspect => "Prepare ChatGPT message · Ask (read-only)",
+            Intent::Design => "Prepare ChatGPT message · Model",
+            Intent::Reference => "Prepare ChatGPT message · From photo",
+            Intent::History => "Prepare ChatGPT message · History",
+            Intent::Test => "Prepare ChatGPT message · Test result",
+            Intent::Label => "Prepare ChatGPT message · Scan label",
+            Intent::Export => "Prepare ChatGPT message · Handoff",
+        })
+    }
+
+    pub(super) fn send_target(&self) -> Result<SendTarget, &'static str> {
+        if self.checking_accounts() {
+            return Err("Wait for the saved account check, then press Send.");
+        }
         let account = self
             .current
             .as_ref()
             .filter(|a| a.signed_in && a.plan_enabled)
-            .context("Connect your ChatGPT account, then press Send.")?;
+            .ok_or("Connect your ChatGPT account, then press Send.")?;
         let model = self
             .model
             .as_ref()
-            .context("Choose a ChatGPT model, then press Send.")?;
+            .ok_or("Choose a ChatGPT model, then press Send.")?;
         Ok(SendTarget {
             account: account.id.clone(),
             model: model.slug.clone(),
@@ -74,14 +88,19 @@ impl Assistant {
         target: SendTarget,
         packet: Arc<Packet>,
     ) -> Result<()> {
-        anyhow::ensure!(
-            self.flight.is_none() && self.packet.is_none() && self.response.is_none(),
-            "A request is already running."
-        );
-        anyhow::ensure!(
-            self.send_target()? == target,
-            "The account, model or checkpoint changed. Press Send to use the current selection."
-        );
+        let trace = packet.trace.step("Send message to ChatGPT");
+        let blocked = |reason: &'static str| {
+            trace.blocked(reason);
+            anyhow!(reason)
+        };
+        if self.flight.is_some() || self.packet.is_some() || self.response.is_some() {
+            return Err(blocked("A request is already running."));
+        }
+        if self.send_target().map_err(blocked)? != target {
+            return Err(blocked(
+                "The account, model or checkpoint changed. Press Send to use the current selection.",
+            ));
+        }
         if self.scan.is_none() {
             self.dialog = None;
             self.question.clone_from(&packet.prompt);
@@ -91,7 +110,10 @@ impl Assistant {
         }
         #[cfg(test)]
         let fixture = self.fake_reply.clone();
-        self.start(ctx, "Waiting for ChatGPT", move |cancel| {
+        // Only the submitted message belongs in the chat log. Never serialize
+        // the full context, conversation history, images or account selector.
+        trace.user_message(&packet.prompt);
+        self.start_traced(ctx, "Waiting for ChatGPT", trace, move |cancel| {
             #[cfg(test)]
             if let Some(reply) = fixture {
                 return Ok(ResultData::Answer(
@@ -164,7 +186,15 @@ mod tests {
         let mut a = Assistant::default();
         a.fixture(reply);
         a.input.prompt = "Check the print".into();
-        let p = Packet::prepare(&bench, &a.input, 0, &[], None, &AtomicBool::new(false))?;
+        let p = Packet::prepare(
+            &bench,
+            &a.input,
+            0,
+            &[],
+            None,
+            &AtomicBool::new(false),
+            a.send_trace(),
+        )?;
         Ok((a, Arc::new(p)))
     }
 
@@ -181,13 +211,13 @@ mod tests {
     fn preparation_cannot_follow_a_different_account_model_or_checkpoint() -> Result<()> {
         let (mut a, p) = setup(|_, _| panic!("stale ticket sent"))?;
         let ctx = egui::Context::default();
-        let original = a.send_target()?;
+        let original = a.send_target().unwrap();
         a.current.as_mut().unwrap().id = "another".into();
         assert!(a.send_packet(&ctx, original, p.clone()).is_err());
-        let original = a.send_target()?;
+        let original = a.send_target().unwrap();
         a.model.as_mut().unwrap().slug = "different".into();
         assert!(a.send_packet(&ctx, original, p.clone()).is_err());
-        let original = a.send_target()?;
+        let original = a.send_target().unwrap();
         a.checkpoint = Some(("abc".into(), 1));
         assert!(a.send_packet(&ctx, original, p).is_err());
         assert!(a.flight.is_none());
@@ -205,8 +235,10 @@ mod tests {
             anyhow::bail!("offline")
         })?;
         let ctx = egui::Context::default();
-        a.send_packet(&ctx, a.send_target()?, p.clone())?;
-        assert!(a.send_packet(&ctx, a.send_target()?, p.clone()).is_err());
+        a.send_packet(&ctx, a.send_target().unwrap(), p.clone())?;
+        assert!(a
+            .send_packet(&ctx, a.send_target().unwrap(), p.clone())
+            .is_err());
         wait(&mut a, &ctx);
         assert!(a.error && a.status.contains("offline"));
         assert!(!a.reviewing());
@@ -214,7 +246,7 @@ mod tests {
             a.receive(&ctx);
         }
         assert_eq!(sent.load(Ordering::Acquire), 1);
-        a.send_packet(&ctx, a.send_target()?, p)?;
+        a.send_packet(&ctx, a.send_target().unwrap(), p)?;
         a.flight
             .as_ref()
             .unwrap()

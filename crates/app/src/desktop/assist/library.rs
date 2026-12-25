@@ -33,7 +33,17 @@ impl Scan {
         let Stage::Waiting(packet) = std::mem::take(&mut self.stage) else {
             anyhow::bail!("Start a fresh label scan");
         };
-        let reading = packet.request.read_label(text)?;
+        let trace = packet.trace.step("Interpret ChatGPT label response");
+        let reading = packet
+            .request
+            .read_label(text)
+            .inspect_err(|e| trace.failed(e))?;
+        trace.assistant_message(reading.reply_text());
+        trace.succeed(if reading.fields.is_some() {
+            "Label fields await review. Nothing saved"
+        } else {
+            "Explanation only. No fields proposed"
+        });
         // The sent JPEGs stay with this reading for an optional profile save.
         // A subsequent scan starts empty. Failed requests keep their inputs.
         self.media.clear();
@@ -56,6 +66,7 @@ impl Packet {
         prompt: String,
         photos: &[(String, layerwork_media::Photo)],
         cancel: &AtomicBool,
+        trace: Trace,
     ) -> Result<Self> {
         anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
         let labels: Vec<_> = photos.iter().map(|(label, _)| label.clone()).collect();
@@ -66,6 +77,7 @@ impl Packet {
             .collect();
         let request = Request::capture_label(&prompt, &labels, &hashes)?;
         Ok(Self {
+            trace,
             request,
             images,
             prompt,
@@ -90,20 +102,36 @@ impl Assistant {
     }
 
     fn send_label(&mut self, ctx: &egui::Context) -> Result<()> {
-        anyhow::ensure!(self.flight.is_none(), "Finish the current request first.");
-        let target = self.send_target()?;
+        let trace = self.log.start("Prepare ChatGPT label scan from Filaments");
+        let blocked = |reason: &'static str| {
+            trace.blocked(reason);
+            anyhow!(reason)
+        };
+        if self.flight.is_some() {
+            return Err(blocked("Finish the current request first."));
+        }
+        let target = self.send_target().map_err(blocked)?;
         let scan = self
             .scan
             .as_ref()
-            .context("Open the label scanner first.")?;
-        anyhow::ensure!(matches!(scan.stage, Stage::Attach), "Start a fresh scan.");
-        let photos = scan.media.included()?;
-        anyhow::ensure!(!photos.is_empty(), "Attach a label photo first.");
+            .ok_or_else(|| blocked("Open the label scanner first."))?;
+        if !matches!(scan.stage, Stage::Attach) {
+            return Err(blocked("Start a fresh scan."));
+        }
+        let photos = scan.media.included().inspect_err(|e| trace.failed(e))?;
+        if photos.is_empty() {
+            return Err(blocked("Attach a label photo first."));
+        }
         let prompt = scan.prompt.clone();
-        self.start(ctx, "Preparing label photos", move |cancel| {
-            let packet = Packet::for_label(prompt, &photos, cancel)?;
-            Ok(ResultData::LabelPacket(Arc::new(packet), target))
-        });
+        self.start_traced(
+            ctx,
+            "Preparing label photos",
+            trace.clone(),
+            move |cancel| {
+                let packet = Packet::for_label(prompt, &photos, cancel, trace)?;
+                Ok(ResultData::LabelPacket(Arc::new(packet), target))
+            },
+        );
         Ok(())
     }
 
@@ -259,6 +287,7 @@ mod tests {
             LABEL_PROMPT.into(),
             &[("Photo".into(), photo)],
             &cancel,
+            Trace::default(),
         )?))
     }
 

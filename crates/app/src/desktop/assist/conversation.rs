@@ -414,7 +414,7 @@ impl App {
                     .clicked()
                 {
                     let id = p.id.clone();
-                    self.act("Prepare pin variants", move |b| {
+                    self.act("Preview five pin sizes locally", move |b| {
                         let mut d = b.design.clone();
                         d.pin_variants(&id)?;
                         if d.bytes()? == b.design.bytes()? {
@@ -685,6 +685,7 @@ impl App {
             });
         }
         if next && blocked {
+            a.send_trace().blocked(blocked_reason);
             self.status = blocked_reason.into();
             self.error = false;
         } else if next {
