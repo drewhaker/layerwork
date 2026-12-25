@@ -125,9 +125,8 @@ fn spool_card(
         ui.label("Spool label");
         let width = ui.max_rect().width().clamp(120., 260.);
         ui.add(
-            egui::TextEdit::singleline(&mut draft.spool_label)
+            line(&mut draft.spool_label, width)
                 .id(egui::Id::new(("spool-label", &row.filament_id)))
-                .desired_width(width)
                 .hint_text("Optional · shelf or spool name")
                 .char_limit(120),
         );
@@ -187,11 +186,7 @@ impl App {
         ui.label("Stock and labels apply to every revision of the same filament. Saved designs keep their original settings.");
         let state = &mut self.filaments.inventory;
         ui.horizontal_wrapped(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut state.filter)
-                    .hint_text("Name, color or label")
-                    .desired_width(235.),
-            );
+            ui.add(line(&mut state.filter, 235.).hint_text("Name, color or label"));
             ui.checkbox(&mut state.include_archived, "Show archived spools");
         });
         let visible = stock.visible_spools(state);
