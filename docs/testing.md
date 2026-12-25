@@ -1,5 +1,7 @@
 # Build and test on Ubuntu 24.04
 
+For a new checkout, [enable secret checks](secrets.md) before committing. See [release checks](releases.md) for the Windows, macOS, Homebrew and GitHub workflows.
+
 ## Check the desktop in five minutes
 
 Start Layerwork from the app menu. You can run these checks offline with no printer or account. To isolate this exercise from your usual projects and settings, run the following in a terminal instead. Keep the terminal open so you can repeat the last command to test a restart.
