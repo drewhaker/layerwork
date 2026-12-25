@@ -6,6 +6,7 @@ mod filaments;
 mod media;
 mod modeling;
 mod navigation;
+mod preferences;
 use navigation::{line, ReturnFocus};
 mod projects;
 mod revisions;
@@ -127,6 +128,8 @@ enum Pick {
 }
 type PickerReply = Result<(Pick, Option<String>)>;
 struct App {
+    defaults: preferences::Defaults,
+    settings: preferences::Defaults,
     assistant: assist::Assistant,
     catalog: catalog::Search,
     projects: projects::Projects,
@@ -202,7 +205,15 @@ impl App {
             ),
             Default::default(),
         );
+        let loaded = preferences::Defaults::load();
+        let warning = loaded
+            .as_ref()
+            .err()
+            .map(|err| format!("Could not read settings. {err}"));
+        let defaults = loaded.unwrap_or_default();
         let mut app = Self {
+            settings: defaults.clone(),
+            defaults,
             assistant: Default::default(),
             catalog: Default::default(),
             projects: Default::default(),
@@ -242,6 +253,11 @@ impl App {
             cancel: None,
             recipe: None,
         };
+        app.assistant.default_profiles(app.defaults.profiles);
+        if let Some(warning) = warning {
+            app.error = true;
+            app.status = warning;
+        }
         if path.is_some() {
             app.open(None);
         } else {

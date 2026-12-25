@@ -346,7 +346,7 @@ impl App {
         };
         let label = format!(
             "{}  ·  0.4 mm",
-            printer_name(&printer.unwrap_or(Printer::A1))
+            printer_name(&printer.unwrap_or(self.defaults.printer))
         );
         let r = header_button(
             ui,
@@ -379,7 +379,11 @@ impl App {
             self.navigate(Panel::Settings);
         }
         let bounds = rect(bounds, end - studio_width, top, studio_width, 44.);
-        let label = if studio { "Close review" } else { "Open in Studio" };
+        let label = if studio {
+            "Close review"
+        } else {
+            "Open in Studio"
+        };
         let r = hit(ui, "launch", bounds, label);
         let fill = if !writable {
             Color32::from_rgb(147, 183, 177)

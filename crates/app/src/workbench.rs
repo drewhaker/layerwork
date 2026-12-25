@@ -93,7 +93,16 @@ pub struct Bench {
 }
 impl Bench {
     pub fn create(path: &Path, demo: bool, data: &Path) -> Result<Self> {
+        Self::create_on(path, demo, Printer::A1, data)
+    }
+    pub(crate) fn create_on(
+        path: &Path,
+        demo: bool,
+        printer: Printer,
+        data: &Path,
+    ) -> Result<Self> {
         let mut scene = Scene::rack();
+        scene.printer = printer;
         scene.parts.clear();
         let mut design = Design::new(scene);
         let source = include_bytes!("../../../fixtures/spice-rack.stl");
@@ -118,11 +127,13 @@ impl Bench {
             let main = project.commit(&design.bytes()?, "Import spice rack · millimeters")?;
             project.fork("end-clips", &main)?;
             let mut clips = Design::new(Scene::clips());
+            clips.scene.printer = printer;
             clips.sources = design.sources.clone();
             project.commit(&clips.bytes()?, "Arrange six clip samples")?;
             project.fork("wide-base", &main)?;
             project.fork("pivot-pin", &main)?;
             let mut baseline = Design::new(Scene::pins());
+            baseline.scene.printer = printer;
             let control = baseline
                 .scene
                 .parts

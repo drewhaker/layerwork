@@ -38,6 +38,7 @@ struct Flight {
 #[derive(Default)]
 pub(super) struct Assistant {
     weekly: weekly::Meter,
+    default_profiles: bool,
     input: Input,
     pub media: media::Attachments,
     accounts: Vec<Account>,
@@ -65,6 +66,12 @@ impl Drop for Assistant {
 }
 
 impl Assistant {
+    pub(super) fn default_profiles(&mut self, enabled: bool) {
+        self.default_profiles = enabled;
+        if self.packet.is_none() && self.flight.is_none() && self.input.prompt.is_empty() {
+            self.input.profiles = enabled;
+        }
+    }
     pub(super) fn reviewing(&self) -> bool {
         self.packet.is_some() || self.approval.is_some()
     }
@@ -105,7 +112,10 @@ impl Assistant {
     }
     pub(super) fn reset_project(&mut self) {
         self.invalidate();
-        self.input = Input::default();
+        self.input = Input {
+            profiles: self.default_profiles,
+            ..Default::default()
+        };
         self.media = Default::default();
         if let Some(f) = &self.flight {
             f.cancel.store(true, Ordering::Release);
@@ -115,6 +125,7 @@ impl Assistant {
         self.invalidate();
         self.input = Input {
             intent,
+            profiles: self.default_profiles,
             ..Default::default()
         };
         if intent == Intent::Label {
