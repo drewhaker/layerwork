@@ -1,0 +1,761 @@
+//! Native editor. One worker owns the project and serializes disk operations.
+use crate::viewport::{Camera, Object};
+use crate::workbench::{data_dir, printer_name, Bench, Design, Filament};
+use anyhow::{anyhow, Context, Result};
+use eframe::egui::{self, Color32, RichText};
+use layerwork_domain::{PinRecipe, Printer, Proposal, Shape};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{mpsc, Arc},
+    thread,
+};
+
+const TEAL: Color32 = Color32::from_rgb(25, 107, 97);
+const INK: Color32 = Color32::from_rgb(27, 55, 58);
+type Slots = BTreeMap<String, Option<u8>>;
+type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
+struct Notice {
+    text: String,
+    handoff: Option<Handoff>,
+}
+fn note(text: impl Into<String>) -> Notice {
+    Notice {
+        text: text.into(),
+        handoff: None,
+    }
+}
+struct Handoff {
+    rev: String,
+    design: Design,
+    slots: Slots,
+    printer: Printer,
+}
+struct View {
+    name: String,
+    branch: String,
+    head: String,
+    dirty: bool,
+    branches: Vec<String>,
+    tags: Vec<String>,
+    history: Vec<(String, String)>,
+    design: Design,
+    objects: Vec<Object>,
+    profiles: Vec<Filament>,
+    exports: Vec<(String, String, String)>,
+    fit: Vec<String>,
+}
+impl View {
+    fn read(b: &Bench) -> Result<Self> {
+        let objects = b
+            .design
+            .scene
+            .parts
+            .iter()
+            .map(|p| {
+                Ok(Object::new(
+                    p.name.clone(),
+                    p.id.clone(),
+                    p.placed_mesh().map_err(anyhow::Error::msg)?,
+                ))
+            })
+            .collect::<Result<_>>()?;
+        Ok(Self {
+            name: b.project.name().into(),
+            branch: b.project.branch()?,
+            head: b.project.head()?,
+            dirty: b.project.draft()?.is_some(),
+            branches: b.project.branches()?,
+            tags: b.project.tags()?,
+            history: b.project.history("HEAD")?,
+            design: b.design.clone(),
+            objects,
+            profiles: b
+                .lib
+                .profiles()?
+                .into_iter()
+                .map(|(_, bytes)| serde_json::from_slice(&bytes))
+                .collect::<Result<_, _>>()?,
+            exports: b
+                .lib
+                .exports(b.project.id())?
+                .into_iter()
+                .map(|r| (r.id, r.path.display().to_string(), r.state))
+                .collect(),
+            fit: b.design.scene.fit().errors,
+        })
+    }
+}
+type Reply = (Result<Notice>, Result<Option<Arc<View>>>);
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Panel {
+    Model,
+    Materials,
+    History,
+    Studio,
+}
+struct App {
+    tx: mpsc::SyncSender<Job>,
+    rx: mpsc::Receiver<Reply>,
+    busy: bool,
+    view: Option<Arc<View>>,
+    status: String,
+    error: bool,
+    path: String,
+    panel: Panel,
+    camera: Camera,
+    selected: usize,
+    stl: String,
+    scale: f64,
+    ref_name: String,
+    revision: String,
+    message: String,
+    profile: Filament,
+    exe: String,
+    handoff: Option<Handoff>,
+    proposal: Option<Proposal>,
+    preview_objects: Vec<Object>,
+    recipe: Option<(String, PinRecipe)>,
+}
+impl App {
+    fn new(ctx: &egui::Context, path: Option<PathBuf>) -> Self {
+        ctx.set_visuals(egui::Visuals::light());
+        ctx.style_mut(|s| {
+            s.spacing.item_spacing = egui::vec2(9., 8.);
+            s.spacing.interact_size = egui::vec2(48., 48.);
+            s.visuals.panel_fill = Color32::from_rgb(247, 249, 246);
+            s.visuals.override_text_color = Some(INK);
+            s.visuals.selection.bg_fill = Color32::from_rgb(172, 216, 202);
+        });
+        let (tx, jobs) = mpsc::sync_channel::<Job>(1);
+        let (out, rx) = mpsc::channel();
+        let repaint = ctx.clone();
+        thread::spawn(move || {
+            let mut bench = None;
+            while let Ok(job) = jobs.recv() {
+                let result = job(&mut bench);
+                let view = bench
+                    .as_ref()
+                    .map(View::read)
+                    .transpose()
+                    .map(|v| v.map(Arc::new));
+                if out.send((result, view)).is_err() {
+                    break;
+                }
+                repaint.request_repaint();
+            }
+        });
+        let default = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join("Spice rack");
+        let mut app = Self {
+            tx,
+            rx,
+            busy: false,
+            view: None,
+            status: String::new(),
+            error: false,
+            path: path.clone().unwrap_or(default).display().to_string(),
+            panel: Panel::Model,
+            camera: Camera::default(),
+            selected: 0,
+            stl: String::new(),
+            scale: 1.,
+            ref_name: String::new(),
+            revision: "HEAD".into(),
+            message: String::new(),
+            profile: Filament::default(),
+            exe: std::env::var("LAYERWORK_STUDIO").unwrap_or_else(|_| "bambu-studio".into()),
+            handoff: None,
+            proposal: None,
+            preview_objects: vec![],
+            recipe: None,
+        };
+        if path.is_some() {
+            app.open(None);
+        }
+        app
+    }
+    fn submit(&mut self, job: Job) {
+        if !self.busy && self.tx.try_send(job).is_ok() {
+            self.busy = true;
+        }
+    }
+    fn act(&mut self, op: impl FnOnce(&mut Bench) -> Result<Notice> + Send + 'static) {
+        self.submit(Box::new(move |b| {
+            op(b.as_mut().context("Open a project")?)
+        }))
+    }
+    fn open(&mut self, create: Option<bool>) {
+        let path = PathBuf::from(self.path.trim());
+        self.submit(Box::new(move |b| {
+            let data = data_dir()?;
+            *b = Some(match create {
+                Some(demo) => Bench::create(&path, demo, &data)?,
+                None => Bench::open(&path, &data)?,
+            });
+            Ok(note("Project opened"))
+        }));
+    }
+    fn collect(&mut self) {
+        if let Ok((result, view)) = self.rx.try_recv() {
+            self.busy = false;
+            match view {
+                Ok(v) => self.view = v,
+                Err(e) => {
+                    self.error = true;
+                    self.status = e.to_string();
+                    return;
+                }
+            }
+            match result {
+                Ok(n) => {
+                    self.error = false;
+                    self.status = n.text;
+                    self.handoff = n.handoff;
+                    self.recipe = None;
+                    self.proposal = None;
+                    self.preview_objects.clear();
+                }
+                Err(e) => {
+                    self.error = true;
+                    self.status = format!("{e:#}");
+                }
+            }
+        }
+    }
+    fn welcome(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(55.);
+        ui.heading(RichText::new("Open your workbench").size(32.));
+        ui.label("Create a local project or reopen its folder.");
+        ui.add_space(15.);
+        field(ui, "Project folder", &mut self.path);
+        ui.horizontal_wrapped(|ui| {
+            if primary(ui, "Create spice rack") {
+                self.open(Some(true));
+            }
+            if ui.button("Create blank project").clicked() {
+                self.open(Some(false));
+            }
+            if ui.button("Open project").clicked() {
+                self.open(None);
+            }
+        });
+    }
+    fn model(&mut self, ui: &mut egui::Ui, v: &View) {
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Build plate");
+            ui.separator();
+            let mut p = v.design.scene.printer;
+            printer_picker(ui, &mut p);
+            if p != v.design.scene.printer {
+                self.act(move |b| {
+                    let mut d = b.design.clone();
+                    d.scene.printer = p;
+                    b.draft(d)?;
+                    Ok(note("Printer updated in draft"))
+                });
+            }
+        });
+        if v.fit.is_empty() {
+            ui.colored_label(TEAL, "Within nominal build volume");
+        } else {
+            for e in &v.fit {
+                ui.colored_label(Color32::DARK_RED, e);
+            }
+        }
+        let objs = if self.proposal.is_some() {
+            &self.preview_objects
+        } else {
+            &v.objects
+        };
+        self.selected = self.selected.min(objs.len().saturating_sub(1));
+        self.camera.draw(
+            ui,
+            objs,
+            &mut self.selected,
+            v.design.scene.printer.limit_mm(),
+            (ui.available_width() * 0.42).clamp(180., 380.),
+        );
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Reset view").clicked() {
+                self.camera.fit(None);
+            }
+            if ui.button("Fit selection").clicked() {
+                self.camera.fit(objs.get(self.selected));
+            }
+            for (i, o) in objs.iter().enumerate() {
+                if ui.selectable_label(i == self.selected, &o.name).clicked() {
+                    self.selected = i;
+                }
+            }
+        });
+        if self.proposal.is_some() {
+            ui.heading("Preview");
+            ui.label("Applying this change saves a draft on the current branch.");
+            ui.horizontal(|ui| {
+                if primary(ui, "Apply preview") {
+                    let proposal = self.proposal.take().unwrap();
+                    self.act(move |b| {
+                        let mut d = b.design.clone();
+                        proposal.apply(&mut d.scene).map_err(anyhow::Error::msg)?;
+                        b.draft(d)?;
+                        Ok(note("Preview applied to draft"))
+                    });
+                }
+                if ui.button("Discard preview").clicked() {
+                    self.proposal = None;
+                    self.preview_objects.clear();
+                }
+            });
+            return;
+        }
+        if let Some(part) = v.design.scene.parts.get(self.selected) {
+            if let Some(obj) = v.objects.get(self.selected) {
+                let [x, y, z] = std::array::from_fn(|i| obj.bounds[1][i] - obj.bounds[0][i]);
+                ui.label(format!("{}   ·   {x:.1} × {y:.1} × {z:.1} mm", part.name));
+            }
+            if let Shape::Pin(original) = part.shape {
+                if self.recipe.as_ref().is_none_or(|(id, _)| id != &part.id) {
+                    self.recipe = Some((part.id.clone(), original));
+                }
+                let pin = &mut self.recipe.as_mut().unwrap().1;
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Shank Ø");
+                    ui.add(
+                        egui::DragValue::new(&mut pin.shank_mm)
+                            .speed(0.05)
+                            .suffix(" mm"),
+                    );
+                    ui.label("Head Ø");
+                    ui.add(
+                        egui::DragValue::new(&mut pin.head_mm)
+                            .speed(0.1)
+                            .suffix(" mm"),
+                    );
+                });
+                let recipe = *pin;
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Preview pin edit").clicked() {
+                        self.preview(Proposal::edit_pin(&v.design.scene, &part.id, recipe));
+                    }
+                    if ui.button("Preview five-pin plate").clicked() {
+                        self.preview(Proposal::pin_plate(&v.design.scene));
+                    }
+                });
+            }
+        }
+        ui.collapsing("Import STL", |ui| {
+            field(ui, "STL file", &mut self.stl);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Millimeters per file unit");
+                ui.add(egui::DragValue::new(&mut self.scale).speed(0.1));
+                if ui.button("Import into draft").clicked() {
+                    let p = PathBuf::from(self.stl.trim());
+                    let s = self.scale;
+                    self.act(move |b| {
+                        b.import(&p, s)?;
+                        Ok(note("Imported STL into draft"))
+                    });
+                }
+            });
+        });
+    }
+    fn preview(&mut self, p: Result<Proposal, String>) {
+        match p.and_then(|p| {
+            let objs = p
+                .preview()
+                .parts
+                .iter()
+                .map(|o| Ok(Object::new(o.name.clone(), o.id.clone(), o.placed_mesh()?)))
+                .collect::<Result<Vec<_>, String>>()?;
+            Ok((p, objs))
+        }) {
+            Ok((p, objs)) => {
+                self.proposal = Some(p);
+                self.preview_objects = objs;
+            }
+            Err(e) => {
+                self.error = true;
+                self.status = e;
+            }
+        }
+    }
+    fn history(&mut self, ui: &mut egui::Ui, v: &View) {
+        ui.heading("Project history");
+        ui.label(if v.dirty {
+            "Working draft · saved locally"
+        } else {
+            "Checkpoint saved"
+        });
+        field(ui, "Checkpoint message", &mut self.message);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(v.dirty, egui::Button::new("Commit checkpoint"))
+                .clicked()
+            {
+                let msg = self.message.clone();
+                self.act(move |b| Ok(note(format!("Committed {}", b.commit(&msg)?))));
+            }
+            if v.dirty && ui.button("Discard saved draft").clicked() {
+                self.act(|b| {
+                    b.project.discard_draft()?;
+                    b.reload()?;
+                    Ok(note("Restored checkpoint"))
+                });
+            }
+        });
+        ui.separator();
+        ui.heading("Branches");
+        if v.dirty {
+            ui.label("Switching keeps your saved draft on this branch.");
+        }
+        ui.horizontal_wrapped(|ui| {
+            for b in &v.branches {
+                if ui.selectable_label(b == &v.branch, b).clicked() && b != &v.branch {
+                    let name = b.clone();
+                    self.act(move |b| {
+                        b.project.switch(&name)?;
+                        b.reload()?;
+                        Ok(note("Branch opened"))
+                    });
+                }
+            }
+        });
+        field(ui, "Branch or tag name", &mut self.ref_name);
+        field(ui, "From checkpoint, branch or tag", &mut self.revision);
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Create branch").clicked() {
+                let n = self.ref_name.clone();
+                let r = self.revision.clone();
+                self.act(move |b| {
+                    b.project.fork(&n, &r)?;
+                    b.reload()?;
+                    Ok(note("Branch created"))
+                });
+            }
+            if ui.button("Tag checkpoint").clicked() {
+                let n = self.ref_name.clone();
+                let r = self.revision.clone();
+                self.act(move |b| {
+                    b.project.tag(&n, &r)?;
+                    Ok(note("Tag saved"))
+                });
+            }
+        });
+        if !v.tags.is_empty() {
+            ui.label(format!("Tags   {}", v.tags.join(", ")));
+        }
+        for (id, name) in &v.history {
+            if ui
+                .selectable_label(self.revision == *id, format!("{}   {}", &id[..8], name))
+                .clicked()
+            {
+                self.revision = id.clone();
+            }
+        }
+    }
+    fn materials(&mut self, ui: &mut egui::Ui, v: &View) {
+        ui.heading("Filament library");
+        if let Some(part) = v.design.scene.parts.get(self.selected) {
+            ui.label(format!("Assign a saved profile to {}", part.name));
+        }
+        for f in &v.profiles {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(&f.name);
+                ui.label(format!(
+                    "{} · {} · {} / {} °C",
+                    f.family, f.color, f.nozzle_c, f.bed_c
+                ));
+                if let Some(part) = v.design.scene.parts.get(self.selected) {
+                    if part.material == f.id {
+                        ui.colored_label(TEAL, "Assigned");
+                    } else if ui.button("Assign").clicked() {
+                        let id = f.id.clone();
+                        let i = self.selected;
+                        self.act(move |b| {
+                            b.assign(i, &id)?;
+                            Ok(note("Material assigned in draft"))
+                        });
+                    }
+                }
+            });
+        }
+        ui.separator();
+        ui.heading("Add manually");
+        field(ui, "Profile name", &mut self.profile.name);
+        field(ui, "Material family", &mut self.profile.family);
+        field(ui, "Color (#RRGGBB)", &mut self.profile.color);
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Nozzle");
+            ui.add(egui::DragValue::new(&mut self.profile.nozzle_c).suffix(" °C"));
+            ui.label("Bed");
+            ui.add(egui::DragValue::new(&mut self.profile.bed_c).suffix(" °C"));
+        });
+        if primary(ui, "Save profile") {
+            let f = self.profile.clone();
+            self.act(move |b| {
+                b.save_profile(f)?;
+                Ok(note("Profile saved to the local library"))
+            });
+        }
+    }
+    fn prepare(&mut self, draft: bool) {
+        let r = self.revision.clone();
+        self.act(move |b| {
+            let rev = if draft {
+                b.project.snapshot(&b.design.bytes()?)?
+            } else {
+                b.project.resolve(&r)?
+            };
+            let design = Design::read(&b.project.scene(&rev)?)?;
+            let printer = design.scene.printer;
+            let previous: Slots = b
+                .lib
+                .slot_plan(printer_name(&printer))?
+                .map(|s| serde_json::from_slice(&s))
+                .transpose()?
+                .unwrap_or_default();
+            let slots = design
+                .used()
+                .into_iter()
+                .map(|id| {
+                    let slot = previous.get(&id).copied().flatten();
+                    (id, slot)
+                })
+                .collect();
+            Ok(Notice {
+                text: "Review the selected version and material assignments".into(),
+                handoff: Some(Handoff {
+                    rev,
+                    design,
+                    printer,
+                    slots,
+                }),
+            })
+        });
+    }
+    fn studio(&mut self, ui: &mut egui::Ui, v: &View) {
+        ui.heading("Open in Bambu Studio");
+        field(ui, "Studio executable or AppImage", &mut self.exe);
+        if self.handoff.is_none() {
+            field(ui, "Checkpoint, branch or tag", &mut self.revision);
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Review checkpoint").clicked() {
+                    self.prepare(false);
+                }
+                if v.dirty && ui.button("Review draft snapshot").clicked() {
+                    self.prepare(true);
+                }
+            });
+        }
+        let mut export = None;
+        if let Some(h) = &mut self.handoff {
+            ui.separator();
+            ui.label(format!(
+                "Plate 1 · {} · {} parts",
+                &h.rev[..8],
+                h.design.scene.parts.len()
+            ));
+            printer_picker(ui, &mut h.printer);
+            ui.label("0.4 mm nozzle · Textured PEI plate");
+            for (id, slot) in &mut h.slots {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        h.design
+                            .profiles
+                            .get(id)
+                            .map(|f| f.name.as_str())
+                            .unwrap_or(id),
+                    );
+                    egui::ComboBox::from_id_salt(id)
+                        .selected_text(slot_label(*slot))
+                        .show_ui(ui, |ui| {
+                            for n in [None, Some(1), Some(2), Some(3), Some(4)] {
+                                ui.selectable_value(slot, n, slot_label(n));
+                            }
+                        });
+                });
+            }
+            ui.label("Confirm the physical slots and settings in Studio before slicing.");
+            h.design.scene.printer = h.printer;
+            let fit = h.design.scene.fit();
+            for e in &fit.errors {
+                ui.colored_label(Color32::DARK_RED, e);
+            }
+            for w in &fit.warnings {
+                ui.label(w);
+            }
+            let valid = fit.errors.is_empty() && !h.design.scene.parts.is_empty();
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(valid, egui::Button::new("Generate and open"))
+                    .clicked()
+                {
+                    export = Some((h.rev.clone(), h.printer, h.slots.clone(), true));
+                }
+                if ui
+                    .add_enabled(valid, egui::Button::new("Save 3MF only"))
+                    .clicked()
+                {
+                    export = Some((h.rev.clone(), h.printer, h.slots.clone(), false));
+                }
+            });
+            if ui.button("Cancel review").clicked() {
+                self.handoff = None;
+            }
+        }
+        if let Some((rev, printer, slots, launch)) = export {
+            let exe = self.exe.clone();
+            self.act(move |b| {
+                let e = b.export(&rev, Some(printer), &slots, &b.data.join("exports"))?;
+                b.lib
+                    .save_slot_plan(printer_name(&printer), &serde_json::to_vec(&slots)?)?;
+                if launch {
+                    b.launch(&e.id, Path::new(&exe))?;
+                }
+                Ok(note(format!("Saved {}", e.path.display())))
+            });
+        }
+        if !v.exports.is_empty() {
+            ui.separator();
+            ui.heading("Export history");
+        }
+        for (id, path, state) in &v.exports {
+            ui.label(path);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(state);
+                if ui.button("Retry launch").clicked() {
+                    let exe = self.exe.clone();
+                    let id = id.clone();
+                    self.act(move |b| {
+                        b.launch(&id, Path::new(&exe))?;
+                        Ok(note("Launch requested"))
+                    });
+                }
+                if ui.button("Reproduce 3MF").clicked() {
+                    let id = id.clone();
+                    self.act(move |b| {
+                        Ok(note(format!(
+                            "Saved {}",
+                            b.reproduce(&id, &b.data.join("exports"))?.path.display()
+                        )))
+                    });
+                }
+            });
+        }
+    }
+}
+fn field(ui: &mut egui::Ui, label: &str, text: &mut String) {
+    ui.label(label);
+    ui.add(egui::TextEdit::singleline(text).desired_width(ui.available_width().min(540.)));
+}
+fn primary(ui: &mut egui::Ui, label: &str) -> bool {
+    ui.add(egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(TEAL))
+        .clicked()
+}
+fn slot_label(slot: Option<u8>) -> String {
+    slot.map(|n| format!("AMS Lite A{n}"))
+        .unwrap_or_else(|| "External spool".into())
+}
+fn printer_picker(ui: &mut egui::Ui, p: &mut Printer) {
+    egui::ComboBox::from_id_salt("printer")
+        .selected_text(printer_name(p))
+        .show_ui(ui, |ui| {
+            for v in [Printer::A1, Printer::A1Mini] {
+                ui.selectable_value(p, v, printer_name(&v));
+            }
+        });
+}
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.collect();
+        egui::TopBottomPanel::top("top")
+            .frame(egui::Frame::new().fill(INK).inner_margin(12))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Layerwork")
+                            .color(Color32::WHITE)
+                            .size(24.)
+                            .strong(),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.view.is_some() && primary(ui, "Open in Studio") {
+                            self.panel = Panel::Studio;
+                        }
+                    });
+                });
+            });
+        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if self.busy {
+                    ui.spinner();
+                    ui.label("Working…");
+                } else if !self.status.is_empty() {
+                    ui.colored_label(
+                        if self.error { Color32::DARK_RED } else { TEAL },
+                        &self.status,
+                    );
+                }
+            });
+        });
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.add_enabled_ui(!self.busy, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let Some(v) = self.view.clone() else {
+                        self.welcome(ui);
+                        return;
+                    };
+                    ui.add_space(8.);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.heading(RichText::new(&v.name).size(28.));
+                        ui.label(format!(
+                            "{}   /   {}   {}",
+                            v.branch,
+                            &v.head[..8],
+                            if v.dirty { "·  Draft" } else { "" }
+                        ));
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        for (p, label) in [
+                            (Panel::Model, "Models"),
+                            (Panel::Materials, "Filaments"),
+                            (Panel::History, "History"),
+                        ] {
+                            ui.selectable_value(&mut self.panel, p, label);
+                        }
+                        if ui.button("Close project").clicked() {
+                            self.submit(Box::new(|b| {
+                                *b = None;
+                                Ok(note("Project closed"))
+                            }));
+                        }
+                    });
+                    ui.separator();
+                    match self.panel {
+                        Panel::Model => self.model(ui, &v),
+                        Panel::History => self.history(ui, &v),
+                        Panel::Materials => self.materials(ui, &v),
+                        Panel::Studio => self.studio(ui, &v),
+                    }
+                });
+            });
+        });
+    }
+}
+pub fn run(path: Option<PathBuf>) -> Result<()> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1100., 800.])
+            .with_min_inner_size([320., 400.]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Layerwork",
+        options,
+        Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, path)))),
+    )
+    .map_err(|e| anyhow!("{e}"))
+}
