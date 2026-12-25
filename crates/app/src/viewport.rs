@@ -196,11 +196,11 @@ impl Camera {
             low = [0.; 3];
             high = [bed, bed, 0.];
         }
-        let span = (high[0] - low[0])
-            .hypot(high[1] - low[1])
-            .max(high[2] - low[2])
-            .max(12.0) as f32;
-        let scale = (rect.width() * 0.84 / span).min(rect.height() * 0.85 / span) * self.zoom;
+        // Fit the default isometric projection once, keeping orbit scale constant.
+        let [w, d, h] = std::array::from_fn(|i| (high[i] - low[i]) as f32);
+        let width = (0.87 * w + 0.50 * d).max(12.0);
+        let height = (0.32 * w + 0.55 * d + 0.78 * h).max(12.0);
+        let scale = (rect.width() * 0.84 / width).min(rect.height() * 0.82 / height) * self.zoom;
         let (s, c) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
         let project = |point: [f64; 3]| {
@@ -225,10 +225,17 @@ impl Camera {
             for tri in &obj.mesh.triangles {
                 let [a, b, c] = tri.map(|n| projected[n as usize]);
                 let depth = (a.1 + b.1 + c.1) / 3.;
-                let normal = ((b.0 - a.0).x * (c.0 - a.0).y - (b.0 - a.0).y * (c.0 - a.0).x).abs();
-                let ab = a.0.distance(b.0).hypot(a.1 * scale - b.1 * scale);
-                let ac = a.0.distance(c.0).hypot(a.1 * scale - c.1 * scale);
-                let shade = (normal / (ab * ac).max(0.0001)).clamp(0., 1.) * 0.33 + 0.65;
+                let [p, q, r] = tri.map(|i| obj.mesh.vertices[i as usize]);
+                let u: [f64; 3] = std::array::from_fn(|i| q[i] - p[i]);
+                let v: [f64; 3] = std::array::from_fn(|i| r[i] - p[i]);
+                let [nx, ny, nz] = [
+                    u[1] * v[2] - u[2] * v[1],
+                    u[2] * v[0] - u[0] * v[2],
+                    u[0] * v[1] - u[1] * v[0],
+                ];
+                let light =
+                    (-0.36 * nx - 0.48 * ny + 0.8 * nz) / nx.hypot(ny).hypot(nz).max(f64::EPSILON);
+                let shade = 0.68 + 0.32 * light as f32;
                 let base = if index == *selected {
                     [215, 143, 66]
                 } else {
