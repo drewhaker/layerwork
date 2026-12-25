@@ -1,5 +1,6 @@
 //! Native account controls, direct ChatGPT requests and explicit
 //! acceptance of typed suggestions. A separate worker never owns the project.
+mod accounts;
 mod conversation;
 mod history;
 mod library;
@@ -29,10 +30,10 @@ pub(super) enum Update {
     Evidence(layerwork_media::Photo),
 }
 enum ResultData {
-    Accounts(Vec<Account>),
     Login(Account),
     Logout(bool),
     Models(Vec<Model>),
+    ModelSaved(Model),
     Answer(String, Option<chat::WeeklyUsage>),
     Media(media::Change),
     LabelPacket(Arc<Packet>, SendTarget),
@@ -57,6 +58,7 @@ pub(super) struct Assistant {
     input: Input,
     pub media: media::Attachments,
     scan: Option<library::Scan>,
+    lookup: accounts::Lookup,
     accounts: Vec<Account>,
     current: Option<Account>,
     models: Vec<Model>,
@@ -168,15 +170,19 @@ impl Assistant {
     fn select(&mut self, ctx: &egui::Context, account: Account) {
         self.forget_history();
         self.invalidate();
-        self.model = None;
+        self.lookup = accounts::Lookup::Done;
         self.models.clear();
         self.weekly = Default::default();
         self.welcome = account.welcome;
         let mut saved = account.clone();
         saved.welcome = false;
         self.accounts.retain(|a| a.id != saved.id);
+        for other in &mut self.accounts {
+            other.selected = false;
+        }
         self.accounts.push(saved.clone());
         self.current = Some(saved);
+        self.restore_model();
         if account.plan_enabled && account.signed_in {
             self.fetch_models(ctx);
         } else {
@@ -206,7 +212,7 @@ impl Assistant {
         if canceled
             && !matches!(
                 &result,
-                Ok(ResultData::Logout(_)) | Ok(ResultData::Login(_))
+                Ok(ResultData::Logout(_) | ResultData::Login(_) | ResultData::ModelSaved(_))
             )
         {
             self.status = "Canceled. Nothing was applied.".into();
@@ -219,17 +225,15 @@ impl Assistant {
                 self.release_request();
                 self.status = format!("{e:#}");
             }
-            Ok(ResultData::Accounts(a)) => {
-                self.accounts = a;
-                if self.accounts.is_empty() {
-                    self.status =
-                        "No saved ChatGPT accounts. Continue with ChatGPT to add one.".into();
-                }
-            }
             Ok(ResultData::Login(a)) => self.select(ctx, a),
-            Ok(ResultData::Models(models)) => {
-                self.model = models.first().cloned();
-                self.models = models;
+            Ok(ResultData::Models(models)) => self.apply_models(ctx, models),
+            Ok(ResultData::ModelSaved(model)) => {
+                if let Some(active) = &mut self.current {
+                    active.model = Some(model);
+                    if let Some(saved) = self.accounts.iter_mut().find(|a| a.id == active.id) {
+                        saved.model.clone_from(&active.model);
+                    }
+                }
             }
             Ok(ResultData::Logout(remote)) => {
                 self.weekly = Default::default();
@@ -237,6 +241,7 @@ impl Assistant {
                     if let Some(a) = self.accounts.iter_mut().find(|a| a.id == previous.id) {
                         a.signed_in = false;
                         a.plan_enabled = false;
+                        a.selected = false;
                     }
                 }
                 self.forget_history();
@@ -282,6 +287,9 @@ impl Assistant {
     }
     pub(super) fn account_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        if self.lookup_ui(ui) {
+            return;
+        }
         self.progress(ui);
         ui.add_enabled_ui(self.flight.is_none()&&self.response.is_none(),|ui|{
             if let Some(a)=&self.current{
@@ -297,7 +305,9 @@ impl Assistant {
                     self.start(&ctx,"Complete sign-in in your browser",move|flag|Ok(ResultData::Login(chat::sign_in(id.as_deref(),flag)?)));
                 }
                 if ui.button("Saved accounts").clicked(){
-                    self.start(&ctx,"Reading Ubuntu keyring",|flag|Ok(ResultData::Accounts(chat::accounts(flag)?)));
+                    self.status.clear();
+                    self.error = false;
+                    self.read_accounts(&ctx);
                 }
                 if let Some(account)=active {
                     if ui.button("Add another account").clicked(){
@@ -313,20 +323,16 @@ impl Assistant {
                 if self.current.as_ref().is_some_and(|a|a.id==account.id){continue}
                 let label=if account.signed_in{format!("Use {}",account.label)}else{format!("Sign in again · {}",account.label)};
                 if ui.button(label).clicked(){
-                    if account.signed_in{self.select(&ctx,account);}
+                    if account.signed_in{
+                        self.start(&ctx, "Selecting saved account", move |flag| {
+                            Ok(ResultData::Login(chat::select_account(&account.id, flag)?))
+                        });
+                    }
                     else{self.start(&ctx,"Complete sign-in in your browser",move|flag|Ok(ResultData::Login(chat::sign_in(Some(&account.id),flag)?)));}
                 }
             }
-            if self.current.as_ref().is_some_and(|a|a.signed_in && a.plan_enabled) {
-                ui.horizontal_wrapped(|ui|{
-                    ui.strong("Using ChatGPT plan");usage(ui);
-                    if ui.button("Refresh models").clicked(){self.fetch_models(&ctx);}
-                    egui::ComboBox::from_id_salt("chatgpt-model").selected_text(self.model.as_ref().map_or("Choose model",|m|m.display_name.as_str())).show_ui(ui,|ui|{
-                        for model in &self.models {
-                            ui.selectable_value(&mut self.model,Some(model.clone()),&model.display_name);
-                        }
-                    });
-                });
+            if self.connected() {
+                self.model_picker(ui);
             }
         });
     }
@@ -352,7 +358,13 @@ impl Assistant {
             });
         } else {
             account(self, ui);
-            self.weekly.ui(ui, self.current.as_ref());
+            if self.scan.is_some() && self.current.is_none() {
+                // Keep the label photo and Send controls in view when a
+                // keyring notice and sign-in controls are both visible.
+                ui.collapsing("Weekly ChatGPT usage", |ui| self.weekly.ui(ui, None));
+            } else {
+                self.weekly.ui(ui, self.current.as_ref());
+            }
         }
     }
     pub(super) fn welcome(&mut self, ctx: &egui::Context) {
@@ -618,6 +630,10 @@ impl App {
                 scan.media.stop_phone();
             }
         }
+        let visible = matches!(self.panel, Panel::Settings | Panel::Assistant)
+            || self.manage_account
+            || self.assistant.scan.is_some();
+        self.assistant.restore_account(ctx, visible);
         self.assistant
             .checkpoint_changed(self.model_state.past.as_ref());
         self.assistant.receive(ctx);

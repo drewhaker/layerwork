@@ -21,6 +21,38 @@ const ISSUED: &str = "issued";
 const NONCE: &str = "test-nonce";
 const EMAIL: &str = "demo@example.invalid";
 
+#[test]
+fn legacy_accounts_resume_only_an_unambiguous_usable_session() -> Result<()> {
+    // 0.4.0–0.7.1 saved neither an active selector nor a model.
+    let legacy = json!({
+        "host":"urn:uuid:fixture", "welcomed":true,
+        "entries":[{"id":"first","client_id":ISSUED,"subject":"fixture","email":EMAIL,
+            "session":{"access":"old","refresh":"refreshable","expires_at":0,
+                       "scope":ACTIVE,"nonce":NONCE}}]
+    });
+    let mut vault: Vault = serde_json::from_value(legacy.clone())?;
+    let first = vault.account(0, false);
+    assert!(first.selected && first.signed_in && first.plan_enabled);
+    assert!(!first.welcome && first.model.is_none());
+    assert_eq!(serde_json::to_value(&vault)?, legacy);
+
+    vault.entries[0].session.as_mut().unwrap().refresh = None;
+    let expired = vault.account(0, false);
+    assert!(!expired.selected && !expired.signed_in && !expired.plan_enabled);
+    let mut second = serde_json::from_value::<Registration>(legacy["entries"][0].clone())?;
+    second.id = "second".into();
+    vault.entries.push(second);
+    assert!(!vault.account(1, false).selected);
+    vault.selected = Some("first".into());
+    assert!(!vault.account(0, false).selected && !vault.account(1, false).selected);
+    vault.selected = Some("second".into());
+    assert!(vault.account(1, false).selected);
+    vault.entries[1].session.as_mut().unwrap().scope = IDENTITY.into();
+    let limited = vault.account(1, false);
+    assert!(limited.signed_in && !limited.plan_enabled);
+    Ok(())
+}
+
 struct Memory(RefCell<Vec<u8>>);
 impl Memory {
     fn new(vault: Vault) -> Self {
@@ -33,6 +65,7 @@ impl Memory {
             client_id: ISSUED.into(),
             subject: Some("fixture".into()),
             email: Some(EMAIL.into()),
+            model: None,
             session: Some(Session {
                 access: "expired".into(),
                 refresh: Some("previous".into()),
@@ -234,6 +267,10 @@ async fn first_login_to_stream_and_signout_uses_only_the_selected_profile() -> R
     let account = exchange(&service, &store, vault, grant(), None, &cancel).await?;
     assert!(account.label.contains(EMAIL));
     assert!(account.signed_in && account.plan_enabled && account.welcome);
+    assert!(account.selected);
+    let reopened = store.load().await?;
+    assert_eq!(reopened.selected.as_ref(), Some(&account.id));
+    assert!(reopened.account(0, false).selected);
     let token = access(&service, &store, &account.id, &cancel).await?;
     let choices = models(&service, &token, &cancel).await?;
     assert_eq!(choices.len(), 2);
@@ -260,6 +297,8 @@ async fn first_login_to_stream_and_signout_uses_only_the_selected_profile() -> R
     assert!(saved.entries[0].session.is_none());
     assert_eq!(saved.entries[0].client_id, ISSUED);
     assert!(saved.welcomed);
+    assert!(saved.selected.is_none());
+    assert!(!saved.account(0, false).selected);
     let requests = seen.await??;
     assert!(requests[0]
         .route
@@ -359,6 +398,13 @@ async fn refresh_rotates_credentials_and_clears_only_invalid_sessions() -> Resul
     let cancel = AtomicBool::new(false);
     for status in [200, 400, 503] {
         let store = Memory::expired(ACTIVE);
+        let mut vault = store.load().await?;
+        vault.selected = Some("profile".into());
+        vault.entries[0].model = Some(crate::Model {
+            slug: "eligible".into(),
+            display_name: "Visible".into(),
+        });
+        store.save(&vault).await?;
         let body = if status == 200 {
             credentials(None, ACTIVE)
         } else {
@@ -376,6 +422,8 @@ async fn refresh_rotates_credentials_and_clears_only_invalid_sessions() -> Resul
         assert!(form.contains("grant_type=refresh_token&client_id=issued&refresh_token=previous"));
         assert!(!form.contains("scope"));
         let saved = store.load().await?;
+        assert_eq!(saved.account(0, false).selected, status != 400);
+        assert_eq!(saved.entries[0].model, vault.entries[0].model);
         let refresh = saved.entries[0]
             .session
             .as_ref()

@@ -48,6 +48,10 @@ impl Assistant {
     }
 
     pub(super) fn send_target(&self) -> Result<SendTarget> {
+        anyhow::ensure!(
+            !self.checking_accounts(),
+            "Wait for the saved account check, then press Send."
+        );
         let account = self
             .current
             .as_ref()
@@ -128,12 +132,15 @@ impl Assistant {
         &mut self,
         reply: impl Fn(&str, &[Image]) -> Result<String> + Send + Sync + 'static,
     ) {
+        self.lookup = accounts::Lookup::Done;
         self.current = Some(Account {
             id: "test-account".into(),
             label: "Local fixture".into(),
             signed_in: true,
             plan_enabled: true,
             welcome: false,
+            selected: true,
+            model: None,
         });
         self.model = Some(Model {
             slug: "fixture".into(),

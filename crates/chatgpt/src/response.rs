@@ -12,7 +12,7 @@ use std::{sync::atomic::AtomicBool, time::Duration};
 
 const MAX_OUTPUT: usize = 128 * 1024;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
 pub struct Model {
     pub slug: String,
     pub display_name: String,

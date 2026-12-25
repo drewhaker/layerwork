@@ -416,6 +416,8 @@ mod tests {
             Account {
                 id: "another".into(),
                 label: "B".into(),
+                selected: true,
+                model: None,
                 signed_in: true,
                 plan_enabled: false,
                 welcome: false,

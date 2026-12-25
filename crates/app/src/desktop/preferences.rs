@@ -2,7 +2,7 @@
 use super::*;
 use anyhow::ensure;
 use serde::{Deserialize, Serialize};
-use std::{env, fs, io::Write};
+use std::{env, fs, io::Write, os::unix::fs::OpenOptionsExt};
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -13,6 +13,18 @@ pub(super) struct Defaults {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub previous_locations: Vec<PathBuf>,
     pub printer: Printer,
+    // An older window saving one setting must not erase newer preferences.
+    #[serde(flatten, deserialize_with = "extra_settings")]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+// Preserve fields from newer builds but retire the old pre-send switch.
+fn extra_settings<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<String, serde_json::Value>, D::Error> {
+    let mut extra = BTreeMap::deserialize(deserializer)?;
+    extra.remove("profiles");
+    Ok(extra)
 }
 
 impl Default for Defaults {
@@ -21,6 +33,7 @@ impl Default for Defaults {
             directory: "~/Documents/Layerwork".into(),
             previous_locations: Vec::new(),
             printer: Printer::A1,
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -31,13 +44,39 @@ fn home() -> Result<PathBuf> {
         .context("Set HOME or choose an absolute directory")
 }
 
-fn location() -> Result<PathBuf> {
+pub(super) fn config_dir() -> Result<PathBuf> {
     let root = env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .map(Ok)
         .unwrap_or_else(|| home().map(|p| p.join(".config")))?;
-    Ok(root.join("layerwork/settings.json"))
+    ensure!(
+        root.is_absolute(),
+        "Set HOME or XDG_CONFIG_HOME to an absolute path"
+    );
+    Ok(root.join("layerwork"))
+}
+
+pub(super) fn write_config(file: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = file.parent().context("No settings folder")?;
+    fs::create_dir_all(parent)?;
+    let staging = parent.join(format!(".settings-{}.tmp", uuid::Uuid::new_v4()));
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&staging)?;
+    let result = (|| -> Result<()> {
+        output.write_all(bytes)?;
+        output.sync_all()?;
+        fs::rename(&staging, file)?;
+        fs::File::open(parent)?.sync_all()?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(staging);
+    }
+    result
 }
 
 impl Defaults {
@@ -58,7 +97,7 @@ impl Defaults {
     }
 
     pub(super) fn load() -> Result<Self> {
-        Self::read(&location()?)
+        Self::read(&config_dir()?.join("settings.json"))
     }
     fn read(file: &Path) -> Result<Self> {
         match fs::read(file) {
@@ -68,7 +107,7 @@ impl Defaults {
         }
     }
     pub(super) fn save(&mut self, previous: &Self) -> Result<()> {
-        self.save_to(previous, &location()?)
+        self.save_to(previous, &config_dir()?.join("settings.json"))
     }
     pub(super) fn save_to(&mut self, previous: &Self, file: &Path) -> Result<()> {
         // Lock the containing directory: the settings file itself is replaced
@@ -84,7 +123,12 @@ impl Defaults {
         let mut next = if file.try_exists()? {
             match Self::read(file) {
                 Ok(saved) => saved,
-                Err(e) if e.is::<serde_json::Error>() => previous.clone(),
+                Err(e) if e.is::<serde_json::Error>() => {
+                    let backup = parent.join(format!("settings-{}.json.bak", uuid::Uuid::new_v4()));
+                    write_config(&backup, &fs::read(file)?)
+                        .context("Could not preserve the unreadable settings file")?;
+                    previous.clone()
+                }
                 Err(e) => return Err(e),
             }
         } else {
@@ -115,20 +159,7 @@ impl Defaults {
     }
     fn write(&self, file: &Path) -> Result<()> {
         projects::managed::check_location(&self.directory()?)?;
-        let parent = file.parent().context("No settings folder")?;
-        fs::create_dir_all(parent)?;
-        let staging = parent.join(format!(".settings-{}.tmp", uuid::Uuid::new_v4()));
-        let mut output = fs::File::create_new(&staging)?;
-        let result = (|| -> Result<()> {
-            output.write_all(&serde_json::to_vec_pretty(self)?)?;
-            output.sync_all()?;
-            fs::rename(&staging, file)?;
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(staging);
-        }
-        result
+        write_config(file, &serde_json::to_vec_pretty(self)?)
     }
 }
 
@@ -142,6 +173,59 @@ mod tests {
         let settings: Defaults = serde_json::from_str(old)?;
         assert_eq!(settings.directory, "~/Projects");
         assert!(serde_json::to_value(settings)?.get("profiles").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn updating_an_older_settings_file_keeps_unknown_fields_and_defaults_missing_ones() -> Result<()>
+    {
+        let tmp = tempfile::tempdir()?;
+        let file = tmp.path().join("settings.json");
+        let projects = tmp.path().join("My projects");
+        let mut json = serde_json::json!({"directory": projects, "printer": "A1Mini"});
+        fs::write(&file, serde_json::to_vec(&json)?)?;
+        let previous = Defaults::read(&file)?;
+        assert_eq!(previous.printer, Printer::A1Mini);
+        assert!(previous.extra.is_empty());
+        assert!(previous.previous_locations.is_empty());
+
+        // A newer window adds a field while this one is still open.
+        json["view"] = serde_json::json!({"zoom": 2, "panels": ["left", "right"]});
+        fs::write(&file, serde_json::to_vec(&json)?)?;
+        let mut edited = previous.clone();
+        edited.printer = Printer::A1;
+        edited.save_to(&previous, &file)?;
+        json["printer"] = "A1".into();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&file)?)?,
+            json
+        );
+        assert_eq!(Defaults::read(&file)?, edited);
+        Ok(())
+    }
+
+    #[test]
+    fn repairing_unreadable_settings_preserves_the_original_bytes() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let file = tmp.path().join("settings.json");
+        let original = br#"{"printer":"future printer","profiles":true}"#;
+        fs::write(&file, original)?;
+        assert!(Defaults::read(&file).is_err());
+        assert_eq!(fs::read(&file)?, original);
+        let previous = Defaults {
+            directory: tmp.path().join("Projects").display().to_string(),
+            ..Default::default()
+        };
+        let mut edited = previous.clone();
+        edited.printer = Printer::A1Mini;
+        edited.save_to(&previous, &file)?;
+        assert_eq!(Defaults::read(&file)?, edited);
+        let backups: Vec<_> = fs::read_dir(tmp.path())?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|ext| ext == "bak"))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(fs::read(&backups[0])?, original);
         Ok(())
     }
 

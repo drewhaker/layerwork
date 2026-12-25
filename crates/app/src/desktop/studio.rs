@@ -13,15 +13,10 @@ use options::Dialog;
 use review::*;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::{fs, io::Write, path::PathBuf, process::Command};
+use std::{fs, path::PathBuf, process::Command};
 
 fn preference_path() -> Result<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
-        .context("Set HOME or XDG_CONFIG_HOME")?;
-    Ok(base.join("layerwork/studio-path"))
+    Ok(preferences::config_dir()?.join("studio-path"))
 }
 pub(super) fn preferred_executable() -> String {
     std::env::var("LAYERWORK_STUDIO")
@@ -34,14 +29,7 @@ fn save_preference(value: &str) -> Result<()> {
         !value.trim().is_empty() && !value.contains(['\n', '\r']),
         "Enter the executable name or path"
     );
-    let path = preference_path()?;
-    fs::create_dir_all(path.parent().context("No configuration directory")?)?;
-    let temp = path.with_extension(uuid::Uuid::new_v4().to_string());
-    let mut file = fs::File::create_new(&temp)?;
-    file.write_all(value.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(temp, path)?;
-    Ok(())
+    preferences::write_config(&preference_path()?, value.as_bytes())
 }
 
 pub(super) struct Entry {

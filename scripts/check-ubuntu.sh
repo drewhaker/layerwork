@@ -88,6 +88,7 @@ install_deb() {
 }
 maker() {
     runuser -u ubuntu -- env HOME=/home/ubuntu XDG_DATA_HOME='/home/ubuntu/Private library' \
+        XDG_CONFIG_HOME='/home/ubuntu/Personal settings' \
         LIBGL_ALWAYS_SOFTWARE=1 bash -euo pipefail
 }
 
@@ -95,6 +96,11 @@ install_deb "${packages[0]}"
 maker <<'CREATE'
 cd "$HOME"
 [[ $(id -u) != 0 ]]
+config="$XDG_CONFIG_HOME/layerwork"
+mkdir -p "$config"
+printf '%s\n' '{"directory":"~/Print projects","printer":"A1Mini","profiles":true}' > "$config/settings.json"
+printf '%s' "$HOME/Apps/Bambu Studio.AppImage" > "$config/studio-path"
+sha256sum "$config/settings.json" "$config/studio-path" > original.preferences
 layerwork demo 'Spice rack'
 layerwork five-pins 'Spice rack'
 git -C 'Spice rack' rev-parse HEAD main v2-baseline > original.refs
@@ -110,6 +116,7 @@ fi
 
 maker <<'VERIFY'
 cd "$HOME"
+sha256sum --check original.preferences
 layerwork inspect 'Spice rack'
 git -C 'Spice rack' rev-parse HEAD main v2-baseline | cmp - original.refs
 db="$XDG_DATA_HOME/layerwork/library.sqlite3"
@@ -162,6 +169,7 @@ done
 echo 'The installed desktop entry did not open a Layerwork window.' >&2
 exit 1
 MENU
+sha256sum --check original.preferences
 VERIFY
 
 apt-get -qq -y -o Acquire::Retries=0 remove layerwork >/dev/null
@@ -171,9 +179,10 @@ for path in /usr/bin/layerwork /usr/bin/layerwork-step /usr/share/applications/l
 done
 maker <<'PRESERVE'
 cd "$HOME"
+sha256sum --check original.preferences
 git -C 'Spice rack' rev-parse HEAD main v2-baseline | cmp - original.refs
 test -s 'Portable backup/backup.json'
 test -s "$XDG_DATA_HOME/layerwork/library.sqlite3"
 PRESERVE
-echo 'PASS. Verified offline installation, project recovery, menu launch and retention of user data after removal.'
+echo 'PASS. Verified offline installation, project recovery, menu launch and retention of preferences and project data after removal.'
 OFFLINE

@@ -306,6 +306,8 @@ mod tests {
             signed_in: true,
             plan_enabled: true,
             welcome: false,
+            selected: true,
+            model: None,
         });
         a.model = Some(Model {
             slug: "test".into(),

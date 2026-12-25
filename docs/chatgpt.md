@@ -32,6 +32,12 @@ If 0.7.1 displayed “The Layerwork keyring record is unreadable”, close that 
 
 Ubuntu’s previous command-line writer could truncate a long record at 8,192 bytes. Layerwork now saves directly through Secret Service and verifies the full record. Intact registrations keep their existing entry. If the original is damaged, the new login uses **Layerwork ChatGPT accounts (reconnected)**. The missing parts cannot be restored. Never paste a keyring entry or browser callback into a support message.
 
+## After an upgrade
+
+The first time you open **Settings**, **Assistant** or the label scanner, Layerwork checks your local keyring for the last selected account. A single registration from an older release resumes automatically if its session is still usable. For multiple older registrations, open **Settings → Manage account** and choose **Use** beside the account you want. If the keyring was locked, unlock it and choose **Saved accounts** to retry.
+
+Choose **Load models** to pick or change the model for this account. Layerwork remembers each account’s choice and checks availability before sending a request. Restoring a session works locally. Press Send or Enter when you are ready to share a message. If the model is unavailable, choose another one. If the session has expired and cannot refresh, use **Sign in again**. Signing out leaves the registration available and keeps the app signed out on restart.
+
 ## Weekly usage
 
 Choose **Assistant → Check via Codex** above the prompt, or **Settings → Weekly usage → Check via Codex**. The meter shows how much of the ChatGPT account’s **Codex weekly allowance** is used and left, when it resets if reported, and how recently the figure was checked. The percentage used stays above the message field as you scroll the conversation. Click the reading for the remaining allowance, reset time and controls. Other product and model limits can differ. Open [Manage usage](https://chatgpt.com/settings/usage) for account details.
