@@ -163,3 +163,59 @@ fn undo_and_cross_branch_transfer_only_publish_referenced_sources() -> Result<()
     assert_eq!(p.asset("new-part", &hash)?, bytes);
     Ok(())
 }
+
+#[test]
+fn future_metadata_allows_inspection_without_writing_private_state() -> Result<()> {
+    let tmp = tempdir()?;
+    let root = tmp.path();
+    let project = Project::create(root, "future", b"{}")?;
+    let old = project.head()?;
+    drop(project);
+    let metadata = root.join("project.json");
+    let mut value: serde_json::Value = serde_json::from_slice(&std::fs::read(&metadata)?)?;
+    value["schema_version"] = 17.into();
+    std::fs::write(&metadata, serde_json::to_vec(&value)?)?;
+    let state = root.join(".git/layerwork");
+    std::fs::remove_dir_all(&state)?;
+    let p = Project::open(root)?;
+    assert!(p.is_read_only());
+    assert_eq!(p.scene("HEAD")?, b"{}");
+    assert_eq!(p.history("main")?[0].0, old);
+    assert!(p.discard_draft().is_err());
+    assert!(p.save_draft(b"[]").is_err());
+    assert!(p.put_asset(b"example").is_err());
+    assert!(p.commit(b"[]", "Forbidden").is_err());
+    assert!(p.snapshot(b"[]").is_err());
+    assert!(p.pin_export("sample", "HEAD").is_err());
+    assert!(p.fork("new", "HEAD").is_err());
+    assert!(p.switch("main").is_err());
+    assert!(p.tag("new", "HEAD").is_err());
+    assert!(p
+        .record_test("HEAD", "id", "failure", "note", None)
+        .is_err());
+    assert_eq!(p.head()?, old);
+    assert!(!state.exists());
+    Ok(())
+}
+
+#[test]
+fn external_switch_to_an_equal_commit_cannot_move_a_draft() -> Result<()> {
+    let tmp = tempdir()?;
+    let p = Project::create(tmp.path(), "Switch", b"{}")?;
+    p.fork("same-point", "HEAD")?;
+    p.save_draft(b"[]")?;
+    let status = std::process::Command::new("git")
+        .current_dir(p.root())
+        .args(["switch", "-q", "main"])
+        .status()?;
+    assert!(status.success());
+    assert!(p.commit(b"[]", "Wrong branch").is_err());
+    assert!(p.save_draft(b"{}").is_err());
+    assert!(p.discard_draft().is_err());
+    drop(p);
+    let p = Project::open(tmp.path())?;
+    assert!(p.draft()?.is_none());
+    p.switch("same-point")?;
+    assert_eq!(p.draft()?.unwrap(), b"[]");
+    Ok(())
+}

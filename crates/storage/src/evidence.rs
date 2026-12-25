@@ -43,6 +43,7 @@ impl Project {
         notes: &str,
         photo: Option<&Path>,
     ) -> Result<String> {
+        self.check_writable()?;
         ensure!(
             matches!(outcome, "success" | "failure" | "inconclusive"),
             "Choose success, failure or inconclusive"

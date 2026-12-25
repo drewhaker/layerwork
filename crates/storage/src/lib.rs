@@ -101,15 +101,18 @@ struct PendingCommit {
 pub struct Project {
     root: PathBuf,
     meta: Metadata,
-    _lock: File,
+    editor_lock: Option<File>,
     expected: RefCell<String>,
+    expected_branch: RefCell<String>,
 }
 
 impl Drop for Project {
     fn drop(&mut self) {
         // A concurrent child process can briefly retain a forked descriptor
         // until exec. Release the editor lock immediately on project close.
-        let _ = FileExt::unlock(&self._lock);
+        if let Some(lock) = &self.editor_lock {
+            let _ = FileExt::unlock(lock);
+        }
     }
 }
 
@@ -146,32 +149,50 @@ impl Project {
             root.join(".git").is_dir(),
             "select a Layerwork project root"
         );
-        let dir = root.join(".git/layerwork");
-        fs::create_dir_all(&dir)?;
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(dir.join("editor.lock"))?;
-        lock.try_lock_exclusive()
-            .context("project is open in another editor")?;
         let meta: Metadata = serde_json::from_slice(&fs::read(root.join("project.json"))?)?;
-        ensure!(
-            meta.schema_version == 1,
-            "unsupported project version {}; use a compatible editor",
-            meta.schema_version
-        );
+        ensure!(meta.schema_version > 0, "invalid project schema version");
         Uuid::parse_str(&meta.project_id)?;
+        // A newer project's journal and draft layout may be incompatible.
+        // Leave even its private Git directory untouched while inspecting it.
+        let editor_lock = if meta.schema_version == 1 {
+            let dir = root.join(".git/layerwork");
+            fs::create_dir_all(&dir)?;
+            let lock = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(dir.join("editor.lock"))?;
+            lock.try_lock_exclusive()
+                .context("project is open in another editor")?;
+            Some(lock)
+        } else {
+            None
+        };
         let head = line(&root, &["rev-parse", "--verify", "HEAD"])?;
+        let branch = current_branch(&root)?;
         let project = Self {
             root,
             meta,
-            _lock: lock,
+            editor_lock,
             expected: RefCell::new(head),
+            expected_branch: RefCell::new(branch),
         };
-        project.recover_pending()?;
+        if !project.is_read_only() {
+            project.recover_pending()?;
+        }
         Ok(project)
+    }
+    pub fn is_read_only(&self) -> bool {
+        self.editor_lock.is_none()
+    }
+    fn check_writable(&self) -> Result<()> {
+        ensure!(
+            !self.is_read_only(),
+            "Project schema {} is read-only. Use a newer Layerwork to edit it.",
+            self.meta.schema_version
+        );
+        Ok(())
     }
     pub fn root(&self) -> &Path {
         &self.root
@@ -197,7 +218,7 @@ impl Project {
         )
     }
     pub fn branch(&self) -> Result<String> {
-        line(&self.root, &["symbolic-ref", "--short", "HEAD"])
+        current_branch(&self.root)
     }
     fn refs(&self, prefix: &str) -> Result<Vec<String>> {
         Ok(line(
@@ -223,16 +244,15 @@ impl Project {
             ],
         )
     }
-    fn draft_path(&self) -> Result<PathBuf> {
-        Ok(self
-            .root
+    fn draft_path(&self) -> PathBuf {
+        self.root
             .join(".git/layerwork/drafts")
-            .join(digest(self.branch()?.as_bytes())))
+            .join(digest(self.expected_branch.borrow().as_bytes()))
     }
     pub fn save_draft(&self, scene: &[u8]) -> Result<()> {
         self.check_head()?;
         let scene = serde_json::from_slice::<serde_json::Value>(scene)?;
-        let head = self.head()?;
+        let head = self.expected.borrow().clone();
         self.commit_paths(&scene, &head)?;
         self.write_draft(&scene, &head)
     }
@@ -243,7 +263,7 @@ impl Project {
             scene: &'a serde_json::Value,
         }
         write_atomic(
-            &self.draft_path()?,
+            &self.draft_path(),
             &serde_json::to_vec(&Draft { base: head, scene })?,
         )
     }
@@ -263,12 +283,12 @@ impl Project {
             }
             self.put_asset(bytes)?;
         }
-        let head = self.head()?;
+        let head = self.expected.borrow().clone();
         self.commit_paths(&document, &head)?;
         self.write_draft(&document, &head)
     }
     pub fn draft(&self) -> Result<Option<Vec<u8>>> {
-        let path = self.draft_path()?;
+        let path = self.draft_path();
         match fs::read(&path) {
             Ok(bytes) => {
                 let v: serde_json::Value = serde_json::from_slice(&bytes)?;
@@ -286,30 +306,34 @@ impl Project {
         }
     }
     pub fn discard_draft(&self) -> Result<()> {
-        let imports = self.asset_queue()?;
+        self.check_head()?;
+        let imports = self.asset_queue();
         if imports.exists() {
             fs::remove_dir_all(imports)?;
         }
-        match fs::remove_file(self.draft_path()?) {
+        match fs::remove_file(self.draft_path()) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e.into()),
         }
     }
     fn check_head(&self) -> Result<()> {
+        self.check_writable()?;
         ensure!(
-            self.head()? == *self.expected.borrow(),
-            "checkpoint changed externally; reopen the project"
+            self.head()? == *self.expected.borrow()
+                && self.branch()? == *self.expected_branch.borrow(),
+            "branch or checkpoint changed externally; reopen the project"
         );
         Ok(())
     }
     pub fn put_asset(&self, bytes: &[u8]) -> Result<String> {
+        self.check_writable()?;
         ensure!(
             bytes.len() as u64 <= MAX_SOURCE_BYTES,
             "Source exceeds 32 MiB"
         );
         let hash = digest(bytes);
-        write_atomic(&self.asset_queue()?.join(&hash), bytes)?;
+        write_atomic(&self.asset_queue().join(&hash), bytes)?;
         Ok(hash)
     }
     /// Read original bytes from a pinned revision, independent of the active
@@ -342,11 +366,10 @@ impl Project {
             })
             .collect()
     }
-    fn asset_queue(&self) -> Result<PathBuf> {
-        Ok(self
-            .root
+    fn asset_queue(&self) -> PathBuf {
+        self.root
             .join(".git/layerwork/imports")
-            .join(digest(self.branch()?.as_bytes())))
+            .join(digest(self.expected_branch.borrow().as_bytes()))
     }
     // Early drafts used empty queue markers with the payload in the worktree.
     fn queued_asset(&self, queue: &Path, hash: &str) -> Result<PathBuf> {
@@ -364,7 +387,7 @@ impl Project {
         Ok(legacy)
     }
     fn commit_paths(&self, scene: &serde_json::Value, parent: &str) -> Result<Vec<String>> {
-        let queue = self.asset_queue()?;
+        let queue = self.asset_queue();
         let mut paths = vec!["models/scene.json".to_string()];
         if let Some(referenced) = source_hashes(scene)? {
             if !referenced.is_empty() {
@@ -408,7 +431,7 @@ impl Project {
     /// current branch, index, or editable scene.
     pub fn snapshot(&self, scene: &[u8]) -> Result<String> {
         self.check_head()?;
-        let parent = self.head()?;
+        let parent = self.expected.borrow().clone();
         let scene = serde_json::from_slice(scene)?;
         let paths = self.commit_paths(&scene, &parent)?;
         let commit = self.prepare_commit(&scene, "Export draft snapshot", &parent, &paths)?;
@@ -442,7 +465,7 @@ impl Project {
                 let hash = path
                     .strip_prefix("assets/")
                     .context("Invalid import path")?;
-                self.queued_asset(&self.asset_queue()?, hash)?
+                self.queued_asset(&self.asset_queue(), hash)?
             };
             let oid = line(
                 &self.root,
@@ -469,6 +492,7 @@ impl Project {
     }
     /// Pin the exact source commit before recording the generated artifact.
     pub fn pin_export(&self, id: &str, revision: &str) -> Result<()> {
+        self.check_writable()?;
         let name = format!("refs/layerwork/exports/{}", digest(id.as_bytes()));
         let commit = self.resolve(revision)?;
         if let Ok(existing) = self.resolve(&name) {
@@ -531,13 +555,13 @@ impl Project {
         ensure!(!message.trim().is_empty(), "enter a checkpoint message");
         self.check_head()?;
         self.recover_pending()?;
-        let old = self.head()?;
+        let old = self.expected.borrow().clone();
         let scene = serde_json::from_slice(scene)?;
         let paths = self.commit_paths(&scene, &old)?;
         self.write_draft(&scene, &old)?;
         let new = self.prepare_commit(&scene, message, &old, &paths)?;
         let op = PendingCommit {
-            branch: self.branch()?,
+            branch: self.expected_branch.borrow().clone(),
             old,
             new: new.clone(),
             paths,
@@ -573,6 +597,7 @@ impl Project {
         let commit = self.resolve(from)?;
         git(&self.root, &["switch", "-c", name, &commit])?;
         self.expected.replace(commit);
+        self.expected_branch.replace(name.to_owned());
         Ok(())
     }
     pub fn switch(&self, branch: &str) -> Result<()> {
@@ -584,13 +609,23 @@ impl Project {
         );
         git(&self.root, &["switch", "--no-guess", "--", branch])?;
         self.expected.replace(self.head()?);
+        self.expected_branch.replace(branch.to_owned());
         Ok(())
     }
     pub fn tag(&self, name: &str, revision: &str) -> Result<()> {
+        self.check_head()?;
         self.check_name(name, "tags")?;
         git(&self.root, &["tag", "--", name, &self.resolve(revision)?])?;
         Ok(())
     }
+}
+
+fn current_branch(root: &Path) -> Result<String> {
+    let reference = line(root, &["symbolic-ref", "HEAD"])?;
+    let branch = reference
+        .strip_prefix("refs/heads/")
+        .context("Select a local project branch")?;
+    Ok(branch.to_owned())
 }
 
 fn source_hashes(scene: &serde_json::Value) -> Result<Option<BTreeSet<&str>>> {
