@@ -1,0 +1,154 @@
+//! Versioned scene data and deterministic CPU geometry in millimeters.
+mod fit;
+mod mesh;
+mod stl;
+
+pub use fit::*;
+pub use mesh::*;
+use serde::{Deserialize, Serialize};
+pub use stl::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Printer {
+    A1,
+    A1Mini,
+}
+
+impl Printer {
+    pub fn limit_mm(self) -> f64 {
+        match self {
+            Self::A1 => 256.0,
+            Self::A1Mini => 180.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Placement {
+    pub xyz: [f64; 3],
+    pub rotation_deg: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Scene {
+    pub printer: Printer,
+    pub parts: Vec<Part>,
+    pub spacing_mm: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Part {
+    pub id: String,
+    pub name: String,
+    pub shape: Shape,
+    pub placement: Placement,
+    pub material: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Shape {
+    Mesh(Mesh),
+    Pin(PinRecipe),
+    Box { size: [f64; 3] },
+    Clip { tongue_mm: f64, peg_mm: f64 },
+}
+impl Part {
+    pub fn mesh(&self) -> Result<Mesh, String> {
+        let mesh = match &self.shape {
+            Shape::Mesh(m) => {
+                m.validate()?;
+                m.clone()
+            }
+            Shape::Pin(p) => pin(*p)?,
+            Shape::Box { size } => cuboid(*size)?,
+            Shape::Clip { tongue_mm, peg_mm } => clip(*tongue_mm, *peg_mm)?,
+        };
+        Ok(mesh)
+    }
+    pub fn placed_mesh(&self) -> Result<Mesh, String> {
+        let mut mesh = self.mesh()?;
+        let [dx, dy, dz] = self.placement.xyz;
+        let (s, c) = self.placement.rotation_deg.to_radians().sin_cos();
+        for v in &mut mesh.vertices {
+            let [x, y, z] = *v;
+            *v = [x * c - y * s + dx, x * s + y * c + dy, z + dz];
+        }
+        mesh.validate()?;
+        Ok(mesh)
+    }
+}
+fn sample(id: &str, name: &str, shape: Shape, xyz: [f64; 3]) -> Part {
+    Part {
+        id: id.into(),
+        name: name.into(),
+        shape,
+        placement: Placement {
+            xyz,
+            rotation_deg: 0.0,
+        },
+        material: "pla".into(),
+    }
+}
+impl Scene {
+    pub fn rack() -> Self {
+        Self {
+            printer: Printer::A1,
+            spacing_mm: 0.0,
+            parts: vec![sample(
+                "rack",
+                "Pull-out spice rack",
+                Shape::Mesh(rack_tray()),
+                [10., 10., 0.],
+            )],
+        }
+    }
+    pub fn pins() -> Self {
+        let parts = (0..5)
+            .map(|i| {
+                let name = if i == 2 {
+                    "Pin 3 (control)".into()
+                } else {
+                    format!("Pin {}", i + 1)
+                };
+                sample(
+                    &format!("pin-{}", i + 1),
+                    &name,
+                    Shape::Pin(PinRecipe {
+                        shank_mm: f64::from(87 + i) / 10.,
+                        ..Default::default()
+                    }),
+                    [20. + 24. * f64::from(i), 30., 0.],
+                )
+            })
+            .collect();
+        Self {
+            printer: Printer::A1,
+            spacing_mm: 2.,
+            parts,
+        }
+    }
+    pub fn clips() -> Self {
+        let parts = (0..6)
+            .map(|i| {
+                sample(
+                    &format!("clip-{}", i + 1),
+                    &format!("Clip {}", i + 1),
+                    Shape::Clip {
+                        tongue_mm: 4. + 0.2 * f64::from(i % 3),
+                        peg_mm: 2. + 0.2 * f64::from(i / 3),
+                    },
+                    [
+                        20. + 24. * f64::from(i % 3),
+                        30. + 28. * f64::from(i / 3),
+                        0.,
+                    ],
+                )
+            })
+            .collect();
+        Self {
+            printer: Printer::A1,
+            spacing_mm: 2.,
+            parts,
+        }
+    }
+}

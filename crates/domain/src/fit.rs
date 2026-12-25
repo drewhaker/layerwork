@@ -1,0 +1,238 @@
+use super::Scene;
+use std::collections::HashSet;
+
+// Tolerance in mm for nominal boundaries and spacing checks.
+pub const FIT_EPSILON: f64 = 1e-6;
+#[derive(Clone, Debug)]
+pub struct Fit {
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+    pub errors: Vec<String>,
+    pub warnings: Vec<String>,
+}
+#[derive(Clone, Default, Debug)]
+pub struct FitOptions {
+    /// Added around every footprint, including at bed edges.
+    pub brim_mm: f64,
+    /// User-reserved purge/support or exclusion rectangles in bed coordinates.
+    pub reserved: Vec<([f64; 2], [f64; 2])>,
+}
+type XY = [f64; 2];
+fn cross(a: XY, b: XY, c: XY) -> f64 {
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+fn hull(mut points: Vec<XY>) -> Vec<XY> {
+    points.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    points.dedup();
+    if points.len() < 3 {
+        return points;
+    }
+    fn chain<'a>(points: impl Iterator<Item = &'a XY>) -> Vec<XY> {
+        let mut stack = Vec::new();
+        for &pt in points {
+            while stack.len() >= 2
+                && cross(stack[stack.len() - 2], stack[stack.len() - 1], pt) <= 0.
+            {
+                stack.pop();
+            }
+            stack.push(pt)
+        }
+        stack.pop();
+        stack
+    }
+    let mut out = chain(points.iter());
+    out.extend(chain(points.iter().rev()));
+    out
+}
+fn edges(p: &[XY]) -> impl Iterator<Item = (XY, XY)> + '_ {
+    p.iter().copied().zip(p.iter().copied().cycle().skip(1))
+}
+fn distance(p: XY, a: XY, b: XY) -> f64 {
+    let dx = b[0] - a[0];
+    let dy = b[1] - a[1];
+    let denom = dx * dx + dy * dy;
+    let t = if denom == 0. {
+        0.
+    } else {
+        (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / denom).clamp(0., 1.)
+    };
+    (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+}
+fn separated(a: &[XY], b: &[XY], gap: f64) -> bool {
+    // Every footprint is CCW. A separating edge with a large enough
+    // normal gap suffices; diagonal corner separation needs Euclidean distance.
+    let mut apart = false;
+    for (one, other) in [(a, b), (b, a)] {
+        for (p, q) in edges(one) {
+            let len = (q[0] - p[0]).hypot(q[1] - p[1]);
+            if len == 0. {
+                continue;
+            }
+            let max = other
+                .iter()
+                .map(|&v| cross(p, q, v) / len)
+                .fold(f64::NEG_INFINITY, f64::max);
+            if max <= FIT_EPSILON {
+                apart = true;
+                if -max + FIT_EPSILON >= gap {
+                    return true;
+                }
+            }
+        }
+    }
+    apart
+        && [(a, b), (b, a)].iter().all(|(one, other)| {
+            one.iter()
+                .all(|&v| edges(other).all(|(p, q)| distance(v, p, q) + FIT_EPSILON >= gap))
+        })
+}
+struct Footprint {
+    name: String,
+    points: Vec<XY>,
+    min: XY,
+    max: XY,
+}
+impl Footprint {
+    fn new(name: String, points: Vec<XY>) -> Self {
+        let min =
+            std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
+        let max = std::array::from_fn(|i| {
+            points
+                .iter()
+                .map(|p| p[i])
+                .fold(f64::NEG_INFINITY, f64::max)
+        });
+        Self {
+            name,
+            points,
+            min,
+            max,
+        }
+    }
+    fn clear(&self, other: &Self, gap: f64) -> Result<bool, String> {
+        if (0..2).any(|i| {
+            self.min[i] - other.max[i] + FIT_EPSILON >= gap
+                || other.min[i] - self.max[i] + FIT_EPSILON >= gap
+        }) {
+            return Ok(true);
+        }
+        if self.points.len().saturating_mul(other.points.len()) > 2_000_000 {
+            return Err(format!("Spacing check exceeds detail budget for {} and {}. Separate them or simplify the mesh.",self.name,other.name));
+        }
+        Ok(separated(&self.points, &other.points, gap))
+    }
+}
+impl Scene {
+    pub fn fit(&self) -> Fit {
+        self.fit_with(&FitOptions::default())
+    }
+    pub fn fit_with(&self, opts: &FitOptions) -> Fit {
+        let limit = self.printer.limit_mm();
+        let mut report=Fit{min:[f64::INFINITY;3],max:[f64::NEG_INFINITY;3],errors:vec![],warnings:vec![
+            "Nominal bed only. Confirm slicer-generated supports, purge, brim and printer restrictions in Studio.".into()
+        ]};
+        let mut ids = HashSet::new();
+        let mut footprints: Vec<Footprint> = vec![];
+        let mut reserves = vec![];
+        if self.parts.is_empty() {
+            report.errors.push("The plate is empty".into())
+        }
+        if self.parts.len() > 512 || opts.reserved.len() > 256 {
+            report
+                .errors
+                .push("Plate exceeds the validation budget".into());
+            report.min = [0.; 3];
+            report.max = [0.; 3];
+            return report;
+        }
+        if ![opts.brim_mm, self.spacing_mm]
+            .iter()
+            .all(|n| n.is_finite() && *n >= 0.)
+        {
+            report
+                .errors
+                .push("Brim and part spacing must be nonnegative finite distances".into())
+        }
+        for &(lo, hi) in &opts.reserved {
+            if !(0..2).all(|i| lo[i].is_finite() && hi[i].is_finite() && lo[i] < hi[i]) {
+                report.errors.push("Invalid reserved area".into());
+                continue;
+            }
+            reserves.push(Footprint::new(
+                "reserved area".into(),
+                vec![lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]],
+            ))
+        }
+        for p in &self.parts {
+            if p.id.is_empty() || !ids.insert(&p.id) {
+                report
+                    .errors
+                    .push(format!("{}: missing or duplicate part ID", p.name))
+            }
+            let mesh = match p.placed_mesh() {
+                Ok(m) => m,
+                Err(e) => {
+                    report.errors.push(format!("{}: {e}", p.name));
+                    continue;
+                }
+            };
+            let mut lo = [f64::INFINITY; 3];
+            let mut hi = [f64::NEG_INFINITY; 3];
+            for v in &mesh.vertices {
+                for i in 0..3 {
+                    lo[i] = lo[i].min(v[i]);
+                    hi[i] = hi[i].max(v[i])
+                }
+            }
+            for i in 0..3 {
+                let axis = ["X", "Y", "Z"][i];
+                report.min[i] = report.min[i].min(lo[i]);
+                report.max[i] = report.max[i].max(hi[i]);
+                let margin = if i == 2 { 0. } else { opts.brim_mm };
+                let excess = hi[i] - lo[i] + 2. * margin - limit;
+                if excess > FIT_EPSILON {
+                    report.errors.push(format!(
+                        "{}: {axis} span exceeds {limit} mm by {excess:.2} mm",
+                        p.name
+                    ))
+                } else if lo[i] - margin < -FIT_EPSILON || hi[i] + margin > limit + FIT_EPSILON {
+                    report.errors.push(format!(
+                        "{}: {axis} placement {:.2}..{:.2} mm exceeds 0..{limit} mm",
+                        p.name,
+                        lo[i] - margin,
+                        hi[i] + margin
+                    ));
+                }
+            }
+            let points = hull(mesh.vertices.iter().map(|v| [v[0], v[1]]).collect());
+            if points.len() < 3 {
+                report
+                    .errors
+                    .push(format!("{}: no printable XY footprint", p.name));
+                continue;
+            }
+            let foot = Footprint::new(p.name.clone(), points);
+            for (others, gap) in [
+                (&footprints, self.spacing_mm + 2. * opts.brim_mm),
+                (&reserves, opts.brim_mm),
+            ] {
+                for other in others {
+                    match foot.clear(other, gap) {
+                        Ok(true) => {}
+                        Ok(false) => report.errors.push(format!(
+                            "{}: convex footprint conflicts with {} ({gap:.2} mm clearance)",
+                            foot.name, other.name
+                        )),
+                        Err(e) => report.errors.push(e),
+                    }
+                }
+            }
+            footprints.push(foot);
+        }
+        if report.min[0].is_infinite() {
+            report.min = [0.; 3];
+            report.max = [0.; 3]
+        }
+        report
+    }
+}

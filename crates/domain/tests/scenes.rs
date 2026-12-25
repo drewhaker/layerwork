@@ -1,0 +1,91 @@
+use layerwork_domain::*;
+use std::collections::HashMap;
+
+fn assert_closed(mesh: Mesh) {
+    mesh.validate().unwrap();
+    let mut edges = HashMap::new();
+    let mut volume = 0.;
+    for [a, b, c] in mesh.triangles {
+        for (i, j) in [(a, b), (b, c), (c, a)] {
+            let count = edges.entry((i.min(j), i.max(j))).or_insert((0, 0));
+            if i < j {
+                count.0 += 1
+            } else {
+                count.1 += 1
+            }
+        }
+        let [a, b, c] = [a, b, c].map(|i| mesh.vertices[i as usize]);
+        volume += a[0] * (b[1] * c[2] - b[2] * c[1])
+            + a[1] * (b[2] * c[0] - b[0] * c[2])
+            + a[2] * (b[0] * c[1] - b[1] * c[0]);
+    }
+    assert!(volume > 0.);
+    assert!(edges.values().all(|&n| n == (1, 1)));
+}
+#[test]
+fn sample_meshes_are_closed_and_fit_in_their_original_orientation() {
+    for scene in [Scene::rack(), Scene::pins(), Scene::clips()] {
+        assert_eq!(scene.fit().errors, Vec::<String>::new());
+        for p in scene.parts {
+            assert_closed(p.mesh().unwrap())
+        }
+    }
+}
+#[test]
+fn rack_uses_real_transformed_extents() {
+    let mut s = Scene::rack();
+    s.printer = Printer::A1Mini;
+    assert!(s.fit().errors.join(" ").contains("40.00 mm"));
+    let f = s.fit();
+    assert_eq!(f.min, [10., 10., 0.]);
+    assert_eq!(f.max, [230., 120., 32.]);
+    s.parts[0].placement.rotation_deg = 90.;
+    let f = s.fit();
+    assert!(f.min[0] < 0.);
+    assert!(f.errors.join(" ").contains("Y span"));
+}
+#[test]
+fn mini_validates_translation_height_spacing_and_reservations() {
+    let mut s = Scene::rack();
+    s.printer = Printer::A1Mini;
+    s.parts[0].placement = Placement::default();
+    s.parts[0].shape = Shape::Box { size: [180.; 3] };
+    assert!(s.fit().errors.is_empty());
+    s.parts[0].shape = Shape::Box { size: [179.; 3] };
+    s.parts[0].placement.xyz[1] = 2.;
+    assert!(s.fit().errors.join(" ").contains("Y placement"));
+    s.parts[0].placement = Placement::default();
+    s.parts[0].shape = Shape::Box {
+        size: [10., 20., 181.],
+    };
+    assert!(s.fit().errors.join(" ").contains("Z span"));
+    s.parts[0].shape = Shape::Box { size: [10.; 3] };
+    let mut duplicate = s.parts[0].clone();
+    duplicate.id = "b".into();
+    duplicate.placement.xyz[0] = 9.;
+    s.parts.push(duplicate);
+    assert!(s.fit().errors.join(" ").contains("footprint"));
+    s.parts[1].placement.xyz[0] = 11.;
+    s.spacing_mm = 1.;
+    assert!(s.fit().errors.is_empty());
+    let opt = FitOptions {
+        brim_mm: 1.,
+        reserved: vec![([6., 6.], [7., 7.])],
+    };
+    assert!(s.fit_with(&opt).errors.join(" ").contains("reserved"));
+}
+#[test]
+fn bounded_ascii_and_binary_stl_honor_scale() {
+    let ascii=b"solid model\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid model";
+    let m = import_stl(ascii, 25.4).unwrap();
+    assert_eq!(m.vertices[1], [25.4, 0., 0.]);
+    let mut bin = vec![0; 134];
+    bin[..5].copy_from_slice(b"solid");
+    bin[80] = 1;
+    bin[108..112].copy_from_slice(&1f32.to_le_bytes());
+    bin[124..128].copy_from_slice(&1f32.to_le_bytes());
+    assert_eq!(import_stl(&bin, 25.4).unwrap(), m);
+    assert!(import_stl(&bin[..133], 1.).is_err());
+    assert!(import_stl(ascii, f64::INFINITY).is_err());
+    assert!(import_stl(&ascii[..40], 1.).is_err());
+}
