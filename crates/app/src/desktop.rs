@@ -14,6 +14,8 @@ mod revisions;
 mod settings;
 mod studio;
 mod widgets;
+#[cfg(test)]
+mod workflow;
 mod workspace;
 use crate::review::Review;
 use crate::viewport::{Camera, Object};
@@ -869,6 +871,11 @@ fn printer_picker(ui: &mut egui::Ui, p: &mut Printer) {
 }
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.frame(ctx);
+    }
+}
+impl App {
+    fn frame(&mut self, ctx: &egui::Context) {
         let identity = self.assistant.identity().map(str::to_owned);
         let remote = !self.assistant.local;
         self.collect();

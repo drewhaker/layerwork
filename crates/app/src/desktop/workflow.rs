@@ -1,0 +1,222 @@
+//! Exercise the same frame and worker used by the native window. Run in a
+//! subprocess so the real XDG and HOME paths are never read or written, even
+//! when Cargo is testing other modules at the same time.
+use super::*;
+use egui::{vec2, Event, Key, Modifiers, Pos2, Rect};
+use std::{
+    env,
+    process::Command,
+    time::{Duration, Instant},
+};
+
+struct Desktop {
+    app: App,
+    ctx: egui::Context,
+    time: f64,
+    targets: BTreeMap<String, Pos2>,
+}
+
+fn key(key: Key, modifiers: Modifiers) -> [Event; 2] {
+    [true, false].map(|pressed| Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    })
+}
+
+impl Desktop {
+    fn new() -> Self {
+        let ctx = egui::Context::default();
+        let app = App::new(&ctx, None);
+        let mut d = Self {
+            app,
+            ctx,
+            time: 0.,
+            targets: Default::default(),
+        };
+        d.draw(vec![]);
+        d
+    }
+
+    fn draw(&mut self, events: Vec<Event>) {
+        let bounds = Rect::from_min_size(Pos2::ZERO, vec2(1586., 992.));
+        let mut events = events;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        // Repaint after a click or worker reply so hit targets match the
+        // resulting page. No wall clock delays for menus or animations.
+        for _ in 0..3 {
+            self.time += 0.3;
+            let input = egui::RawInput {
+                screen_rect: Some(bounds),
+                time: Some(self.time),
+                events: std::mem::take(&mut events),
+                ..Default::default()
+            };
+            let result = self.ctx.run(input, |ctx| self.app.frame(ctx));
+            while self.app.busy {
+                assert!(Instant::now() < deadline, "Worker timeout");
+                self.app.collect();
+                if self.app.busy {
+                    thread::sleep(Duration::from_millis(5));
+                }
+            }
+            assert!(!self.app.error, "{}", self.app.status);
+            self.targets.clear();
+            for drawing in result.shapes {
+                if let egui::Shape::Text(t) = drawing.shape {
+                    let center = t.pos + t.galley.size() * 0.5;
+                    if drawing.clip_rect.contains(center) && bounds.contains(center) {
+                        // The editable field is painted after the same title
+                        // in the app header, and popup entries come last.
+                        self.targets.insert(t.galley.text().into(), center);
+                    }
+                }
+            }
+        }
+    }
+
+    fn click(&mut self, label: &str) {
+        let pos = *self
+            .targets
+            .get(label)
+            .or_else(|| {
+                self.targets
+                    .iter()
+                    .find_map(|(s, p)| s.ends_with(label).then_some(p))
+            })
+            .unwrap_or_else(|| panic!("No visible {label} among {:?}", self.targets.keys()));
+        let mut events = vec![Event::PointerMoved(pos)];
+        events.extend([true, false].map(|pressed| Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: Modifiers::NONE,
+        }));
+        self.draw(events);
+    }
+
+    fn replace(&mut self, label: &str, value: &str) {
+        self.click(label);
+        let mut events = key(Key::A, Modifiers::COMMAND | Modifiers::CTRL).to_vec();
+        events.push(Event::Text(value.into()));
+        self.draw(events);
+    }
+
+    fn alt(&mut self, which: Key) {
+        self.draw(key(which, Modifiers::ALT).to_vec());
+    }
+    fn view(&self) -> &View {
+        self.app.view.as_deref().expect("Open project")
+    }
+}
+
+#[test]
+fn managed_workspace() -> Result<()> {
+    const CHILD: &str = "LAYERWORK_WORKSPACE_TEST_HOME";
+    let Some(home) = env::var_os(CHILD) else {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let output = Command::new(env::current_exe()?)
+            .args([
+                "--exact",
+                "desktop::workflow::managed_workspace",
+                "--nocapture",
+            ])
+            .env_clear()
+            .env("PATH", env::var_os("PATH").unwrap_or_default())
+            .env("HOME", root)
+            .env("XDG_CONFIG_HOME", root.join("config"))
+            .env("XDG_DATA_HOME", root.join("data"))
+            .env(CHILD, root)
+            .current_dir(root)
+            .output()?;
+        let log = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && log.contains("1 passed"),
+            "{log}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return Ok(());
+    };
+    let home = PathBuf::from(home);
+    assert_eq!(home, env::current_dir()?);
+    assert!(home.read_dir()?.next().is_none());
+    let projects = home.join("Job files");
+    let mut d = Desktop::new();
+    d.click("Settings");
+    d.replace("~/Documents/Layerwork", "~/Job files");
+    d.click("Save changes");
+    assert_eq!(preferences::Defaults::load()?.directory()?, projects);
+    d.click("Create new");
+    d.replace("Drawer organizer", "Trays / base");
+    d.click("Create project");
+    let original = projects.join("Trays - base");
+    assert_eq!(d.view().root, original);
+    let id = d.view().project_id.clone();
+    let head = d.view().head.clone();
+    d.alt(Key::Num6);
+    d.replace("Trays / base", "Kitchen");
+    d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
+    let renamed = projects.join("Kitchen");
+    assert!(!original.exists());
+    assert_eq!(d.view().root, renamed);
+    assert_eq!(d.view().project_id, id);
+    assert_eq!(d.view().head, head);
+    d.click("Back up project and library");
+    let backup = d
+        .targets
+        .keys()
+        .find(|s| s.contains("Restore Kitchen"))
+        .cloned()
+        .expect("Backup listed");
+    d.click(&backup);
+    assert!(d.view().recovered);
+    assert_ne!(d.view().root, renamed);
+    assert_eq!(d.view().head, head);
+    assert!(d.targets.contains_key("Recovered · Kitchen"));
+    drop(d);
+    let mut d = Desktop::new();
+    d.alt(Key::Num6);
+    d.click("Kitchen");
+    assert_eq!(d.view().root, renamed);
+    assert!(!d.view().recovered);
+    assert_eq!(d.view().project_id, id);
+    d.alt(Key::Num6);
+    d.click("Spice rack sample");
+    assert_eq!(d.view().objects.len(), 5);
+    assert_eq!(d.view().root, projects.join("Spice rack"));
+    let original = d.view().project_id.clone();
+    d.alt(Key::Num6);
+    d.click("Duplicate a checkpoint");
+    d.click("Latest checkpoint");
+    d.click("v2-baseline");
+    d.click("Create independent copy");
+    assert_eq!(d.view().project_id, original);
+    d.click("Duplicate a checkpoint");
+    d.click("Spice rack copy");
+    assert_ne!(d.view().project_id, original);
+    assert_eq!(d.view().objects.len(), 1);
+    assert!(!d.view().dirty);
+    d.alt(Key::Num3);
+    assert!(d.targets.contains_key("ChatGPT weekly"));
+    d.click("Try two looser and two tighter pins");
+    assert_eq!(d.app.preview.as_ref().unwrap().objects.len(), 5);
+    d.alt(Key::Num6);
+    assert!(d.app.panel == Panel::Assistant);
+    d.alt(Key::Num1);
+    d.click("Create project");
+    assert!(d.app.preview.is_some());
+    assert!(d.app.status.contains("Apply or discard"));
+    d.click("Discard");
+    assert!(d.app.preview.is_none());
+    assert_eq!(d.view().objects.len(), 1);
+    assert!(!d.view().dirty);
+    d.alt(Key::Num3);
+    d.click("Try two looser and two tighter pins");
+    d.click("Apply preview");
+    assert!(d.view().dirty);
+    assert_eq!(d.view().objects.len(), 5);
+    Ok(())
+}
