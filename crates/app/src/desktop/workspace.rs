@@ -220,7 +220,7 @@ impl App {
             bounds,
             18.,
             88.,
-            bounds.width() - 36.,
+            bounds.width() - if assistant { 36. } else { 29. },
             bounds.height() - 107.,
         );
         let mut page = zone(ui, "details", details);

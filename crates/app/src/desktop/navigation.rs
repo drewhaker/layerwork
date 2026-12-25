@@ -525,9 +525,11 @@ impl App {
                 pos2(bounds.left() + margin, y),
                 vec2(bounds.width() - 2. * margin, h),
             );
-            let selected = self.panel == p
-                || p == Panel::Model && matches!(self.panel, Panel::Assistant | Panel::Catalog)
-                || p == Panel::Create && self.view.is_none() && self.panel == Panel::Model;
+            let selected = match self.panel {
+                Panel::Model if self.view.is_none() => p == Panel::Create,
+                Panel::Assistant | Panel::Catalog => p == Panel::Model,
+                active => p == active,
+            };
             let r = hit(ui, p, tile, label);
             if selected || r.hovered() || r.has_focus() {
                 ui.painter().rect_filled(
@@ -585,6 +587,10 @@ impl App {
                     self.model_state.expanded = true;
                 } else if self.view.is_none() && matches!(p, Panel::Model | Panel::Materials) {
                     self.navigate(Panel::Projects);
+                    if p == Panel::Materials {
+                        self.status = "Open a project to view its filament library.".into();
+                        self.error = false;
+                    }
                 } else {
                     self.navigate(p);
                 }
