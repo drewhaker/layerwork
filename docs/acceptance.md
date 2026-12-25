@@ -1,5 +1,11 @@
 # Release verification
 
+## 0.4.0 · ChatGPT and local media
+
+A05, A07 and A08 were exercised with offline identity and response servers, a disposable Ubuntu keyring, label fixtures, local crops, FFmpeg clips and manual [catalog handoff](discovery.md). The GUI allowed [review before sending](evidence/assistant-review.png) and retained the prompt on dismissal. Read-only retrieval from the installed Codex CLI returned a current weekly window. [The usage screenshots and testing steps](chatgpt.md#weekly-usage) use a synthetic account. A real Layerwork browser authorization and inference request, camera hardware and authorized catalog downloads remain unverified.
+
+On Ubuntu 24.04.5, 107 workspace checks passed. The separately enabled STEP fixture test, formatting, Clippy, five-pin and linked-material recovery, and upgrades from 0.1.0 through 0.3.0 passed. The packaged binary imported STEP, exported and reopened two solids. Project schema 4 retains source attribution. The shared library remains on schema 4.
+
 ## 0.3.0 · Materials and Studio handoff
 
 A05, A06 and A09 have [a two-material check](../scripts/check-link.sh) and [Studio evidence](studio.md). The 0.16 mm joint test reopened as a single multipart pin with two assigned filaments. Studio desktop saves confirmed the inlay, temperature stages, colors, speeds, flow and cooling on both printer presets. The A1/A3 plan is advisory. Adhesion and physical slot confirmation require a printer. Tests cover rejected bed settings, immutable profile ancestry, archival, preserving an earlier assembly, photo recovery, and interrupted publication. The library uses SQLite schema 4 and the project design uses schema 3. Opening a checkpoint leaves its bytes intact. Back up before upgrading.

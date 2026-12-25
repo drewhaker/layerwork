@@ -17,7 +17,7 @@ These commands give Ubuntu’s package installer a temporary copy it can read wh
   set -e
   layerwork_deb=$(mktemp /tmp/layerwork.XXXXXXXXXX.deb)
   trap 'rm -f -- "$layerwork_deb"' EXIT
-  cp ./layerwork_0.3.0_amd64.deb "$layerwork_deb"
+  cp ./layerwork_0.4.0_amd64.deb "$layerwork_deb"
   chmod 0644 "$layerwork_deb"
   sudo apt install "$layerwork_deb"
 )
@@ -25,7 +25,7 @@ These commands give Ubuntu’s package installer a temporary copy it can read wh
 
 Press **Super**, search for **Layerwork**, and click the stacked-plate icon. Right-click its dock icon and choose **Pin to Dash** to keep it there. You can also launch it by typing `layerwork` in a terminal. To uninstall, run `sudo apt remove layerwork`.
 
-If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.3.0`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
+If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.4.0`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
 
 Install Bambu Studio separately if you want to open plates there. Layerwork can create projects and save 3MF files offline. The tested Studio version is 02.09.02.65. [Studio download and compatibility record](docs/studio.md)
 
@@ -48,9 +48,17 @@ To see a fit error, switch to **main** and review its plate on the **A1 mini**. 
 
 **Processes** keeps speed, height, support, brim and prime tower settings separate from filament revisions. **View or revise** preserves the old profile and the tests that used it. Use **Tower test** to keep competing temperature readings until you know which band to confirm.
 
+## Use the AI assistant
+
+Open **AI assistant**. To check your ChatGPT plan’s Codex weekly allowance, select **Check via Codex** with the [Codex CLI](https://developers.openai.com/codex/cli/) installed and signed in. You'll see the percentage used, the amount left and the reset countdown when available. **Stop** ends automatic refresh. [How weekly usage works](docs/chatgpt.md#weekly-usage)
+
+To ask for a design change, select a part and describe the change under **Model**. Use **Review request** to check exactly what you’re sharing. Choose **Continue with ChatGPT**, select an eligible model and approve sending the request. Review the proposed edit before applying it. Eligible requests may use your plan or credits. Live sign-in and model access still need verification. [Account setup and privacy](docs/chatgpt.md)
+
+Use **Scan label** for filament packaging, or **From photo** for a design reference. You can crop photos or select stills from a video locally. Only approved stills travel with a request. Check each label field before saving. [Media guide](docs/media.md)
+
 ## Work with your own part
 
-Choose **Create blank project** and open **Import model**. For a binary or ASCII STL, enter millimeters per file unit (`1` for millimeters, `25.4` for inches). STEP and 3MF files carry their own units. Choose **Review import** and check dimensions and conversion warnings, then apply or discard the preview. [Import guide](docs/import.md)
+Choose **Create blank project** and open **Import & search**. You can choose a local file or [search MakerWorld or Thingiverse](docs/discovery.md) in your browser and record the creator and terms. For a binary or ASCII STL, enter millimeters per file unit (`1` for millimeters, `25.4` for inches). STEP and 3MF files carry their own units. Choose **Review import** and check dimensions and conversion warnings, then apply or discard the preview. [Import guide](docs/import.md)
 
 You can also choose **Create part** to make a block, sphere, cylinder, pin or clip, or extrude a closed sketch. Edit dimensions, move parts, align or cut them, and preview a new arrangement across plates. **Undo** and **Redo** are available while you edit a draft. [Modeling guide](docs/modeling.md)
 
@@ -62,7 +70,7 @@ Projects are ordinary local Git repositories. The material library and managed e
 
 ## Test this release
 
-From a source checkout with the pinned Rust toolchain installed:
+Run these checks from a source checkout with the pinned Rust toolchain installed.
 
 ```sh
 cargo test --workspace --locked

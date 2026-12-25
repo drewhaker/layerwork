@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 · 2026-12-25
+
+- Added optional ChatGPT sign-in, model selection, reviewed requests and typed edit previews. Keep working offline and apply only approved changes.
+- Show the ChatGPT plan’s weekly Codex usage and remaining percentage in the assistant pane, with an optional read-only check through the local CLI, a reset countdown and account checks.
+- Crop local photos, select video frames, review camera stills and verify extracted label claims. Record provenance for browser-assisted MakerWorld and Thingiverse imports.
+- Added offline provider tests and Ubuntu CI. The live usage check passed. Live Layerwork sign-in, model access and physical camera capture still need verification.
+
 ## 0.3.0 · 2026-12-24
 
 - Added separate label claims, hardware-specific profile revisions, process revisions, archive controls and test observations. Preserve pending tower candidates until a user confirms a reading.
