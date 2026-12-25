@@ -3,7 +3,7 @@
 use super::{cut_coordinate, signed_volume};
 use crate::{mesh::Builder, Axis, Mesh, Part, FIT_EPSILON, MAX_TRIANGLES};
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const CLOSED: &str = "Color regions need a closed, outward-facing mesh with consistent edges";
 const AMBIGUOUS: &str =
@@ -76,6 +76,7 @@ impl Part {
         for (i, band) in bands.into_iter().enumerate() {
             let end = planes.get(i).copied().unwrap_or(bounds.max[k]);
             volume += check_solid(&band.mesh)?;
+            check_precision(&band.mesh)?;
             let b = band.mesh.extents();
             if b.min[k] != start || b.max[k] != end {
                 return Err("The color boundary does not meet both neighboring regions".into());
@@ -147,6 +148,33 @@ fn check_solid(mesh: &Mesh) -> Result<f64, String> {
         return Err(CLOSED.into());
     }
     Ok(volume)
+}
+
+// Studio imports 3MF vertices as floats. A mathematically closed band can
+// collapse in that representation, especially at the far end of a bed or
+// when a cut passes just beside a vertex. Check a disposable projection and
+// keep full precision for shared interfaces in the actual result.
+fn check_precision(mesh: &Mesh) -> Result<(), String> {
+    const TOO_FINE: &str =
+        "Color geometry collapses at Studio precision. Move the boundary away from nearby edges or widen the band.";
+    let mut positions = HashSet::with_capacity(mesh.vertices.len());
+    let mut rounded = Vec::with_capacity(mesh.vertices.len());
+    for point in &mesh.vertices {
+        let p = point.map(|value| value as f32);
+        if !positions.insert(p.map(|v| if v == 0. { 0 } else { v.to_bits() })) {
+            return Err(TOO_FINE.into());
+        }
+        rounded.push(p.map(f64::from));
+    }
+    let projected = Mesh {
+        vertices: rounded,
+        triangles: mesh.triangles.clone(),
+    };
+    projected.validate().map_err(|_| TOO_FINE)?;
+    if signed_volume(&projected) <= 0. {
+        return Err(TOO_FINE.into());
+    }
+    Ok(())
 }
 
 fn append(mesh: &mut Mesh, triangle: [u32; 3]) -> Result<(), String> {

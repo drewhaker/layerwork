@@ -338,3 +338,48 @@ fn one_invalid_boundary_rejects_the_entire_color_request() {
     let islands = two_cubes([20., 0., 0.]);
     assert!(islands.color_bands(Axis::X, &[5., 15., 25.]).is_err());
 }
+
+#[test]
+fn a_band_must_survive_single_precision_at_its_actual_bed_position() {
+    let mut body = part(Shape::Box {
+        size: [32., 21., 14.],
+    });
+    body.placement = Placement {
+        xyz: [205., 167., 32.],
+        rotation_deg: 0.,
+    };
+    let original = body.clone();
+    let offsets = [16., 16.000004];
+    // These are distinct f64 coordinates above the geometric tolerance,
+    // but Studio would load both X positions as exactly 221 mm.
+    assert!(offsets[1] - offsets[0] > FIT_EPSILON);
+    assert_eq!((205. + offsets[0]) as f32, (205. + offsets[1]) as f32);
+    assert!(body
+        .color_bands(Axis::X, &offsets)
+        .unwrap_err()
+        .contains("precision"));
+    assert_eq!(body, original);
+    let (bands, _) = check_bands(&body, Axis::X, &[16., 16.4]);
+    assert!((volume(&bands[1]) - 21. * 14. * 0.4).abs() < 1e-8);
+}
+
+#[test]
+fn ordinary_width_bands_can_still_cut_too_close_to_a_rotated_vertex() {
+    let mut body = part(Shape::Cylinder {
+        diameter_mm: 17.,
+        height_mm: 31.,
+    });
+    body.placement = Placement {
+        xyz: [130., 57., 0.],
+        rotation_deg: 90.00001,
+    };
+    let width = body.bounds().unwrap().size()[0];
+    let offsets = [0.25, 0.5, 0.75].map(|f| width * f);
+    assert!(body
+        .color_bands(Axis::X, &offsets)
+        .unwrap_err()
+        .contains("precision"));
+    // Moving the central boundary off the almost-tangent edge restores
+    // watertight, registered regions without changing the cylinder.
+    check_bands(&body, Axis::X, &[offsets[0], offsets[1] + 0.1, offsets[2]]);
+}
