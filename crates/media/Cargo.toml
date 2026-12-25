@@ -7,6 +7,8 @@ description = "Local media previews and reviewed stills for Layerwork"
 [dependencies]
 anyhow = "1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
-rustix = { version = "0.38", features = ["fs"] }
 serde_json = "1"
 tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "0.38", features = ["fs"] }
