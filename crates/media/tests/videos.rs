@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use anyhow::{ensure, Result};
 use layerwork_media::inspect_video;
 use std::{fs, path::Path, process::Command, sync::atomic::AtomicBool};

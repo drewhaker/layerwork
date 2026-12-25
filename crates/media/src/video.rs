@@ -2,7 +2,7 @@ use crate::{
     checkpoint, decode_photo, open_local,
     photo::{PHOTO_BYTES, PHOTO_PIXELS},
     process::{run, still_output, worker, SCALE},
-    Photo,
+    Frame, Video,
 };
 use anyhow::{ensure, Context, Result};
 use serde_json::Value;
@@ -21,26 +21,6 @@ const VIDEO_SIDE: u32 = 4096;
 const INSPECT_LIMIT: Duration = Duration::from_secs(30);
 const FRAME_LIMIT: Duration = Duration::from_secs(45);
 const INPUT: &str = "/proc/self/fd/0";
-
-/// An immutable private snapshot. The selected file can be moved, edited or
-/// removed without changing which frames the user inspects.
-#[derive(Clone, Debug)]
-pub struct Video {
-    pub duration_ms: u64,
-    pub width: u32,
-    pub height: u32,
-    stream: u32,
-    snapshot: Arc<File>,
-}
-
-#[derive(Clone, Debug)]
-pub struct Frame {
-    /// Presentation timestamp, relative to the start of the clip. Milliseconds
-    /// are rounded down for display, microseconds preserve fractional rates.
-    pub timestamp_ms: u64,
-    pub timestamp_us: u64,
-    pub photo: Photo,
-}
 
 fn snapshot(path: &Path, cancel: &AtomicBool, deadline: Instant) -> Result<File> {
     let mut source = open_local(path, VIDEO_BYTES)?;
