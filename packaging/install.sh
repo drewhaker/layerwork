@@ -5,6 +5,7 @@ cargo build --locked --release -p layerwork
 bin="$HOME/.local/bin"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 install -Dm755 "${CARGO_TARGET_DIR:-target}/release/layerwork" "$bin/layerwork"
+./crates/import/step/build.sh "$bin"
 install -Dm644 packaging/layerwork.svg "$data/icons/hicolor/scalable/apps/layerwork.svg"
 mkdir -p "$data/applications"
 # Desktop launchers need an absolute executable path if the session PATH omits ~/.local/bin.
