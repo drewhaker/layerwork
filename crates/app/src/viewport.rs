@@ -1,3 +1,4 @@
+mod environment;
 mod lighting;
 mod preview;
 mod raster;
@@ -160,12 +161,16 @@ impl Projection {
     }
 }
 
+const YAW: f32 = 0.475;
+const PITCH: f32 = 0.395;
+
 pub struct Camera {
     raster: raster::Cache,
     yaw: f32,
     pitch: f32,
     zoom: f32,
     pan: Vec2,
+    pan_mode: bool,
     contacts: BTreeMap<(u64, u64), Pos2>,
     tap_start: Option<Pos2>,
     focused: Option<String>,
@@ -174,10 +179,11 @@ impl Default for Camera {
     fn default() -> Self {
         Self {
             raster: raster::Cache::default(),
-            yaw: -0.52,
-            pitch: 0.68,
+            yaw: YAW,
+            pitch: PITCH,
             zoom: 1.0,
             pan: Vec2::ZERO,
+            pan_mode: false,
             contacts: BTreeMap::new(),
             tap_start: None,
             focused: None,
@@ -188,9 +194,26 @@ impl Camera {
     pub fn fit(&mut self, object: Option<&Object>) {
         *self = Self {
             focused: object.map(|o| o.id.clone()),
+            pan_mode: self.pan_mode,
             ..Self::default()
         };
     }
+    pub fn set_pan_mode(&mut self, pan: bool) {
+        self.pan_mode = pan;
+    }
+
+    pub fn pan_mode(&self) -> bool {
+        self.pan_mode
+    }
+
+    fn drag(&mut self, delta: Vec2) {
+        if self.pan_mode() {
+            self.pan += delta;
+        } else {
+            self.orbit(delta);
+        }
+    }
+
     fn orbit(&mut self, d: Vec2) {
         self.yaw += d.x * 0.009;
         self.pitch = (self.pitch + d.y * 0.009).clamp(-1.45, 1.5);
@@ -235,7 +258,7 @@ impl Camera {
                         return None;
                     }
                     self.tap_start = None;
-                    self.orbit(p - last);
+                    self.drag(p - last);
                 } else if self.contacts.len() == 2 {
                     // Keep each movement relative to the current pair, so
                     // adding or lifting a finger never reuses an old span.
@@ -348,7 +371,7 @@ impl Camera {
         // events as an extra orbit, click, or zoom.
         if !using_touch {
             if response.dragged_by(egui::PointerButton::Primary) {
-                self.orbit(response.drag_delta());
+                self.drag(response.drag_delta());
             }
             if response.dragged_by(egui::PointerButton::Middle) {
                 self.pan += response.drag_delta();
@@ -398,107 +421,85 @@ impl Camera {
         bed: f64,
         height: f32,
     ) {
+        self.draw_workspace(ui, objects, selected, bed, height, None);
+    }
+
+    fn projection(&self, size: Vec2, objects: &[Object], bed: f64) -> Projection {
+        let mut visible = objects.iter().filter(|o| o.visible);
+        let scene = Bounds::of(visible.clone()).unwrap_or(Bounds {
+            low: [0.; 3],
+            high: [bed, bed, 0.],
+        });
+        let focus = self
+            .focused
+            .as_ref()
+            .and_then(|id| visible.find(|o| &o.id == id));
+        let bounds = focus
+            .map(|o| Bounds {
+                low: o.bounds[0],
+                high: o.bounds[1],
+            })
+            .unwrap_or(scene);
+        let [w, d, h] = bounds.size();
+        // Fit once at the home angle. Keeping this scale during orbit avoids
+        // making the model pulse as the projected dimensions change.
+        let width = (w * YAW.cos() + d * YAW.sin()).max(0.001);
+        let height = ((w * YAW.sin() + d * YAW.cos()) * PITCH.sin() + h * PITCH.cos()).max(0.001);
+        let scale = (size.x * 0.90 / width).min(size.y * 0.73 / height);
+        let [w, d, h] = scene.size();
+        let perspective = 0.13 / w.hypot(d).hypot(h).max(0.001);
+        Projection {
+            center: bounds.center(),
+            offset: size * 0.5 + self.pan + size * vec2(0.025, 0.034) * self.zoom,
+            scale: scale * self.zoom,
+            perspective,
+            yaw: self.yaw.sin_cos(),
+            pitch: self.pitch.sin_cos(),
+        }
+    }
+
+    /// The diameter describes the selected upright shank, never its head.
+    pub fn draw_workspace(
+        &mut self,
+        ui: &mut egui::Ui,
+        objects: &[Object],
+        selected: &mut usize,
+        bed: f64,
+        height: f32,
+        pin_diameter_mm: Option<f64>,
+    ) -> egui::Response {
         let (response, painter) = ui.allocate_painter(
             vec2(ui.available_width(), height.max(125.0)),
             Sense::click_and_drag(),
         );
         let rect = response.rect.round_to_pixels(painter.pixels_per_point());
-        painter.rect_filled(rect, 5.0, Color32::from_rgb(233, 240, 237));
+        let before = *selected;
         let click = self.interact(ui, &response, objects, selected);
         if !rect.is_positive() || !rect.intersects(painter.clip_rect()) {
-            return;
+            return response;
         }
-        let mut low = [f64::INFINITY; 3];
-        let mut high = [f64::NEG_INFINITY; 3];
-        let focused = self
-            .focused
-            .as_ref()
-            .filter(|id| objects.iter().any(|o| o.visible && &o.id == *id));
-        for o in objects
-            .iter()
-            .filter(|o| o.visible && focused.is_none_or(|id| *id == o.id))
-        {
-            for a in 0..3 {
-                low[a] = low[a].min(o.bounds[0][a]);
-                high[a] = high[a].max(o.bounds[1][a]);
-            }
-        }
-        if !low[0].is_finite() {
-            low = [0.; 3];
-            high = [bed, bed, 0.];
-        }
-        // Fit the default isometric projection once, keeping orbit scale constant.
-        let [w, d, h] = std::array::from_fn(|i| (high[i] - low[i]) as f32);
-        let width = (0.87 * w + 0.50 * d).max(12.0);
-        let height = (0.32 * w + 0.55 * d + 0.78 * h).max(12.0);
-        let scale = (rect.width() * 0.84 / width).min(rect.height() * 0.82 / height) * self.zoom;
-        let (s, c) = self.yaw.sin_cos();
-        let (sp, cp) = self.pitch.sin_cos();
-        let projection = Projection {
-            center: std::array::from_fn(|a| (low[a] + high[a]) * 0.5),
-            offset: rect.size() * 0.5 + self.pan,
-            scale,
-            perspective: 0.,
-            yaw: (s, c),
-            pitch: (sp, cp),
-        };
-        let project = |point| rect.min + projection.project(point).0;
-        let grid = Stroke::new(1., Color32::from_rgb(197, 213, 207));
-        for n in (0..=bed as usize).step_by(10) {
-            let n = n as f64;
-            for (a, b) in [([0., n, 0.], [bed, n, 0.]), ([n, 0., 0.], [n, bed, 0.])] {
-                painter.line_segment([project(a), project(b)], grid);
-            }
-        }
-        let corners = [[0., 0., 0.], [bed, 0., 0.], [bed, bed, 0.], [0., bed, 0.]];
-        painter.add(egui::Shape::closed_line(
-            corners.map(project).to_vec(),
-            Stroke::new(1.6, Color32::from_rgb(94, 132, 124)),
-        ));
+        let view = self.projection(rect.size(), objects, bed);
+        environment::draw(&painter, rect, view, bed);
         self.raster
-            .draw(&painter, rect, projection, objects, selected, click);
-        let origin = pos2(rect.left() + 33., rect.bottom() - 33.);
-        for (label, axis, color) in [
-            ("X", vec2(c, -s * sp), Color32::from_rgb(164, 58, 42)),
-            ("Y", vec2(-s, -c * sp), Color32::from_rgb(23, 108, 73)),
-            ("Z", vec2(0., -cp), Color32::from_rgb(40, 88, 162)),
-        ] {
-            painter.line_segment([origin, origin + axis * 19.], Stroke::new(2., color));
-            painter.text(
-                origin + axis * 26.,
-                egui::Align2::CENTER_CENTER,
-                label,
-                egui::FontId::monospace(11.),
-                color,
-            );
-        }
-        if let Some(object) = objects.get(*selected).filter(|o| o.visible && !o.wire) {
-            let [w, d, h] = std::array::from_fn(|i| object.bounds[1][i] - object.bounds[0][i]);
-            let text = format!("{w:.1} × {d:.1} × {h:.1} mm");
-            let label = painter.layout_no_wrap(
-                text,
-                egui::FontId::monospace(12.),
-                Color32::from_rgb(32, 65, 64),
-            );
-            if label.size().x + 86. < rect.width() {
-                let at = rect.right_bottom() - label.size() - vec2(12., 11.);
-                painter.rect_filled(
-                    Rect::from_min_size(at, label.size()).expand(5.),
-                    4.,
-                    Color32::from_white_alpha(228),
-                );
-                painter.galley(at, label, Color32::BLACK);
+            .draw(&painter, rect, view, objects, selected, click);
+        if let (Some(diameter), Some(object)) = (
+            pin_diameter_mm
+                .filter(|v| view.pitch.0 > 0.04 && v.is_finite() && *v > 0. && *selected == before),
+            objects.get(*selected).filter(|o| o.visible && !o.wire),
+        ) {
+            let anchor = environment::anchor(view, object, diameter);
+            if self.raster.owner_at(anchor) == Some(*selected) {
+                environment::diameter(&painter, rect, rect.min + anchor, diameter);
             }
         }
-        if response.has_focus() {
-            painter.rect_stroke(
-                rect,
-                5.,
-                Stroke::new(2., Color32::from_rgb(11, 111, 103)),
-                egui::StrokeKind::Inside,
-            );
+        if response.hovered() && self.pan_mode() {
+            ui.ctx().set_cursor_icon(if response.dragged() {
+                egui::CursorIcon::Grabbing
+            } else {
+                egui::CursorIcon::Grab
+            });
         }
-        response.on_hover_text("Drag to orbit · Middle drag to pan · Wheel to zoom\nArrows orbit · Shift + arrows pan · + / − zoom\nPage Up / Down select · F fits selection · Home resets");
+        response
     }
 }
 #[cfg(test)]
@@ -660,5 +661,40 @@ mod tests {
         press(&mut camera, Key::Home, Modifiers::NONE);
         assert!(camera.focused.is_none());
         assert_eq!(objects[0].mesh, before);
+    }
+
+    #[test]
+    fn workspace_fits_real_pin_placements_and_drag_mode_does_not_rotate() {
+        let objects = layerwork_domain::Scene::pins()
+            .parts
+            .into_iter()
+            .map(|part| {
+                let mesh = part.placed_mesh().unwrap();
+                Object::new(part.name, part.id, mesh)
+            })
+            .collect::<Vec<_>>();
+        let mut camera = Camera::default();
+        for size in [vec2(814., 732.), vec2(405., 700.), vec2(750., 300.)] {
+            let view = camera.projection(size, &objects, 256.);
+            let safe = Rect::from_min_size(Pos2::ZERO, size).shrink(5.);
+            for object in &objects {
+                assert!(object
+                    .mesh
+                    .vertices
+                    .iter()
+                    .all(|&point| safe.contains(view.project(point).0.to_pos2())));
+            }
+            assert!(
+                environment::anchor(view, &objects[0], 8.7).y
+                    > environment::anchor(view, &objects[4], 9.1).y
+            );
+        }
+        camera.set_pan_mode(true);
+        camera.drag(vec2(-31., 16.));
+        assert_eq!(camera.pan, vec2(-31., 16.));
+        assert_eq!(camera.yaw, YAW);
+        camera.set_pan_mode(false);
+        camera.drag(vec2(-31., 16.));
+        assert_ne!(camera.yaw, YAW);
     }
 }

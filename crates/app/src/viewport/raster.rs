@@ -367,6 +367,10 @@ pub(super) struct Cache {
 }
 
 impl Cache {
+    pub(super) fn owner_at(&self, local: Vec2) -> Option<usize> {
+        self.raster
+            .pick(local * self.frame.as_ref()?.sample_scale())
+    }
     pub(super) fn draw(
         &mut self,
         painter: &Painter,
@@ -394,7 +398,6 @@ impl Cache {
                 .map(|o| (o.revision, o.visible, o.wire, o.invalid))
                 .collect(),
         };
-        let scale = frame.sample_scale();
         if self.frame.as_ref() != Some(&frame) {
             let image = frame.render(objects, &mut self.raster);
             if let Some(texture) = &mut self.texture {
@@ -405,7 +408,7 @@ impl Cache {
             }
             self.frame = Some(frame);
         }
-        if let Some(index) = click.and_then(|p| self.raster.pick((p - rect.min) * scale)) {
+        if let Some(index) = click.and_then(|p| self.owner_at(p - rect.min)) {
             if index != *selected {
                 *selected = index;
                 ctx.request_repaint();
