@@ -13,8 +13,12 @@ Press **Alt+6** to open [Projects](evidence/project-library.png). You can also o
 ## Back up and restore in Layerwork
 
 1. Open the project, press **Alt+6** and choose **Back up project and library**. Wait for **Backup verified and saved**. Layerwork adds a dated entry under **Backups and recovered copies**.
-2. Select **Restore** beside the desired backup. Layerwork opens a separate recovered copy with its own library and export history. Your current projects and inventory stay intact.
+2. Select **Restore** beside the desired backup. Layerwork opens a separate copy with its own export history. It uses your current filament library. Restoring an old backup leaves your stock levels, labels and tray assignments alone.
 3. Check the branch, draft and export history. To return to this copy later, open **Projects → Backups and recovered copies** and select it by name.
+
+If a backup contains filaments you no longer have in your library, open that recovered copy and select **Projects → Import missing filaments**. This copies missing spools and their profile revisions, labels, associated links and test evidence. Existing spools take precedence, including their revision history. Imported spools start out of stock. Open **Filaments → Inventory**, check **Show archived spools** if needed, and mark the spools you have **In stock**. Choose **Save stock**.
+
+A new backup of a recovered project includes its own export history with your current shared library. Keep the original backup if you also need the inventory as it was at that date.
 
 Local backups share the computer with the originals. To protect against drive failure, include `${XDG_DATA_HOME:-~/.local/share}/layerwork/backups` in your regular backup to a separate device. Keep each dated folder together.
 
@@ -28,7 +32,7 @@ layerwork restore "/path/to/rack-backup" "/path/to/restored-rack"
 XDG_DATA_HOME="/path/to/restored-rack/data-home" layerwork open "/path/to/restored-rack/project"
 ```
 
-The restored project has its original ID, local branches, tags, retained export snapshots and drafts for existing branches. The restored library contains material revisions, slot plans, this project's manifests, recorded export events and fresh local paths for the copied 3MF files. If you launch the restored repository from a terminal, use the same XDG data directory each time. The desktop’s recovered-copy list selects it for you. Missing or changed export files stop a backup and identify an incomplete set of inputs. The restore checks the Git bundle and the content digests and publishes its destination after those checks pass.
+The restored project has its original ID, local branches, tags, retained export snapshots and drafts for existing branches. The restored library contains material revisions, slot plans, this project's manifests, recorded export events and fresh local paths for the copied 3MF files. The command above sets a separate data directory to inspect the original inventory in isolation. Launch Layerwork normally to use your everyday shelf. The desktop uses `${XDG_DATA_HOME:-~/.local/share}/layerwork/library.sqlite3` for your shared inventory, regardless of the project folder. Missing or changed export files stop a backup and identify an incomplete set of inputs. The restore checks the Git bundle and the content digests and publishes its destination after those checks pass.
 
 Each Layerwork project has one editor lock. After an interrupted edit, reopen the project and switch to the branch you were editing. Saved drafts stay on their originating branch. If Layerwork reports that someone changed the base checkpoint, preserve a copy of the project folder, including its hidden Git directory, before resolving the external Git change. Draft JSON is under `.git/layerwork/drafts/`. A pending checkpoint journal is reconciled on open.
 
