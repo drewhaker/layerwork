@@ -122,12 +122,12 @@ impl Library {
                 let queue = local.join("imports").join(&branch_key);
                 let mut assets = vec![];
                 if queue.try_exists()? {
-                    for item in fs::read_dir(queue)? {
+                    for item in fs::read_dir(&queue)? {
                         let key = item?
                             .file_name()
                             .into_string()
                             .map_err(|_| anyhow::anyhow!("Invalid asset name"))?;
-                        let file = project.root().join("assets").join(checked_key(&key)?);
+                        let file = project.queued_asset(&queue, checked_key(&key)?)?;
                         ensure!(store_file(&store, &file)? == key, "Source asset changed");
                         assets.push(key);
                     }
@@ -257,8 +257,10 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
             }
             for key in draft.assets {
                 let asset = blob(&store, &key)?;
-                write_atomic(&root.join("assets").join(&key), &fs::read(asset)?)?;
-                write_atomic(&local.join("imports").join(branch).join(&key), b"")?;
+                write_atomic(
+                    &local.join("imports").join(branch).join(&key),
+                    &fs::read(asset)?,
+                )?;
             }
         }
         let p = Project::open(&root)?;

@@ -264,15 +264,7 @@ impl Project {
     }
     pub fn put_asset(&self, bytes: &[u8]) -> Result<String> {
         let hash = digest(bytes);
-        let path = self.root.join("assets").join(&hash);
-        if path.exists() {
-            ensure!(digest(&fs::read(path)?) == hash, "asset checksum mismatch");
-        } else {
-            write_atomic(&path, bytes)?;
-        }
-        // Queue only assets imported on this branch. A discarded import never
-        // smuggles an unrelated working-tree file into another revision.
-        write_atomic(&self.asset_queue()?.join(&hash), b"")?;
+        write_atomic(&self.asset_queue()?.join(&hash), bytes)?;
         Ok(hash)
     }
     fn asset_queue(&self) -> Result<PathBuf> {
@@ -280,6 +272,21 @@ impl Project {
             .root
             .join(".git/layerwork/imports")
             .join(digest(self.branch()?.as_bytes())))
+    }
+    // Early drafts used empty queue markers with the payload in the worktree.
+    fn queued_asset(&self, queue: &Path, hash: &str) -> Result<PathBuf> {
+        let pending = queue.join(hash);
+        let content = fs::read(&pending)?;
+        if digest(&content) == hash {
+            return Ok(pending);
+        }
+        ensure!(content.is_empty(), "Draft asset checksum mismatch");
+        let legacy = self.root.join("assets").join(hash);
+        ensure!(
+            digest(&fs::read(&legacy)?) == hash,
+            "Draft asset checksum mismatch"
+        );
+        Ok(legacy)
     }
     fn commit_paths(&self) -> Result<Vec<String>> {
         let queue = self.asset_queue()?;
@@ -295,10 +302,6 @@ impl Project {
                     "invalid asset hash"
                 );
                 let path = format!("assets/{hash}");
-                ensure!(
-                    digest(&fs::read(self.root.join(&path))?) == hash,
-                    "asset checksum mismatch"
-                );
                 paths.push(path);
             }
         }
@@ -342,7 +345,10 @@ impl Project {
             let file = if path == "models/scene.json" {
                 source.clone()
             } else {
-                self.root.join(&path)
+                let hash = path
+                    .strip_prefix("assets/")
+                    .context("Invalid import path")?;
+                self.queued_asset(&self.asset_queue()?, hash)?
             };
             let oid = line(
                 &self.root,

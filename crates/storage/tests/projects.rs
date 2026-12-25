@@ -111,3 +111,23 @@ fn interrupted_checkpoint_recovers_on_both_sides_of_the_ref_update() -> Result<(
     assert!(!journal.exists());
     Ok(())
 }
+
+#[test]
+fn imported_draft_survives_checkout_of_another_branch_with_the_same_asset() -> Result<()> {
+    let tmp = tempdir()?;
+    let p = Project::create(tmp.path(), "Test", b"{}")?;
+    p.fork("shared", "HEAD")?;
+    let hash = p.put_asset(b"part")?;
+    p.commit(b"{}", "Add part")?;
+    p.switch("main")?;
+    p.put_asset(b"part")?;
+    p.save_draft(b"[3]")?;
+    p.switch("shared")?;
+    p.switch("main")?;
+    p.commit(&p.draft()?.unwrap(), "Commit recovered part")?;
+    assert_eq!(
+        std::fs::read(tmp.path().join("assets").join(hash))?,
+        b"part"
+    );
+    Ok(())
+}
