@@ -265,8 +265,10 @@ mod tests {
         let folder = tempfile::tempdir()?;
         let log = diagnostics::Log::new(folder.path().join("logs"));
         log.set_enabled(true)?;
-        let mut picker = Attachments::default();
-        picker.phone_trace = log.start("Receive phone photo");
+        let mut picker = Attachments {
+            phone_trace: log.start("Receive phone photo"),
+            ..Default::default()
+        };
         picker.simulate_network_choice();
         picker.stop_phone();
         picker.phone_trace = log.start("Receive phone photo");
