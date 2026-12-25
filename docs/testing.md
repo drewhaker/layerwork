@@ -1,0 +1,43 @@
+# Build and test on Ubuntu 24.04
+
+The packaged application runs on x86-64 Ubuntu 24.04. Building from source requires Git, a linker, Python 3, and Rust 1.92.0. Install the system tools and use rustup so the repository’s toolchain file takes effect.
+
+```sh
+sudo apt update
+sudo apt install build-essential pkg-config git python3 dpkg-dev libgl1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libwayland-cursor0 zenity
+```
+
+Install rustup using its official installer if you do not have it, then start a new terminal in the repository. [Rustup installation](https://rustup.rs/)
+
+```sh
+rustup show active-toolchain
+cargo test --workspace --locked
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+./scripts/smoke-test.sh
+cargo run --locked
+```
+
+The first build downloads dependencies. Once cached, use `cargo test --workspace --locked --offline`. Running the installed application requires no Cargo or Rust installation.
+
+## Build an installable package
+
+```sh
+./packaging/build-deb.sh
+sudo apt install ./dist/layerwork_0.1.0_amd64.deb
+gtk-launch layerwork
+```
+
+For a personal source install, run `./packaging/install.sh` instead. It installs the executable in `~/.local/bin` and a launcher and logo in your XDG applications and icons directories.
+
+## Desktop checks
+
+Follow the spice-rack walkthrough in the README. On a narrow window, switch between Models, Filaments and History and scroll to the controls. At full width, inspect the selected part alongside the plate. Dismiss a preview and check that the checkpoint remains current. Try a missing Studio path, select the correct executable, and use **Retry launch** on the saved export. Use the [Studio round-trip check](studio.md) to inspect machine, material and process values in a real Studio build.
+
+## Troubleshooting
+
+- **Project is open in another editor.** Close the other Layerwork window before opening the same folder or running a project CLI command.
+- **No 3MF appeared.** Check the fit errors and material assignments. Each used material needs its own AMS slot, or use one material on the external spool.
+- **Studio did not launch.** The export history shows the saved file. Browse to the Studio executable or executable AppImage and retry. The same file can also be opened from Studio’s File menu.
+- **Graphics initialization failed.** Run from a terminal to see the driver error. Try `LIBGL_ALWAYS_SOFTWARE=1 layerwork` on a Mesa system. The CLI supports inspect, compare, export and backup without a display.
+- **The command reports an unsupported Rust edition or lockfile.** Check that `cargo --version` and `rustc --version` use the pinned rustup toolchain from the project directory.
