@@ -80,3 +80,38 @@ pub fn sign_out(account_id: &str, cancel: &AtomicBool) -> Result<bool> {
         auth::sign_out(&http::Provider::new()?, &Keyring, account_id, cancel).await
     })
 }
+
+mod response;
+pub use response::{Image, Model};
+
+pub fn models(account_id: &str, cancel: &AtomicBool) -> Result<Vec<Model>> {
+    run(cancel, async {
+        let provider = http::Provider::new()?;
+        let token = auth::access(&provider, &Keyring, account_id, cancel).await?;
+        response::models(&provider, &token, cancel).await
+    })
+}
+
+pub fn complete(
+    account_id: &str,
+    model_slug: &str,
+    instructions: &str,
+    prompt_and_context: &str,
+    images: &[Image],
+    cancel: &AtomicBool,
+) -> Result<String> {
+    run(cancel, async {
+        let provider = http::Provider::new()?;
+        let token = auth::access(&provider, &Keyring, account_id, cancel).await?;
+        response::complete(
+            &provider,
+            &token,
+            model_slug,
+            instructions,
+            prompt_and_context,
+            images,
+            cancel,
+        )
+        .await
+    })
+}
