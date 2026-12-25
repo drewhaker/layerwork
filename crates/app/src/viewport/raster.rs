@@ -346,6 +346,7 @@ impl Frame {
                     }
                 }));
                 let light = object.normals.illuminate(self.projection);
+                let mut finish = super::lighting::Finish::new(Color32::TRANSPARENT);
                 for (face, tri) in object.mesh.triangles.iter().enumerate() {
                     let [a, b, c] = tri.map(|i| vertices[i as usize]);
                     if wire {
@@ -353,16 +354,16 @@ impl Frame {
                         raster.wire(b, c, density);
                         raster.wire(c, a, density);
                     } else {
+                        let stock = object.color(face);
+                        if stock != finish.stock {
+                            finish = super::lighting::Finish::new(stock);
+                        }
                         let mut corners = [a, b, c];
                         for (vertex, normal) in corners.iter_mut().zip(object.normals.corners[face])
                         {
-                            vertex.light = light[normal as usize] * vertex.light.x;
+                            vertex.light = finish.shade(light[normal as usize], vertex.light.x);
                         }
-                        raster.triangle(
-                            corners,
-                            index as u32,
-                            super::lighting::diffuse(object.color(face)),
-                        );
+                        raster.triangle(corners, index as u32, finish.pigment);
                     }
                 }
             }

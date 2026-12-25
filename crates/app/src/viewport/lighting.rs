@@ -6,7 +6,7 @@ type Normal = [f32; 3];
 
 /// Approximate the extra saturation from light scattering within coloured
 /// plastic. Neutrals stay neutral and the brightest channel is unchanged.
-pub(super) fn diffuse(base: Color32) -> Color32 {
+fn diffuse(base: Color32) -> Color32 {
     let rgb = [base.r(), base.g(), base.b()];
     let peak = rgb.into_iter().max().unwrap().max(1) as f32;
     // Stretch channels by the same factor about the peak. This keeps
@@ -14,6 +14,55 @@ pub(super) fn diffuse(base: Color32) -> Color32 {
     let scatter = 0.92 * rgb.into_iter().min().unwrap() as f32 / peak;
     let [r, g, b] = rgb.map(|v| (v as f32 - scatter * (peak - v as f32)).round() as u8);
     Color32::from_rgb(r, g, b)
+}
+
+/// A light filament reflects some of the studio illumination onto its
+/// shaded walls. A second encounter with the same pigment filters the
+/// bounce, while the reflection from its outer surface stays neutral.
+pub(super) struct Finish {
+    pub stock: Color32,
+    pub pigment: Color32,
+    bounce: f32,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Light {
+    diffuse: f32,
+    reflection: f32,
+    sky: f32,
+}
+
+impl Finish {
+    pub fn new(stock: Color32) -> Self {
+        let direct = diffuse(stock);
+        let rgb = [direct.r(), direct.g(), direct.b()];
+        let peak = rgb.into_iter().max().unwrap().max(1) as f32;
+        let bounce = (peak / 255.).powi(4);
+        let chroma = (peak - stock.r().min(stock.g()).min(stock.b()) as f32) / 255.;
+        let tint = 0.57 * bounce * chroma.powi(4);
+        let [r, g, b] = rgb.map(|v| {
+            let channel = v as f32;
+            let reflected = channel * channel / peak;
+            (channel + tint * (reflected - channel)).round() as u8
+        });
+        Self {
+            stock,
+            pigment: Color32::from_rgb(r, g, b),
+            bounce,
+        }
+    }
+
+    pub fn shade(&self, light: Light, fill: f32) -> Vec2 {
+        // Compress highlights into a broad white reflection before an
+        // individual pigment channel clips and shifts the apparent hue.
+        let direct = light.diffuse * fill;
+        let bounced = 0.632 + 0.235 * direct.min(0.99);
+        let shine = 49. * light.sky + 44. * (0.72 - direct).max(0.) + 27. * (direct - 1.).max(0.);
+        vec2(
+            direct + self.bounce * (bounced - direct),
+            light.reflection * fill + self.bounce * shine,
+        )
+    }
 }
 
 /// A soft light falling across the bed breaks up otherwise uniform planes.
@@ -107,7 +156,7 @@ impl Normals {
 
     /// Diffuse multiplier and white reflected light per smooth corner.
     /// Evaluate the lights per normal, then interpolate across each face.
-    pub fn illuminate(&self, camera: Projection) -> Vec<Vec2> {
+    pub fn illuminate(&self, camera: Projection) -> Vec<Light> {
         let (s, c) = camera.yaw;
         let (sp, cp) = camera.pitch;
         self.directions
@@ -129,7 +178,15 @@ impl Normals {
                     + 0.13 * soft
                     + 0.07 * rim;
                 let reflection = soft * 10. + rim * 23. + grazing * 19. + up.max(0.) * 4.;
-                vec2(diffuse, reflection)
+                // The softbox catches a narrow edge of the bevel where
+                // the smooth normal turns from horizontal to upright.
+                let top = up.max(0.).powi(2);
+                let bevel = (4. * top * (1. - top)).powi(4);
+                Light {
+                    diffuse,
+                    reflection,
+                    sky: top * top + bevel * 0.86,
+                }
             })
             .collect()
     }
@@ -181,10 +238,36 @@ mod tests {
     }
 
     #[test]
+    fn light_stock_reflects_onto_walls_and_keeps_a_white_highlight() {
+        let stock = Color32::from_rgb(255, 136, 15);
+        let finish = Finish::new(stock);
+        let wall = Light {
+            diffuse: 0.55,
+            reflection: 3.,
+            sky: 0.,
+        };
+        let shadow = finish.shade(wall, 1.);
+        let top = finish.shade(
+            Light {
+                diffuse: 1.12,
+                sky: 1.,
+                ..wall
+            },
+            1.,
+        );
+        assert_eq!(finish.stock, stock);
+        assert!(wall.diffuse < shadow.x && shadow.x < top.x && top.x <= 1.);
+        assert!(top.y > shadow.y + 20.);
+        let dark = Finish::new(Color32::from_gray(40)).shade(wall, 1.);
+        assert!(dark.x - wall.diffuse < 0.01);
+    }
+
+    #[test]
     fn studio_light_preserves_neutral_stock_and_hue_order() {
         for gray in [0, 8, 79, 128, 255] {
             let base = Color32::from_gray(gray);
             assert_eq!(diffuse(base), base);
+            assert_eq!(Finish::new(base).pigment, base);
         }
         for rgb in [[56, 139, 133], [246, 171, 40], [45, 88, 201], [15, 177, 88]] {
             let base = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
