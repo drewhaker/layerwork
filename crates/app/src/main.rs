@@ -1,4 +1,5 @@
 mod assistant;
+mod colors;
 mod compare;
 mod discovery;
 mod document;

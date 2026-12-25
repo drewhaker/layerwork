@@ -285,7 +285,15 @@ impl Bench {
     }
     pub fn assign(&mut self, index: usize, id: &str) -> Result<()> {
         let mut design = self.design.clone();
-        let profile: Filament = serde_json::from_slice(&self.lib.profile(id)?)?;
+        let profile = self
+            .available_colors()?
+            .into_iter()
+            .find(|f| f.id == id)
+            .context("Choose an available spool compatible with the printer and process")?;
+        ensure!(
+            design.profiles.get(id).is_none_or(|p| *p == profile),
+            "A different material uses this revision ID"
+        );
         let part = design.scene.parts.get_mut(index).context("Select a part")?;
         design.links.remove(&part.id);
         part.material = id.into();

@@ -19,6 +19,7 @@ pub struct Review {
     pub next: Design,
     pub warnings: Vec<String>,
     pub assets: Vec<Vec<u8>>,
+    required_stock: BTreeSet<String>,
 }
 impl Review {
     pub fn new(bench: &Bench, title: impl Into<String>, next: Design) -> Result<Self> {
@@ -31,7 +32,11 @@ impl Review {
             next,
             warnings: vec![],
             assets: vec![],
+            required_stock: BTreeSet::new(),
         })
+    }
+    pub fn require_stock(&mut self, ids: impl IntoIterator<Item = String>) {
+        self.required_stock.extend(ids);
     }
 }
 
@@ -118,6 +123,7 @@ impl Bench {
             self.base()? == review.base,
             "The draft or checkpoint changed. Review a fresh preview."
         );
+        self.check_stock(&review.next.profiles, &review.required_stock)?;
         self.write_edit(review.next, review.assets)
     }
     pub fn write_edit(&mut self, next: Design, added_assets: Vec<Vec<u8>>) -> Result<()> {

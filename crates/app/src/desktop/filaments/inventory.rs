@@ -1,65 +1,8 @@
 //! A spool belongs to a filament identity. Exactly one active revision per
 //! available spool is offered as a new color, even when two hex codes match.
 use super::*;
+pub(super) use crate::colors::Shelf;
 use layerwork_storage::FilamentStock;
-use std::collections::BTreeSet;
-
-pub(super) struct Shelf {
-    pub spools: BTreeMap<String, FilamentStock>,
-    // Always show a representative in Inventory, even for spools whose
-    // individual revisions were all archived.
-    representatives: BTreeSet<String>,
-    eligible: BTreeSet<String>,
-}
-
-impl Shelf {
-    pub(super) fn read(b: &Bench, revisions: &[ProfileRecord]) -> Result<Self> {
-        let spools: BTreeMap<_, _> = b
-            .lib
-            .inventory()?
-            .into_iter()
-            .map(|s| (s.filament_id.clone(), s))
-            .collect();
-        // profile_records() is ordered newest first. Prefer the newest active
-        // revision over a more recent archived one.
-        let mut heads = BTreeMap::<&str, &ProfileRecord>::new();
-        for row in revisions {
-            let head = heads.entry(&row.filament_id).or_insert(row);
-            if head.archived && !row.archived {
-                *head = row;
-            }
-        }
-        let mut representatives = BTreeSet::new();
-        let mut eligible = BTreeSet::new();
-        for (id, row) in heads {
-            let spool = spools
-                .get(id)
-                .context("Filament inventory is incomplete. Restore a library backup.")?;
-            representatives.insert(row.id.clone());
-            if !row.archived && spool.is_available() {
-                eligible.insert(row.id.clone());
-            }
-        }
-        Ok(Self {
-            spools,
-            representatives,
-            eligible,
-        })
-    }
-    pub(super) fn status(&self, row: &ProfileRecord) -> &'static str {
-        if row.archived {
-            "Archived revision"
-        } else if self.spools[&row.filament_id].archived {
-            "Archived spool"
-        } else if !self.representatives.contains(&row.id) {
-            "Earlier revision"
-        } else if !self.spools[&row.filament_id].is_available() {
-            "Out of stock"
-        } else {
-            "In stock"
-        }
-    }
-}
 
 impl Stock {
     pub(in crate::desktop) fn is_available(&self, revision_id: &str) -> bool {

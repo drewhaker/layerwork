@@ -138,6 +138,16 @@ fn transferred_profile_retains_the_saved_color_and_tuning_without_claiming_stock
     let mut b = Bench::open(&path, &data)?;
     assert!(b.lib.profile(&id).is_err());
     let default = Filament::default();
+    assert!(b.assign(0, &default.id).is_err());
+    let example = b
+        .lib
+        .profile_records()?
+        .into_iter()
+        .find(|p| p.id == default.id)
+        .unwrap();
+    let mut reel = b.lib.stock(&example.filament_id)?;
+    reel.available = true;
+    b.lib.save_stock(&reel)?;
     b.assign(0, &default.id)?;
     let plan = BTreeMap::from([(default.id.clone(), Some(4)), (id.clone(), Some(1))]);
     let file = b.export(&revision, 1, None, &plan, dir.path())?;

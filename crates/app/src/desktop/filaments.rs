@@ -380,8 +380,12 @@ impl App {
                         self.stage(move|b|{
                             let mut d=b.design.clone();
                             for part in &mut d.scene.parts {part.material=f.id.clone();d.links.remove(&part.id);}
+                            f.compatible(d.scene.printer, d.wall_speed)?;
+                            anyhow::ensure!(d.profiles.get(&f.id).is_none_or(|old|old == &f), "A different material uses this revision ID");
                             d.profiles.insert(f.id.clone(),f.clone());
-                            Review::new(b,format!("Assign {} to this plate and remove inlays",f.name),d)
+                            let mut review = Review::new(b,format!("Assign {} to the whole plate and remove existing color regions",f.name),d)?;
+                            review.require_stock([f.id]);
+                            Ok(review)
                         });
                     }
                     if ui.button("View or revise").clicked(){self.filaments.edit(f.clone(),Some(row.id.clone()));}

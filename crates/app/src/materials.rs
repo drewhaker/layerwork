@@ -473,9 +473,14 @@ impl Bench {
             .context("Choose a saved material link")?;
         let link: Link = serde_json::from_slice(&row.body)?;
         for id in &link.members {
-            d.profiles
-                .insert(id.clone(), serde_json::from_slice(&self.lib.profile(id)?)?);
+            let profile = serde_json::from_slice(&self.lib.profile(id)?)?;
+            ensure!(
+                d.profiles.get(id).is_none_or(|p| *p == profile),
+                "A different material uses this revision ID"
+            );
+            d.profiles.insert(id.clone(), profile);
         }
+        self.check_stock(&d.profiles, &link.members.iter().cloned().collect())?;
         let unknown = link.validate(&d.profiles)?;
         ensure!(
             link.printer == d.scene.printer,
@@ -511,6 +516,7 @@ impl Bench {
             ),
             d,
         )?;
+        review.require_stock(link.members.iter().cloned());
         review.warnings.push(format!("{} becomes the project process. Check all plates. Physical adhesion requires a joint test.",link.process.name));
         if unknown {
             review
