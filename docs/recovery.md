@@ -1,6 +1,26 @@
 # Move or recover a project
 
-Close the Layerwork editor for the project before using the backup command. Pick new folder names for both the backup and the restore. Keep the entire backup folder together when moving it to another drive.
+## Manage projects by name
+
+Press **Alt+6** to open [Projects](evidence/project-library.png). You can also open it from the project menu. On a fresh installation, [Create new project](evidence/project-start.png) opens first. Once you have projects, Layerwork starts in the project list. Search by name to reopen one.
+
+- **Where new projects go.** Open [Settings](evidence/project-settings.png) and edit **Project storage → Default project location**. The initial value is `~/Documents/Layerwork`. Enter an absolute location or one starting with `~/` and choose **Save changes**. Layerwork creates missing folders and checks that it can read and write there. Keep this location outside individual projects, backups and recovered copies.
+- **Changing the default.** New projects, copies and recoveries use the new location. Existing projects stay where they are and remain in the list. Layerwork also checks earlier locations for recovered copies. If you reconnect an external drive, choose **Refresh projects**.
+- **Renaming.** In **Projects → Current project**, edit **Project name** and choose **Rename**. Layerwork updates the title across branches and renames the managed folder in place. The app replaces path separators in folder names and adds a number if the name is taken. It leaves existing folders intact. A restored copy or an externally managed repository outside the project location keeps its folder when you change its title.
+- **Copying.** Choose **Duplicate a checkpoint**, pick a checkpoint, branch or tag, and give the copy a name. **Create independent copy** starts a new project with one branch and one checkpoint containing all the plates, material snapshots and source files from that version. Save your draft first if you want to include it.
+- **Archiving.** Choose **Archive** to hide a project without deleting it. Select **Show archived → Unarchive** to bring it back.
+
+## Back up and restore in Layerwork
+
+1. Open the project, press **Alt+6** and choose **Back up project and library**. Wait for **Backup verified and saved**. Layerwork adds a dated entry under **Backups and recovered copies**.
+2. Select **Restore** beside the desired backup. Layerwork opens a separate recovered copy with its own library and export history. Your current projects and inventory stay intact.
+3. Check the branch, draft and export history. To return to this copy later, open **Projects → Backups and recovered copies** and select it by name.
+
+Local backups share the computer with the originals. To protect against drive failure, include `${XDG_DATA_HOME:-~/.local/share}/layerwork/backups` in your regular backup to a separate device. Keep each dated folder together.
+
+## Moving a backup with the command line
+
+For a move between computers, you can copy the dated backup into the other computer’s Layerwork backups directory and restore it from **Projects**. The optional commands below let you specify paths yourself. Close the project in Layerwork first. Use fresh destinations.
 
 ```sh
 layerwork backup "/path/to/Spice rack" "/path/to/rack-backup"
@@ -8,7 +28,7 @@ layerwork restore "/path/to/rack-backup" "/path/to/restored-rack"
 XDG_DATA_HOME="/path/to/restored-rack/data-home" layerwork open "/path/to/restored-rack/project"
 ```
 
-The restored project has its original ID, local branches, tags, retained export snapshots and drafts for existing branches. The restored library contains material revisions, slot plans, this project's manifests, recorded export events and fresh local paths for the copied 3MF files. Set the same XDG data directory on subsequent launches to keep using this library. Missing or changed export files stop a backup and identify an incomplete set of inputs. The restore checks the Git bundle and the content digests and publishes its destination after those checks pass.
+The restored project has its original ID, local branches, tags, retained export snapshots and drafts for existing branches. The restored library contains material revisions, slot plans, this project's manifests, recorded export events and fresh local paths for the copied 3MF files. If you launch the restored repository from a terminal, use the same XDG data directory each time. The desktop’s recovered-copy list selects it for you. Missing or changed export files stop a backup and identify an incomplete set of inputs. The restore checks the Git bundle and the content digests and publishes its destination after those checks pass.
 
 Each Layerwork project has one editor lock. After an interrupted edit, reopen the project and switch to the branch you were editing. Saved drafts stay on their originating branch. If Layerwork reports that someone changed the base checkpoint, preserve a copy of the project folder, including its hidden Git directory, before resolving the external Git change. Draft JSON is under `.git/layerwork/drafts/`. A pending checkpoint journal is reconciled on open.
 
@@ -16,7 +36,7 @@ Each Layerwork project has one editor lock. After an interrupted edit, reopen th
 
 A fork starts at one immutable Git checkpoint, with all of its plates, parts, assignments and attribution. Switching branches preserves each branch’s stored draft. Commit before forking to include uncommitted edits. A portable backup keeps the local branches, their draft imports and all recorded plate selections, even if the exported 3MF used just one plate.
 
-Use distinct branch and tag names. If an older project already has both named `prototype`, specify `refs/heads/prototype` or `refs/tags/prototype` in a revision field. The Studio picker labels these separately. Both refs are included in new backups. If an older backup omitted a ref, create a fresh one from the original project.
+Use distinct branch and tag names. If an older project already has both named `prototype`, specify `refs/heads/prototype` or `refs/tags/prototype` in a revision field. The checkpoint picker labels these separately. Both refs are included in new backups. If an older backup omitted a ref, create a fresh one from the original project.
 
 If an external Git command renames or deletes a branch with a pending draft or import, Layerwork stops backup and reuse of that name. Close Layerwork and copy the entire project, including `.git`, to a safe location. Restore the original branch name at the reported checkpoint in the copy. Check the recovered draft and source files before backing up. If the original branch name is unknown, retain both matching folders under `.git/layerwork/drafts` and `.git/layerwork/imports` for recovery.
 
@@ -25,14 +45,6 @@ If an external Git command renames or deletes a branch with a pending draft or i
 Record the tested checkpoint and stable part ID, a result of `success`, `failure` or `inconclusive`, and a note describing the physical test. Include the hardware or process differences that affected the result. Attach a local PNG, JPEG or WebP photo up to 16 MiB. Each result has its own ID and date. Return to the tested checkpoint to read its observations.
 
 The backup includes observation records and original photo bytes. To retrieve an attached photo from a restored project, run `git show "refs/layerwork/tests/$OBSERVATION_ID:photo" > recovered-photo` inside the project folder, using the ID reported for that observation.
-
-## Names, copies and the recent list
-
-Renaming changes the display name across branches. The project folder keeps its existing path. The latest name lives in the project’s private Git metadata ref, `refs/layerwork/metadata`, so the change follows a backup while each checkpoint and draft keeps its original identity.
-
-Duplicating a checkpoint starts a project with a new ID, one branch and one initial checkpoint. That checkpoint contains the selected design, material snapshots and the original files it references. Choose a new folder outside the source project. To move the entire history and test journal, use backup and restore.
-
-Archiving hides a project from the active list. You can unarchive it later. The local library records the archive state, path and last opened checkpoint. Reopening a folder after moving it refreshes the path for its project ID. A portable backup also preserves the archive state.
 
 ## Upgrading an existing library
 
@@ -65,6 +77,6 @@ Archiving a filament makes it unavailable until you restore it. Restoring it bri
 
 Portable backup format 3 added availability, archive status and spool labels. Restoring a format 1 or 2 backup or upgrading an older library initializes existing filaments as available with a blank label. The built-in example PLA starts unavailable. Mark it available only if you have a matching spool. These initial choices apply once and you can change them at any time.
 
-Layerwork 0.6.0 writes backup format 4. It also saves printer revisions and the last confirmed tray assignments, including their UTC confirmation times. Formats 1–3 remain readable. An earlier slot suggestion may lack a confirmed revision or date. Check each tray in **Filaments → Inventory → AMS Lite trays** before confirming it.
+Layerwork has used backup format 4 since 0.6.0. It also saves printer revisions and the last confirmed tray assignments, including their UTC confirmation times. Formats 1–3 remain readable. An earlier slot suggestion may lack a confirmed revision or date. Check each tray in **Filaments → Inventory → AMS Lite trays** before confirming it.
 
 Color assignments belong to the checkpoint, while stock and tray records belong to the shared library. Restoring a branch brings back its original colors. Reproducing a previous export leaves the current printer plan alone. If you bring an existing project to a new library without restoring the backup, check which spools are actually available and mark them in stock before assigning new colors.
