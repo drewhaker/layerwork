@@ -14,6 +14,7 @@ const HELP: &str = "Layerwork · local print design
 layerwork [gui [PROJECT]]
 layerwork new PROJECT
 layerwork demo PROJECT
+layerwork joint-demo NEW_PROJECT OUTPUT_DIR
 layerwork import PROJECT FILE MM_PER_STL_UNIT [--apply]
 layerwork commit PROJECT MESSAGE
 layerwork inspect PROJECT
@@ -31,7 +32,8 @@ layerwork backup PROJECT DEST
 layerwork restore BACKUP DEST
 layerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE
 
-CLI export uses a single external spool. Use the desktop handoff for AMS assignment.";
+CLI export uses a single external spool. The joint demo saves a sample A1/A3 plan.
+Use the desktop handoff to review your own AMS assignments.";
 fn run() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let s: Vec<_> = args.iter().map(String::as_str).collect();
@@ -47,6 +49,29 @@ fn run() -> Result<()> {
             Ok(())
         }
         ["restore", backup, dest] => layerwork_storage::restore(Path::new(backup), Path::new(dest)),
+        ["joint-demo", p, out] => {
+            let mut b = Bench::create(Path::new(p), true, &data_dir()?)?;
+            let [a, c] = materials::example_filaments();
+            let body = b.save_profile(a)?;
+            let inlay = b.save_profile(c)?;
+            let mut process = materials::Process::default();
+            process.name = "Joint test · 0.16 mm".into();
+            process.settings.layer_height_mm = 0.16;
+            let process = b.save_process(process)?;
+            let link = b.save_link(materials::Link {
+                members: [body.clone(), inlay.clone()],
+                process,
+                rationale: "Demonstration only · lowest common bed and slower outer wall".into(),
+                confirmed: true,
+                ..Default::default()
+            })?;
+            b.accept(b.link_preview(&link.id, 0, true, false)?)?;
+            let rev = b.commit("Test body and inlay on plate 2")?;
+            let slots = BTreeMap::from([(body, Some(1)), (inlay, Some(3))]);
+            let a = b.export(&rev, 2, None, &slots, Path::new(out))?;
+            println!("{}  {}  {}", a.id, a.digest, a.path.display());
+            Ok(())
+        }
         [mode @ ("demo" | "new"), p] => {
             let b = Bench::create(Path::new(p), *mode == "demo", &data_dir()?)?;
             println!(
