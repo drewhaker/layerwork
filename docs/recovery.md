@@ -17,3 +17,26 @@ Each Layerwork project has one editor lock. After an interrupted edit, reopen th
 Record the tested checkpoint and stable part ID, a result of `success`, `failure` or `inconclusive`, and a note describing the physical test. Include the hardware or process differences that affected the result. Attach a local PNG, JPEG or WebP photo up to 16 MiB. Each result has its own ID and date. Return to the tested checkpoint to read its observations.
 
 The backup includes observation records and original photo bytes. To retrieve an attached photo from a restored project, run `git show "refs/layerwork/tests/$OBSERVATION_ID:photo" > recovered-photo` inside the project folder, using the ID reported for that observation.
+
+## Names, copies and the recent list
+
+Renaming changes the display name across branches. The project folder keeps its existing path. The latest name lives in the project’s private Git metadata ref, `refs/layerwork/metadata`, so the change follows a backup while each checkpoint and draft keeps its original identity.
+
+Duplicating a checkpoint starts a project with a new ID, one branch and one initial checkpoint. That checkpoint contains the selected design, material snapshots and the original files it references. Choose a new folder outside the source project. To move the entire history and test journal, use backup and restore.
+
+Archiving hides a project from the active list. You can unarchive it later. The local library records the archive state, path and last opened checkpoint. Reopening a folder after moving it refreshes the path for its project ID. A portable backup also preserves the archive state.
+
+## Upgrading from 0.1.0
+
+Close other Layerwork windows, especially older releases. Before first opening an existing library with a newer schema, Layerwork saves a verified SQLite snapshot beside the database in `${XDG_DATA_HOME:-~/.local/share}/layerwork`. A 0.1.0 snapshot has a name like `library-v1-<uuid>.sqlite3.bak`. It includes any pending committed SQLite write-ahead log pages. One transaction applies the schema updates. If a migration fails, the previous schema stays available. Resolve the reported cause and reopen the project to retry.
+
+To inspect a saved library with the older executable, copy its snapshot into a separate data directory. Replace the example snapshot name with your own.
+
+```sh
+recovery=$(mktemp -d)
+mkdir -p "$recovery/layerwork"
+cp "/path/to/library-v1-<uuid>.sqlite3.bak" "$recovery/layerwork/library.sqlite3"
+XDG_DATA_HOME="$recovery" layerwork
+```
+
+The library snapshot holds metadata and paths to the original files. Use a full portable backup to recover project repositories, source files and generated exports on another computer. If Layerwork encounters a future project or library schema, it restricts access to compatible read operations. Use the release that created that schema or a newer compatible release to edit it.
