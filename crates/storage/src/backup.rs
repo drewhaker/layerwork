@@ -1,6 +1,9 @@
 //! Portable one-project backups. Data files have content-derived names. A restore
 //! reconstructs local paths and creates a new working tree and SQLite database.
-use crate::{digest, git, line, write_atomic, Library, Project};
+use crate::{
+    digest, git, line, materials::insert_members, write_atomic, Library, LinkedRecord,
+    ProfileRecord, Project,
+};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, OptionalExtension};
 use rustix::fs::{renameat_with, RenameFlags, CWD};
@@ -30,6 +33,12 @@ struct Export {
     events: Vec<(String, String, String)>,
 }
 #[derive(Serialize, Deserialize)]
+struct Materials {
+    profiles: Vec<ProfileRecord>,
+    processes: Vec<(String, Vec<u8>, String)>,
+    links: Vec<LinkedRecord>,
+}
+#[derive(Serialize, Deserialize)]
 struct Manifest {
     version: u32,
     project: String,
@@ -38,7 +47,9 @@ struct Manifest {
     branch: String,
     bundle: String,
     drafts: Vec<Draft>,
-    profiles: Vec<(String, Vec<u8>, String)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    profiles: Vec<(String, Vec<u8>, String)>, // backup format 1
+    materials: Option<Materials>,
     slots: Vec<(String, Vec<u8>, String)>,
     exports: Vec<Export>,
 }
@@ -153,7 +164,13 @@ impl Library {
                     .collect::<rusqlite::Result<_>>()?;
                 Ok(rows)
             };
-            let profiles = triples("SELECT revision_id,profile,created_at FROM profile_revision")?;
+            let materials = Materials {
+                profiles: self.profile_records()?,
+                processes: triples(
+                    "SELECT revision_id,body,created_at FROM process_revision ORDER BY rowid",
+                )?,
+                links: self.links()?,
+            };
             let slots = triples("SELECT printer_id,plan,confirmed_at FROM slot_plan")?;
             let mut exports = vec![];
             for record in self.exports(project.id())? {
@@ -188,13 +205,14 @@ impl Library {
                 .unwrap_or(false);
             tx.commit()?;
             let manifest = Manifest {
-                version: 1,
+                version: 2,
                 project: project.id().into(),
                 archived,
                 branch: project.branch()?,
                 bundle: file_hash(&bundle)?,
                 drafts,
-                profiles,
+                profiles: Vec::new(),
+                materials: Some(materials),
                 slots,
                 exports,
             };
@@ -215,7 +233,11 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
             "Backup manifest exceeds 64 MiB"
         );
         let m: Manifest = serde_json::from_reader(manifest)?;
-        ensure!(m.version == 1, "Unknown backup version");
+        ensure!(matches!(m.version, 1 | 2), "Unknown backup version");
+        ensure!(
+            m.materials.is_some() == (m.version == 2),
+            "Missing or incompatible material data"
+        );
         let store = source.join("objects");
         ensure!(
             store.symlink_metadata()?.is_dir(),
@@ -283,11 +305,44 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
         let data = stage.join(relative);
         let library = Library::open(&data.join("library.sqlite3"))?;
         let tx = library.connection.unchecked_transaction()?;
-        for (id, bytes, date) in m.profiles {
+        let materials = m.materials.unwrap_or_else(|| Materials {
+            profiles: m
+                .profiles
+                .into_iter()
+                .map(|(id, profile, created_at)| ProfileRecord {
+                    filament_id: id.clone(),
+                    id,
+                    profile,
+                    created_at,
+                    archived: false,
+                    parent: None,
+                })
+                .collect(),
+            processes: Vec::new(),
+            links: Vec::new(),
+        });
+        // Profile and link lists are newest-first. Replay parents before children.
+        for p in materials.profiles.into_iter().rev() {
             tx.execute(
-                "INSERT INTO profile_revision VALUES(?,?,?)",
+                "INSERT INTO filament(filament_id) VALUES(?) ON CONFLICT DO NOTHING",
+                [&p.filament_id],
+            )?;
+            tx.execute("INSERT INTO profile_revision(revision_id,filament_id,parent_id,profile,archived,created_at)
+                VALUES(?,?,?,?,?,?)",params![p.id,p.filament_id,p.parent,p.profile,p.archived,p.created_at])?;
+        }
+        for (id, bytes, date) in materials.processes {
+            tx.execute(
+                "INSERT INTO process_revision(revision_id,body,created_at) VALUES(?,?,?)",
                 params![id, bytes, date],
             )?;
+        }
+        for link in materials.links.into_iter().rev() {
+            tx.execute(
+                "INSERT INTO linked_revision(revision_id,process_id,body,created_at)
+                VALUES(?,?,?,?)",
+                params![link.id, link.process_id, link.body, link.created_at],
+            )?;
+            insert_members(&tx, &link.id, &link.members)?;
         }
         for (printer, plan, time) in m.slots {
             tx.execute(

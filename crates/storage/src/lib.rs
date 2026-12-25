@@ -716,3 +716,6 @@ mod evidence;
 pub use evidence::TestObservation;
 
 mod management;
+
+mod materials;
+pub use materials::{LinkedRecord, ProfileRecord};

@@ -9,6 +9,7 @@ use uuid::Uuid;
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001-library.sql"),
     include_str!("../migrations/002-projects.sql"),
+    include_str!("../migrations/003-materials.sql"),
 ];
 
 fn version(connection: &Connection) -> Result<usize> {

@@ -125,21 +125,7 @@ impl Library {
         Ok(())
     }
     pub fn save_profile(&self, id: &str, profile: &[u8]) -> Result<()> {
-        ensure!(!id.trim().is_empty(), "enter a revision ID");
-        let bytes = canonical(profile)?;
-        let tx = self.connection.unchecked_transaction()?;
-        tx.execute("INSERT INTO profile_revision(revision_id,profile) VALUES(?1,?2) ON CONFLICT(revision_id) DO NOTHING",params![id,bytes])?;
-        let existing: Vec<u8> = tx.query_row(
-            "SELECT profile FROM profile_revision WHERE revision_id=?",
-            [id],
-            |r| r.get(0),
-        )?;
-        ensure!(
-            existing == bytes,
-            "revision exists with different settings; choose a new revision ID"
-        );
-        tx.commit()?;
-        Ok(())
+        self.save_profile_revision(id, id, None, profile)
     }
     pub fn profile(&self, id: &str) -> Result<Vec<u8>> {
         Ok(self.connection.query_row(
