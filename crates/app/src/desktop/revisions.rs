@@ -38,13 +38,19 @@ impl App {
     // A cancelable job only computes a preview. The worker owns the editable
     // project, and publishes nothing until a separate user action approves it.
     pub(super) fn stage(&mut self, build: impl FnOnce(&Bench) -> Result<Review> + Send + 'static) {
+        self.stage_cancellable(move |b, _| build(b));
+    }
+    pub(super) fn stage_cancellable(
+        &mut self,
+        build: impl FnOnce(&Bench, &std::sync::atomic::AtomicBool) -> Result<Review> + Send + 'static,
+    ) {
         if self.busy {
             return;
         }
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
         self.act(move |b| {
-            let review = build(b)?;
+            let review = build(b, &cancel)?;
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
                 return Ok(note("Canceled"));
             }

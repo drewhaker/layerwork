@@ -61,6 +61,44 @@ impl EditHistory {
 }
 
 impl Bench {
+    pub fn edit_preview(&self, edit: layerwork_domain::Edit) -> Result<Review> {
+        use layerwork_domain::Edit;
+        let title = match &edit {
+            Edit::Add(part) => format!("Create {}", part.name),
+            Edit::Remove { .. } => "Remove selected part".into(),
+            Edit::Transform { .. } => "Move selected part".into(),
+            Edit::Reshape { .. } => "Update dimensions".into(),
+            Edit::Duplicate { .. } => "Duplicate selected part".into(),
+            Edit::Align { .. } => "Align parts".into(),
+            Edit::Assign { .. } => "Assign material".into(),
+            Edit::Arrange { .. } => "Arrange plate".into(),
+            Edit::Rotate { .. } => "Rotate and seat on bed".into(),
+            Edit::Split { .. } => "Split into two solid parts".into(),
+            Edit::Boolean { op, .. } => format!("{op:?} selected solids"),
+        };
+        let mut next = self.design.clone();
+        next.apply_edit(edit)?;
+        Review::new(self, title, next)
+    }
+
+    pub fn arrange_preview(
+        &self,
+        spacing: f64,
+        clearance: layerwork_domain::FitOptions,
+    ) -> Result<Review> {
+        let mut next = self.design.clone();
+        next.arrange(spacing, clearance)?;
+        Review::new(
+            self,
+            format!(
+                "Arrange plate {} · {} plates total",
+                next.plate(),
+                next.count()
+            ),
+            next,
+        )
+    }
+
     pub fn base(&self) -> Result<Base> {
         Ok(Base {
             project: self.project.id().into(),

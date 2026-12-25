@@ -1,4 +1,5 @@
 //! Native editor. One worker owns the project and serializes disk operations.
+mod modeling;
 mod revisions;
 use crate::review::Review;
 use crate::viewport::{Camera, Object};
@@ -120,6 +121,7 @@ enum Pick {
 }
 type PickerReply = Result<(Pick, Option<String>)>;
 struct App {
+    tools: modeling::Tools,
     logo: egui::TextureHandle,
     outcome: String,
     notes: String,
@@ -192,6 +194,7 @@ impl App {
             Default::default(),
         );
         let mut app = Self {
+            tools: Default::default(),
             logo,
             outcome: "inconclusive".into(),
             notes: String::new(),
@@ -346,6 +349,9 @@ impl App {
                         self.message.clear();
                         self.ref_name.clear();
                         self.panel = Panel::Model;
+                    }
+                    if let Some(view) = &v {
+                        self.tools.sync(&view.design);
                     }
                     self.view = v;
                 }
@@ -513,6 +519,20 @@ impl App {
                             .suffix(" mm"),
                     );
                 });
+                ui.collapsing("Lip and slot", |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut pin.lip_mm)
+                            .speed(0.05)
+                            .prefix("Lip ")
+                            .suffix(" mm"),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut pin.slot_mm)
+                            .speed(0.05)
+                            .prefix("Slot ")
+                            .suffix(" mm"),
+                    );
+                });
                 let recipe = *pin;
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Preview pin edit").clicked() {
@@ -589,6 +609,7 @@ impl App {
                 }
             });
         }
+        self.operations(ui, v);
         ui.collapsing("Manage plates", |ui| {
             if ui.button("Add empty plate").clicked() {
                 self.act(|b| {
@@ -644,7 +665,9 @@ impl App {
                 if ui.button("Review import").clicked() {
                     let p = PathBuf::from(self.model_path.trim());
                     let s = self.scale;
-                    self.stage(move |b| b.import_preview(&p, s, Default::default()));
+                    self.stage_cancellable(move |b, cancel| {
+                        b.import_preview(&p, s, Default::default(), cancel)
+                    });
                 }
             });
         if let Some(part) = v.design.scene.parts.get(self.selected) {

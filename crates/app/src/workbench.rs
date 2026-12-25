@@ -179,8 +179,9 @@ impl Bench {
         path: &Path,
         scale: f64,
         mut source: crate::document::Source,
+        cancelled: &std::sync::atomic::AtomicBool,
     ) -> Result<crate::review::Review> {
-        let input = layerwork_import::read(path, scale)?;
+        let input = layerwork_import::read_cancellable(path, scale, cancelled)?;
         let hash = layerwork_storage::digest(&input.bytes);
         let mut design = self.design.clone();
         let first = design.scene.parts.len();
@@ -405,7 +406,7 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let mut b = Bench::create(&tmp.path().join("blank"), false, tmp.path())?;
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
-        let preview = b.import_preview(&path, 0.5, Default::default())?;
+        let preview = b.import_preview(&path, 0.5, Default::default(), &Default::default())?;
         assert!(!preview.warnings.is_empty());
         assert!(b.project.draft()?.is_none());
         assert_eq!(

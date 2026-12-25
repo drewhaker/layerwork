@@ -150,6 +150,47 @@ impl Design {
         Ok(())
     }
 
+    pub fn arrange(
+        &mut self,
+        spacing_mm: f64,
+        clearance: layerwork_domain::FitOptions,
+    ) -> Result<()> {
+        let mut input = self.scene.clone();
+        input.spacing_mm = spacing_mm;
+        let mut plates = input
+            .pack_plates(&clearance)
+            .map_err(anyhow::Error::msg)?
+            .into_iter();
+        ensure!(
+            self.other_plates.len() + plates.len() <= MAX_PLATES,
+            "More than {MAX_PLATES} plates needed"
+        );
+        self.scene = plates.next().context("Arrange at least one part")?;
+        self.other_plates.extend(plates);
+        self.clearance = clearance;
+        Ok(())
+    }
+
+    pub fn apply_edit(&mut self, edit: layerwork_domain::Edit) -> Result<()> {
+        use layerwork_domain::{Edit, Proposal};
+        let inherit = match &edit {
+            Edit::Duplicate { id, new_id, .. } | Edit::Split { id, new_id, .. } => self
+                .sources
+                .get(id)
+                .cloned()
+                .map(|hash| (new_id.clone(), hash)),
+            _ => None,
+        };
+        Proposal::edit_with(&self.scene, edit, &self.clearance)
+            .map_err(anyhow::Error::msg)?
+            .apply(&mut self.scene)
+            .map_err(anyhow::Error::msg)?;
+        if let Some((id, hash)) = inherit {
+            self.sources.insert(id, hash);
+        }
+        Ok(())
+    }
+
     pub fn add_plate(&mut self) -> Result<()> {
         ensure!(
             self.count() < MAX_PLATES,
