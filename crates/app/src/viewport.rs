@@ -249,12 +249,7 @@ impl Camera {
             .flatten();
         let mut mesh = egui::Mesh::default();
         for (_, i, tri, color) in faces {
-            if click.is_some_and(|p| {
-                egui::Shape::convex_polygon(tri.to_vec(), color, Stroke::NONE)
-                    .visual_bounding_rect()
-                    .contains(p)
-                    && contains(tri, p)
-            }) {
+            if click.is_some_and(|p| contains(tri, p)) {
                 *selected = i;
             }
             let start = mesh.vertices.len() as u32;

@@ -115,8 +115,10 @@ fn candidates_retain_lip_and_slot_and_reject_stale_changes() {
         assert_eq!(p.lip_mm, 0.5);
         assert_eq!(p.shank_mm, (87 + i) as f64 / 10.);
     }
-    let mut p = PinRecipe::default();
-    p.shank_mm = 9.2;
+    let p = PinRecipe {
+        shank_mm: 9.2,
+        ..Default::default()
+    };
     let before = s.clone();
     Proposal::edit_pin(&s, "pin-3", p)
         .unwrap()

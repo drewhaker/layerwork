@@ -54,8 +54,8 @@ impl Filament {
             "Enter a color as #RRGGBB"
         );
         ensure!(
-            (1..=300).contains(&self.nozzle_c) && self.bed_c <= 100,
-            "Check the nozzle (1–300 °C) and bed (0–100 °C) settings"
+            (1..=300).contains(&self.nozzle_c) && (1..=100).contains(&self.bed_c),
+            "Check the nozzle (1–300 °C) and bed (1–100 °C) settings"
         );
         Ok(())
     }
@@ -238,8 +238,18 @@ impl Bench {
     }
     pub fn pins(&mut self) -> Result<()> {
         let mut design = self.design.clone();
-        ensure!(design.scene.parts.iter().any(|p| matches!(p.shape, Shape::Pin(_))), "Choose a checkpoint with an editable pin");
-        layerwork_domain::Proposal::pin_plate(&design.scene).map_err(anyhow::Error::msg)?.apply(&mut design.scene).map_err(anyhow::Error::msg)?;
+        ensure!(
+            design
+                .scene
+                .parts
+                .iter()
+                .any(|p| matches!(p.shape, Shape::Pin(_))),
+            "Choose a checkpoint with an editable pin"
+        );
+        layerwork_domain::Proposal::pin_plate(&design.scene)
+            .map_err(anyhow::Error::msg)?
+            .apply(&mut design.scene)
+            .map_err(anyhow::Error::msg)?;
         self.draft(design)
     }
     pub fn save_profile(&self, mut f: Filament) -> Result<String> {
@@ -308,6 +318,8 @@ impl Bench {
                 slot: *slot,
             });
         }
+        ensure!(materials.windows(2).all(|m| m[0].bed_c == m[1].bed_c),
+            "The profiles request different bed temperatures. Assign profiles with a reviewed common bed setting.");
         let mut parts = vec![];
         for p in &d.scene.parts {
             let mesh = p.placed_mesh().map_err(anyhow::Error::msg)?;
