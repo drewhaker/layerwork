@@ -206,3 +206,48 @@ fn perspective_projection_preserves_crossing_triangle_occlusion() {
     assert_eq!(raster.pick(vec2(3.5, 1.5)), Some(1));
     assert_eq!(raster.pick(vec2(4.5, 1.5)), Some(0));
 }
+
+#[test]
+fn soft_floor_shadows_leave_transparent_borders_and_are_not_pickable() {
+    let part = layerwork_domain::Scene::pins().parts.remove(0);
+    let mesh = part.placed_mesh().unwrap();
+    let mut objects = [Object::new(part.name, part.id, mesh)];
+    let mut raster = Raster::default();
+    let frame = Frame {
+        projection: Projection {
+            scale: 3.,
+            center: [20., 30., 8.],
+            offset: vec2(50., 50.),
+            pitch: 0.42_f32.sin_cos(),
+            ..projection()
+        },
+        size: [100, 100],
+        extent: vec2(100., 100.),
+        selected: None,
+        objects: vec![],
+    };
+    let image = frame.render(&objects, &mut raster);
+    let mut soft = 0;
+    for y in 0..100 {
+        for x in 0..100 {
+            let alpha = image[(x, y)].a();
+            if x == 0 || x == 99 || y == 0 || y == 99 {
+                assert_eq!(alpha, 0);
+            }
+            if alpha > 0 && alpha < 60 {
+                assert_eq!(
+                    raster.pick(vec2(x as f32 * 2. + 1., y as f32 * 2. + 1.)),
+                    None
+                );
+                soft += 1;
+            }
+        }
+    }
+    assert!(soft > 100);
+    objects[0].visible = false;
+    let image = frame.render(&objects, &mut raster);
+    assert!(image
+        .pixels
+        .iter()
+        .all(|color| *color == Color32::TRANSPARENT));
+}
