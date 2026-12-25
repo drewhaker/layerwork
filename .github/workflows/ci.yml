@@ -1,0 +1,261 @@
+name: Verify Layerwork
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  HOMEBREW_NO_ANALYTICS: '1'
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_INSTALL_CLEANUP: '1'
+
+jobs:
+  safety:
+    name: Secrets and packaging checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the hook and scan all branches and tags
+        run: |
+          bash scripts/setup-secrets.sh --install-only
+          bash scripts/test-secrets.sh
+          bash scripts/check-secrets.sh history
+      - name: Exercise packaging and release checks
+        run: |
+          python3 -B -m unittest discover -s crates/import/step
+          python3 -B -m unittest discover -s packaging/macos
+
+  ubuntu:
+    name: Ubuntu 24.04 x64
+    needs: safety
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system libraries and test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential libocct-data-exchange-dev pkg-config git python3 dpkg-dev ffmpeg util-linux openssl libgl1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libwayland-cursor0 dbus-daemon gnome-keyring libsecret-tools
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.58.2
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright-core" install chromium --only-shell
+      - uses: ./.github/actions/rust
+      - name: Verify code, license inventory, account recovery and offline workflows
+        env:
+          CARGO_NET_OFFLINE: 'true'
+          NODE_PATH: ${{ runner.temp }}/browser/node_modules
+        run: |
+          cargo fmt --all -- --check
+          python3 scripts/update-licenses.py
+          git diff --exit-code -- docs/dependency-licenses.csv
+          ./crates/import/step/build.sh target/debug
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+          ./scripts/check-keyring.sh
+          cargo test -p layerwork --locked desktop::assist::accounts::tests::ubuntu_keyring_upgrade -- --ignored --exact
+          cargo test -p layerwork-import --locked -- --include-ignored
+          cargo test -p layerwork-phone --locked browser_sends_one_jpeg_over_loopback -- --ignored
+          ./scripts/smoke-test.sh
+          ./scripts/check-link.sh
+          ./scripts/check-plates.sh
+          ./scripts/check-colors.sh
+      - name: Build the Ubuntu installer and test the installed application
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          ./packaging/build-deb.sh
+          ./scripts/check-deb.sh
+          docker pull ubuntu:24.04
+          ./scripts/check-ubuntu.sh dist/*.deb
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: ubuntu
+          path: dist/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  macos:
+    name: macOS 15 Apple Silicon
+    needs: safety
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - name: Build the STEP helper
+        run: |
+          test "$(uname -m)" = arm64
+          brew install cmake opencascade
+          cmake -S crates/import/step -B build/step -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_PREFIX_PATH="$(brew --prefix opencascade)"
+          cmake --build build/step --parallel
+          cmake --install build/step --prefix "$PWD/target/debug"
+      - name: Verify the workspace and STEP import
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+          cargo test -p layerwork-import --locked -- --include-ignored
+      - name: Assemble the app, check its libraries and test both archives
+        if: github.ref == 'refs/heads/main'
+        run: |
+          python3 packaging/build-release.py
+          python3 -B packaging/macos/build.py --helper target/debug/layerwork-step
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: macos
+          path: |
+            dist/*.tar.gz
+            dist/*.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  windows-step:
+    name: Windows STEP runtime
+    needs: safety
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 220
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\target\vcpkg-cache
+      VCPKG_DISABLE_METRICS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Identify the vcpkg SDK
+        id: sdk
+        run: |
+          $rev = git -C $env:VCPKG_INSTALLATION_ROOT rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Missing vcpkg revision' }
+          "rev=$rev" >> $env:GITHUB_OUTPUT
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: occt-windows-2025-x64-${{ steps.sdk.outputs.rev }}-${{ hashFiles('packaging/windows/step.ps1') }}
+          restore-keys: occt-windows-2025-x64-
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+      - name: Compile and test the isolated STEP runtime
+        run: ./packaging/windows/step.ps1 -Stage stage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: step-runtime
+          path: stage/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  windows:
+    name: Windows x64
+    needs: safety
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - name: Verify the workspace
+        shell: bash
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+      - name: Build the desktop application
+        if: github.ref == 'refs/heads/main'
+        run: python packaging/build-release.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: windows-app
+          path: target/release/layerwork.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  installer:
+    name: Windows per-user installation
+    needs: [windows, windows-step]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: step-runtime
+          path: stage
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-app
+          path: stage
+      - name: Install, verify STEP import, upgrade and uninstall
+        run: |
+          choco install nsis --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install NSIS' }
+          $version = python -c 'import tomllib; print(tomllib.load(open("crates/app/Cargo.toml", "rb"))["package"]["version"])'
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Bad application version' }
+          python packaging/windows/build.py --input stage --version $version --output-dir dist
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build installer' }
+          ./packaging/windows/smoke.ps1 -Installer "dist/Layerwork-$version-windows-x86_64-setup.exe" -Version $version -RequireStep
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/*-setup.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  homebrew:
+    name: Homebrew on ${{ matrix.platform }}
+    needs: safety
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-24.04
+          - platform: macos
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install and test the formula from this exact commit
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          fi
+          brew --version
+          packaging/homebrew/check.sh --snapshot --bottle "$RUNNER_TEMP/layerwork-bottles"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: brew-${{ matrix.platform }}
+          path: ${{ runner.temp }}/layerwork-bottles/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

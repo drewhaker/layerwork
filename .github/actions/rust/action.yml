@@ -1,0 +1,23 @@
+name: Prepare Rust
+description: Install the pinned toolchain and fetch locked dependencies for this host.
+runs:
+  using: composite
+  steps:
+    - name: Select the project toolchain
+      shell: bash
+      run: |
+        rustup show active-toolchain
+        rustc --version
+        cargo --version
+    - name: Reuse Cargo downloads and compiled dependencies
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          target/debug
+          target/release
+        key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ hashFiles('crates/**/Cargo.toml', 'packaging/build-release.py') }}
+    - name: Fetch Cargo dependencies
+      shell: bash
+      run: cargo fetch --locked
