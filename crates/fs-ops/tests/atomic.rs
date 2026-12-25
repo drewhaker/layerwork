@@ -124,3 +124,47 @@ fn invalid_win32_device_and_stream_names_do_not_become_project_folders() {
         assert!(valid_windows_filename(name), "{name}");
     }
 }
+
+#[test]
+fn another_process_cannot_take_over_the_moved_project_until_close() -> io::Result<()> {
+    use std::{env, path::Path, process::Command};
+    const PROBE: &str = "LAYERWORK_FS_TEST_LOCK_STATE";
+    if let Some(expected) = env::var_os(PROBE) {
+        let path = Path::new("editor.lock");
+        assert!(path.is_file());
+        let result = EditorLock::acquire(path);
+        if expected == "held" {
+            assert!(matches!(result, Err(err) if err.kind() == io::ErrorKind::WouldBlock));
+        } else {
+            assert_eq!(expected, "released");
+            let _lock = result?;
+        }
+        return Ok(());
+    }
+
+    let tmp = tempfile::tempdir()?;
+    let original = tmp.path().join("original");
+    let moved = tmp.path().join("moved");
+    fs::create_dir(&original)?;
+    let held = EditorLock::acquire(&original.join("editor.lock"))?;
+    rename_noreplace(&original, &moved)?;
+    let probe = |state| -> io::Result<()> {
+        let output = Command::new(env::current_exe()?)
+            .args([
+                "--exact",
+                "another_process_cannot_take_over_the_moved_project_until_close",
+            ])
+            .current_dir(&moved)
+            .env(PROBE, state)
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}"
+        );
+        Ok(())
+    };
+    probe("held")?;
+    drop(held);
+    probe("released")
+}
