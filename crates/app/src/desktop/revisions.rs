@@ -24,17 +24,24 @@ pub(super) struct Comparison {
     replace: bool,
 }
 
-fn objects(design: &Design) -> Result<Vec<Object>> {
+pub(super) fn objects(design: &Design) -> Result<Vec<Object>> {
     design
         .scene
         .parts
         .iter()
         .map(|p| {
-            Ok(Object::new(
-                p.name.clone(),
-                p.id.clone(),
-                p.placed_mesh().map_err(anyhow::Error::msg)?,
-            ))
+            let (mesh, ring) = if let Some(link) = design.links.get(&p.id) {
+                let (body, inlay) = p.inlaid_pin().map_err(anyhow::Error::msg)?;
+                (
+                    body,
+                    Some((inlay, design.profiles[&link.members[1]].color.as_str())),
+                )
+            } else {
+                (p.placed_mesh().map_err(anyhow::Error::msg)?, None)
+            };
+            let mut obj = Object::new(p.name.clone(), p.id.clone(), mesh);
+            obj.paint(&design.profiles[&p.material].color, ring);
+            Ok(obj)
         })
         .collect()
 }

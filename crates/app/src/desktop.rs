@@ -64,19 +64,7 @@ struct View {
 }
 impl View {
     fn read(b: &Bench) -> Result<Self> {
-        let objects = b
-            .design
-            .scene
-            .parts
-            .iter()
-            .map(|p| {
-                Ok(Object::new(
-                    p.name.clone(),
-                    p.id.clone(),
-                    p.placed_mesh().map_err(anyhow::Error::msg)?,
-                ))
-            })
-            .collect::<Result<_>>()?;
+        let objects = revisions::objects(&b.design)?;
         Ok(Self {
             project_id: b.project.id().to_owned(),
             recovery: b.recovery.clone(),
@@ -581,12 +569,10 @@ impl App {
                         });
                     }
                     if ui.button("Preview five-pin plate").clicked() {
-                        self.stage(|b| {
+                        let id = part.id.clone();
+                        self.stage(move |b| {
                             let mut d = b.design.clone();
-                            Proposal::pin_plate(&d.scene)
-                                .map_err(anyhow::Error::msg)?
-                                .apply(&mut d.scene)
-                                .map_err(anyhow::Error::msg)?;
+                            d.pin_variants(&id)?;
                             let mut review = Review::new(b, "Arrange five shank diameters", d)?;
                             review
                                 .warnings

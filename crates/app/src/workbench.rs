@@ -260,18 +260,15 @@ impl Bench {
     }
     pub fn pins(&mut self) -> Result<()> {
         let mut design = self.design.clone();
-        ensure!(
-            design
-                .scene
-                .parts
-                .iter()
-                .any(|p| matches!(p.shape, Shape::Pin(_))),
-            "Choose a checkpoint with an editable pin"
-        );
-        layerwork_domain::Proposal::pin_plate(&design.scene)
-            .map_err(anyhow::Error::msg)?
-            .apply(&mut design.scene)
-            .map_err(anyhow::Error::msg)?;
+        let id = design
+            .scene
+            .parts
+            .iter()
+            .find(|p| matches!(p.shape, Shape::Pin(_)))
+            .context("Choose a checkpoint with an editable pin")?
+            .id
+            .clone();
+        design.pin_variants(&id)?;
         self.draft(design)
     }
     pub fn save_profile(&self, f: Filament) -> Result<String> {

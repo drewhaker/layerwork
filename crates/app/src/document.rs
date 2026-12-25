@@ -124,7 +124,59 @@ impl Design {
     }
 
     pub fn fit(&self) -> layerwork_domain::Fit {
-        self.scene.fit_with(&self.clearance)
+        self.scene
+            .fit_with(&self.effective_clearance(&self.clearance))
+    }
+    pub fn effective_clearance(
+        &self,
+        base: &layerwork_domain::FitOptions,
+    ) -> layerwork_domain::FitOptions {
+        let mut areas = base.clone();
+        if self
+            .process
+            .as_ref()
+            .is_some_and(|p| p.settings.prime_tower)
+        {
+            let edge = self.scene.printer.limit_mm();
+            areas.reserved.push(([0., edge - 64.], [64., edge]));
+        }
+        areas
+    }
+    pub fn pin_variants(&mut self, id: &str) -> Result<()> {
+        let original = self
+            .scene
+            .parts
+            .iter()
+            .find(|p| p.id == id && matches!(p.shape, layerwork_domain::Shape::Pin(_)))
+            .context("Choose an editable pin")?;
+        let mut source = self.scene.clone();
+        source.parts = vec![original.clone()];
+        let template =
+            layerwork_domain::Proposal::pin_plate(&source).map_err(anyhow::Error::msg)?;
+        let link = self.links.get(id).cloned();
+        let asset = self.sources.get(id).cloned();
+        for part in &self.scene.parts {
+            self.links.remove(&part.id);
+        }
+        let mut after = template.preview().clone();
+        for part in &mut after.parts {
+            if self
+                .other_plates
+                .iter()
+                .flat_map(|s| &s.parts)
+                .any(|p| p.id == part.id)
+            {
+                part.id = uuid::Uuid::new_v4().to_string();
+            }
+            if let Some(l) = &link {
+                self.links.insert(part.id.clone(), l.clone());
+            }
+            if let Some(hash) = &asset {
+                self.sources.insert(part.id.clone(), hash.clone());
+            }
+        }
+        self.scene = after;
+        Ok(())
     }
 
     pub fn used(&self) -> BTreeSet<String> {
@@ -180,7 +232,7 @@ impl Design {
         let mut input = self.scene.clone();
         input.spacing_mm = spacing_mm;
         let mut plates = input
-            .pack_plates(&clearance)
+            .pack_plates(&self.effective_clearance(&clearance))
             .map_err(anyhow::Error::msg)?
             .into_iter();
         ensure!(
@@ -213,10 +265,14 @@ impl Design {
             Edit::Assign { id, .. } | Edit::Remove { id } => Some(id.clone()),
             _ => None,
         };
-        Proposal::edit_with(&self.scene, edit, &self.clearance)
-            .map_err(anyhow::Error::msg)?
-            .apply(&mut self.scene)
-            .map_err(anyhow::Error::msg)?;
+        Proposal::edit_with(
+            &self.scene,
+            edit,
+            &self.effective_clearance(&self.clearance),
+        )
+        .map_err(anyhow::Error::msg)?
+        .apply(&mut self.scene)
+        .map_err(anyhow::Error::msg)?;
         if let Some(id) = removed {
             self.links.remove(&id);
         }
