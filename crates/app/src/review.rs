@@ -258,7 +258,7 @@ impl Bench {
             next.colors.insert(id.into(), plan.clone());
         }
         if let Some(link) = source.links.get(id) {
-            let inlay = &link.members[1];
+            let inlay = &link.profile.members[1];
             let material = source
                 .profiles
                 .get(inlay)
@@ -270,7 +270,7 @@ impl Bench {
             next.profiles.insert(inlay.clone(), material.clone());
             next.links.insert(id.into(), link.clone());
             if next.process.is_none() {
-                next.use_process(link.process.clone())?;
+                next.use_process(link.profile.process.clone())?;
             }
         }
         let mut assets = vec![];

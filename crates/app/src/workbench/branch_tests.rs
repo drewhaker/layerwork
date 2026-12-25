@@ -96,7 +96,7 @@ fn fork_copies_every_plate_and_isolates_changes_to_geometry_and_materials() -> R
     assert_eq!(origin.scale_mm, Some(0.5));
     assert!(baseline.source(&imported) == Some(origin));
 
-    b.assign(0, &baseline.links["pin-3"].members[0])?;
+    b.assign(0, &baseline.links["pin-3"].profile.members[0])?;
     select(&mut b, 1)?;
     b.accept(b.edit_preview(Edit::Reshape {
         id: "pin-3".into(),
@@ -116,7 +116,7 @@ fn fork_copies_every_plate_and_isolates_changes_to_geometry_and_materials() -> R
     assert!(matches!(plates[0].parts[2].shape, Shape::Pin(p) if p.shank_mm == 9.25));
     assert_eq!(
         plates[1].parts[0].material,
-        baseline.links["pin-3"].members[0]
+        baseline.links["pin-3"].profile.members[0]
     );
     assert_eq!(plates[2].parts.len(), 1);
     assert!(changed.source(&imported) == baseline.source(&imported));
@@ -150,7 +150,7 @@ fn dirty_branches_recover_independent_drafts_and_pending_imports_after_relocatio
     assert_eq!(b.design.count(), 3);
     assert!(b.project.draft()?.is_none());
     select(&mut b, 1)?;
-    let silk = b.design.links["pin-3"].members[1].clone();
+    let silk = b.design.links["pin-3"].profile.members[1].clone();
     b.assign(2, &silk)?;
     assert!(!b.design.links.contains_key("pin-3"));
     let fork_draft = b.design.bytes()?;
@@ -167,7 +167,7 @@ fn dirty_branches_recover_independent_drafts_and_pending_imports_after_relocatio
     let mut b = Bench::open(&restored.join("project"), &unused)?;
     assert_eq!(b.project.branch()?, FORK);
     assert_eq!(b.design.bytes()?, fork_draft);
-    assert_eq!(b.lib.links()?[0].id, b.design.links["pin-1"].id);
+    assert_eq!(b.lib.links()?[0].id, b.design.links["pin-1"].profile.id);
     assert!(!unused.exists());
     switch(&mut b, PARENT)?;
     assert_eq!(b.design.bytes()?, parent_draft);

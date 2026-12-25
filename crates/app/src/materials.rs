@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::{ensure, Context, Result};
 use layerwork_domain::{
-    outer_wall_limit, resolve_bed, BedDecision, Part, PinRecipe, Printer, Range, Shape,
+    outer_wall_limit, resolve_bed, BedDecision, Mesh, Part, PinRecipe, Printer, Range, Shape,
 };
 use layerwork_studio::{FilamentSettings, ProcessSettings};
 use serde::{Deserialize, Serialize};
@@ -253,6 +253,18 @@ pub struct Link {
     pub rationale: String,
     pub confirmed: bool,
 }
+/// A pin's assignment belongs to the design. Material records stay shared
+/// between pins. Keep the on-disk keys of existing shoulder inlays.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Inlay {
+    #[serde(flatten)]
+    pub profile: Link,
+}
+impl Inlay {
+    pub fn meshes(&self, part: &Part) -> Result<(Mesh, Mesh)> {
+        part.inlaid_pin().map_err(anyhow::Error::msg)
+    }
+}
 impl Default for Link {
     fn default() -> Self {
         Self {
@@ -386,11 +398,11 @@ impl Design {
         self.process = Some(process);
         Ok(())
     }
+    pub fn link(&self, id: &str) -> Option<&Link> {
+        self.links.get(id).map(|inlay| &inlay.profile)
+    }
     pub fn active_links(&self) -> impl Iterator<Item = &Link> {
-        self.scene
-            .parts
-            .iter()
-            .filter_map(|p| self.links.get(&p.id))
+        self.scene.parts.iter().filter_map(|p| self.link(&p.id))
     }
 }
 
@@ -498,10 +510,14 @@ impl Bench {
         let mut count = 0;
         for (i, part) in d.scene.parts.iter_mut().enumerate() {
             if (test || all || i == selected) && matches!(part.shape, Shape::Pin(_)) {
-                part.inlaid_pin().map_err(anyhow::Error::msg)?;
                 part.material = link.members[0].clone();
                 d.colors.remove(&part.id);
-                d.links.insert(part.id.clone(), link.clone());
+                d.links.insert(
+                    part.id.clone(),
+                    Inlay {
+                        profile: link.clone(),
+                    },
+                );
                 count += 1;
             }
         }

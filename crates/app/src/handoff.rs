@@ -268,7 +268,7 @@ impl Design {
                     .groups
                     .push(group);
             } else if let Some(link) = self.links.get(&p.id) {
-                let (body, inlay) = p.inlaid_pin().map_err(anyhow::Error::msg)?;
+                let (body, inlay) = link.meshes(p)?;
                 let ring_id = format!("{}-inlay", p.id);
                 push(
                     p.id.clone(),
@@ -280,7 +280,7 @@ impl Design {
                     ring_id.clone(),
                     format!("{} · inlay", p.name),
                     inlay,
-                    &link.members[1],
+                    &link.profile.members[1],
                 )?;
                 resolved
                     .settings
@@ -361,6 +361,19 @@ mod tests {
         assert_eq!(b.design.plate(), 2);
         assert_eq!(b.design.scene.parts.len(), 1);
         assert_eq!(b.design.links.len(), 1);
+        // Schema 5 stored the shared profile directly as the pin assignment.
+        let assignment = b.design.links.values().next().unwrap();
+        let original = serde_json::to_vec(&link)?;
+        assert_eq!(serde_json::to_vec(assignment)?, original);
+        assert_eq!(
+            &serde_json::from_slice::<crate::materials::Inlay>(&original)?,
+            assignment
+        );
+        let pin = &b.design.scene.parts[0];
+        assert_eq!(
+            assignment.meshes(pin)?,
+            pin.inlaid_pin().map_err(anyhow::Error::msg)?
+        );
         let plan = BTreeMap::from([(body.clone(), Some(1)), (inlay.clone(), Some(3))]);
         let rev = b.commit("Add joint test")?;
         let output = b.export(&rev, 2, None, &plan, t.path())?;

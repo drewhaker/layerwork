@@ -208,7 +208,7 @@ fn current_colors(d: &Design, part: &Part) -> Result<Value> {
             .map(|id| hex(id))
             .collect::<Result<Vec<_>>>()?;
         Ok(json!({"axis":plan.axis,"offsets_mm":plan.offsets_mm,"bands_hex":bands}))
-    } else if let Some(link) = d.links.get(&part.id) {
+    } else if let Some(link) = d.link(&part.id) {
         Ok(json!({"body_hex":hex(&part.material)?, "inlay_hex":hex(&link.members[1])?}))
     } else {
         Ok(json!({"hex":hex(&part.material)?}))
@@ -342,7 +342,7 @@ impl Request {
                         let f = &d.profiles[id];
                         json!({"revision":id,"family":f.family,"color":f.color,"nozzle_c":f.nozzle_c,"bed_c":f.bed_c,"tuning":f.properties().tuning,"wall_limit":f.properties().wall_limit_mm_s})
                     };
-                    let pair=d.links.get(&part.id).map(|l|json!({"inlay":profile(&l.members[1]),"common_bed":[l.first_bed,l.bed],"process":l.process.settings,"wall_limit":l.limit(&d.profiles).ok(),"compatibility_unknown":l.validate(&d.profiles).ok()}));
+                    let pair=d.link(&part.id).map(|l|json!({"inlay":profile(&l.members[1]),"common_bed":[l.first_bed,l.bed],"process":l.process.settings,"wall_limit":l.limit(&d.profiles).ok(),"compatibility_unknown":l.validate(&d.profiles).ok()}));
                     let mut assignment =
                         json!({"part":part.id,"profile":profile(&part.material),"link":pair});
                     if let Some(plan) = d.colors.get(&part.id) {

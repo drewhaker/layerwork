@@ -42,7 +42,7 @@ pub struct Design {
     #[serde(default)]
     pub process: Option<crate::materials::Process>,
     #[serde(default)]
-    pub links: BTreeMap<String, crate::materials::Link>,
+    pub links: BTreeMap<String, crate::materials::Inlay>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub colors: BTreeMap<String, crate::colors::ColorPlan>,
     pub wall_speed: f64,
@@ -176,19 +176,21 @@ impl Design {
                     "Missing material for {}",
                     part.name
                 );
-                if let Some(link) = self.links.get(&part.id) {
+                triangles += if let Some(inlay) = self.links.get(&part.id) {
+                    let link = &inlay.profile;
                     ensure!(
                         matches!(part.shape, layerwork_domain::Shape::Pin(_))
                             && part.material == link.members[0],
                         "Assign a single material before changing the pin into another shape"
                     );
-                    link.validate(&self.profiles)?;
-                }
-                triangles += if let Some(plan) = self.colors.get(&part.id) {
                     ensure!(
-                        !self.links.contains_key(&part.id),
+                        !self.colors.contains_key(&part.id),
                         "A part cannot have both an inlay and color bands"
                     );
+                    link.validate(&self.profiles)?;
+                    let (body, insert) = inlay.meshes(part)?;
+                    body.triangles.len() + insert.triangles.len()
+                } else if let Some(plan) = self.colors.get(&part.id) {
                     plan.meshes(part, &self.profiles)?
                         .iter()
                         .map(|mesh| mesh.triangles.len())
@@ -283,7 +285,7 @@ impl Design {
         let mut remaining = Vec::new();
         let mut banded = false;
         for part in &scene.parts {
-            if let Some(link) = self.links.get(&part.id) {
+            if let Some(link) = self.link(&part.id) {
                 linked.extend(link.members.iter().cloned());
             } else if let Some(plan) = self.colors.get(&part.id) {
                 banded = true;

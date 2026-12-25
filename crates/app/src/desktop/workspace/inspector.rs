@@ -271,11 +271,7 @@ impl App {
                         continue;
                     };
                     let title = format!("{} + {}", short_color(&a.name), short_color(&b.name));
-                    let active = v
-                        .design
-                        .links
-                        .get(&part.id)
-                        .is_some_and(|l| l.id == link.id);
+                    let active = v.design.link(&part.id).is_some_and(|l| l.id == link.id);
                     if item(ui, "link", &title, active) && !active {
                         let id = link.id.clone();
                         self.stage(move |b| b.link_preview(&id, selected, false, false));
@@ -285,7 +281,7 @@ impl App {
                 if shown == 0 {
                     ui.label("Link two compatible, in-stock filaments for an inlay.");
                 }
-                if let Some(link) = v.design.links.get(&part.id) {
+                if let Some(link) = v.design.link(&part.id) {
                     if item(ui, "pencil", "Edit linked profile", false) {
                         self.filaments.edit_link(link);
                         self.panel = Panel::Materials;
@@ -456,7 +452,7 @@ impl App {
                     ui,
                     v,
                     part,
-                    v.design.links.get(&part.id).map(|l| l.members[1].as_str()),
+                    v.design.link(&part.id).map(|l| l.members[1].as_str()),
                     true,
                     small,
                 );

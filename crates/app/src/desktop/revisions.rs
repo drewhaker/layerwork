@@ -84,10 +84,13 @@ fn objects(design: &Design) -> Result<Vec<Object>> {
                 return Ok(object);
             }
             let (mesh, ring) = if let Some(link) = design.links.get(&p.id) {
-                let (body, inlay) = p.inlaid_pin().map_err(anyhow::Error::msg)?;
+                let (body, inlay) = link.meshes(p)?;
                 (
                     body,
-                    Some((inlay, design.profiles[&link.members[1]].color.as_str())),
+                    Some((
+                        inlay,
+                        design.profiles[&link.profile.members[1]].color.as_str(),
+                    )),
                 )
             } else {
                 (p.placed_mesh().map_err(anyhow::Error::msg)?, None)

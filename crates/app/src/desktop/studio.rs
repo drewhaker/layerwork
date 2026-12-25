@@ -341,8 +341,7 @@ impl Handoff {
                 }
                 if self
                     .design
-                    .links
-                    .get(&p.id)
+                    .link(&p.id)
                     .is_some_and(|l| l.members[1] == material)
                 {
                     names.push(format!("{} inlay", p.name));

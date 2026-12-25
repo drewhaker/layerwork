@@ -55,7 +55,7 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
         if a.links.get(id) != Some(link) {
             changes.push(format!(
                 "{id} · shoulder inlay · {} °C bed · {}",
-                link.bed, link.rationale
+                link.profile.bed, link.profile.rationale
             ));
         }
     }
@@ -101,7 +101,7 @@ fn paint(design: &Design, part: &Part) -> String {
             plan.axis
         );
     }
-    if let Some(link) = design.links.get(&part.id) {
+    if let Some(link) = design.link(&part.id) {
         return format!(
             "{} + {} inlay",
             name(&part.material),

@@ -121,7 +121,7 @@ fn display_colors(ui: &mut egui::Ui, design: &Design, part: &Part, object: &Obje
                 row(&format!("{:?} {start:.2}–{end:.2} mm  ·  ", plan.axis), key);
                 start = end;
             }
-        } else if let Some(link) = design.links.get(&part.id) {
+        } else if let Some(link) = design.link(&part.id) {
             row("Body · ", &part.material);
             row("Inlay · ", &link.members[1]);
         } else {
