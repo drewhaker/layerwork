@@ -1,6 +1,14 @@
 # Importing geometry
 
-Choose the original STL, 3MF, STEP or STP file. Review the part count, dimensions and conversion warnings before applying the draft. Imported geometry starts as a mesh. The original file is retained as a source so you can return to the assembly, CAD features or painting in its original editor.
+Open a project and select **Import part** or press **Alt+5**. Check the project, branch and destination plate at the bottom of the window. Layerwork stores imports with the project automatically.
+
+## Try an example offline
+
+In [Examples](evidence/import-gallery.png), double-click **Spice jar clip**. With **Direct import** the [orange clip](evidence/imported-clip.png) appears on the selected plate. Use **Undo** to remove it or **Save checkpoint** to keep the new version. Select **Preview first** if you want to check a model before adding it. These six models are included with the app.
+
+## Bring in a model
+
+Choose **Local file** and drop in one original STL, 3MF, STEP or STP file. For a download, select [MakerWorld or Thingiverse](discovery.md) and record its source and license. Choose **Review import**. Review the part count, dimensions and conversion warnings before applying the draft. Layerwork converts geometry to a mesh and keeps the original source so you can return to the assembly, CAD features or painting in its original editor.
 
 | Format | What to check |
 | --- | --- |
