@@ -74,3 +74,40 @@ fn discarded_assets_stay_out_of_future_commits_and_exports_stay_reachable() -> R
     assert!(p.pin_export("e1", "main").is_err());
     Ok(())
 }
+
+#[test]
+fn interrupted_checkpoint_recovers_on_both_sides_of_the_ref_update() -> Result<()> {
+    let tmp = tempdir()?;
+    let root = tmp.path().join("rack");
+    let p = Project::create(&root, "Test", b"{}")?;
+    let old = p.head()?;
+    let scene = br#"{"count":5}"#;
+    p.save_draft(scene)?;
+    let new = p.snapshot(scene)?;
+    let journal = root.join(".git/layerwork/pending.json");
+    let intent = serde_json::to_vec(&serde_json::json!({
+        "old":old,"new":new,"branch":"main","paths":["models/scene.json"]
+    }))?;
+    drop(p);
+    std::fs::write(&journal, &intent)?;
+    let p = Project::open(&root)?;
+    assert_eq!(p.head()?, old);
+    assert!(p.draft()?.is_some());
+    assert!(!journal.exists());
+    drop(p);
+    std::fs::write(&journal, intent)?;
+    let changed = std::process::Command::new("git")
+        .current_dir(&root)
+        .args(["update-ref", "refs/heads/main", &new, &old])
+        .status()?;
+    assert!(changed.success());
+    let p = Project::open(&root)?;
+    assert_eq!(p.head()?, new);
+    assert!(p.draft()?.is_none());
+    assert_eq!(
+        std::fs::read(root.join("models/scene.json"))?,
+        p.scene("HEAD")?
+    );
+    assert!(!journal.exists());
+    Ok(())
+}

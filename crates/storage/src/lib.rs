@@ -94,6 +94,14 @@ pub struct Project {
     expected: RefCell<String>,
 }
 
+impl Drop for Project {
+    fn drop(&mut self) {
+        // A concurrent child process can briefly retain a forked descriptor
+        // until exec. Release the editor lock immediately on project close.
+        let _ = FileExt::unlock(&self._lock);
+    }
+}
+
 impl Project {
     pub fn create(path: &Path, name: &str, scene: &[u8]) -> Result<Self> {
         let bytes = canonical(scene)?;
