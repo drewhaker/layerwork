@@ -130,16 +130,25 @@ impl Bench {
         Self::load(project, data)
     }
     pub fn open(path: &Path, data: &Path) -> Result<Self> {
-        Self::load(Project::open(path)?, data)
+        let project = Project::open(path)?;
+        let restored = project
+            .root()
+            .parent()
+            .filter(|_| project.root().ends_with("project"))
+            .map(|p| p.join("data-home/layerwork"))
+            .filter(|dir| dir.join("library.sqlite3").is_file());
+        Self::load(project, restored.as_deref().unwrap_or(data))
     }
     fn load(project: Project, data: &Path) -> Result<Self> {
         fs::create_dir_all(data)?;
         let lib = Library::open(&data.join("library.sqlite3"))?;
-        lib.index_project(&project)?;
-        lib.save_profile(
-            &Filament::default().id,
-            &serde_json::to_vec(&Filament::default())?,
-        )?;
+        if !lib.is_read_only() {
+            lib.index_project(&project)?;
+            lib.save_profile(
+                &Filament::default().id,
+                &serde_json::to_vec(&Filament::default())?,
+            )?;
+        }
         let bytes = match project.draft()? {
             Some(bytes) => bytes,
             None => project.scene("HEAD")?,
@@ -152,6 +161,12 @@ impl Bench {
             data: data.into(),
         })
     }
+    pub fn refresh_index(&self) -> Result<()> {
+        if !self.lib.is_read_only() {
+            self.lib.index_project(&self.project)?;
+        }
+        Ok(())
+    }
     pub fn draft(&mut self, next: Design) -> Result<()> {
         self.write_edit(next, vec![])
     }
@@ -162,7 +177,7 @@ impl Bench {
         };
         self.design = Design::read(&bytes)?;
         self.edits.reset();
-        Ok(())
+        self.refresh_index()
     }
     pub fn commit(&mut self, message: &str) -> Result<String> {
         ensure!(!message.trim().is_empty(), "Enter a checkpoint message");
@@ -172,6 +187,8 @@ impl Bench {
         );
         let rev = self.project.commit(&self.design.bytes()?, message.trim())?;
         self.edits.reset();
+        self.refresh_index()
+            .context("Checkpoint was committed. Reopen to refresh the project list.")?;
         Ok(rev)
     }
     pub fn import_preview(

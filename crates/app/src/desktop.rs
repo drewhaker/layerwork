@@ -1,5 +1,6 @@
 //! Native editor. One worker owns the project and serializes disk operations.
 mod modeling;
+mod projects;
 mod revisions;
 use crate::review::Review;
 use crate::viewport::{Camera, Object};
@@ -19,7 +20,9 @@ const TEAL: Color32 = Color32::from_rgb(25, 107, 97);
 const INK: Color32 = Color32::from_rgb(27, 55, 58);
 type Slots = BTreeMap<String, Option<u8>>;
 type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
+#[derive(Default)]
 struct Notice {
+    recent: Option<Vec<layerwork_storage::ProjectRecord>>,
     preview: Option<Preview>,
     comparison: Option<Comparison>,
     text: String,
@@ -28,9 +31,7 @@ struct Notice {
 fn note(text: impl Into<String>) -> Notice {
     Notice {
         text: text.into(),
-        preview: None,
-        comparison: None,
-        handoff: None,
+        ..Default::default()
     }
 }
 struct Handoff {
@@ -107,6 +108,7 @@ impl View {
 type Reply = (Result<Notice>, Result<Option<Arc<View>>>);
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Panel {
+    Projects,
     Model,
     Materials,
     History,
@@ -121,6 +123,7 @@ enum Pick {
 }
 type PickerReply = Result<(Pick, Option<String>)>;
 struct App {
+    projects: projects::Projects,
     tools: modeling::Tools,
     logo: egui::TextureHandle,
     outcome: String,
@@ -194,6 +197,7 @@ impl App {
             Default::default(),
         );
         let mut app = Self {
+            projects: Default::default(),
             tools: Default::default(),
             logo,
             outcome: "inconclusive".into(),
@@ -225,6 +229,8 @@ impl App {
         };
         if path.is_some() {
             app.open(None);
+        } else {
+            app.submit(Box::new(|_| projects::recent("")));
         }
         app
     }
@@ -301,7 +307,7 @@ impl App {
                 Some(demo) => Bench::create(&path, demo, &data)?,
                 None => Bench::open(&path, &data)?,
             });
-            Ok(note("Project opened"))
+            projects::recent("Project opened")
         }));
     }
     fn collect(&mut self) {
@@ -349,6 +355,9 @@ impl App {
                         self.message.clear();
                         self.ref_name.clear();
                         self.panel = Panel::Model;
+                        if let Some(view) = &v {
+                            self.projects.reset(&view.name);
+                        }
                     }
                     if let Some(view) = &v {
                         self.tools.sync(&view.design);
@@ -367,6 +376,12 @@ impl App {
                     if n.text == "Observation saved" {
                         self.notes.clear();
                         self.photo.clear();
+                    }
+                    if let Some(recent) = n.recent {
+                        self.projects.recent = recent;
+                    }
+                    if n.text.starts_with("Committed ") {
+                        self.message.clear();
                     }
                     self.status = n.text;
                     self.handoff = n.handoff;
@@ -404,6 +419,8 @@ impl App {
                 self.open(None);
             }
         });
+        self.recent_ui(ui, None);
+        self.restore_ui(ui);
     }
     fn model(&mut self, ui: &mut egui::Ui, v: &View) {
         ui.horizontal_wrapped(|ui| {
@@ -767,15 +784,15 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             for b in &v.branches {
                 if ui.selectable_label(b == &v.branch, b).clicked() && b != &v.branch {
-                    let name = b.clone();
-                    self.act(move |b| {
-                        b.project.switch(&name)?;
-                        b.reload()?;
-                        Ok(note("Branch opened"))
-                    });
+                    if v.dirty {
+                        self.projects.switch = Some(b.clone());
+                    } else {
+                        self.switch_to(b.clone(), None);
+                    }
                 }
             }
         });
+        self.switch_ui(ui);
     }
     fn model_workspace(&mut self, ui: &mut egui::Ui, v: &View) {
         let width = ui.available_width();
@@ -896,6 +913,7 @@ impl App {
                 .collect();
             Ok(Notice {
                 text: "Review the selected version and material assignments".into(),
+                recent: None,
                 preview: None,
                 comparison: None,
                 handoff: Some(Handoff {
@@ -1152,18 +1170,20 @@ impl eframe::App for App {
                             (Panel::Model, "Models"),
                             (Panel::Materials, "Filaments"),
                             (Panel::History, "History"),
+                            (Panel::Projects,"Projects"),
                         ] {
                             ui.selectable_value(&mut self.panel, p, label);
                         }
                         if ui.button("Close project").clicked() {
                             self.submit(Box::new(|b| {
                                 *b = None;
-                                Ok(note("Project closed"))
+                                projects::recent("Project closed")
                             }));
                         }
                     });
                     ui.separator();
                     match self.panel {
+                        Panel::Projects=>self.manage_projects(ui,&v),
                         Panel::Model => self.model_workspace(ui, &v),
                         Panel::History => self.history(ui, &v),
                         Panel::Materials => self.materials(ui, &v),

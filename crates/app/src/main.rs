@@ -7,7 +7,7 @@ use anyhow::{bail, Context, Result};
 use std::{collections::BTreeMap, env, path::Path};
 use workbench::{data_dir, Bench};
 
-const HELP: &str = "Layerwork · local print design\n\nlayerwork [gui [PROJECT]]\nlayerwork demo PROJECT\nlayerwork inspect PROJECT\nlayerwork compare PROJECT FROM TO\nlayerwork tests PROJECT REVISION\nlayerwork record-test PROJECT REVISION PART_ID OUTCOME NOTE [PHOTO]\nlayerwork five-pins PROJECT\nlayerwork export PROJECT REVISION OUTPUT_DIR [PLATE]\nlayerwork reproduce PROJECT EXPORT_ID OUTPUT_DIR\nlayerwork backup PROJECT DEST\nlayerwork restore BACKUP DEST\nlayerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE\n\nCLI export uses a single external spool. Use the desktop handoff for AMS assignment.";
+const HELP: &str = "Layerwork · local print design\n\nlayerwork [gui [PROJECT]]\nlayerwork demo PROJECT\nlayerwork inspect PROJECT\nlayerwork rename PROJECT NAME\nlayerwork duplicate PROJECT REVISION DEST NAME\nlayerwork archive PROJECT\nlayerwork unarchive PROJECT\nlayerwork compare PROJECT FROM TO\nlayerwork tests PROJECT REVISION\nlayerwork record-test PROJECT REVISION PART_ID OUTCOME NOTE [PHOTO]\nlayerwork five-pins PROJECT\nlayerwork export PROJECT REVISION OUTPUT_DIR [PLATE]\nlayerwork reproduce PROJECT EXPORT_ID OUTPUT_DIR\nlayerwork backup PROJECT DEST\nlayerwork restore BACKUP DEST\nlayerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE\n\nCLI export uses a single external spool. Use the desktop handoff for AMS assignment.";
 fn run() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let s: Vec<_> = args.iter().map(String::as_str).collect();
@@ -35,6 +35,17 @@ fn run() -> Result<()> {
         [command, p, tail @ ..] => {
             let mut b = Bench::open(Path::new(p), &data_dir()?)?;
             match (*command, tail) {
+                ("rename", [name]) => {
+                    b.project.rename(name)?;
+                    b.refresh_index()?;
+                }
+                ("duplicate", [revision, dest, name]) => {
+                    let copy = b.project.duplicate(Path::new(dest), name, revision)?;
+                    b.lib.index_project(&copy)?;
+                }
+                ("archive" | "unarchive", []) => {
+                    b.lib.set_archived(b.project.id(), *command == "archive")?
+                }
                 ("tests", [rev]) => {
                     for t in b.project.tests(rev)? {
                         println!(
@@ -86,6 +97,16 @@ fn run() -> Result<()> {
                         workbench::printer_name(&b.design.scene.printer),
                         b.design.fit().errors.join("\n")
                     );
+                    for (i, plate) in b.design.plates().enumerate() {
+                        println!(
+                            "Plate {} · {}",
+                            i + 1,
+                            workbench::printer_name(&plate.printer)
+                        );
+                        for part in &plate.parts {
+                            println!("  {}  {}  {}", part.id, part.name, part.material);
+                        }
+                    }
                     for r in b.lib.exports(b.project.id())? {
                         println!("{}  {}  {}", r.id, r.state, r.path.display());
                     }
