@@ -379,7 +379,8 @@ impl App {
             self.navigate(Panel::Settings);
         }
         let bounds = rect(bounds, end - studio_width, top, studio_width, 44.);
-        let r = hit(ui, "launch", bounds, "Open in Studio");
+        let label = if studio { "Close review" } else { "Open in Studio" };
+        let r = hit(ui, "launch", bounds, label);
         let fill = if !writable {
             Color32::from_rgb(147, 183, 177)
         } else if r.hovered() || r.has_focus() {
@@ -393,7 +394,7 @@ impl App {
                 ui,
                 rect(bounds, 5., 0., 159., 44.),
                 Align::Center,
-                "Open in Studio",
+                label,
                 bold(20.),
                 INK,
             );
@@ -401,7 +402,7 @@ impl App {
         paint_icon(
             ui,
             bounds.right_center() - vec2(if small { 24. } else { 26. }, 0.),
-            "arrow-up-right",
+            if studio { "x" } else { "arrow-up-right" },
             25.,
             INK,
         );
@@ -409,10 +410,14 @@ impl App {
             r.request_focus();
             self.return_focus = ReturnFocus::None;
         }
-        if r.clicked() && writable {
+        if r.clicked() && studio {
+            self.dismiss_studio();
+        } else if r.clicked() && writable {
             self.open_studio();
         }
-        r.on_hover_text(if writable {
+        r.on_hover_text(if studio {
+            "Close review · Escape"
+        } else if writable {
             "Review plates and materials · Alt+S"
         } else {
             "Open an editable project first"
