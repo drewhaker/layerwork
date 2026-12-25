@@ -1,5 +1,10 @@
+use super::widgets::{hit, rect, text};
 use super::*;
-use crate::compare;
+use crate::{
+    compare,
+    skin::{self, action, bold, regular, strong, MUTED, PAPER},
+};
+use egui::{vec2, Align};
 
 pub(super) struct Preview {
     pub assisted: bool,
@@ -19,6 +24,22 @@ impl Preview {
             changes,
             assisted,
         })
+    }
+    pub(super) fn added(&self) -> Option<&str> {
+        if self.review.assets.is_empty() {
+            return None;
+        }
+        self.review
+            .next
+            .scene
+            .parts
+            .last()
+            .map(|part| part.id.as_str())
+    }
+    pub(super) fn explanation(&self) -> Option<&str> {
+        self.assisted
+            .then(|| self.review.warnings.first().map(String::as_str))
+            .flatten()
     }
     pub(super) fn design(&self) -> &Design {
         &self.review.next
@@ -107,41 +128,136 @@ impl App {
         let Some(preview) = self.preview.as_ref() else {
             return;
         };
-        ui.heading("Preview");
-        ui.strong(&preview.review.title);
+        ui.label(strong("Preview", 27.));
+        ui.label(strong(&preview.review.title, 21.));
         for warning in &preview.review.warnings {
             ui.label(warning);
         }
-        egui::ScrollArea::vertical()
-            .id_salt("review-diff")
-            .max_height(196.)
-            .show(ui, |ui| {
-                for change in &preview.changes {
-                    ui.label(change);
-                }
-            });
-        if !preview.errors.is_empty() {
-            ui.colored_label(
-                Color32::DARK_RED,
-                "You can save this draft. Resolve the fit errors before export.",
-            );
+        ui.add_space(4.);
+        changes(ui, &preview.changes);
+        self.preview_actions(ui);
+    }
+
+    pub(super) fn chat_preview(&mut self, ui: &mut egui::Ui) {
+        let Some(p) = self.preview.as_ref() else {
+            return;
+        };
+        let pins = p.design().scene.parts.len() == 5
+            && p.design()
+                .scene
+                .parts
+                .iter()
+                .all(|part| matches!(part.shape, Shape::Pin(_)));
+        let featured = pins && p.assisted;
+        ui.separator();
+        ui.add_space(3.);
+        let title = if featured {
+            "Previewing 5 pins".to_owned()
+        } else if p.assisted {
+            "Previewing changes".into()
+        } else {
+            p.review.title.clone()
+        };
+        ui.label(strong(title, 23.));
+        ui.label(
+            RichText::new("No changes applied")
+                .font(regular(19.))
+                .color(MUTED),
+        );
+        for warning in p.review.warnings.iter().skip(usize::from(p.assisted)) {
+            ui.label(warning);
         }
-        ui.horizontal_wrapped(|ui| {
-            if primary(ui, "Apply preview") {
-                let preview = self.preview.take().unwrap();
-                if self.message.trim().is_empty() {
-                    self.message = preview.review.title.clone();
+        if featured {
+            ui.weak("Replaces the active plate with five pins.");
+        }
+        self.preview_actions(ui);
+        if let Some(p) = self.preview.as_ref() {
+            ui.collapsing("See every change", |ui| changes(ui, &p.changes));
+        }
+    }
+
+    fn preview_actions(&mut self, ui: &mut egui::Ui) {
+        let Some(preview) = self.preview.as_ref() else {
+            return;
+        };
+        for error in &preview.errors {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+        if !preview.errors.is_empty() {
+            ui.label("You can save this draft. Resolve fit errors before export.");
+        }
+        ui.add_space(5.);
+        let (row, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 52.), egui::Sense::hover());
+        let narrow = row.width() < 319.;
+        let w = row.width() - if narrow { 96. } else { 126. };
+        let apply = hit(
+            ui,
+            "apply review",
+            rect(row, 0., 0., w, 52.),
+            "Apply preview",
+        );
+        let fill = if apply.hovered() || apply.has_focus() {
+            Color32::from_rgb(0, 116, 105)
+        } else {
+            TEAL
+        };
+        ui.painter().rect_filled(apply.rect, 10, fill);
+        let icon = w >= 190.;
+        let label = if w < 142. { "Apply" } else { "Apply preview" };
+        text(
+            ui,
+            rect(row, 3., 0., w - if icon { 35. } else { 6. }, 52.),
+            Align::Center,
+            label,
+            bold(if w < 190. { 18. } else { 20. }),
+            PAPER,
+        );
+        if icon {
+            skin::paint_icon(ui, apply.rect.center() + vec2(79., 0.), "play", 21., PAPER);
+        }
+        let gap = if narrow { 8. } else { 14. };
+        let mut side = super::widgets::zone(
+            ui,
+            "discard",
+            rect(row, w + gap, 0., row.width() - w - gap, 52.),
+        );
+        let discard = action(&mut side, "Discard", "", row.width() - w - gap, 52., false).clicked();
+        if apply.clicked() {
+            let preview = self.preview.take().unwrap();
+            if self.message.trim().is_empty() {
+                self.message = preview.review.title.clone();
+            }
+            self.act(move |b| {
+                let added = preview.added().map(str::to_owned);
+                b.accept(preview.review)?;
+                Ok(if added.is_some() {
+                    Notice {
+                        added,
+                        ..Default::default()
+                    }
+                } else {
+                    note("Preview applied to draft")
+                })
+            });
+        } else if discard {
+            let preview = self.preview.take().unwrap();
+            if let Some(v) = &self.view {
+                if v.design.plate() != preview.design().plate()
+                    || !v.objects.get(self.selected).is_some_and(|o| {
+                        preview
+                            .objects
+                            .get(self.selected)
+                            .is_some_and(|q| o.id == q.id)
+                    })
+                {
+                    self.selected = workspace::initial(&v.design);
+                    self.camera.fit(None);
                 }
-                self.act(move |b| {
-                    b.accept(preview.review)?;
-                    Ok(note("Preview applied to draft"))
-                });
             }
-            if ui.button("Discard preview").clicked() {
-                self.preview = None;
-                self.status = "Preview discarded".into();
-            }
-        });
+            self.status = "Preview discarded".into();
+            self.error = false;
+        }
     }
 
     pub(super) fn compare_ui(&mut self, ui: &mut egui::Ui, view: &View) {
@@ -176,7 +292,11 @@ impl App {
             }
         });
         if let Some(c) = &mut self.comparison {
-            ui.heading(format!("{} → current draft", &c.rev[..8]));
+            ui.heading(format!(
+                "{} {} current draft",
+                &c.rev[..8],
+                skin::glyph("arrow-right")
+            ));
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut c.show_before, "Earlier · blue wireframe");
                 ui.checkbox(&mut c.show_current, "Current · solid");
@@ -203,7 +323,7 @@ impl App {
                 ui.label("The scenes match.");
             }
             for change in &c.changes {
-                ui.label(change);
+                ui.label(change.replace('→', skin::glyph("arrow-right")));
             }
             let mut action = None;
             ui.checkbox(&mut c.replace, "Replace a matching part ID after review");
@@ -219,4 +339,25 @@ impl App {
             }
         }
     }
+}
+
+fn changes(ui: &mut egui::Ui, lines: &[String]) {
+    egui::ScrollArea::vertical()
+        .id_salt("review-diff")
+        .max_height(196.)
+        .show(ui, |ui| {
+            for change in lines {
+                // Retain the full stable ID on hover without filling the panel
+                // with long opaque strings for added and removed parts.
+                let label = change
+                    .strip_suffix(')')
+                    .and_then(|s| s.rsplit_once(" ("))
+                    .filter(|(_, id)| uuid::Uuid::parse_str(id).is_ok())
+                    .map_or(change.as_str(), |(name, _)| name);
+                let r = ui.label(label.replace('→', skin::glyph("arrow-right")));
+                if label != change {
+                    r.on_hover_text(change);
+                }
+            }
+        });
 }

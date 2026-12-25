@@ -518,7 +518,13 @@ impl App {
                         self.model_state.dialog = None;
                         if let Some(v) = &self.view {
                             let design = preview.design();
-                            if design.plate() != v.design.plate()
+                            if let Some(index) = preview
+                                .added()
+                                .and_then(|id| preview.objects.iter().position(|o| o.id == id))
+                            {
+                                self.selected = index;
+                                self.camera.fit(preview.objects.get(index));
+                            } else if design.plate() != v.design.plate()
                                 || design.scene.parts.len() != v.design.scene.parts.len()
                             {
                                 self.selected = workspace::initial(design);

@@ -792,11 +792,11 @@ impl App {
             self.preview = None;
         }
         ui.separator();
-        if self.preview.is_some() {
-            ui.label("Finish or discard the preview in Models before making another request.");
-            if ui.button("View preview").clicked() {
-                self.panel = Panel::Model;
+        if let Some(preview) = &self.preview {
+            if let Some(explanation) = preview.explanation() {
+                ui.label(explanation);
             }
+            self.chat_preview(ui);
             return;
         }
         if self.assistant.flight.is_some() {
