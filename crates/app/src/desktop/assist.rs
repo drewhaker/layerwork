@@ -10,6 +10,7 @@ mod weekly;
 use super::*;
 use crate::assistant::{self, Answer, Input, Intent, Outcome, Pending, Request};
 use conversation::Dialog;
+use diagnostics::Trace;
 use layerwork_chatgpt::{self as chat, Account, Image, Model};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -40,11 +41,13 @@ enum ResultData {
 }
 struct Flight {
     label: &'static str,
+    trace: Trace,
     receiver: mpsc::Receiver<Result<ResultData>>,
     cancel: Arc<AtomicBool>,
 }
 #[derive(Default)]
 pub(super) struct Assistant {
+    pub(super) log: diagnostics::Log,
     weekly: weekly::Meter,
     dialog: Option<Dialog>,
     checkpoint: Option<(String, usize)>,
@@ -77,6 +80,7 @@ impl Drop for Assistant {
     fn drop(&mut self) {
         if let Some(f) = &self.flight {
             f.cancel.store(true, Ordering::Release);
+            f.trace.cancel("The assistant closed");
         }
     }
 }
@@ -92,12 +96,13 @@ impl Assistant {
             .is_some_and(|a| a.signed_in && a.plan_enabled)
     }
     pub(super) fn usage_strip(&mut self, ui: &egui::Ui, rect: egui::Rect) -> bool {
-        self.weekly.strip(ui, rect, self.current.as_ref())
+        self.weekly
+            .strip(ui, rect, self.current.as_ref(), &self.log)
     }
     pub(super) fn account_controls(&mut self, ui: &mut egui::Ui) {
         self.account_ui(ui);
         ui.separator();
-        self.weekly.ui(ui, self.current.as_ref());
+        self.weekly.ui(ui, self.current.as_ref(), &self.log);
     }
     pub(super) fn reviewing(&self) -> bool {
         self.packet.is_some() || self.approval.is_some()
@@ -108,7 +113,18 @@ impl Assistant {
         label: &'static str,
         job: impl FnOnce(&AtomicBool) -> Result<ResultData> + Send + 'static,
     ) {
+        self.start_traced(ctx, label, self.log.start(label), job);
+    }
+
+    fn start_traced(
+        &mut self,
+        ctx: &egui::Context,
+        label: &'static str,
+        trace: Trace,
+        job: impl FnOnce(&AtomicBool) -> Result<ResultData> + Send + 'static,
+    ) {
         if self.flight.is_some() {
+            trace.blocked("Another assistant task is running");
             return;
         }
         self.error = false;
@@ -118,6 +134,7 @@ impl Assistant {
         let ctx = ctx.clone();
         self.flight = Some(Flight {
             label,
+            trace,
             receiver: rx,
             cancel: flag.clone(),
         });
@@ -208,6 +225,7 @@ impl Assistant {
             Ok(value) => value,
         };
         let canceled = job.cancel.load(Ordering::Acquire);
+        let trace = job.trace.clone();
         self.flight = None;
         if canceled
             && !matches!(
@@ -215,19 +233,36 @@ impl Assistant {
                 Ok(ResultData::Logout(_) | ResultData::Login(_) | ResultData::ModelSaved(_))
             )
         {
+            trace.cancel("The pending assistant result was discarded");
             self.status = "Canceled. Nothing was applied.".into();
             self.release_request();
             return;
         }
         match result {
             Err(e) => {
+                trace.failed(&e);
                 self.error = true;
                 self.release_request();
                 self.status = format!("{e:#}");
             }
-            Ok(ResultData::Login(a)) => self.select(ctx, a),
-            Ok(ResultData::Models(models)) => self.apply_models(ctx, models),
+            Ok(ResultData::Login(a)) => {
+                trace.succeed(if a.signed_in && a.plan_enabled {
+                    "Account connected"
+                } else {
+                    "Account selected but plan access still needs permission"
+                });
+                self.select(ctx, a);
+            }
+            Ok(ResultData::Models(models)) => {
+                trace.succeed(if models.is_empty() {
+                    "The service returned no available models"
+                } else {
+                    "Available models received"
+                });
+                self.apply_models(ctx, models);
+            }
             Ok(ResultData::ModelSaved(model)) => {
+                trace.succeed("Model selection saved");
                 if let Some(active) = &mut self.current {
                     active.model = Some(model);
                     if let Some(saved) = self.accounts.iter_mut().find(|a| a.id == active.id) {
@@ -236,6 +271,11 @@ impl Assistant {
                 }
             }
             Ok(ResultData::Logout(remote)) => {
+                trace.succeed(if remote {
+                    "Signed out"
+                } else {
+                    "Signed out locally. Remote sign-out is unconfirmed"
+                });
                 self.weekly = Default::default();
                 if let Some(previous) = self.current.take() {
                     if let Some(a) = self.accounts.iter_mut().find(|a| a.id == previous.id) {
@@ -256,21 +296,28 @@ impl Assistant {
             }
             Ok(ResultData::Media(change)) => {
                 if let Err(e) = self.attachments().received(change) {
+                    trace.failed(&e);
                     self.status = e.to_string();
                     self.error = true;
+                } else {
+                    trace.succeed("Media ready for review");
                 }
             }
             Ok(ResultData::LabelPacket(packet, target)) => {
                 if let Some(scan) = &mut self.scan {
+                    trace.succeed("Label photos prepared");
                     scan.wait_for(packet.clone());
                     if let Err(e) = self.send_packet(ctx, target, packet) {
                         self.release_request();
                         self.status = format!("{e:#}");
                         self.error = true;
                     }
+                } else {
+                    trace.cancel("The label scanner closed before sending");
                 }
             }
             Ok(ResultData::Answer(text, usage)) => {
+                trace.succeed("ChatGPT response received");
                 if let Some(r) = usage {
                     self.weekly.response(r);
                 }
@@ -351,7 +398,7 @@ impl Assistant {
                 // that a refresh does not move the controls being edited.
                 ui.set_min_height(114.);
                 if right {
-                    self.weekly.ui(ui, self.current.as_ref());
+                    self.weekly.ui(ui, self.current.as_ref(), &self.log);
                 } else {
                     account(self, ui);
                 }
@@ -361,9 +408,11 @@ impl Assistant {
             if self.scan.is_some() && self.current.is_none() {
                 // Keep the label photo and Send controls in view when a
                 // keyring notice and sign-in controls are both visible.
-                ui.collapsing("Weekly ChatGPT usage", |ui| self.weekly.ui(ui, None));
+                ui.collapsing("Weekly ChatGPT usage", |ui| {
+                    self.weekly.ui(ui, None, &self.log)
+                });
             } else {
-                self.weekly.ui(ui, self.current.as_ref());
+                self.weekly.ui(ui, self.current.as_ref(), &self.log);
             }
         }
     }

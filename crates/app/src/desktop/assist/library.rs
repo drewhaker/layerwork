@@ -283,6 +283,7 @@ mod tests {
         assert!(tx.send(Ok(result)).is_ok());
         a.flight = Some(Flight {
             label: "Local test",
+            trace: Trace::default(),
             receiver,
             cancel: Default::default(),
         });

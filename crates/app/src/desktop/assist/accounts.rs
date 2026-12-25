@@ -12,6 +12,7 @@ pub(super) enum Lookup {
     Reading {
         receiver: mpsc::Receiver<Result<Vec<Account>>>,
         cancel: Arc<AtomicBool>,
+        trace: Trace,
     },
     Failed(String),
     Done,
@@ -19,8 +20,9 @@ pub(super) enum Lookup {
 
 impl Drop for Lookup {
     fn drop(&mut self) {
-        if let Self::Reading { cancel, .. } = self {
+        if let Self::Reading { cancel, trace, .. } = self {
             cancel.store(true, Ordering::Release);
+            trace.cancel("Saved account lookup interrupted");
         }
     }
 }
@@ -41,6 +43,7 @@ impl Assistant {
         self.lookup = Lookup::Reading {
             receiver,
             cancel: cancel.clone(),
+            trace: self.log.start("Check saved ChatGPT accounts"),
         };
         let ctx = ctx.clone();
         thread::spawn(move || {
@@ -50,20 +53,36 @@ impl Assistant {
     }
 
     pub(super) fn restore_account(&mut self, ctx: &egui::Context, visible: bool) {
-        match &self.lookup {
+        match &mut self.lookup {
             Lookup::Pending if visible && self.flight.is_none() => self.read_accounts(ctx),
-            Lookup::Reading { receiver, .. } => {
+            Lookup::Reading {
+                receiver, trace, ..
+            } => {
                 let result = match receiver.try_recv() {
                     Err(mpsc::TryRecvError::Empty) => return,
                     Err(mpsc::TryRecvError::Disconnected) => Err(anyhow!("Keyring worker stopped")),
                     Ok(result) => result,
                 };
+                // A completed read must not be recorded as interrupted on drop.
+                let trace = std::mem::take(trace);
                 match result {
                     Ok(accounts) => {
                         self.lookup = Lookup::Done;
                         self.restore_selection(accounts);
+                        trace.succeed(if self.accounts.is_empty() {
+                            "No saved accounts"
+                        } else if !self.connected() {
+                            "No active account with plan access"
+                        } else if self.model.is_none() {
+                            "Account restored. Choose a model before sending"
+                        } else {
+                            "Saved account and model restored"
+                        });
                     }
-                    Err(error) => self.lookup = Lookup::Failed(format!("{error:#}")),
+                    Err(error) => {
+                        trace.failed(&error);
+                        self.lookup = Lookup::Failed(format!("{error:#}"));
+                    }
                 }
             }
             _ => {}
