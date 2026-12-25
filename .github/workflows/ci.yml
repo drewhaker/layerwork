@@ -67,7 +67,7 @@ jobs:
           git diff --exit-code -- docs/dependency-licenses.csv
           ./crates/import/step/build.sh target/debug
           cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
+          cargo test --workspace --locked --no-fail-fast
           ./scripts/check-keyring.sh
           cargo test -p layerwork --locked desktop::assist::accounts::tests::ubuntu_keyring_upgrade -- --ignored --exact
           cargo test -p layerwork-import --locked -- --include-ignored
@@ -115,7 +115,7 @@ jobs:
       - name: Verify the workspace and STEP import
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
+          cargo test --workspace --locked --no-fail-fast
           cargo test -p layerwork-import --locked -- --include-ignored
       - name: Assemble the app, check its libraries and test both archives
         if: github.ref == 'refs/heads/main'
@@ -191,7 +191,7 @@ jobs:
         shell: bash
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
+          cargo test --workspace --locked --no-fail-fast
       - name: Build the desktop application
         if: github.ref == 'refs/heads/main'
         run: python packaging/build-release.py
