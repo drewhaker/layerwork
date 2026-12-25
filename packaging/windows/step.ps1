@@ -103,9 +103,12 @@ $Stage = [IO.Path]::GetFullPath($Stage, $PWD.ProviderPath)
 if ($DebugDir) { $DebugDir = [IO.Path]::GetFullPath($DebugDir, $PWD.ProviderPath) }
 if (-not $VcpkgRoot) { $VcpkgRoot = $env:VCPKG_INSTALLATION_ROOT }
 if (-not $VcpkgRoot) { $VcpkgRoot = $env:VCPKG_ROOT }
-if (-not $VcpkgRoot) { $VcpkgRoot = Split-Path (Get-Command vcpkg.exe -CommandType Application).Source }
+# Hosted runners include multiple CMake installations. Follow PATH order and
+# pass one executable to PowerShell's call operator, even with spaces in PATH.
+if (-not $VcpkgRoot) { $VcpkgRoot = Split-Path (Get-Command vcpkg.exe -CommandType Application -TotalCount 1).Source }
 $Vcpkg = (Resolve-Path -LiteralPath (Join-Path $VcpkgRoot 'vcpkg.exe')).Path
-$CMake = (Get-Command cmake.exe -CommandType Application).Source
+$CMake = (Get-Command cmake.exe -CommandType Application -TotalCount 1).Source
+Invoke-StepTool $CMake @('--version')
 $Import = (Resolve-Path -LiteralPath "$PSScriptRoot/../../crates/import").Path
 if ($env:VCPKG_DEFAULT_BINARY_CACHE) {
     $null = [IO.Directory]::CreateDirectory($env:VCPKG_DEFAULT_BINARY_CACHE)
