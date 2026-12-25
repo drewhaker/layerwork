@@ -773,7 +773,13 @@ impl App {
                 if let Some(action) = self.assistant.approval.take() {
                     let packet = self.assistant.packet.take();
                     let trace = match &packet {
-                        Some(p) => p.trace.step("Approve ChatGPT suggestion"),
+                        Some(p) => p.trace.step(match p.request.intent {
+                            Intent::Label => "Review scanned label fields",
+                            Intent::Export => "Review suggested Studio handoff",
+                            Intent::Test => "Approve checkpoint observation",
+                            Intent::History => "Approve ChatGPT history change",
+                            _ => "Approve ChatGPT suggestion",
+                        }),
                         None => self.log.start("Approve local branch and tag"),
                     };
                     self.assistant.invalidate();

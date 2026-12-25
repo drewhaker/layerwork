@@ -22,6 +22,12 @@ pub(super) struct Scan {
 impl Scan {
     pub(super) fn reset(&mut self) {
         self.media.stop_phone();
+        if let Stage::Read(packet, _) = &self.stage {
+            packet
+                .trace
+                .step("Discard label scan")
+                .succeed("Scan closed without opening the editor");
+        }
         self.stage = Stage::Attach;
     }
 
@@ -57,6 +63,10 @@ impl Scan {
         };
         let fields = reading.fields?;
         let images = packet.images.iter().map(|i| i.bytes.clone()).collect();
+        packet
+            .trace
+            .step("Review scanned label fields")
+            .succeed("Fields ready for editing. Nothing saved");
         Some((fields, images))
     }
 }
@@ -231,6 +241,8 @@ impl App {
                 self.error = false;
                 self.status = "Check the printed claims and your own settings before saving".into();
             }
+        } else if let Some(mut scan) = scan {
+            scan.reset();
         }
     }
 
@@ -343,7 +355,7 @@ mod tests {
             })
             .to_string())
         });
-        for interrupt in [false, true] {
+        for (interrupt, review) in [(false, true), (false, false), (true, true)] {
             a.log.clear()?;
             a.begin_scan()?;
             a.scan.as_mut().unwrap().prompt = "Can you read this label?".into();
@@ -373,7 +385,10 @@ mod tests {
             }
             assert_eq!(revoked, interrupt);
             assert!(!a.error, "{}", a.status);
-            assert!(a.end_scan().and_then(Scan::into_editor).is_some());
+            if !review {
+                a.scan.as_mut().unwrap().reset();
+            }
+            assert_eq!(a.end_scan().and_then(Scan::into_editor).is_some(), review);
             let raw = a.log.read()?;
             assert!(!raw.contains("Private color") && !raw.contains("source_sha256"));
             assert!(!raw.contains("test-account") && !raw.contains("operations"));
@@ -393,6 +408,14 @@ mod tests {
                 assert_eq!(messages[1].role, "assistant");
                 assert!(messages[1].text.contains("Review the label carefully."));
                 assert!(messages[1].text.contains("The text is blurry."));
+                assert_eq!(
+                    records.last().unwrap().action,
+                    if review {
+                        "Review scanned label fields"
+                    } else {
+                        "Discard label scan"
+                    }
+                );
             }
         }
         Ok(())
