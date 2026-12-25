@@ -1,0 +1,235 @@
+//! Sending starts with a single user action. Local preparation may finish on a
+//! later frame, so bind it to the selected account, model and checkpoint.
+use super::*;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::desktop) struct SendTarget {
+    account: String,
+    model: String,
+    checkpoint: Option<(String, usize)>,
+}
+
+#[cfg(test)]
+pub(super) type FakeReply = Arc<dyn Fn(&str, &[Image]) -> Result<String> + Send + Sync>;
+
+impl Assistant {
+    pub(super) fn forget_history(&mut self) {
+        self.turns.clear();
+        self.media.clear();
+    }
+
+    pub(super) fn clear_conversation(&mut self) {
+        self.forget_history();
+        self.invalidate();
+        self.input.prompt.clear();
+        self.focus_prompt = true;
+    }
+
+    pub(super) fn remember(&mut self, reply: &str) {
+        if !self.question.is_empty() && !reply.is_empty() {
+            self.turns.push((self.question.clone(), reply.to_owned()));
+            // Keep ordinary text, never the wire response, private identifiers
+            // or copies of photos from previous exchanges.
+            while self.turns.len() > 32
+                || self
+                    .turns
+                    .iter()
+                    .map(|(q, a)| q.len() + a.len())
+                    .sum::<usize>()
+                    > 64 * 1024
+            {
+                self.turns.remove(0);
+            }
+        }
+    }
+
+    pub(super) fn send_target(&self) -> Result<SendTarget> {
+        let account = self
+            .current
+            .as_ref()
+            .filter(|a| a.signed_in && a.plan_enabled)
+            .context("Connect your ChatGPT account, then press Send.")?;
+        let model = self
+            .model
+            .as_ref()
+            .context("Choose a ChatGPT model, then press Send.")?;
+        Ok(SendTarget {
+            account: account.id.clone(),
+            model: model.slug.clone(),
+            checkpoint: self.checkpoint.clone(),
+        })
+    }
+
+    pub(super) fn send_packet(
+        &mut self,
+        ctx: &egui::Context,
+        target: SendTarget,
+        packet: Arc<Packet>,
+    ) -> Result<()> {
+        anyhow::ensure!(
+            self.flight.is_none() && self.packet.is_none() && self.response.is_none(),
+            "A request is already running."
+        );
+        anyhow::ensure!(
+            self.send_target()? == target,
+            "The account, model or checkpoint changed. Press Send to use the current selection."
+        );
+        if self.scan.is_none() {
+            self.dialog = None;
+            self.question.clone_from(&packet.prompt);
+            self.packet = Some(packet.clone());
+            self.local = false;
+            self.answer.clear();
+        }
+        #[cfg(test)]
+        let fixture = self.fake_reply.clone();
+        self.start(ctx, "Waiting for ChatGPT", move |cancel| {
+            #[cfg(test)]
+            if let Some(reply) = fixture {
+                return Ok(ResultData::Answer(
+                    reply(&packet.request.text, &packet.images)?,
+                    None,
+                ));
+            }
+            let (text, weekly) = chat::complete_with_usage(
+                &target.account,
+                &target.model,
+                assistant::INSTRUCTIONS,
+                &packet.request.text,
+                &packet.images,
+                cancel,
+            )?;
+            Ok(ResultData::Answer(text, weekly))
+        });
+        Ok(())
+    }
+
+    /// A canceled or failed request never retries on a subsequent repaint,
+    /// reconnection or change of account. Leave the user's input available.
+    pub(super) fn release_request(&mut self) {
+        if let Some(scan) = &mut self.scan {
+            scan.reset();
+        } else if self.approval.is_none() && self.packet.take().is_some() {
+            self.question.clear();
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::desktop) fn sending(&self) -> bool {
+        self.flight.is_some() || self.response.is_some()
+    }
+
+    #[cfg(test)]
+    pub(in crate::desktop) fn fixture(
+        &mut self,
+        reply: impl Fn(&str, &[Image]) -> Result<String> + Send + Sync + 'static,
+    ) {
+        self.current = Some(Account {
+            id: "test-account".into(),
+            label: "Local fixture".into(),
+            signed_in: true,
+            plan_enabled: true,
+            welcome: false,
+        });
+        self.model = Some(Model {
+            slug: "fixture".into(),
+            display_name: "Test model".into(),
+        });
+        self.models = self.model.iter().cloned().collect();
+        self.fake_reply = Some(Arc::new(reply));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn setup(
+        reply: impl Fn(&str, &[Image]) -> Result<String> + Send + Sync + 'static,
+    ) -> Result<(Assistant, Arc<Packet>)> {
+        let tmp = tempfile::tempdir()?;
+        let bench = Bench::create(&tmp.path().join("Pin"), true, tmp.path())?;
+        let mut a = Assistant::default();
+        a.fixture(reply);
+        a.input.prompt = "Check the print".into();
+        let p = Packet::prepare(&bench, &a.input, 0, &[], None, &AtomicBool::new(false))?;
+        Ok((a, Arc::new(p)))
+    }
+
+    fn wait(a: &mut Assistant, ctx: &egui::Context) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while a.flight.is_some() {
+            assert!(Instant::now() < deadline);
+            a.receive(ctx);
+            thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn preparation_cannot_follow_a_different_account_model_or_checkpoint() -> Result<()> {
+        let (mut a, p) = setup(|_, _| panic!("stale ticket sent"))?;
+        let ctx = egui::Context::default();
+        let original = a.send_target()?;
+        a.current.as_mut().unwrap().id = "another".into();
+        assert!(a.send_packet(&ctx, original, p.clone()).is_err());
+        let original = a.send_target()?;
+        a.model.as_mut().unwrap().slug = "different".into();
+        assert!(a.send_packet(&ctx, original, p.clone()).is_err());
+        let original = a.send_target()?;
+        a.checkpoint = Some(("abc".into(), 1));
+        assert!(a.send_packet(&ctx, original, p).is_err());
+        assert!(a.flight.is_none());
+        assert_eq!(a.input.prompt, "Check the print");
+        Ok(())
+    }
+
+    #[test]
+    fn error_and_cancel_keep_input_but_never_resend() -> Result<()> {
+        use std::sync::atomic::AtomicUsize;
+        let sent = Arc::new(AtomicUsize::new(0));
+        let counter = sent.clone();
+        let (mut a, p) = setup(move |_, _| {
+            counter.fetch_add(1, Ordering::AcqRel);
+            anyhow::bail!("offline")
+        })?;
+        let ctx = egui::Context::default();
+        a.send_packet(&ctx, a.send_target()?, p.clone())?;
+        assert!(a.send_packet(&ctx, a.send_target()?, p.clone()).is_err());
+        wait(&mut a, &ctx);
+        assert!(a.error && a.status.contains("offline"));
+        assert!(!a.reviewing());
+        for _ in 0..5 {
+            a.receive(&ctx);
+        }
+        assert_eq!(sent.load(Ordering::Acquire), 1);
+        a.send_packet(&ctx, a.send_target()?, p)?;
+        a.flight
+            .as_ref()
+            .unwrap()
+            .cancel
+            .store(true, Ordering::Release);
+        wait(&mut a, &ctx);
+        assert!(!a.reviewing());
+        assert_eq!(a.input.prompt, "Check the print");
+        assert!(a.turns.is_empty());
+        assert!(a.response.is_none());
+        assert!(a.status.contains("Canceled"));
+        Ok(())
+    }
+
+    #[test]
+    fn clearing_chat_forgets_exchanges_and_unsent_attachments() -> Result<()> {
+        let (mut a, _) = setup(|_, _| unreachable!())?;
+        a.question = "About that pin".into();
+        a.remember("Try a fit test");
+        a.media.path = "unsent".into();
+        assert_eq!(a.turns.len(), 1);
+        a.clear_conversation();
+        assert!(a.turns.is_empty());
+        assert!(a.question.is_empty());
+        assert!(a.media.path.is_empty());
+        assert!(a.input.prompt.is_empty());
+        Ok(())
+    }
+}

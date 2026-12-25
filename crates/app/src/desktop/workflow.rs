@@ -57,7 +57,7 @@ impl Desktop {
             let result = self.ctx.run(input, |ctx| self.app.frame(ctx));
             while self.app.busy {
                 assert!(Instant::now() < deadline, "Worker timeout");
-                self.app.collect();
+                self.app.collect(&self.ctx);
                 if self.app.busy {
                     thread::sleep(Duration::from_millis(5));
                 }
@@ -296,7 +296,7 @@ fn filament_steps(home: PathBuf) -> Result<()> {
     d.click("Scan");
     assert!(d.targets.contains_key("Scan a label"));
     assert!(d.targets.contains_key("Browse photo"));
-    assert!(d.targets.contains_key("Review request"));
+    assert!(d.targets.contains_key("Send to ChatGPT"));
     d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
     assert!(!d.targets.contains_key("Scan a label"));
     d.add_spool("Ocean blue", "#24528D");
@@ -375,5 +375,82 @@ fn filament_steps(home: PathBuf) -> Result<()> {
     d.click("Spice rack sample");
     assert!(d.view().stock.is_available(&white));
     assert_eq!(d.view().stock.stock_label(&id), Some("Dry box 2"));
+    Ok(())
+}
+
+#[test]
+fn send_chat_once() -> Result<()> {
+    isolated("send_chat_once", chat_steps)
+}
+
+fn chat_steps(_home: PathBuf) -> Result<()> {
+    use serde_json::{json, Value};
+    let mut d = Desktop::new();
+    d.replace("Drawer organizer", "Design chat");
+    d.click("Create project");
+    d.alt(Key::Num3);
+    let (tx, rx) = mpsc::channel();
+    d.app.assistant.fixture(move |body, images| {
+        let data: Value = serde_json::from_str(body)?;
+        assert!(images.is_empty());
+        tx.send(data.clone())?;
+        let ops = if data["request"] == "Make one" {
+            json!([{"tool":"add_box","name":"Test block","size_mm":[40,20,6],"xyz":[30,30,0]}])
+        } else {
+            json!([])
+        };
+        Ok(json!({
+            "request_id":data["request_id"],
+            "source_sha256":data["source_sha256"],
+            "rationale":"A sample reply",
+            "assumptions":[],
+            "affected_ids":[],
+            "operations":ops
+        })
+        .to_string())
+    });
+    d.draw(vec![]);
+    for prompt in ["Describe this plate", "Which materials?", "Make one"] {
+        let hint = d
+            .targets
+            .keys()
+            .find(|text| text.starts_with("Ask about this "))
+            .unwrap_or_else(|| panic!("Missing composer among {:?}", d.targets.keys()))
+            .clone();
+        d.replace(&hint, prompt);
+        match prompt {
+            "Describe this plate" => d.draw(key(Key::Enter, Modifiers::NONE).to_vec()),
+            "Which materials?" => d.click(crate::skin::glyph("send")),
+            _ => {
+                d.click("Expand");
+                d.click("Send to ChatGPT");
+            }
+        }
+        let until = Instant::now() + Duration::from_secs(5);
+        while d.app.assistant.sending() {
+            assert!(Instant::now() < until);
+            d.draw(vec![]);
+        }
+        d.draw(vec![]);
+        let sent = rx
+            .try_recv()
+            .unwrap_or_else(|e| panic!("Missing request ({e}) among {:?}", d.targets.keys()));
+        assert_eq!(sent["request"], prompt);
+        assert!(!d.targets.contains_key("Review before sharing"));
+        assert!(rx.try_recv().is_err());
+        if prompt == "Describe this plate" {
+            assert!(sent["conversation"].as_array().unwrap().is_empty());
+            assert!(d.app.preview.is_none());
+        } else {
+            assert_eq!(sent["conversation"][0]["user"], "Describe this plate");
+            assert_eq!(sent["conversation"][0]["assistant"], "A sample reply");
+        }
+    }
+    assert!(!d.view().dirty);
+    assert_eq!(d.app.preview.as_ref().unwrap().objects.len(), 1);
+    d.click("Discard");
+    assert!(d.app.preview.is_none());
+    assert!(!d.view().dirty);
+    assert!(rx.try_recv().is_err());
     Ok(())
 }

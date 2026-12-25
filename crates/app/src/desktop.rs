@@ -264,7 +264,6 @@ impl App {
             cancel: None,
             recipe: None,
         };
-        app.assistant.default_profiles(app.defaults.profiles);
         if let Some(warning) = warning {
             app.error = true;
             app.status = warning;
@@ -368,13 +367,13 @@ impl App {
             })
         }));
     }
-    fn collect(&mut self) {
+    fn collect(&mut self, ctx: &egui::Context) {
         if let Some(result) = self.picker.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.picker = None;
             match result {
                 Ok((kind, Some(path))) => match kind {
                     Pick::AiVideo => self.assistant.attachments().clip_path = path,
-                    Pick::AiPhoto => self.assistant.attachments().path = path,
+                    Pick::AiPhoto => self.attach_photo(ctx, path),
                     Pick::ModelFile => self.catalog.choose(path),
                     Pick::Photo => self.photo = path,
                     Pick::Label => self.filaments.labels.push(path.into()),
@@ -578,7 +577,7 @@ impl App {
                         }
                     }
                     if let Some(update) = n.assistant {
-                        self.assistant_update(update);
+                        self.assistant_update(ctx, update);
                     }
                 }
                 Err(e) => {
@@ -824,7 +823,7 @@ impl App {
     fn frame(&mut self, ctx: &egui::Context) {
         let identity = self.assistant.identity().map(str::to_owned);
         let remote = !self.assistant.local;
-        self.collect();
+        self.collect(ctx);
         self.collect_assistant(ctx);
         self.keys(ctx);
         self.dropped_model(ctx);

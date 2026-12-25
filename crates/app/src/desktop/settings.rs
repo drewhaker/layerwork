@@ -48,45 +48,6 @@ fn heading(ui: &Ui, bounds: Rect, label: &str, symbol: &str, narrow: bool) {
     );
 }
 
-fn toggle(ui: &Ui, row: Rect, label: &str, on: bool, locked: bool) -> bool {
-    let narrow = row.width() < 525.;
-    let w = if narrow { 52. } else { 70. };
-    let track = Align2::RIGHT_CENTER.align_size_within_rect(vec2(w, w * 0.5), row);
-    let r = hit(ui, label, row, label);
-    text(
-        ui,
-        rect(row, 0., 0., row.width() - w - 10., row.height()),
-        Align::Min,
-        label,
-        regular(if narrow { 16. } else { 22. }),
-        INK,
-    );
-    let bg = if on {
-        TEAL
-    } else {
-        Color32::from_rgb(207, 212, 218)
-    };
-    ui.painter().rect_filled(
-        track,
-        30,
-        if r.hovered() && !locked && on {
-            GREEN
-        } else {
-            bg
-        },
-    );
-    let amount = ui.ctx().animate_bool(r.id, on);
-    let p = track.left_center() + vec2(w * (0.25 + 0.5 * amount), 0.);
-    ui.painter().circle_filled(p, w * 0.21, PAPER);
-    if locked {
-        r.on_hover_cursor(egui::CursorIcon::Help)
-            .on_hover_text("Every request requires your review and approval before it is sent.");
-        false
-    } else {
-        r.clicked()
-    }
-}
-
 impl App {
     pub(super) fn account_dialog(&mut self, ctx: &egui::Context) {
         if !self.manage_account || self.assistant.welcome {
@@ -271,30 +232,49 @@ impl App {
                     self.manage_account = true;
                 }
                 line(ui, 510., start);
-                toggle(
-                    ui,
-                    field(start, 512., w - start, 55.),
-                    if tight {
-                        "Review before sending"
-                    } else {
-                        "Review context before sending"
-                    },
-                    true,
-                    true,
-                );
-                line(ui, 570., start);
-                if toggle(
-                    ui,
-                    field(start, 572., w - start, 55.),
-                    if tight {
-                        "Include material settings"
-                    } else {
-                        "Include material settings by default"
-                    },
-                    self.settings.profiles,
-                    false,
-                ) {
-                    self.settings.profiles = !self.settings.profiles;
+                for (y, label, value) in [
+                    (
+                        512.,
+                        if tight { "On send" } else { "Message context" },
+                        if tight {
+                            "Project + chat"
+                        } else {
+                            "Project, chat and attachments"
+                        },
+                    ),
+                    (
+                        572.,
+                        if tight {
+                            "Design edits"
+                        } else {
+                            "Suggested design edits"
+                        },
+                        if tight {
+                            "Preview first"
+                        } else {
+                            "Preview before applying"
+                        },
+                    ),
+                ] {
+                    text(
+                        ui,
+                        field(start, y, w - start, 55.),
+                        Align::Min,
+                        label,
+                        regular(text_size),
+                        INK,
+                    );
+                    text(
+                        ui,
+                        field(start, y, w - start, 55.),
+                        Align::Max,
+                        value,
+                        regular(if tight { 15. } else { 19. }),
+                        MUTED,
+                    );
+                    if y == 512. {
+                        line(ui, 570., start);
+                    }
                 }
                 line(ui, 650., 0.);
                 title(ui, 676., "Printer defaults", "printer");
@@ -347,7 +327,6 @@ impl App {
                                     != self.settings.previous_locations;
                             self.defaults = self.settings.clone();
                             self.setup.printer = self.defaults.printer;
-                            self.assistant.default_profiles(self.defaults.profiles);
                             self.error = false;
                             self.status = "Settings saved".into();
                             if changed {

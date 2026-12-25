@@ -133,7 +133,9 @@ impl Assistant {
         let dialog = self.dialog;
         let prompt = std::mem::take(&mut self.input.prompt);
         let label = self.input.intent == Intent::Label;
+        let attachments = std::mem::take(&mut self.media);
         self.choose_intent(intent);
+        self.media = attachments;
         self.dialog = dialog;
         if !label && !prompt.is_empty() && intent != Intent::Label {
             self.input.prompt = prompt;

@@ -8,12 +8,11 @@ use std::{env, fs, io::Write};
 #[serde(default)]
 pub(super) struct Defaults {
     pub directory: String,
-    // Recovered bundles have independent libraries, so the main project
-    // index cannot identify them. Keep former roots for discovery only.
+    // Recovered copies have independent export histories. Keep former
+    // roots for discovery when the default project directory changes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub previous_locations: Vec<PathBuf>,
     pub printer: Printer,
-    pub profiles: bool,
 }
 
 impl Default for Defaults {
@@ -22,7 +21,6 @@ impl Default for Defaults {
             directory: "~/Documents/Layerwork".into(),
             previous_locations: Vec::new(),
             printer: Printer::A1,
-            profiles: false,
         }
     }
 }
@@ -99,9 +97,6 @@ impl Defaults {
         if self.printer != previous.printer {
             next.printer = self.printer;
         }
-        if self.profiles != previous.profiles {
-            next.profiles = self.profiles;
-        }
         let current = next.directory()?;
         let active = current.canonicalize().unwrap_or(current);
         for path in [previous.directory(), old].into_iter().flatten() {
@@ -142,14 +137,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_sharing_choice_is_ignored_without_losing_project_location() -> Result<()> {
+        let old = r#"{"directory":"~/Projects","profiles":false}"#;
+        let settings: Defaults = serde_json::from_str(old)?;
+        assert_eq!(settings.directory, "~/Projects");
+        assert!(serde_json::to_value(settings)?.get("profiles").is_none());
+        Ok(())
+    }
+
+    #[test]
     fn local_defaults_roundtrip_and_apply_to_the_initial_checkpoint() -> Result<()> {
         let home = tempfile::tempdir()?;
         let config = home.path().join("config/settings.json");
         let mut defaults = Defaults::read(&config)?;
-        assert!(!defaults.profiles);
         defaults.directory = home.path().join("Projects").display().to_string();
         defaults.printer = Printer::A1Mini;
-        defaults.profiles = true;
         defaults.write(&config)?;
         assert_eq!(defaults, Defaults::read(&config)?);
         assert_eq!(fs::read_dir(defaults.directory()?)?.count(), 0);
@@ -182,14 +184,14 @@ mod tests {
         };
         defaults.write(&config)?;
         let mut edit = defaults.clone();
-        edit.profiles = true;
+        edit.printer = Printer::A1Mini;
         let lock = fs::File::open(tmp.path())?;
         lock.try_lock()?;
         assert!(edit.save_to(&defaults, &config).is_err());
         assert_eq!(Defaults::read(&config)?, defaults);
         lock.unlock()?;
         edit.save_to(&defaults, &config)?;
-        assert!(Defaults::read(&config)?.profiles);
+        assert_eq!(Defaults::read(&config)?.printer, Printer::A1Mini);
         Ok(())
     }
 

@@ -1,8 +1,10 @@
-//! Native account controls, local review of outbound context and explicit
+//! Native account controls, direct ChatGPT requests and explicit
 //! acceptance of typed suggestions. A separate worker never owns the project.
 mod conversation;
 mod history;
 mod library;
+mod send;
+use send::SendTarget;
 mod weekly;
 use super::*;
 use crate::assistant::{self, Answer, Input, Intent, Outcome, Pending, Request};
@@ -11,20 +13,14 @@ use layerwork_chatgpt::{self as chat, Account, Image, Model};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const LABEL_PROMPT: &str = "Read the printed label. Keep missing or uncertain values unknown.";
-const LABEL_SUMMARY: &str =
-    "Label scan · Only your prompt, approved pictures and request identifiers";
-
 pub(super) struct Packet {
     request: Request,
     images: Vec<Image>,
-    labels: Vec<String>,
-    summary: String,
     prompt: String,
-    thumbnails: Vec<layerwork_media::Preview>,
 }
 pub(super) enum Update {
-    Ready(Arc<Packet>),
-    Approval(Box<Pending>),
+    Ready(Arc<Packet>, SendTarget),
+    Approval(Box<Pending>, Arc<Packet>),
     Answer(String),
     Intent(Intent),
     LocalPins(&'static str),
@@ -39,7 +35,7 @@ enum ResultData {
     Models(Vec<Model>),
     Answer(String, Option<chat::WeeklyUsage>),
     Media(media::Change),
-    LabelPacket(Arc<Packet>),
+    LabelPacket(Arc<Packet>, SendTarget),
 }
 struct Flight {
     label: &'static str,
@@ -54,8 +50,10 @@ pub(super) struct Assistant {
     live_input: Option<Input>,
     names: [String; 2],
     question: String,
+    turns: Vec<(String, String)>,
+    #[cfg(test)]
+    fake_reply: Option<send::FakeReply>,
     pub(super) local: bool,
-    default_profiles: bool,
     input: Input,
     pub media: media::Attachments,
     scan: Option<library::Scan>,
@@ -69,11 +67,9 @@ pub(super) struct Assistant {
     status: String,
     error: bool,
     packet: Option<Arc<Packet>>,
-    confirmed: bool,
     approval: Option<Box<Pending>>,
     answer: String,
     response: Option<String>,
-    previews: Vec<egui::TextureHandle>,
 }
 impl Drop for Assistant {
     fn drop(&mut self) {
@@ -100,12 +96,6 @@ impl Assistant {
         self.account_ui(ui);
         ui.separator();
         self.weekly.ui(ui, self.current.as_ref());
-    }
-    pub(super) fn default_profiles(&mut self, enabled: bool) {
-        self.default_profiles = enabled;
-        if self.packet.is_none() && self.flight.is_none() && self.input.prompt.is_empty() {
-            self.input.profiles = enabled;
-        }
     }
     pub(super) fn reviewing(&self) -> bool {
         self.packet.is_some() || self.approval.is_some()
@@ -139,25 +129,25 @@ impl Assistant {
         if let Some(scan) = &mut self.scan {
             scan.reset();
         }
+        if self.packet.is_some() {
+            if let Some(flight) = &self.flight {
+                flight.cancel.store(true, Ordering::Release);
+            }
+        }
         self.packet = None;
         self.dialog = None;
         self.local = false;
         self.question.clear();
-        self.confirmed = false;
-        self.input.include_colors = false;
         self.approval = None;
         self.answer.clear();
         self.response = None;
-        self.media.clear_consent();
-        self.previews.clear();
+        self.media.clear();
     }
     pub(super) fn reset_project(&mut self) {
         self.scan = None;
         self.invalidate();
-        self.input = Input {
-            profiles: self.default_profiles,
-            ..Default::default()
-        };
+        self.forget_history();
+        self.input = Input::default();
         self.media = Default::default();
         self.checkpoint = None;
         self.live_input = None;
@@ -169,7 +159,6 @@ impl Assistant {
         self.invalidate();
         self.input = Input {
             intent,
-            profiles: self.default_profiles,
             ..Default::default()
         };
         if intent == Intent::Label {
@@ -177,6 +166,7 @@ impl Assistant {
         }
     }
     fn select(&mut self, ctx: &egui::Context, account: Account) {
+        self.forget_history();
         self.invalidate();
         self.model = None;
         self.models.clear();
@@ -220,13 +210,13 @@ impl Assistant {
             )
         {
             self.status = "Canceled. Nothing was applied.".into();
-            self.confirmed = false;
+            self.release_request();
             return;
         }
         match result {
             Err(e) => {
                 self.error = true;
-                self.confirmed = false;
+                self.release_request();
                 self.status = format!("{e:#}");
             }
             Ok(ResultData::Accounts(a)) => {
@@ -249,6 +239,7 @@ impl Assistant {
                         a.plan_enabled = false;
                     }
                 }
+                self.forget_history();
                 self.invalidate();
                 self.model = None;
                 self.models.clear();
@@ -264,23 +255,26 @@ impl Assistant {
                     self.error = true;
                 }
             }
-            Ok(ResultData::LabelPacket(packet)) => {
+            Ok(ResultData::LabelPacket(packet, target)) => {
                 if let Some(scan) = &mut self.scan {
-                    scan.review(packet);
+                    scan.wait_for(packet.clone());
+                    if let Err(e) = self.send_packet(ctx, target, packet) {
+                        self.release_request();
+                        self.status = format!("{e:#}");
+                        self.error = true;
+                    }
                 }
             }
             Ok(ResultData::Answer(text, usage)) => {
                 if let Some(r) = usage {
                     self.weekly.response(r);
                 }
-                self.confirmed = false;
                 if let Some(scan) = &mut self.scan {
-                    self.previews.clear();
                     if let Err(err) = scan.read(&text) {
                         self.status = format!("{err:#}");
                         self.error = true;
                     }
-                } else {
+                } else if self.packet.is_some() {
                     self.response = Some(text);
                 }
             }
@@ -329,7 +323,7 @@ impl Assistant {
                     if ui.button("Refresh models").clicked(){self.fetch_models(&ctx);}
                     egui::ComboBox::from_id_salt("chatgpt-model").selected_text(self.model.as_ref().map_or("Choose model",|m|m.display_name.as_str())).show_ui(ui,|ui|{
                         for model in &self.models {
-                            if ui.selectable_value(&mut self.model,Some(model.clone()),&model.display_name).changed(){self.confirmed=false;}
+                            ui.selectable_value(&mut self.model,Some(model.clone()),&model.display_name);
                         }
                     });
                 });
@@ -390,13 +384,6 @@ impl Packet {
                 .all(|c| view.stock.is_available(&c.profile_id))
     }
 
-    fn thumbnails(images: &[Image], cancel: &AtomicBool) -> Result<Vec<layerwork_media::Preview>> {
-        images
-            .iter()
-            .map(|image| Ok(layerwork_media::decode_photo(&image.bytes, cancel)?.thumbnail(512)))
-            .collect()
-    }
-
     fn prepare(
         b: &Bench,
         input: &Input,
@@ -412,75 +399,11 @@ impl Packet {
             Request::capture(b, input, selected, &labels)?
         };
         let images = media::encode(photos)?;
-        let thumbnails = Self::thumbnails(&images, cancel)?;
-        let summary = if input.intent == Intent::Label {
-            LABEL_SUMMARY.to_owned()
-        } else {
-            let mut saved;
-            let d = if let Some((rev, plate)) = checkpoint {
-                saved = Design::read_supported(&b.project.scene(rev)?)?;
-                saved.select(*plate)?;
-                &saved
-            } else {
-                &b.design
-            };
-            let location = if let Some((rev, _)) = checkpoint {
-                format!("Read-only checkpoint {}", filaments::short(rev))
-            } else {
-                format!(
-                    "{} · {}",
-                    b.project.branch()?,
-                    filaments::short(&b.project.head()?)
-                )
-            };
-            let items = if input.full_plate {
-                format!(
-                    "Entire plate · {} {}",
-                    d.scene.parts.len(),
-                    if d.scene.parts.len() == 1 {
-                        "part"
-                    } else {
-                        "parts"
-                    }
-                )
-            } else {
-                d.scene.parts.get(selected).map_or_else(
-                    || "No part".to_owned(),
-                    |p| format!("Selected part · {}", p.name),
-                )
-            };
-            let fields = [
-                (input.profiles, "material settings"),
-                (
-                    !request.shared_colors().is_empty(),
-                    "available filaments and current part colors",
-                ),
-                (input.include_history, "history"),
-                (input.tests, "test notes"),
-            ]
-            .into_iter()
-            .filter_map(|(b, label)| b.then_some(label))
-            .collect::<Vec<_>>();
-            format!(
-                "{} · plate {} · {} · {}\nGeometry, measurements, fit and printer settings{}",
-                items,
-                d.plate(),
-                printer_name(&d.scene.printer),
-                location,
-                if fields.is_empty() {
-                    String::new()
-                } else {
-                    format!(", {}", fields.join(", "))
-                }
-            )
-        };
+        anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
         Ok(Self {
             request,
-            summary,
-            prompt: input.prompt.clone(),
             images,
-            labels,
-            thumbnails,
+            prompt: input.prompt.clone(),
         })
     }
 }
@@ -525,7 +448,7 @@ impl Assistant {
             Intent::Label=>"Add one or more label photos. Printed claims go to your profile editor for review.",
         });
         let wide = ui.available_width() >= 480.;
-        let mut review = false;
+        let mut send = false;
         let prompt = ui
             .horizontal(|ui| {
                 let space = if wide { 165. } else { 10. };
@@ -537,7 +460,7 @@ impl Assistant {
                         .char_limit(8192),
                 );
                 if wide {
-                    review = primary(ui, "Review request");
+                    send = primary(ui, "Send to ChatGPT");
                 }
                 text
             })
@@ -546,7 +469,7 @@ impl Assistant {
             prompt.request_focus();
             prompt.scroll_to_me(None);
         }
-        if intent == Intent::Reference || (intent == Intent::Design && d.scene.parts.is_empty()) {
+        if intent == Intent::Reference {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Measured reference length");
                 ui.add(
@@ -562,224 +485,45 @@ impl Assistant {
                 &mut i.tolerance,
             );
         }
-        if intent != Intent::Label {
-            let p = d
-                .scene
-                .parts
-                .get(index)
-                .map_or("No selected part", |p| p.name.as_str());
-            ui.strong(format!(
-                "{} · {} · {} · plate {}",
-                p,
-                past.map_or(v.branch.as_str(), |p| &p.rev[..8]),
-                printer_name(&d.scene.printer),
-                d.plate()
-            ));
-            ui.label(if past.is_some() {
-                "Shares the saved geometry, printer and fit at this checkpoint. Your current draft stays private."
-            }else{
-                "Includes the selected dimensions, printer, fit summary, branch and checkpoint."
-            });
-            if matches!(intent, Intent::Design | Intent::Reference) && !d.scene.parts.is_empty() {
-                ui.checkbox(
-                    &mut i.include_colors,
-                    "Share filament colors for recoloring or color bands",
-                );
-                if i.include_colors {
-                    ui.label("Shares compatible in-stock profile IDs, names and hex colors, plus the selected parts’ colors and band positions. Spool labels and lot numbers stay local.");
-                    let width = ui.available_width();
-                    ui.add(
-                        line(&mut i.color_filter, width)
-                            .hint_text("Filter by name or hex code (optional)")
-                            .char_limit(96),
-                    );
-                    ui.weak("Try “Make the top 3 mm of this part gold.” You can review up to four bands before applying.");
-                }
-            }
-            let columns = if ui.available_width() >= 560. { 2 } else { 1 };
-            let mut options = [
-                (&mut i.full_plate, "Include all parts on this plate"),
-                (&mut i.profiles, "Include material and process settings"),
-                (&mut i.tests, "Include selected test notes and outcomes"),
-                (
-                    &mut i.include_history,
-                    "Include recent checkpoints, branches and tags",
-                ),
-            ];
-            for row in options.chunks_mut(columns) {
-                ui.columns(columns, |cells| {
-                    for (cell, (flag, text)) in cells.iter_mut().zip(row) {
-                        cell.checkbox(flag, *text);
-                    }
-                });
-            }
-            if i.include_history {
-                field(ui, "Compare with a revision (optional)", &mut i.compare);
-            }
-        }
+        let part = d
+            .scene
+            .parts
+            .get(index)
+            .map_or("No selected part", |p| p.name.as_str());
+        ui.strong(format!(
+            "{} · {} · {} · plate {}",
+            part,
+            past.map_or(v.branch.as_str(), |p| &p.rev[..8]),
+            printer_name(&d.scene.printer),
+            d.plate()
+        ));
+        ui.label(if past.is_some() {
+            "Send includes your conversation, the saved project at this checkpoint, history and any attachments. Your current draft stays local."
+        } else {
+            "Send includes your conversation, all plates, materials, stock colors, print settings, history, test notes and any attachments."
+        });
+        field(ui, "Compare with a revision (optional)", &mut i.compare);
         if !wide {
-            review = primary(ui, "Review request");
+            send = primary(ui, "Send to ChatGPT");
         }
-        review
-    }
-    fn review(&mut self, ui: &mut egui::Ui, v: &View) {
-        let Some(packet) = self.packet.clone() else {
-            return;
-        };
-        let fresh = packet.is_current(v);
-        if self.review_packet(ui, packet, fresh) {
-            self.focus_prompt = true;
-            self.question.clear();
-            self.packet = None;
-        }
-    }
-
-    /// Review and send exactly this packet. Returning true takes the caller
-    /// back to its own editor without touching any other draft.
-    fn review_packet(&mut self, ui: &mut egui::Ui, packet: Arc<Packet>, fresh: bool) -> bool {
-        ui.heading("Review before sharing");
-        ui.label("Check the included details and each photo for private information.");
-        card(ui, ui.available_width(), |ui| {
-            ui.strong(&packet.prompt);
-            ui.label(&packet.summary);
-        });
-        let colors = packet.request.shared_colors();
-        if !colors.is_empty() {
-            ui.strong(format!("Shared filament colors · {}", colors.len()));
-            egui::ScrollArea::vertical()
-                .id_salt("shared-colors")
-                .max_height(148.)
-                .show(ui, |ui| {
-                    ui.spacing_mut().interact_size.y = 22.;
-                    for c in colors {
-                        ui.horizontal_wrapped(|ui| {
-                            let color = Color32::from_hex(&c.hex).unwrap_or(Color32::GRAY);
-                            let (rect, _) =
-                                ui.allocate_exact_size(egui::vec2(20., 20.), egui::Sense::hover());
-                            ui.painter().circle_filled(rect.center(), 9., color);
-                            ui.painter().circle_stroke(
-                                rect.center(),
-                                9.,
-                                egui::Stroke::new(1., Color32::from_black_alpha(70)),
-                            );
-                            ui.label(&c.name);
-                            ui.monospace(format!(
-                                "{} · {}",
-                                c.hex,
-                                filaments::short(&c.profile_id)
-                            ));
-                        });
-                    }
-                });
-        }
-        ui.collapsing("Exact text and context", |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("context")
-                .max_height(250.)
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(&packet.request.text).monospace())
-                            .wrap()
-                            .selectable(true),
-                    );
-                });
-        });
-        ui.collapsing("Model instructions", |ui| {
-            ui.label(assistant::INSTRUCTIONS);
-        });
-        if self.previews.len() != packet.thumbnails.len() {
-            self.previews = packet
-                .thumbnails
-                .iter()
-                .map(|p| {
-                    ui.ctx().load_texture(
-                        "Approved JPEG",
-                        egui::ColorImage::from_rgba_unmultiplied(
-                            [p.width as usize, p.height as usize],
-                            &p.rgba,
-                        ),
-                        Default::default(),
-                    )
-                })
-                .collect();
-        }
-        for (label, texture) in packet.labels.iter().zip(&self.previews) {
-            ui.strong(label);
-            let size = texture.size_vec2();
-            let factor = (ui.available_width() / size.x).min(280. / size.y).min(1.);
-            ui.image((texture.id(), size * factor));
-        }
-        if packet.images.is_empty() {
-            ui.label("No media included.");
-        }
-        let active = self
-            .current
-            .as_ref()
-            .filter(|a| a.signed_in && a.plan_enabled);
-        let ready = active
-            .zip(self.model.as_ref())
-            .map(|(a, m)| (a.id.clone(), m.slug.clone()));
-        if ready.is_none() {
-            ui.label("Sign in and select an eligible model to send. You can review locally without an account.");
-        }
-        if !fresh {
-            ui.colored_label(
-                Color32::DARK_RED,
-                "The project or shared colors changed. Prepare a fresh request.",
-            );
-        }
-        ui.checkbox(
-            &mut self.confirmed,
-            match packet.images.len() {
-                0 => "I approve sending this request to ChatGPT".to_owned(),
-                1 => "I approve sending this request and image to ChatGPT".to_owned(),
-                n => format!("I approve sending this request and {n} images to ChatGPT"),
-            },
-        );
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(
-                    self.confirmed && ready.is_some() && fresh && self.flight.is_none(),
-                    egui::Button::new("Send to ChatGPT"),
-                )
-                .clicked()
-            {
-                let (id, model) = ready.unwrap();
-                self.confirmed = false;
-                self.start(ui.ctx(), "Waiting for ChatGPT", move |flag| {
-                    let (text, weekly) = chat::complete_with_usage(
-                        &id,
-                        &model,
-                        assistant::INSTRUCTIONS,
-                        &packet.request.text,
-                        &packet.images,
-                        flag,
-                    )?;
-                    Ok(ResultData::Answer(text, weekly))
-                });
-            }
-            if ui.button("Back to editing").clicked()
-                || (!self.welcome
-                    && !ui.memory(|m| m.any_popup_open())
-                    && ui.input_mut(|keys| {
-                        keys.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
-                    }))
-            {
-                self.confirmed = false;
-                self.previews.clear();
-                return true;
-            }
-            false
-        })
-        .inner
+        send
     }
 }
 
 impl App {
+    pub(super) fn attach_photo(&mut self, ctx: &egui::Context, path: String) {
+        let task = media::load_photo(path.into());
+        self.assistant.start(ctx, "Attaching photo", move |cancel| {
+            Ok(ResultData::Media(task(cancel)?))
+        });
+    }
+
     fn attachment_controls(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let mut pick = None;
-        self.assistant.progress(ui);
+        if self.assistant.scan.is_none() {
+            self.assistant.progress(ui);
+        }
         let task = ui
             .add_enabled_ui(self.assistant.flight.is_none(), |ui| {
                 self.assistant.attachments().ui(ui, &mut pick)
@@ -796,17 +540,23 @@ impl App {
         }
     }
 
-    pub(super) fn assistant_update(&mut self, update: Update) {
+    pub(super) fn assistant_update(&mut self, ctx: &egui::Context, update: Update) {
         let a = &mut self.assistant;
         match update {
-            Update::Ready(packet) => {
-                a.dialog = Some(Dialog::Review);
-                a.question.clone_from(&packet.prompt);
-                a.packet = Some(packet);
-                a.confirmed = false;
-                a.answer.clear();
-                a.previews.clear();
-                a.status.clear();
+            Update::Ready(packet, target) => {
+                let send = if a.scan.is_none()
+                    && self.view.as_ref().is_some_and(|v| packet.is_current(v))
+                {
+                    a.send_packet(ctx, target, packet)
+                } else {
+                    Err(anyhow!(
+                        "The project or inventory changed. Press Send to use the latest details."
+                    ))
+                };
+                if let Err(e) = send {
+                    self.status = format!("{e:#}");
+                    self.error = true;
+                }
             }
             Update::LocalPair(p) => {
                 a.invalidate();
@@ -814,13 +564,16 @@ impl App {
                 a.approval = Some(p);
                 a.local = true;
             }
-            Update::Approval(p) => {
+            Update::Approval(p, packet) => {
+                a.remember(&p.description);
+                a.packet = Some(packet);
                 a.approval = Some(p);
                 a.input.prompt.clear();
                 a.dialog = None;
-                a.media.clear_consent();
+                a.media.clear();
             }
             Update::Answer(text) => {
+                a.remember(&text);
                 let question = std::mem::take(&mut a.question);
                 a.invalidate();
                 a.input.prompt.clear();
@@ -860,7 +613,7 @@ impl App {
         let Some(response) = self.assistant.response.take() else {
             return;
         };
-        let Some(packet) = self.assistant.packet.clone() else {
+        let Some(packet) = self.assistant.packet.take() else {
             return;
         };
         let cancel = Arc::new(AtomicBool::new(false));
@@ -874,11 +627,11 @@ impl App {
             };
             match answer {
                 Answer::Draft(review) => {
+                    result.assistant = Some(Update::Answer(review.title.clone()));
                     result.preview = Some(Preview::from_review(b, *review, true)?);
-                    result.assistant = Some(Update::Answer(String::new()));
                 }
                 Answer::Explanation(text) => result.assistant = Some(Update::Answer(text)),
-                Answer::Approval(p) => result.assistant = Some(Update::Approval(p)),
+                Answer::Approval(p) => result.assistant = Some(Update::Approval(p, packet)),
             }
             Ok(result)
         });
@@ -925,20 +678,49 @@ impl App {
         {
             return;
         }
-        let input = self.assistant.input.clone();
+        let mut input = self.assistant.input.clone();
+        input.conversation.clone_from(&self.assistant.turns);
         if input.prompt.trim().is_empty() {
             self.assistant.focus_prompt = true;
             self.status = "Describe what you would like to make or change.".into();
             self.error = false;
             return;
         }
-        let photos = self.assistant.media.approved();
+        let photos = match self.assistant.media.included() {
+            Ok(photos) => photos,
+            Err(e) => {
+                self.assistant.dialog = Some(Dialog::Attachments);
+                self.status = format!("{e:#}");
+                self.error = true;
+                return;
+            }
+        };
         if matches!(input.intent, Intent::Reference | Intent::Label) && photos.is_empty() {
             self.assistant.dialog = Some(Dialog::Attachments);
-            self.status = "Choose and approve a still to include.".into();
+            self.status = "Attach a photo or select a video frame.".into();
             self.error = false;
             return;
         }
+        if input.intent == Intent::Reference
+            && (!(0.01..=10_000.).contains(&input.reference_mm)
+                || input.hidden.trim().is_empty()
+                || input.tolerance.trim().is_empty())
+        {
+            self.assistant.dialog = Some(Dialog::Context);
+            self.status = "Enter a reference length and describe the hidden features and fit, or enter unknown.".into();
+            self.error = false;
+            return;
+        }
+        let target = match self.assistant.send_target() {
+            Ok(target) => target,
+            Err(e) => {
+                self.assistant.dialog = None;
+                self.manage_account = true;
+                self.status = e.to_string();
+                self.error = false;
+                return;
+            }
+        };
         let selected = self.selected;
         let checkpoint = self.assistant.checkpoint.clone();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -947,7 +729,7 @@ impl App {
             let packet =
                 Packet::prepare(b, &input, selected, &photos, checkpoint.as_ref(), &cancel)?;
             Ok(Notice {
-                assistant: Some(Update::Ready(Arc::new(packet))),
+                assistant: Some(Update::Ready(Arc::new(packet), target)),
                 destination: Some(Panel::Assistant),
                 ..Default::default()
             })
@@ -960,7 +742,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn weekly_reading_and_review_fit_the_assistant_workspace() -> Result<()> {
+    fn weekly_reading_and_send_fit_the_assistant_workspace() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let b = Bench::create(&dir.path().join("pins"), true, dir.path())?;
         let view = View::read(&b)?;
@@ -1001,11 +783,7 @@ mod tests {
                     );
                 });
             });
-            for name in [
-                "37% used · 63% left",
-                "Share filament colors for recoloring or color bands",
-                "Review request",
-            ] {
+            for name in ["37% used · 63% left", "Send to ChatGPT"] {
                 let text = frame
                     .shapes
                     .iter()
@@ -1027,26 +805,24 @@ mod tests {
     }
 
     #[test]
-    fn color_sharing_requires_opt_in_and_a_current_inventory_on_review() -> Result<()> {
+    fn included_colors_require_current_inventory_when_sending() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let b = Bench::create(&dir.path().join("pins"), true, dir.path())?;
         let id = b.save_profile(crate::materials::example_filaments()[0].clone())?;
         let mut assistant = Assistant::default();
         assistant.input.prompt = "Recolor the pin".into();
         let cancel = AtomicBool::new(false);
-        let plain = Packet::prepare(&b, &assistant.input, 0, &[], None, &cancel)?;
-        assert!(plain.request.shared_colors().is_empty());
-        assert!(!plain.summary.contains("available filaments"));
-        assistant.input.include_colors = true;
         let shared = Packet::prepare(&b, &assistant.input, 0, &[], None, &cancel)?;
-        assert!(shared.summary.contains("available filaments"));
+        assert!(shared
+            .request
+            .shared_colors()
+            .iter()
+            .any(|f| f.profile_id == id));
         assert!(shared.is_current(&View::read(&b)?));
         b.lib.set_profile_archived(&id, true)?;
         let view = View::read(&b)?;
         assert!(!shared.is_current(&view));
-        assert!(plain.is_current(&view));
         assistant.invalidate();
-        assert!(!assistant.input.include_colors);
         assert_eq!(assistant.input.prompt, "Recolor the pin");
         Ok(())
     }
