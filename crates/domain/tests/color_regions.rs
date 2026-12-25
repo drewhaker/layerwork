@@ -427,3 +427,33 @@ fn four_colors_on_tilted_clip_rack_and_hollow_parts_keep_every_seam_registered()
         }
     }
 }
+
+#[test]
+fn reversed_islands_are_rejected_while_a_true_internal_cavity_stays_empty() {
+    let inverted = |shift: [f64; 3]| {
+        let mut p = two_cubes([0.; 3]);
+        let Shape::Mesh(mesh) = &mut p.shape else {
+            unreachable!()
+        };
+        let half = mesh.vertices.len() / 2;
+        for point in &mut mesh.vertices[half..] {
+            *point = std::array::from_fn(|i| point[i] * 0.2 + shift[i]);
+        }
+        let half = mesh.triangles.len() / 2;
+        for t in &mut mesh.triangles[half..] {
+            t.swap(1, 2);
+        }
+        p
+    };
+    // The plane crosses only the larger, outward-facing component.
+    let outside = inverted([20., 4., 4.]);
+    assert!(outside.color_regions(Axis::X, 5.).is_err());
+    let inside = inverted([4.; 3]);
+    let (bands, areas) = check_bands(&inside, Axis::X, &[2., 5., 8.]);
+    assert_eq!(areas, [100., 96., 100.]);
+    for (band, expected) in bands.iter().zip([200., 296., 296., 200.]) {
+        assert!((volume(band) - expected).abs() < 1e-9);
+    }
+    let (whole, _) = inspect(&inside, Axis::X, 2.);
+    assert!((whole - 200. / 992.).abs() < 1e-9);
+}

@@ -2,6 +2,7 @@
 //! boolean sections can simplify collinear boundary vertices differently.
 use super::{cut_coordinate, signed_volume};
 use crate::{mesh::Builder, Axis, Mesh, Part, FIT_EPSILON, MAX_TRIANGLES};
+use glam::DVec3;
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 use std::collections::{HashMap, HashSet};
 
@@ -54,6 +55,7 @@ impl Part {
         let tolerance = (scale * f64::EPSILON * 16.).max(1e-12);
         weld(&mut source, k, &planes, tolerance);
         check_solid(&source)?;
+        check_shells(&source)?;
 
         let mut bands = (0..=planes.len())
             .map(|_| Builder::new())
@@ -148,6 +150,76 @@ fn check_solid(mesh: &Mesh) -> Result<f64, String> {
         return Err(CLOSED.into());
     }
     Ok(volume)
+}
+
+// The total signed volume can hide a small, inside-out island in an
+// imported mesh. Check each disconnected shell separately. A negative
+// shell is valid only when it bounds a void inside material.
+fn check_shells(mesh: &Mesh) -> Result<(), String> {
+    fn root(parents: &mut [usize], mut i: usize) -> usize {
+        while parents[i] != i {
+            parents[i] = parents[parents[i]];
+            i = parents[i];
+        }
+        i
+    }
+    let mut parent = (0..mesh.vertices.len()).collect::<Vec<_>>();
+    for t in &mesh.triangles {
+        let [a, b, c] = t.map(|i| root(&mut parent, i as usize));
+        let first = a.min(b).min(c);
+        parent[a] = first;
+        parent[b] = first;
+        parent[c] = first;
+    }
+    for i in 0..parent.len() {
+        parent[i] = root(&mut parent, i);
+    }
+    if parent.iter().all(|&r| r == 0) {
+        return Ok(());
+    }
+
+    let points = |tri: &[u32; 3], origin: usize| {
+        let offset = DVec3::from_array(mesh.vertices[origin]);
+        tri.map(|i| DVec3::from_array(mesh.vertices[i as usize]) - offset)
+    };
+    let mut volumes = HashMap::<usize, f64>::new();
+    for t in &mesh.triangles {
+        let component = parent[t[0] as usize];
+        let [a, b, c] = points(t, component);
+        *volumes.entry(component).or_default() += a.dot(b.cross(c));
+    }
+    // Bound the number of triangle visits for pathological nested files.
+    let inverted = volumes.iter().filter(|(_, v)| **v <= 0.);
+    if inverted
+        .clone()
+        .count()
+        .saturating_mul(mesh.triangles.len())
+        > 64_000_000
+    {
+        return Err(BUDGET.into());
+    }
+    for (&component, &volume) in inverted {
+        if volume == 0. {
+            return Err(CLOSED.into());
+        }
+        // Sum oriented solid angles at one vertex. All other shells
+        // together must have winding one around a cavity.
+        let mut angle = 0.;
+        for t in &mesh.triangles {
+            if parent[t[0] as usize] == component {
+                continue;
+            }
+            let [a, b, c] = points(t, component);
+            let [x, y, z] = [a, b, c].map(DVec3::length);
+            angle += a
+                .dot(b.cross(c))
+                .atan2(x * y * z + a.dot(b) * z + b.dot(c) * x + c.dot(a) * y);
+        }
+        if (angle / std::f64::consts::TAU - 1.).abs() > 1e-6 {
+            return Err(CLOSED.into());
+        }
+    }
+    Ok(())
 }
 
 // Studio imports 3MF vertices as floats. A mathematically closed band can
