@@ -607,7 +607,7 @@ impl App {
         }
         let task = ui
             .add_enabled_ui(self.assistant.flight.is_none(), |ui| {
-                self.assistant.attachments().ui(ui, &mut pick)
+                self.assistant.attachments().ui(ui, &mut pick, &self.log)
             })
             .inner;
         if let Some(k) = pick {
