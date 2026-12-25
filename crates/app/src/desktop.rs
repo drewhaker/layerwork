@@ -7,6 +7,7 @@ mod filaments;
 mod media;
 mod modeling;
 mod navigation;
+mod picker;
 mod preferences;
 use navigation::{line, ReturnFocus};
 mod projects;
@@ -283,52 +284,7 @@ impl App {
         self.picker = Some(rx);
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let mut cmd = std::process::Command::new("zenity");
-            cmd.arg("--file-selection");
-            match kind {
-                Pick::ModelFile => {
-                    cmd.args([
-                        "--file-filter=Models | *.stl *.STL *.3mf *.3MF *.step *.STEP *.stp *.STP",
-                        "--title=Import model",
-                    ]);
-                }
-                Pick::AiVideo => {
-                    cmd.args([
-                        "--title=Choose local video",
-                        "--file-filter=Video | *.mp4 *.mov *.mkv *.webm *.avi *.MP4 *.MOV",
-                    ]);
-                }
-                Pick::AiPhoto | Pick::Photo | Pick::Label | Pick::MaterialTest => {
-                    cmd.args([
-                        "--title=Choose photo",
-                        "--file-filter=Photos | *.jpg *.jpeg *.png *.webp *.JPG *.JPEG *.PNG *.WEBP",
-                    ]);
-                }
-                Pick::Studio => {
-                    cmd.arg("--title=Locate Bambu Studio");
-                }
-            }
-            let result = cmd
-                .output()
-                .context("Install zenity to browse, or enter the path in the field")
-                .and_then(|o| {
-                    if o.status.success() {
-                        Ok((
-                            kind,
-                            Some(
-                                String::from_utf8(o.stdout)?
-                                    .trim_end_matches('\n')
-                                    .to_owned(),
-                            ),
-                        ))
-                    } else if o.status.code() == Some(1) {
-                        Ok((kind, None))
-                    } else {
-                        Err(anyhow!(
-                            "File picker unavailable. Enter the path in the field."
-                        ))
-                    }
-                });
+            let result = picker::choose(kind).map(|path| (kind, path));
             let _ = tx.send(result);
             ctx.request_repaint();
         });

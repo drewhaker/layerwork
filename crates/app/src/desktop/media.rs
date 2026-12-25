@@ -175,7 +175,7 @@ impl Attachments {
             if ui.button("Attach photo").clicked() {
                 work = Some(load_photo(PathBuf::from(&self.path)));
             }
-            if ui.button("List cameras").clicked() {
+            if cfg!(target_os = "linux") && ui.button("List cameras").clicked() {
                 work = Some(Box::new(|_| Ok(Change::Cameras(media::camera_devices()?))));
             }
             if ui.button("Use phone camera").clicked() {
@@ -201,65 +201,69 @@ impl Attachments {
                 }));
             }
         }
-        ui.collapsing("Trim a video and choose frames", |ui| {
-            field(ui, "Video path", &mut self.clip_path);
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Browse video").clicked() {
-                    *pick = Some(Pick::AiVideo);
-                }
-                if ui.button("Inspect locally").clicked() {
-                    let path = PathBuf::from(&self.clip_path);
-                    work = Some(Box::new(move |cancel| {
-                        Ok(Change::Video(media::inspect_video(&path, cancel)?))
-                    }));
+        if cfg!(target_os = "linux") {
+            ui.collapsing("Trim a video and choose frames", |ui| {
+                field(ui, "Video path", &mut self.clip_path);
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Browse video").clicked() {
+                        *pick = Some(Pick::AiVideo);
+                    }
+                    if ui.button("Inspect locally").clicked() {
+                        let path = PathBuf::from(&self.clip_path);
+                        work = Some(Box::new(move |cancel| {
+                            Ok(Change::Video(media::inspect_video(&path, cancel)?))
+                        }));
+                    }
+                });
+                if let Some(clip) = &self.video {
+                    ui.label(format!(
+                        "{} × {} · {} ms",
+                        clip.width, clip.height, clip.duration_ms
+                    ));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Start");
+                        ui.add(egui::DragValue::new(&mut self.start).suffix(" ms"));
+                        ui.label("End");
+                        ui.add(egui::DragValue::new(&mut self.end).suffix(" ms"));
+                    });
+                    field(
+                        ui,
+                        "Frame times in ms · up to six, comma-separated",
+                        &mut self.times,
+                    );
+                    if ui.button("Attach selected frames").clicked() {
+                        let (start, end, times, video) =
+                            (self.start, self.end, self.times.clone(), clip.clone());
+                        work = Some(Box::new(move |cancel| {
+                            let times = times
+                                .split(',')
+                                .map(|s| s.trim().parse().context("Enter whole milliseconds"))
+                                .collect::<Result<Vec<u64>>>()?;
+                            Ok(Change::Photos(
+                                video
+                                    .frames(start, end, &times, cancel)?
+                                    .into_iter()
+                                    .map(|f| {
+                                        (
+                                            format!(
+                                                "Frame at {:.6} s",
+                                                f.timestamp_us as f64 / 1_000_000.
+                                            ),
+                                            f.photo,
+                                        )
+                                    })
+                                    .collect(),
+                            ))
+                        }));
+                    }
+                    if ui.button("Release local clip").clicked() {
+                        self.video = None;
+                    }
                 }
             });
-            if let Some(clip) = &self.video {
-                ui.label(format!(
-                    "{} × {} · {} ms",
-                    clip.width, clip.height, clip.duration_ms
-                ));
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Start");
-                    ui.add(egui::DragValue::new(&mut self.start).suffix(" ms"));
-                    ui.label("End");
-                    ui.add(egui::DragValue::new(&mut self.end).suffix(" ms"));
-                });
-                field(
-                    ui,
-                    "Frame times in ms · up to six, comma-separated",
-                    &mut self.times,
-                );
-                if ui.button("Attach selected frames").clicked() {
-                    let (start, end, times, video) =
-                        (self.start, self.end, self.times.clone(), clip.clone());
-                    work = Some(Box::new(move |cancel| {
-                        let times = times
-                            .split(',')
-                            .map(|s| s.trim().parse().context("Enter whole milliseconds"))
-                            .collect::<Result<Vec<u64>>>()?;
-                        Ok(Change::Photos(
-                            video
-                                .frames(start, end, &times, cancel)?
-                                .into_iter()
-                                .map(|f| {
-                                    (
-                                        format!(
-                                            "Frame at {:.6} s",
-                                            f.timestamp_us as f64 / 1_000_000.
-                                        ),
-                                        f.photo,
-                                    )
-                                })
-                                .collect(),
-                        ))
-                    }));
-                }
-                if ui.button("Release local clip").clicked() {
-                    self.video = None;
-                }
-            }
-        });
+        } else {
+            ui.weak("Attach a saved photo or use your phone. Direct webcam capture and video frames currently require Linux.");
+        }
         let mut remove = None;
         for (i, s) in self.photos.iter_mut().enumerate() {
             ui.separator();
