@@ -1,10 +1,12 @@
 //! Versioned scene data and deterministic CPU geometry in millimeters.
+mod edit;
 mod fit;
 mod layout;
 mod material;
 mod mesh;
 mod stl;
 
+pub use edit::*;
 pub use fit::*;
 pub use layout::*;
 pub use material::*;
@@ -185,21 +187,21 @@ pub struct Proposal {
 }
 impl Proposal {
     pub fn edit_pin(scene: &Scene, part_id: &str, recipe: PinRecipe) -> Result<Self, String> {
-        pin(recipe)?;
-        let mut after = scene.clone();
-        let part = after
+        let part = scene
             .parts
-            .iter_mut()
+            .iter()
             .find(|p| p.id == part_id)
             .ok_or("Part no longer exists")?;
         if !matches!(part.shape, Shape::Pin(_)) {
             return Err("Selected part is not a parametric pin".into());
         }
-        part.shape = Shape::Pin(recipe);
-        Ok(Self {
-            base: scene.clone(),
-            after,
-        })
+        Self::edit(
+            scene,
+            Edit::Reshape {
+                id: part_id.to_owned(),
+                shape: Shape::Pin(recipe),
+            },
+        )
     }
     pub fn pin_plate(scene: &Scene) -> Result<Self, String> {
         let mut after = Scene::pins();
