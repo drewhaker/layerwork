@@ -2,6 +2,95 @@ use anyhow::Result;
 use layerwork_storage::{digest, restore, Library, Project};
 
 #[test]
+fn a_deleted_branch_cannot_lose_its_draft_or_pass_it_to_a_new_fork() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let p = Project::create(&root.join("original"), "Sample", b"{}")?;
+    let library = Library::open(&root.join("library.db"))?;
+    p.fork("trial", "main")?;
+    let base = p.commit(b"[1]", "Trial baseline")?;
+    let hash = p.put_asset(b"new STL")?;
+    p.save_draft(b"[1,2]")?;
+    let draft = p.draft()?.unwrap();
+    p.switch("main")?;
+    p.save_draft(b"[3]")?;
+    let main_draft = p.draft()?;
+    assert!(std::process::Command::new("git")
+        .current_dir(p.root())
+        .args(["branch", "-D", "trial"])
+        .output()?
+        .status
+        .success());
+
+    let backup = root.join("backup");
+    for failure in [p.fork("trial", "main"), library.backup(&p, &backup)] {
+        let error = format!("{:#}", failure.unwrap_err());
+        assert!(error.contains(&base), "{error}");
+        assert!(error.contains(&digest(b"trial")), "{error}");
+        assert!(
+            error.contains("restore its original branch name"),
+            "{error}"
+        );
+    }
+    assert!(!backup.exists());
+    assert_eq!(p.branch()?, "main");
+    assert_eq!(p.draft()?, main_draft);
+    assert_eq!(p.branches()?, ["main"]);
+    p.fork("other", "main")?;
+    assert!(p.draft()?.is_none());
+    p.switch("main")?;
+
+    // Follow the diagnostic and prove the restored draft still has its STL.
+    assert!(std::process::Command::new("git")
+        .current_dir(p.root())
+        .args(["branch", "trial", &base])
+        .status()?
+        .success());
+    library.backup(&p, &backup)?;
+    let destination = root.join("restored");
+    restore(&backup, &destination)?;
+    let restored = Project::open(&destination.join("project"))?;
+    assert_eq!(restored.draft()?, main_draft);
+    restored.switch("trial")?;
+    assert_eq!(restored.head()?, base);
+    assert_eq!(restored.draft()?, Some(draft.clone()));
+    let committed = restored.commit(&draft, "Recover trial")?;
+    assert_eq!(restored.asset(&committed, &hash)?, b"new STL");
+    Ok(())
+}
+
+#[test]
+fn renamed_branch_keeps_queued_imports_even_before_a_draft_is_written() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let p = Project::create(&root.join("original"), "Sample", b"{}")?;
+    let library = Library::open(&root.join("library.db"))?;
+    p.fork("sample", "main")?;
+    let hash = p.put_asset(b"new STL")?;
+    p.switch("main")?;
+    assert!(std::process::Command::new("git")
+        .current_dir(p.root())
+        .args(["branch", "-m", "sample", "renamed"])
+        .status()?
+        .success());
+    let backup = root.join("backup");
+    assert!(p.fork("sample", "HEAD").is_err());
+    assert!(library.backup(&p, &backup).is_err());
+    assert!(!backup.exists());
+    let queue = p
+        .root()
+        .join(".git/layerwork/imports")
+        .join(digest(b"sample"));
+    assert_eq!(std::fs::read(queue.join(&hash))?, b"new STL");
+    // Moving that file to safety leaves an empty queue, which is harmless.
+    std::fs::rename(queue.join(hash), root.join("recovered.stl"))?;
+    library.backup(&p, &backup)?;
+    p.fork("sample", "HEAD")?;
+    assert!(p.draft()?.is_none());
+    Ok(())
+}
+
+#[test]
 fn existing_branch_and_tag_with_the_same_name_require_qualified_refs_after_restore() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();

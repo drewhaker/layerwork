@@ -14,6 +14,7 @@ use rustix::fs::{renameat_with, RenameFlags, CWD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeSet,
     fs::{self, File},
     io,
     os::unix::ffi::OsStrExt,
@@ -95,6 +96,30 @@ fn store_file(store: &Path, file: &Path) -> Result<String> {
     blob(store, &key)?;
     Ok(key)
 }
+
+fn backup_branch_keys(project: &Project) -> Result<BTreeSet<String>> {
+    let keys: BTreeSet<_> = project
+        .branches()?
+        .into_iter()
+        .map(|branch| digest(branch.as_bytes()))
+        .collect();
+    for dir in ["drafts", "imports"] {
+        let path = project.root().join(".git/layerwork").join(dir);
+        if !path.try_exists()? {
+            continue;
+        }
+        for entry in fs::read_dir(path)? {
+            let key = entry?.file_name();
+            let key = key.to_string_lossy();
+            // Ignore temporary files from an interrupted atomic write.
+            if checked_key(&key).is_ok() && !keys.contains(key.as_ref()) {
+                project.check_unowned_work(&key).context("Backup stopped")?;
+            }
+        }
+    }
+    Ok(keys)
+}
+
 pub(crate) fn build_new(
     destination: &Path,
     build: impl FnOnce(&Path, &Path) -> Result<()>,
@@ -145,8 +170,7 @@ impl Library {
                 ],
             )?;
             let mut drafts = vec![];
-            for branch in project.branches()? {
-                let branch_key = digest(branch.as_bytes());
+            for branch_key in backup_branch_keys(project)? {
                 let local = project.root().join(".git/layerwork");
                 let draft = local.join("drafts").join(&branch_key);
                 let scene = if draft.try_exists()? {

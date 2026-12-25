@@ -24,6 +24,10 @@ fn check_asset_hash(hash: &str) -> Result<()> {
     Ok(())
 }
 
+fn is_git_oid(id: &str) -> bool {
+    matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -242,8 +246,7 @@ impl Project {
         // both a branch and a tag. Check the name even with ancestry suffixes.
         let base = revision.split(['^', '~', ':']).next().unwrap_or_default();
         let name = base.split_once("@{").map_or(base, |(name, _)| name);
-        let oid = matches!(name.len(), 40 | 64) && name.bytes().all(|b| b.is_ascii_hexdigit());
-        if name != "HEAD" && !name.starts_with("refs/") && !oid {
+        if name != "HEAD" && !name.starts_with("refs/") && !is_git_oid(name) {
             ensure!(
                 self.matching_refs(name)? < 2,
                 "Ambiguous revision '{name}'. Choose refs/heads/{name} or refs/tags/{name}."
@@ -290,6 +293,38 @@ impl Project {
         self.root
             .join(".git/layerwork/drafts")
             .join(digest(self.expected_branch.borrow().as_bytes()))
+    }
+    // External Git operations can remove or rename a branch while its private
+    // draft and source queue still belong to the old name. Never inherit them
+    // on a fresh fork or leave them out of a successful backup.
+    fn check_unowned_work(&self, key: &str) -> Result<()> {
+        let local = self.root.join(".git/layerwork");
+        let draft = local.join("drafts").join(key);
+        let queue = local.join("imports").join(key);
+        if !draft.try_exists()?
+            && (!queue.try_exists()? || fs::read_dir(&queue)?.next().transpose()?.is_none())
+        {
+            return Ok(());
+        }
+        #[derive(Deserialize)]
+        struct DraftBase {
+            base: String,
+        }
+        let base = draft
+            .symlink_metadata()
+            .ok()
+            .filter(|meta| meta.is_file())
+            .and_then(|_| File::open(&draft).ok())
+            .map(std::io::BufReader::new)
+            .and_then(|file| serde_json::from_reader::<_, DraftBase>(file).ok())
+            .map(|d| d.base)
+            .filter(|id| is_git_oid(id));
+        anyhow::bail!(
+            "A deleted or renamed branch still has local work. Close Layerwork and use Git to restore its original branch name at {}. \
+             If the name is unknown, move the matching draft and imports to a safe recovery folder before retrying. \
+             Look under .git/layerwork in drafts/{key} and imports/{key}.",
+            base.as_deref().unwrap_or("its original checkpoint")
+        )
     }
     pub fn save_draft(&self, scene: &[u8]) -> Result<()> {
         self.check_head()?;
@@ -686,6 +721,8 @@ impl Project {
     pub fn fork(&self, name: &str, from: &str) -> Result<()> {
         self.check_head()?;
         self.check_new_name(name, "heads")?;
+        self.check_unowned_work(&digest(name.as_bytes()))
+            .with_context(|| format!("Cannot create branch '{name}'"))?;
         let commit = self.resolve(from)?;
         git(&self.root, &["switch", "-c", name, &commit])?;
         self.expected.replace(commit);
