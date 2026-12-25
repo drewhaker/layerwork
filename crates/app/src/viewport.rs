@@ -2,6 +2,15 @@ use eframe::egui::{self, pos2, vec2, Color32, Pos2, Rect, Sense, Stroke, TouchPh
 use layerwork_domain::Mesh;
 use std::collections::BTreeMap;
 
+fn filament_color(s: &str) -> Option<Color32> {
+    let hex = s.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let [_, r, g, b] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
+    Some(Color32::from_rgb(r, g, b))
+}
+
 pub struct Object {
     pub wire: bool,
     pub visible: bool,
@@ -9,24 +18,79 @@ pub struct Object {
     pub id: String,
     pub mesh: Mesh,
     pub bounds: [[f64; 3]; 2],
+    body_vertices: usize,
+    body_faces: usize,
+    palette: [Color32; 2],
 }
 impl Object {
     pub fn new(name: String, id: String, mesh: Mesh) -> Self {
-        let mut bounds = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
-        for point in &mesh.vertices {
-            for i in 0..3 {
-                bounds[0][i] = bounds[0][i].min(point[i]);
-                bounds[1][i] = bounds[1][i].max(point[i]);
-            }
-        }
-        Self {
+        let mut object = Self {
             wire: false,
             visible: true,
             name,
             id,
+            body_vertices: mesh.vertices.len(),
+            body_faces: mesh.triangles.len(),
+            palette: [Color32::GRAY; 2],
             mesh,
-            bounds,
+            bounds: [[0.; 3]; 2],
+        };
+        object.paint("#3D9990", None);
+        object
+    }
+
+    /// Display placed volumes as one selectable object. Repainting replaces
+    /// the previous inlay without changing the original body's triangles.
+    pub fn paint(&mut self, body: &str, inlay: Option<(Mesh, &str)>) {
+        self.mesh.vertices.truncate(self.body_vertices);
+        self.mesh.triangles.truncate(self.body_faces);
+        self.palette[0] = filament_color(body).unwrap_or(Color32::GRAY);
+        if let Some((extra, color)) = inlay {
+            self.palette[1] = filament_color(color).unwrap_or(Color32::GRAY);
+            let offset = self.body_vertices as u32;
+            self.mesh.vertices.extend(extra.vertices);
+            self.mesh
+                .triangles
+                .extend(extra.triangles.into_iter().map(|t| t.map(|i| i + offset)));
         }
+        self.bounds = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+        for point in &self.mesh.vertices {
+            for (i, &value) in point.iter().enumerate() {
+                self.bounds[0][i] = self.bounds[0][i].min(value);
+                self.bounds[1][i] = self.bounds[1][i].max(value);
+            }
+        }
+    }
+
+    fn color(&self, face: usize) -> Color32 {
+        self.palette[usize::from(face >= self.body_faces)]
+    }
+}
+
+// Adjacent front-facing triangles share the same edge. Only unpaired edges
+// can contribute to the silhouette. Fill after stroking so internal contours
+// and occluded regions stay hidden, including the seam around an inlay.
+fn outline(painter: &egui::Painter, projected: &[(Pos2, f32)], triangles: &[[u32; 3]]) {
+    let mut boundary = std::collections::HashSet::new();
+    for &[a, b, c] in triangles {
+        let [p, q, r] = [a, b, c].map(|i| projected[i as usize].0);
+        if (q.x - p.x) * (r.y - p.y) >= (q.y - p.y) * (r.x - p.x) {
+            continue;
+        }
+        for (i, j) in [(a, b), (b, c), (c, a)] {
+            let edge = (i.min(j), i.max(j));
+            if !boundary.insert(edge) {
+                boundary.remove(&edge);
+            }
+        }
+    }
+    for stroke in [
+        Stroke::new(6., Color32::WHITE),
+        Stroke::new(3.5, Color32::from_rgb(16, 78, 94)),
+    ] {
+        painter.extend(boundary.iter().map(|&(a, b)| {
+            egui::Shape::line_segment([projected[a as usize].0, projected[b as usize].0], stroke)
+        }));
     }
 }
 
@@ -230,7 +294,10 @@ impl Camera {
                 continue;
             }
             let projected: Vec<_> = obj.mesh.vertices.iter().map(|&v| project(v)).collect();
-            for tri in &obj.mesh.triangles {
+            if index == *selected && !obj.wire {
+                outline(&painter, &projected, &obj.mesh.triangles);
+            }
+            for (face_index, tri) in obj.mesh.triangles.iter().enumerate() {
                 let [a, b, c] = tri.map(|n| projected[n as usize]);
                 if obj.wire {
                     for edge in [[a.0, b.0], [b.0, c.0], [c.0, a.0]] {
@@ -253,16 +320,10 @@ impl Camera {
                 let light =
                     (-0.36 * nx - 0.48 * ny + 0.8 * nz) / nx.hypot(ny).hypot(nz).max(f64::EPSILON);
                 let shade = 0.68 + 0.32 * light as f32;
-                let base = if index == *selected {
-                    [215, 143, 66]
-                } else {
-                    [61, 153, 144]
-                };
-                let color = Color32::from_rgb(
-                    (base[0] as f32 * shade) as u8,
-                    (base[1] as f32 * shade) as u8,
-                    (base[2] as f32 * shade) as u8,
-                );
+                let [red, green, blue, _] = obj.color(face_index).to_array();
+                let [red, green, blue] =
+                    [red, green, blue].map(|channel| (channel as f32 * shade) as u8);
+                let color = Color32::from_rgb(red, green, blue);
                 faces.push((depth, index, [a.0, b.0, c.0], color));
             }
         }
@@ -301,6 +362,34 @@ fn contains([a, b, c]: [Pos2; 3], p: Pos2) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn inlay_paints_one_object_and_replacement_never_duplicates_geometry() {
+        let part = layerwork_domain::Scene::pins().parts.remove(0);
+        let (body, ring) = part.inlaid_pin().unwrap();
+        let mut object = Object::new(part.name, part.id, body.clone());
+        for _ in 0..2 {
+            object.paint("#187b82", Some((ring.clone(), "#F6A036")));
+            assert_eq!(object.color(0), Color32::from_rgb(24, 123, 130));
+            assert_eq!(
+                object.color(body.triangles.len()),
+                Color32::from_rgb(246, 160, 54)
+            );
+            assert_eq!(
+                object.mesh.triangles.len(),
+                body.triangles.len() + ring.triangles.len()
+            );
+            let face = object.mesh.triangles[body.triangles.len()];
+            assert_eq!(
+                face.map(|v| object.mesh.vertices[v as usize]),
+                ring.triangles[0].map(|v| ring.vertices[v as usize])
+            );
+            object.mesh.validate().unwrap();
+        }
+        object.paint("#000000", None);
+        assert_eq!(object.mesh, body);
+        assert_eq!(object.color(0), Color32::BLACK);
+        assert!(filament_color("#héllo").is_none());
+    }
     #[test]
     fn touch_rebases_and_zooms_about_the_centroid() {
         let r = Rect::from_min_size(Pos2::ZERO, vec2(400., 300.));
