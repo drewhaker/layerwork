@@ -1,4 +1,5 @@
 //! Native editor. One worker owns the project and serializes disk operations.
+mod catalog;
 mod filaments;
 mod modeling;
 mod projects;
@@ -25,6 +26,7 @@ type Slots = BTreeMap<String, Option<u8>>;
 type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
 #[derive(Default)]
 struct Notice {
+    destination: Option<Panel>,
     show_studio: bool,
     saved: Option<filaments::Saved>,
     recent: Option<Vec<layerwork_storage::ProjectRecord>>,
@@ -92,6 +94,7 @@ impl View {
 type Reply = (Result<Notice>, Result<Option<Arc<View>>>);
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Panel {
+    Catalog,
     Projects,
     Model,
     Materials,
@@ -109,6 +112,7 @@ enum Pick {
 }
 type PickerReply = Result<(Pick, Option<String>)>;
 struct App {
+    catalog: catalog::Search,
     projects: projects::Projects,
     tools: modeling::Tools,
     logo: egui::TextureHandle,
@@ -183,6 +187,7 @@ impl App {
             Default::default(),
         );
         let mut app = Self {
+            catalog: Default::default(),
             projects: Default::default(),
             tools: Default::default(),
             logo,
@@ -374,6 +379,9 @@ impl App {
                     if n.text.starts_with("Committed ") {
                         self.message.clear();
                     }
+                    if let Some(panel) = n.destination {
+                        self.panel = panel;
+                    }
                     if n.show_studio {
                         self.panel = Panel::Studio;
                     }
@@ -411,6 +419,16 @@ impl App {
             }
             if ui.button("Open project").clicked() {
                 self.open(None);
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Start from a file").clicked() {
+                self.catalog.site = None;
+                self.start_project(Panel::Catalog);
+            }
+            if ui.button("Find a model").clicked() {
+                self.catalog.site = Some(crate::discovery::Catalog::MakerWorld);
+                self.start_project(Panel::Catalog);
             }
         });
         self.recent_ui(ui, None);
@@ -951,6 +969,7 @@ impl eframe::App for App {
                             (Panel::Model, "Models"),
                             (Panel::Materials, "Filaments"),
                             (Panel::History, "History"),
+                            (Panel::Catalog,"Import & search"),
                             (Panel::Projects,"Projects"),
                         ] {
                             ui.selectable_value(&mut self.panel, p, label);
@@ -966,6 +985,7 @@ impl eframe::App for App {
                     match self.panel {
                         Panel::Projects=>self.manage_projects(ui,&v),
                         Panel::Model => self.model_workspace(ui, &v),
+                        Panel::Catalog => self.catalog_ui(ui),
                         Panel::History => self.history(ui, &v),
                         Panel::Materials => self.materials(ui, &v),
                         Panel::Studio => self.studio(ui, &v),

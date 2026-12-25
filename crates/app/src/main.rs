@@ -1,4 +1,5 @@
 mod compare;
+mod discovery;
 mod document;
 mod handoff;
 mod materials;

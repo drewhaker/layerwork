@@ -248,8 +248,8 @@ impl Bench {
         );
         if !source.url.is_empty() {
             warnings.push(format!(
-                "Source: {} · {} · {} · {}",
-                source.url, source.author, source.license, source.restrictions
+                "Source: {} · {} · {} · {} · retrieved {}",
+                source.url, source.author, source.license, source.restrictions, source.retrieved
             ));
         }
         design.origins.insert(hash, source);
