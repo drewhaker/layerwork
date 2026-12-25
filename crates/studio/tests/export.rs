@@ -468,5 +468,7 @@ fn studio_reference_plates() {
         let plate = inlay_plate(mini);
         let a = write_project_with(Path::new(&dst), &plate, &grouped_settings()).unwrap();
         println!("inlay {} {}", plate.printer, a.path.display());
+        let multi = write_plates_tracked(Path::new(&dst), &multi_plate(mini), |_| Ok(())).unwrap();
+        println!("three plates {} {}", plate.printer, multi.path.display());
     }
 }

@@ -32,12 +32,22 @@ def plate(archive):
     assert main.get("unit") == "millimeter"
     objects = {o.get("id"): o for o in config.findall("object")}
     items = main.findall("./{*}build/{*}item")
-    instances = [metadata(i) for i in config.findall("plate/model_instance")]
-    assert len(config.findall("plate")) == 1
-    assert len(items) == len(instances) == len(objects)
-    assert {i["object_id"] for i in instances} == objects.keys()
+    beds = config.findall("plate")
+    assert 1 <= len(beds) <= 36
+    membership = {}
+    for number, bed in enumerate(beds, start=1):
+        data = metadata(bed)
+        assert data["plater_id"] == str(number)
+        instances = [metadata(i) for i in bed.findall("model_instance")]
+        assert instances
+        for instance in instances:
+            assert instance["instance_id"] == "0"
+            oid = instance["object_id"]
+            assert oid not in membership
+            membership[oid] = (number, data["plater_name"])
+    assert len(items) == len(membership) == len(objects)
+    assert membership.keys() == objects.keys()
     assert {i.get("objectid") for i in items} == objects.keys()
-    assert all(i["instance_id"] == "0" for i in instances)
 
     resources = {}
 
@@ -63,7 +73,8 @@ def plate(archive):
             if len(parts) > 1:
                 assert "extruder" in info
             extruder = info.get("extruder", data["extruder"])
-            identity = (data["name"], data["extruder"], len(parts), info["name"], extruder)
+            bed, label = membership[item.get("objectid")]
+            identity = (bed, label, data["name"], data["extruder"], len(parts), info["name"], extruder)
             mesh = resource(link).find("{*}mesh")
             offset = translation(item)
             if link is not item:
@@ -98,7 +109,7 @@ def verify(source, target):
             # Studio converts the 3MF's coordinates to single precision.
             error = max(math.dist(a, b) for a, b in zip(vertices, points))
             assert error < 0.00005, (part, error)
-            print(f"{part[3]} · filament {part[4]} · {len(faces)} faces · max error {error:.6f} mm")
+            print(f"Plate {part[0]} · {part[5]} · filament {part[6]} · {len(faces)} faces · max error {error:.6f} mm")
         print("Verified", original["printer_model"], source.name)
 
 
@@ -126,7 +137,7 @@ def main():
                             "studio_reference_plates", "--", "--ignored"],
                            env={**os.environ, "LAYERWORK_REFERENCE_DIR": work}, check=True)
             sources = sorted(root.glob("*/plate-*.3mf"))
-            assert len(sources) == 4
+            assert len(sources) == 6
         env = {**os.environ, "XDG_CONFIG_HOME": str(root / "config"),
                "XDG_CACHE_HOME": str(root / "cache"), "XDG_DATA_HOME": str(root / "data")}
         for index, source in enumerate(sources):
