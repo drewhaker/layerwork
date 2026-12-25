@@ -125,6 +125,18 @@ pub(super) fn recent(status: &str) -> Result<Notice> {
     recent_in(status, &data_dir()?, preferences::Defaults::load())
 }
 
+/// Start with the new-project choices on a first run. Give returning users
+/// direct access to named projects, archives and recovery instead.
+pub(super) fn landing(status: &str) -> Result<Notice> {
+    let mut notice = recent(status)?;
+    if notice.recent.as_ref().is_some_and(|list| {
+        !list.rows.is_empty() || !list.restored.is_empty() || !list.backups.is_empty()
+    }) {
+        notice.destination = Some(Panel::Projects);
+    }
+    Ok(notice)
+}
+
 fn recent_in(status: &str, data: &Path, defaults: Result<preferences::Defaults>) -> Result<Notice> {
     let lib = Library::open(&data.join("library.sqlite3"))?;
     let mut reply = note(status);

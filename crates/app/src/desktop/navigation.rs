@@ -239,7 +239,7 @@ impl App {
             if item(ui, "folder-closed", "Close project", false) {
                 self.submit(Box::new(|b| {
                     *b = None;
-                    projects::recent("Project closed")
+                    projects::landing("Project closed")
                 }));
             }
         }

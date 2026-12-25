@@ -145,6 +145,7 @@ fn managed_workspace() -> Result<()> {
     assert!(home.read_dir()?.next().is_none());
     let projects = home.join("Job files");
     let mut d = Desktop::new();
+    assert!(d.targets.contains_key("Create new project"));
     d.click("Settings");
     d.replace("~/Documents/Layerwork", "~/Job files");
     d.click("Save changes");
@@ -178,7 +179,7 @@ fn managed_workspace() -> Result<()> {
     assert!(d.targets.contains_key("Recovered · Kitchen"));
     drop(d);
     let mut d = Desktop::new();
-    d.alt(Key::Num6);
+    assert!(d.targets.contains_key("Search projects…"));
     d.click("Kitchen");
     assert_eq!(d.view().root, renamed);
     assert!(!d.view().recovered);

@@ -269,7 +269,7 @@ impl App {
         if let Some(path) = path {
             app.open(path);
         } else {
-            app.submit(Box::new(|_| projects::recent("")));
+            app.submit(Box::new(|_| projects::landing("")));
         }
         app
     }
