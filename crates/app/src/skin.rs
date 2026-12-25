@@ -1,6 +1,7 @@
 //! Shared type, color and controls for the desktop workspaces.
 use eframe::egui::{self, vec2, Color32, FontFamily, FontId, RichText, Stroke, Ui};
 use std::{collections::HashMap, sync::LazyLock};
+mod marks;
 
 pub const INK: Color32 = Color32::from_rgb(13, 15, 18);
 pub const TEAL: Color32 = Color32::from_rgb(0, 91, 81);
@@ -131,6 +132,9 @@ pub fn icon(name: &str, size: f32) -> RichText {
     RichText::new(glyph(name)).font(symbol(size))
 }
 pub fn paint_icon(ui: &Ui, center: egui::Pos2, name: &str, size: f32, color: Color32) {
+    if marks::draw(ui, center, name, size, color) {
+        return;
+    }
     ui.painter().text(
         center,
         egui::Align2::CENTER_CENTER,
