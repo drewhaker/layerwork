@@ -68,17 +68,29 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, bed: f64) {
     }
 }
 
+/// Reserve a fixed amount for tick labels in shallow comparison views.
+pub(super) fn baseline(size: Vec2, ortho: bool) -> f32 {
+    if size.x < 320. || size.y < 300. {
+        return size.y;
+    }
+    if ortho {
+        return size.y * 0.88;
+    }
+    size.y * (0.85 + 0.055 * ((600. - size.y) / 260.).clamp(0., 1.))
+}
+
 fn rulers(painter: &Painter, rect: Rect, view: Projection) {
     let size = rect.size();
     let scale = (size.y / 720.).min(size.x / 790.).clamp(0.72, 1.);
     let axis = Stroke::new(1., Color32::from_rgb(114, 124, 138));
     let at = |x, y| rect.min + vec2(x, y) * size;
     let ortho = view.perspective == 0.;
-    let origin = if ortho {
-        at(0.068, 0.88)
-    } else {
-        at(0.18, 0.85)
-    };
+    let compact = (size.x / size.y - 1.3).clamp(0., 1.);
+    let origin = rect.min
+        + vec2(
+            if ortho { 0.068 } else { 0.18 - 0.055 * compact } * size.x,
+            baseline(size, ortho),
+        );
     let inset = (48. * scale / size.x).max(0.064);
     let corner = if ortho { origin } else { at(inset, 0.605) };
     let x_end = pos2(rect.right() - 69. * scale, origin.y);
@@ -99,6 +111,7 @@ fn rulers(painter: &Painter, rect: Rect, view: Projection) {
     };
     let label = |p, align, s| painter.text(p, align, s, skin::regular(15.5 * scale), INK);
     let home = view.project(view.center).0;
+    let y_title = at((61. * scale / size.x).max(0.083 - 0.03 * compact), 0.765);
     // These are scale rulers, so a millimetre on a receding axis is
     // measured at the target plane, where the camera is focused.
     let pixels_per_mm = |i: usize| {
@@ -139,7 +152,9 @@ fn rulers(painter: &Painter, rect: Rect, view: Projection) {
                 .trim_end_matches('0')
                 .trim_end_matches('.')
                 .to_string();
-            label(a + normal * 12. * scale, align, text);
+            if i != 1 || (a.y - y_title.y).abs() > 17. * scale || a.x - y_title.x > 40. * scale {
+                label(a + normal * 12. * scale, align, text);
+            }
         }
         match i {
             0 => label(
@@ -147,11 +162,7 @@ fn rulers(painter: &Painter, rect: Rect, view: Projection) {
                 Align2::LEFT_TOP,
                 horizontal.to_string(),
             ),
-            1 => label(
-                at((63. * scale / size.x).max(0.083), 0.765),
-                Align2::RIGHT_CENTER,
-                "Y (mm)".to_string(),
-            ),
+            1 => label(y_title, Align2::RIGHT_CENTER, "Y (mm)".to_string()),
             _ => label(
                 end + vec2(10., -13.) * scale,
                 Align2::CENTER_BOTTOM,
@@ -163,31 +174,44 @@ fn rulers(painter: &Painter, rect: Rect, view: Projection) {
 
 /// Pick a point on the upper platform rather than the void in its slot.
 /// Rotation about Z is implicit in the already placed mesh.
-pub(super) fn anchor(view: Projection, object: &Object, mm: f64) -> Vec2 {
+pub(super) fn anchor(
+    view: Projection,
+    object: &Object,
+    mm: f64,
+    visible: impl Fn(Vec2) -> bool,
+) -> Option<Vec2> {
     let [low, high] = object.bounds;
     let target = view
         .project([(low[0] + high[0]) * 0.5, (low[1] + high[1]) * 0.5, high[2]])
         .0
-        + vec2(mm as f32 * view.scale * 0.25, -5.);
+        + vec2(
+            mm as f32 * view.scale * 0.25,
+            -(mm as f32 * view.scale * 0.08).min(5.),
+        );
     object
         .mesh
         .triangles
         .iter()
         .filter_map(|tri| {
             let vertices = tri.map(|i| object.mesh.vertices[i as usize]);
-            if vertices.iter().any(|p| p[2] != high[2]) {
+            // A cap fan's averaged centre may differ from its rim by a
+            // few ulps even for an exactly upright parametric part.
+            if vertices
+                .iter()
+                .any(|p| (p[2] - high[2]).abs() > layerwork_domain::FIT_EPSILON)
+            {
                 return None;
             }
             let center =
                 std::array::from_fn(|i| (vertices[0][i] + vertices[1][i] + vertices[2][i]) / 3.);
             Some(view.project(center).0)
         })
+        .filter(|&p| visible(p))
         .min_by(|a, b| {
             (*a - target)
                 .length_sq()
                 .total_cmp(&(*b - target).length_sq())
         })
-        .unwrap_or(target)
 }
 
 pub(super) fn diameter(

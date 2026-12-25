@@ -483,8 +483,13 @@ impl Camera {
             Some(cube::Axis::Z) => (w, d),
             None => (width, height),
         };
-        let scale = (size.x * (0.90 - tilt * 0.88) / width.max(0.001))
-            .min(size.y * 0.73 / height.max(0.001));
+        let baseline = environment::baseline(size, self.axis.is_some());
+        let bottom = baseline - (size.y * 0.03).clamp(8., 18.);
+        let top = (size.y * 0.15).min(78.);
+        let vertical = (size.y * 0.73).min((bottom - top) * 0.95);
+        let scale =
+            (size.x * (0.90 - tilt * 0.88) / width.max(0.001)).min(vertical / height.max(0.001));
+        let bias_y = (size.y * 0.034).min(bottom - height * scale * 0.53 - size.y * 0.5);
         let [w, d, h] = scene.size();
         let perspective = if self.axis.is_none() {
             0.13 / w.hypot(d).hypot(h).max(0.001)
@@ -493,7 +498,7 @@ impl Camera {
         };
         Projection {
             center: bounds.center(),
-            offset: size * 0.5 + self.pan + size * vec2(0.025, 0.034) * self.zoom,
+            offset: size * 0.5 + self.pan + vec2(size.x * 0.025, bias_y) * self.zoom,
             scale: scale * self.zoom,
             perspective,
             yaw: self.yaw.sin_cos(),
@@ -538,8 +543,9 @@ impl Camera {
                 .filter(|v| view.pitch.0 > 0.04 && v.is_finite() && *v > 0. && *selected == before),
             objects.get(*selected).filter(|o| o.visible && !o.wire),
         ) {
-            let anchor = environment::anchor(view, object, diameter);
-            if self.raster.owner_at(anchor) == Some(*selected) {
+            if let Some(anchor) = environment::anchor(view, object, diameter, |p| {
+                self.raster.owner_at(p) == Some(*selected)
+            }) {
                 environment::diameter(&painter, rect, rect.min + anchor, diameter, &self.raster);
             }
         }
@@ -726,9 +732,16 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let mut camera = Camera::default();
-        for size in [vec2(814., 732.), vec2(405., 700.), vec2(750., 300.)] {
+        for size in [
+            vec2(814., 732.),
+            vec2(405., 700.),
+            vec2(750., 300.),
+            vec2(816., 343.),
+        ] {
             let view = camera.projection(size, &objects, 256.);
-            let safe = Rect::from_min_size(Pos2::ZERO, size).shrink(5.);
+            let safe = Rect::from_min_size(Pos2::ZERO, size)
+                .with_max_y(environment::baseline(size, false))
+                .shrink(5.);
             for object in &objects {
                 assert!(object
                     .mesh
@@ -737,8 +750,12 @@ mod tests {
                     .all(|&point| safe.contains(view.project(point).0.to_pos2())));
             }
             assert!(
-                environment::anchor(view, &objects[0], 8.7).y
-                    > environment::anchor(view, &objects[4], 9.1).y
+                environment::anchor(view, &objects[0], 8.7, |_| true)
+                    .unwrap()
+                    .y
+                    > environment::anchor(view, &objects[4], 9.1, |_| true)
+                        .unwrap()
+                        .y
             );
         }
         camera.set_pan_mode(true);
