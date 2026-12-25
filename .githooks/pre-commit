@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Git starts non-bare pre-commit hooks at the worktree root.
+set -eu
+exec bash scripts/check-secrets.sh staged
