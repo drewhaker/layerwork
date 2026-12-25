@@ -50,7 +50,7 @@ fn pending(b: &Bench, request: &Request, op: Value) -> Result<Box<Pending>> {
 }
 
 #[test]
-fn historical_context_is_limited_to_the_approved_plate_part_and_ancestry() -> Result<()> {
+fn historical_context_covers_the_saved_assembly_and_its_ancestry_only() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let (b, saved) = sample(tmp.path())?;
     for (revision, part, note) in [
@@ -62,10 +62,7 @@ fn historical_context_is_limited_to_the_approved_plate_part_and_ancestry() -> Re
         b.project
             .record_test(revision, part, "success", note, None)?;
     }
-    let mut options = Input {
-        include_colors: true,
-        ..input()
-    };
+    let mut options = input();
     let r = Request::capture_at(&b, &options, 0, &[], &saved, 2)?;
     assert!(r.matches(&b.base()?));
     assert!(r.shared_colors().is_empty());
@@ -82,51 +79,45 @@ fn historical_context_is_limited_to_the_approved_plate_part_and_ancestry() -> Re
     assert!(project.get("branch").is_none());
     assert_eq!(project["plate"], 2);
     assert_eq!(project["selected_id"], "pin-3");
-    assert_eq!(project["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(project["parts"].as_array().unwrap().len(), 2);
+    assert_eq!(project["other_plates"][0]["part_count"], 3);
     assert_ne!(project["parts"][0]["placement"]["xyz"][0], 120.);
-    for field in [
-        "materials",
-        "history",
-        "comparison",
-        "tests",
-        "available_colors",
-    ] {
-        assert!(data.get(field).is_none());
-    }
-    options.tests = true;
-    options.include_history = true;
-    options.profiles = true;
-    options.compare = "HEAD~1".into();
-    let r = Request::capture_at(&b, &options, 0, &[], &saved, 2)?;
-    let data: Value = serde_json::from_str(&r.text)?;
-    assert_eq!(data["history"]["commits"][0][0], saved);
     assert_eq!(
-        data["comparison"]["revision"],
-        b.project.resolve(&format!("{saved}~1"))?
-    );
-    assert_eq!(data["comparison"]["matching_parts"][0]["id"], "pin-3");
-    assert_eq!(data["tests"][0]["notes"], "Control fit");
-    assert_eq!(
-        data["materials"]["assignments"][0]["bands"]["profiles"][1]["color"],
+        project["parts"][0]["current_colors"]["bands_hex"][1],
         "#F2B950"
     );
-    assert!(r.text.contains("saved-pair"));
-    for private in [
+    assert_eq!(project["parts"][0]["bands"]["axis"], "Z");
+    assert_eq!(data["history"]["commits"][0][0], saved);
+    assert_eq!(data["tests"].as_array().unwrap().len(), 3);
+    assert!(data["materials"]["profiles"].is_array());
+    assert!(data.get("comparison").is_none());
+    assert!(data.get("available_colors").is_none());
+    for field in [
         "pin-1",
         "pin-2",
-        "pivot-pin",
-        "later-tag",
+        "Control fit",
         "Sibling fit",
         "Other plate",
+        "saved-pair",
+    ] {
+        assert!(r.text.contains(field), "Missing {field}");
+    }
+    for private in [
+        "pivot-pin",
+        "later-tag",
         "Later observation",
         "Private later work",
     ] {
         assert!(!r.text.contains(private), "Unexpected {private}");
     }
-    options.full_plate = true;
-    let all = Request::capture_at(&b, &options, 0, &[], &saved, 2)?;
-    assert!(all.text.contains("pin-2") && all.text.contains("Sibling fit"));
-    assert!(!all.text.contains("pin-1") && !all.text.contains("Other plate"));
+    options.compare = "HEAD~1".into();
+    let r = Request::capture_at(&b, &options, 0, &[], &saved, 2)?;
+    let data: Value = serde_json::from_str(&r.text)?;
+    assert_eq!(
+        data["comparison"]["revision"],
+        b.project.resolve(&format!("{saved}~1"))?
+    );
+    assert_eq!(data["comparison"]["parts"][0]["id"], "pin-3");
     options.compare = b.project.head()?;
     assert!(Request::capture_at(&b, &options, 0, &[], &saved, 2).is_err());
     Ok(())

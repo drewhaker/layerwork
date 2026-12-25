@@ -1,0 +1,198 @@
+//! A compact, typed view of the project. Assets, source paths, private spool
+//! records, authors and media never enter the serialized snapshot.
+mod limits;
+mod materials;
+use super::*;
+use layerwork_domain::Scene;
+
+pub(super) struct Snapshot {
+    pub text: String,
+    pub targets: BTreeSet<String>,
+    pub full_plate: bool,
+    pub available_colors: Vec<SharedColor>,
+}
+
+fn geometry(part: &Part) -> Result<Value> {
+    let b = part.bounds().map_err(anyhow::Error::msg)?;
+    let feature = match &part.shape {
+        Shape::Pin(recipe) => json!({"pin":recipe}),
+        Shape::Box { size } => json!({"box":size}),
+        Shape::Cylinder {
+            diameter_mm,
+            height_mm,
+        } => json!({"cylinder":[diameter_mm,height_mm]}),
+        Shape::Sphere { diameter_mm } => json!({"sphere":diameter_mm}),
+        Shape::Clip { tongue_mm, peg_mm } => json!({"clip":[tongue_mm,peg_mm]}),
+        Shape::Mesh(mesh) => json!({"mesh_triangles":mesh.triangles.len()}),
+        Shape::Extrude { outline, height_mm } => {
+            json!({"extrude_mm":height_mm,"outline_points":outline.len()})
+        }
+        Shape::Boolean {
+            op, tool_placement, ..
+        } => json!({"boolean":op,"tool_placement":tool_placement}),
+        Shape::Section {
+            axis,
+            offset_mm,
+            upper,
+            rotation_deg,
+            ..
+        } => {
+            json!({"section":axis,"offset_mm":offset_mm,"upper":upper,"rotation_deg":rotation_deg})
+        }
+        Shape::Oriented { xyzw, .. } => json!({"orientation_xyzw":xyzw}),
+    };
+    Ok(json!({"id":part.id, "name":part.name, "feature":feature,
+        "size":b.size(),"min":b.min,"max":b.max,"placement":part.placement}))
+}
+
+fn plate(d: &Design, scene: &Scene, number: usize) -> Result<Value> {
+    let parts = scene
+        .parts
+        .iter()
+        .map(|part| {
+            let mut row = geometry(part)?;
+            row["material"] = json!(part.material);
+            row["current_colors"] = current_colors(d, part)?;
+            if let Some(link) = d.link(&part.id) {
+                row["link"] = json!(link.id);
+            }
+            if let Some(bands) = d.colors.get(&part.id) {
+                row["bands"] = json!(bands);
+            }
+            Ok(row)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let fit = scene.fit_with(&d.effective_clearance(&d.clearance));
+    let mut summary = json!({"conflict_count":fit.errors.len(),"warning_count":fit.warnings.len()});
+    if !parts.is_empty() {
+        summary["min"] = json!(fit.min);
+        summary["max"] = json!(fit.max);
+    }
+    let active = number == d.plate();
+    summary["conflicts"] = json!(fit
+        .errors
+        .into_iter()
+        .take(if active { 12 } else { 3 })
+        .collect::<Vec<_>>());
+    summary["warnings"] = json!(fit
+        .warnings
+        .into_iter()
+        .take(if active { 8 } else { 2 })
+        .collect::<Vec<_>>());
+    Ok(
+        json!({"plate":number,"printer":printer_name(&scene.printer),
+        "bed_mm":[scene.printer.limit_mm(),scene.printer.limit_mm(),scene.printer.limit_mm()],
+        "spacing_mm":scene.spacing_mm,"fit":summary,"part_count":parts.len(),"parts":parts}),
+    )
+}
+
+/// Resolve relative comparisons against the displayed revision. A historical
+/// request may never reach forward into a later branch or the live draft.
+fn history(
+    b: &Bench,
+    checkpoint: &str,
+    pinned: bool,
+    compare: &str,
+    data: &mut Value,
+) -> Result<()> {
+    let commits = b.project.history(checkpoint)?;
+    let (branches, tags) = if pinned {
+        b.project.history_names(checkpoint)?
+    } else {
+        (b.project.branches()?, b.project.tags()?)
+    };
+    if !compare.is_empty() {
+        let revision = if pinned {
+            let expression = match compare.strip_prefix("HEAD") {
+                Some(s) if s.is_empty() || s.starts_with(['~', '^']) => format!("{checkpoint}{s}"),
+                _ => compare.to_owned(),
+            };
+            let rev = b.project.resolve(&expression)?;
+            ensure!(
+                commits.iter().any(|(id, _)| id == &rev),
+                "Choose a comparison from this checkpoint's history"
+            );
+            rev
+        } else {
+            b.project.resolve(compare)?
+        };
+        let old = Design::read_supported(&b.project.scene(&revision)?)?;
+        let mut parts = Vec::new();
+        for (i, scene) in old.plates().enumerate() {
+            for part in &scene.parts {
+                let mut row = geometry(part)?;
+                row["plate"] = json!(i + 1);
+                row["current_colors"] = current_colors(&old, part)?;
+                parts.push(row);
+            }
+        }
+        data["comparison"] = json!({"revision":revision,"part_count":parts.len(),"parts":parts});
+    }
+    data["history"] = json!({"commits":commits,"tags":tags,"branches":branches});
+    data["tests"] = json!(b.project.tests(checkpoint)?.into_iter().map(|t|
+        json!({"part":t.part_id,"outcome":t.outcome,"notes":t.notes,"recorded":t.recorded_at})
+    ).collect::<Vec<_>>());
+    Ok(())
+}
+
+pub(super) fn snapshot(
+    b: &Bench,
+    d: &Design,
+    selected: usize,
+    checkpoint: &str,
+    pinned: bool,
+    compare: &str,
+    mut data: Value,
+) -> Result<Snapshot> {
+    let mut project = plate(d, &d.scene, d.plate())?;
+    project["other_plates"] = json!(d
+        .plates()
+        .enumerate()
+        .filter(|(i, _)| *i + 1 != d.plate())
+        .map(|(i, scene)| plate(d, scene, i + 1))
+        .collect::<Result<Vec<_>>>()?);
+    project["checkpoint"] = json!(checkpoint);
+    project["total_plates"] = json!(d.count());
+    project["selected_id"] = json!(d.scene.parts.get(selected).map(|p| &p.id));
+    project["read_only"] = json!(pinned);
+    project["dirty"] = json!(!pinned && b.project.draft()?.is_some());
+    project["units"] = json!("mm");
+    project["surface"] = json!(crate::materials::SURFACE);
+    project["nozzle_mm"] = json!(0.4);
+    project["clearance"] = json!(d.effective_clearance(&d.clearance));
+    project["full_plate"] = json!(true);
+    if !pinned {
+        project["name"] = json!(b.project.name());
+        project["branch"] = json!(b.project.branch()?);
+    }
+    data["project"] = project;
+    history(b, checkpoint, pinned, compare.trim(), &mut data)?;
+    let mut colors = materials::add(b, d, pinned, &mut data)?;
+    limits::fit(&mut data)?;
+
+    // Derive permissions from the exact transmitted subset. Other plates,
+    // omitted parts and incompatible stock cannot become operation targets.
+    let targets: BTreeSet<String> = data["project"]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|part| part["id"].as_str())
+        .filter(|id| !id.is_empty())
+        .map(String::from)
+        .collect();
+    let full_plate = targets.len() == d.scene.parts.len();
+    data["project"]["full_plate"] = json!(full_plate);
+    if !pinned {
+        colors.truncate(data["available_colors"].as_array().unwrap().len());
+        colors.retain(|color| color.compatible);
+    }
+    let text = serde_json::to_string(&data)?;
+    bounded(&text, limits::MAX_TEXT)
+        .context("Project context exceeds the ChatGPT request limits")?;
+    Ok(Snapshot {
+        text,
+        targets,
+        full_plate,
+        available_colors: colors,
+    })
+}

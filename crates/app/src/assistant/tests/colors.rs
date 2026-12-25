@@ -32,7 +32,6 @@ fn palette(b: &Bench) -> Result<[String; 2]> {
 fn input() -> Input {
     Input {
         prompt: "Use my colors on this part".into(),
-        include_colors: true,
         ..Default::default()
     }
 }
@@ -54,7 +53,7 @@ fn proposal(b: &Bench, r: &Request, operation: Value) -> Result<Review> {
 }
 
 #[test]
-fn only_shared_eligible_colors_leave_the_library() -> Result<()> {
+fn palette_describes_incompatible_stock_but_only_compatible_colors_can_be_applied() -> Result<()> {
     let t = tempfile::tempdir()?;
     let mut b = Bench::create(&t.path().join("part"), true, t.path())?;
     let [a, c] = palette(&b)?;
@@ -64,50 +63,43 @@ fn only_shared_eligible_colors_leave_the_library() -> Result<()> {
     incompatible.settings.as_mut().unwrap().printer = Some(layerwork_domain::Printer::A1Mini);
     let other = b.save_profile(incompatible)?;
     set_available(&b, &other, true)?;
-    let mut options = input();
-    let r = Request::capture(&b, &options, 0, &[])?;
+    let r = Request::capture(&b, &input(), 0, &[])?;
     let data: Value = serde_json::from_str(&r.text)?;
-    assert_eq!(
-        data["available_colors"],
-        json!([
-            {"profile_id":a,"name":"PLA+ · Lagoon","hex":"#388B85"}
-        ])
-    );
+    let colors = data["available_colors"].as_array().unwrap();
+    assert_eq!(colors.len(), 2);
+    assert_eq!(colors[0]["profile_id"], a);
+    assert_eq!(colors[0]["compatible"], true);
+    assert_eq!(colors[1]["profile_id"], other);
+    assert_eq!(colors[1]["compatible"], false);
+    assert_eq!(r.shared_colors().len(), 1);
+    assert!(proposal(&b, &r, recolor("pin-3", &other)).is_err());
+    // The assigned revision remains visible even while it is out of stock.
+    assert_eq!(data["project"]["parts"][0]["material"], c);
     assert_eq!(
         data["project"]["parts"][0]["current_colors"],
         json!({"hex":"#F2B950"})
     );
-    for private in [
-        &c,
-        &other,
-        "Private PLA lot",
-        "Private shelf number",
-        "Silk PLA",
-        "nozzle_c",
-        "tuning",
-    ] {
+    assert!(data["materials"]["profiles"][0]["tuning"].is_object());
+    for private in ["Private PLA lot", "Private shelf number"] {
         assert!(!r.text.contains(private), "{private}");
     }
     set_available(&b, &c, true)?;
-    // An unshared ID stays forbidden even if it comes back into stock.
+    // An unavailable ID stays forbidden even if it comes back into stock.
     assert!(proposal(&b, &r, recolor("pin-3", &c)).is_err());
-    options.color_filter = "hOnEy".into();
-    let filtered = Request::capture(&b, &options, 0, &[])?;
-    assert!(filtered.text.contains(&c) && !filtered.text.contains(&a));
-    assert!(proposal(&b, &filtered, recolor("pin-3", &a)).is_err());
-    options.color_filter = "private shelf".into();
-    assert!(Request::capture(&b, &options, 0, &[]).is_err());
+    let next = Request::capture(&b, &input(), 0, &[])?;
+    assert!(proposal(&b, &next, recolor("pin-3", &c)).is_ok());
     Ok(())
 }
 
 #[test]
-fn inventory_permission_is_independent_of_profile_settings_and_intent() -> Result<()> {
+fn every_live_intent_has_context_while_only_design_and_reference_allow_color_edits() -> Result<()> {
     let t = tempfile::tempdir()?;
     let mut b = Bench::create(&t.path().join("part"), true, t.path())?;
     let [a, c] = palette(&b)?;
     b.assign(0, &a)?;
     for intent in [
         Intent::Design,
+        Intent::Reference,
         Intent::Inspect,
         Intent::History,
         Intent::Test,
@@ -116,16 +108,27 @@ fn inventory_permission_is_independent_of_profile_settings_and_intent() -> Resul
     ] {
         let options = Input {
             intent,
-            include_colors: intent != Intent::Design,
-            profiles: true,
+            reference_mm: 35.,
+            hidden: "unknown".into(),
+            tolerance: "unchanged".into(),
             ..input()
         };
-        let r = Request::capture(&b, &options, 0, &["Approved photo".into()])?;
-        assert!(!r.text.contains("available_colors"));
-        assert!(!r.text.contains("current_colors"));
-        assert!(!r.text.contains(&c));
-        assert!(proposal(&b, &r, recolor("pin-3", &a)).is_err());
-        assert!(proposal(&b, &r, bands("pin-3", &[4.], &[&a, &c])).is_err());
+        let r = Request::capture(&b, &options, 0, &["Selected photo".into()])?;
+        let data: Value = serde_json::from_str(&r.text)?;
+        assert_eq!(data["available_colors"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            data["project"]["parts"][0]["current_colors"]["hex"],
+            "#388B85"
+        );
+        assert!(data["history"]["commits"].is_array());
+        assert!(data["tests"].is_array());
+        assert!(data["materials"]["profiles"].is_array());
+        let editable = matches!(intent, Intent::Design | Intent::Reference);
+        assert_eq!(proposal(&b, &r, recolor("pin-3", &c)).is_ok(), editable);
+        assert_eq!(
+            proposal(&b, &r, bands("pin-3", &[4.], &[&a, &c])).is_ok(),
+            editable
+        );
     }
     Ok(())
 }
@@ -150,6 +153,10 @@ fn linked_pin_can_be_banded_and_recolored_only_through_review() -> Result<()> {
         data["project"]["parts"][0]["current_colors"],
         json!({"body_hex":"#388B85","inlay_hex":"#F2B950"})
     );
+    assert_eq!(data["project"]["parts"][0]["link"], link.id);
+    assert_eq!(data["materials"]["links"][0]["members"], json!([a, c]));
+    assert_eq!(data["materials"]["links"][0]["common_bed"], json!([55, 55]));
+    assert!(data["materials"]["process"]["settings"].is_object());
     let cut = bands("pin-3", &[3., 5.], &[&a, &c, &a]);
     let preview = proposal(&b, &r, cut.clone())?;
     assert!(preview.next.links.is_empty());
@@ -198,8 +205,8 @@ fn invalid_cuts_and_unshared_targets_abort_the_whole_batch() -> Result<()> {
     let before = b.design.bytes()?;
     let r = Request::capture(&b, &input(), 0, &[])?;
     for op in [
-        recolor("pin-2", &a),
-        bands("pin-2", &[4.], &[&a, &c]),
+        recolor("unseen", &a),
+        bands("unseen", &[4.], &[&a, &c]),
         recolor("pin-1", "#F2B950"),
         bands("pin-1", &[4.], &[&a, "other-library"]),
         bands("pin-1", &[], &[&a]),
@@ -215,11 +222,6 @@ fn invalid_cuts_and_unshared_targets_abort_the_whole_batch() -> Result<()> {
             "Unexpected operation accepted: {op}"
         );
     }
-    let all = Input {
-        full_plate: true,
-        ..input()
-    };
-    let r = Request::capture(&b, &all, 0, &[])?;
     let invalid = reply(
         &r,
         json!([recolor("pin-1", &a), bands("pin-2", &[100.], &[&a, &c])]),
@@ -249,11 +251,7 @@ fn a_second_operation_cannot_hide_a_cut_or_change_its_target() -> Result<()> {
     let t = tempfile::tempdir()?;
     let b = Bench::create(&t.path().join("part"), true, t.path())?;
     let [a, c] = palette(&b)?;
-    let options = Input {
-        full_plate: true,
-        ..input()
-    };
-    let r = Request::capture(&b, &options, 0, &[])?;
+    let r = Request::capture(&b, &input(), 0, &[])?;
     let cut = bands("pin-3", &[4.], &[&a, &c]);
     for ops in [
         json!([bands("pin-3", &[900.], &[&a, &c]), recolor("pin-3", &c)]),
@@ -270,7 +268,7 @@ fn a_second_operation_cannot_hide_a_cut_or_change_its_target() -> Result<()> {
 }
 
 #[test]
-fn large_palettes_need_a_filter_and_separate_spools_keep_distinct_ids() -> Result<()> {
+fn large_palettes_keep_distinct_spool_ids_without_filters() -> Result<()> {
     let t = tempfile::tempdir()?;
     let b = Bench::create(&t.path().join("part"), true, t.path())?;
     for n in 1..=129 {
@@ -280,14 +278,9 @@ fn large_palettes_need_a_filter_and_separate_spools_keep_distinct_ids() -> Resul
         };
         b.save_profile(f)?;
     }
-    assert!(Request::capture(&b, &input(), 0, &[]).is_err());
-    let options = Input {
-        color_filter: "sample 12".into(),
-        ..input()
-    };
-    let r = Request::capture(&b, &options, 0, &[])?;
+    let r = Request::capture(&b, &input(), 0, &[])?;
     let choices = r.shared_colors();
-    assert_eq!(choices.len(), 11);
+    assert_eq!(choices.len(), 129);
     assert_eq!(choices[0].hex, choices[1].hex);
     assert_ne!(choices[0].profile_id, choices[1].profile_id);
     assert!(r.text.len() <= 72 * 1024);
@@ -332,11 +325,7 @@ fn check_material_constraints_on_the_final_plate_regardless_of_operation_order()
         color: "#203EC0".into(),
         ..Default::default()
     })?;
-    let options = Input {
-        full_plate: true,
-        ..input()
-    };
-    let r = Request::capture(&b, &options, 0, &[])?;
+    let r = Request::capture(&b, &input(), 0, &[])?;
     let split = bands("pin-3", &[4., 8., 12.], &[&a, &c, &third, &fourth]);
     let other = recolor("copy", &c);
     // The unchanged copy would require the example spool as a fifth slot.
