@@ -3,7 +3,7 @@
 use crate::{
     materials::Claims,
     review::{Base, Review},
-    workbench::{printer_name, Bench, Filament},
+    workbench::{printer_name, Bench, Design, Filament},
 };
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use layerwork_domain::{Axis, Edit, Part, PinRecipe, Placement, Shape};
@@ -25,6 +25,11 @@ Design and reference intents allow these tools:
 {"tool":"rotate","id":"...","axis":"X","degrees":90}
 {"tool":"duplicate","id":"...","offset_mm":[50,0,0]}
 {"tool":"split","id":"...","axis":"X","offset_mm":20}
+Only when available_colors is present, use its exact profile_id values for these tools:
+{"tool":"recolor","id":"...","profile_id":"..."} applies one filament to the entire part.
+{"tool":"split_colors","id":"...","axis":"Z","offsets_mm":[4,8],"profile_ids":["...","...","..."]} creates 2–4 registered bands in one part. Each of 1–3 increasing cuts is measured in mm from the placed part's minimum on the chosen bed axis, strictly inside its extent. Provide one more profile ID than cuts, from low to high. Use different colors for adjacent bands. Use split_colors for color bands and split only for separate physical pieces.
+Both color tools replace any previous bands or inlay. Current colors are descriptive. Never invent a match, substitute a hex code for a profile ID or assume an unavailable color is in stock. Ask if the intended filament is unclear.
+Use only one operation per part being colored. Request any other edits to that part, variants or arrangement in a separate review.
 {"tool":"variants","id":"..."} replaces the full active plate with five pin variants, 8.7 through 9.1 mm.
 {"tool":"arrange","spacing_mm":3} arranges the whole active plate, adding plates as needed.
 Variants and arrange require full_plate permission. Axis is X, Y or Z. New part IDs are assigned by the app.
@@ -53,6 +58,8 @@ pub struct Input {
     pub prompt: String,
     pub full_plate: bool,
     pub profiles: bool,
+    pub include_colors: bool,
+    pub color_filter: String,
     pub include_history: bool,
     pub tests: bool,
     pub compare: String,
@@ -60,11 +67,20 @@ pub struct Input {
     pub hidden: String,
     pub tolerance: String,
 }
+/// The only inventory fields included in an approved request. Keep physical
+/// spool labels, lots, profile settings and photos out of this representation.
+#[derive(Serialize)]
+pub struct SharedColor {
+    pub profile_id: String,
+    pub name: String,
+    pub hex: String,
+}
 pub struct Request {
     base: Base,
     id: String,
     pub text: String,
     pub intent: Intent,
+    available_colors: Vec<SharedColor>,
     targets: BTreeSet<String>,
     full_plate: bool,
 }
@@ -120,6 +136,59 @@ fn geometry(part: &Part) -> Result<Value> {
         json!({"id":part.id,"feature":feature,"size":b.size(),"min":b.min,"max":b.max,"placement":part.placement}),
     )
 }
+
+fn share_colors(b: &Bench, filter: &str) -> Result<Vec<SharedColor>> {
+    let filter = filter.trim().to_lowercase();
+    let mut colors = Vec::new();
+    for f in b.available_colors()? {
+        if !filter.is_empty()
+            && !f.name.to_lowercase().contains(&filter)
+            && !f.color.to_lowercase().contains(&filter)
+        {
+            continue;
+        }
+        ensure!(
+            colors.len() < 128,
+            "Use the color filter to share up to 128 filaments."
+        );
+        bounded(&f.name, 256).context("Review the shared filament names")?;
+        bounded(&f.id, 128)?;
+        colors.push(SharedColor {
+            profile_id: f.id,
+            name: f.name,
+            hex: f.color,
+        });
+    }
+    ensure!(
+        !colors.is_empty(),
+        "No compatible colors match. Check the filter or mark a compatible spool in stock under Filaments."
+    );
+    Ok(colors)
+}
+
+/// A saved part can still use unavailable revisions. Describe the visible
+/// colors without granting the model permission to reuse those revisions.
+fn current_colors(d: &Design, part: &Part) -> Result<Value> {
+    let hex = |id: &str| {
+        d.profiles
+            .get(id)
+            .map(|p| &p.color)
+            .context("Missing assigned color")
+    };
+    if let Some(plan) = d.colors.get(&part.id) {
+        let bands = plan
+            .profiles
+            .iter()
+            .map(|id| hex(id))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(json!({"axis":plan.axis,"offsets_mm":plan.offsets_mm,"bands_hex":bands}))
+    } else if let Some(link) = d.links.get(&part.id) {
+        Ok(json!({"body_hex":hex(&part.material)?, "inlay_hex":hex(&link.members[1])?}))
+    } else {
+        Ok(json!({"hex":hex(&part.material)?}))
+    }
+}
+
 impl Request {
     pub fn capture(b: &Bench, input: &Input, selected: usize, media: &[String]) -> Result<Self> {
         b.writable()?;
@@ -137,6 +206,7 @@ impl Request {
         let d = &b.design;
         let mut data = json!({"request_id":id,"source_sha256":base.hash,"request":input.prompt,"intent":intent,"stills":media});
         let mut targets = BTreeSet::new();
+        let mut available_colors = Vec::new();
         if intent != Intent::Label {
             let scene = &d.scene;
             let parts: Vec<_> = scene
@@ -161,6 +231,17 @@ impl Request {
                 "units":"mm","fit":fit_summary,"full_plate":input.full_plate,"selected_id":scene.parts.get(selected).map(|p|&p.id),
                 "parts":parts.iter().map(|p|geometry(p)).collect::<Result<Vec<_>>>()?});
             targets = parts.iter().map(|p| p.id.clone()).collect();
+            if input.include_colors && matches!(intent, Intent::Design | Intent::Reference) {
+                ensure!(
+                    !parts.is_empty(),
+                    "Select a part before sharing filament colors."
+                );
+                available_colors = share_colors(b, &input.color_filter)?;
+                data["available_colors"] = json!(available_colors);
+                for (index, part) in parts.iter().enumerate() {
+                    data["project"]["parts"][index]["current_colors"] = current_colors(d, part)?;
+                }
+            }
             if intent == Intent::Reference || (intent == Intent::Design && scene.parts.is_empty()) {
                 ensure!(
                     input.reference_mm.is_finite() && (0.01..=10000.).contains(&input.reference_mm),
@@ -207,15 +288,19 @@ impl Request {
         }
         let text = serde_json::to_string_pretty(&data)?;
         bounded(&text, 72 * 1024)
-            .context("Reduce the context or omit sensitive history or tests")?;
+            .context("Reduce the context, filter colors or omit sensitive history or tests")?;
         Ok(Self {
             base,
             id,
             text,
             intent,
+            available_colors,
             targets,
             full_plate: input.full_plate,
         })
+    }
+    pub fn shared_colors(&self) -> &[SharedColor] {
+        &self.available_colors
     }
     pub fn matches(&self, base: &Base) -> bool {
         &self.base == base
@@ -289,6 +374,16 @@ enum Operation {
         axis: Axis,
         offset_mm: f64,
     },
+    Recolor {
+        id: String,
+        profile_id: String,
+    },
+    SplitColors {
+        id: String,
+        axis: Axis,
+        offsets_mm: Vec<f64>,
+        profile_ids: Vec<String>,
+    },
     Variants {
         id: String,
     },
@@ -323,6 +418,8 @@ impl Operation {
             | Self::Rotate { id, .. }
             | Self::Duplicate { id, .. }
             | Self::Split { id, .. }
+            | Self::Recolor { id, .. }
+            | Self::SplitColors { id, .. }
             | Self::Variants { id }
             | Self::RecordTest { id, .. } => Some(id),
             _ => None,
@@ -337,7 +434,7 @@ impl Operation {
             _ => Intent::Design,
         }
     }
-    fn edit(self, d: &mut crate::workbench::Design) -> Result<()> {
+    fn edit(self, d: &mut Design) -> Result<()> {
         let add = |name: String, shape, xyz: [f64; 3]| -> Result<Edit> {
             bounded(&name, 96)?;
             ensure!(!name.contains(['/', '\\']), "Part names must be plain text");
@@ -518,6 +615,23 @@ impl Request {
             if matches!(op, Operation::Variants { .. } | Operation::Arrange { .. }) {
                 ensure!(self.full_plate, "Allow the full plate for this operation");
             }
+            if let Operation::Recolor { id, .. } | Operation::SplitColors { id, .. } = op {
+                // Review validates the final geometry. A later replacement
+                // must not erase an invalid cut or change its target first.
+                let count = r
+                    .operations
+                    .iter()
+                    .filter(|o| o.target() == Some(id.as_str()))
+                    .count();
+                ensure!(count == 1, "Request one change per part being colored.");
+                ensure!(
+                    !r.operations.iter().any(|o| matches!(
+                        o,
+                        Operation::Variants { .. } | Operation::Arrange { .. }
+                    )),
+                    "Review color changes separately from variants or arrangement."
+                );
+            }
             let fields = serde_json::to_string(op)?;
             bounded(&fields, 8192)?;
             let detail = match op {
@@ -552,10 +666,39 @@ impl Request {
         }
         if kind == Intent::Design {
             let mut d = b.design.clone();
+            let mut required = BTreeSet::new();
             for op in r.operations {
-                op.edit(&mut d)?;
+                let (id, axis, offsets, profiles) = match op {
+                    Operation::Recolor { id, profile_id } => {
+                        (id, Axis::Z, vec![], vec![profile_id])
+                    }
+                    Operation::SplitColors {
+                        id,
+                        axis,
+                        offsets_mm,
+                        profile_ids,
+                    } => {
+                        ensure!(
+                            (1..=3).contains(&offsets_mm.len())
+                                && profile_ids.len() == offsets_mm.len() + 1,
+                            "Choose 1–3 cuts and one filament for each resulting band."
+                        );
+                        (id, axis, offsets_mm, profile_ids)
+                    }
+                    other => {
+                        other.edit(&mut d)?;
+                        continue;
+                    }
+                };
+                ensure!(
+                    profiles.iter().all(|id| self.shared_colors().iter().any(|c| c.profile_id == *id)),
+                    "The suggestion uses a filament outside the shared colors. Review a fresh request."
+                );
+                b.set_colors(&mut d, &id, axis, &offsets, &profiles)?;
+                required.extend(profiles);
             }
             let mut review = Review::new(b, "Review suggested changes", d)?;
+            review.require_stock(required);
             review.warnings.push(explain);
             return Ok(Answer::Draft(Box::new(review)));
         }
@@ -650,6 +793,8 @@ impl Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod colors;
+
     fn make_request(b: &Bench, intent: Intent) -> Result<Request> {
         Request::capture(
             b,
