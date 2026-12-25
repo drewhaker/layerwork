@@ -1,0 +1,182 @@
+use super::*;
+use crate::materials::{example_filaments, Link};
+use serde_json::{json, Value};
+
+type Slots = BTreeMap<String, Option<u8>>;
+
+/// Three plates with overlapping and disjoint material sets.
+/// 1 = linked joint, 2 = body only, 3 = inlay filament only.
+fn three_plates(dir: &Path) -> Result<(Bench, Slots)> {
+    let mut b = Bench::create(&dir.join("plates"), true, &dir.join("library"))?;
+    let [a, c] = example_filaments();
+    let body = b.save_profile(a)?;
+    let inlay = b.save_profile(c)?;
+    let link = b.save_link(Link {
+        members: [body.clone(), inlay.clone()],
+        rationale: "Check temperature resolution across plates".into(),
+        confirmed: true,
+        ..Link::default()
+    })?;
+    b.pins()?;
+    b.accept(b.link_preview(&link.id, 0, false, true)?)?;
+    let mut next = b.design.clone();
+    next.add_plate()?;
+    next.add_plate()?;
+    next.select(1)?;
+    next.move_part("pin-1", 2)?;
+    next.select(1)?;
+    next.move_part("pin-2", 3)?;
+    b.draft(next)?;
+    b.assign(0, &inlay)?;
+    let mut next = b.design.clone();
+    next.select(2)?;
+    b.draft(next)?;
+    b.assign(0, &body)?;
+    b.commit("Split into three plates")?;
+    Ok((b, BTreeMap::from([(body, Some(1)), (inlay, Some(3))])))
+}
+
+#[test]
+fn ordered_subset_uses_one_checkpoint_and_global_slots_and_replays_after_changes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut b, plan) = three_plates(dir.path())?;
+    let rev = b.project.head()?;
+    let before = b.design.bytes()?;
+    let output = b.export_plates("HEAD", &[3, 1], None, &plan, dir.path())?;
+    let row = b.lib.exports(b.project.id())?.remove(0);
+    let receipt: Value = serde_json::from_slice(&row.manifest)?;
+    assert_eq!(row.revision, rev);
+    assert_eq!(receipt["plate"], 3);
+    assert_eq!(receipt["plates"], json!([3, 1]));
+    for (i, source) in [3, 1].into_iter().enumerate() {
+        let review = &receipt["plate_reviews"][i];
+        assert_eq!(review["source_plate"], source);
+        assert_eq!(review["studio_plate"], i + 1);
+        assert!(!review["warnings"].as_array().unwrap().is_empty());
+    }
+    let file = &receipt["studio"];
+    assert_eq!(file["materials"][0]["slot"], 3);
+    assert_eq!(file["materials"][1]["slot"], 1);
+    assert_eq!(file["plates"][0]["material_indices"], json!([1]));
+    assert_eq!(file["plates"][1]["material_indices"], json!([2, 1]));
+    assert_eq!(file["plates"][1]["groups"].as_array().unwrap().len(), 3);
+    assert_eq!(b.design.bytes()?, before);
+    assert!(b.project.draft()?.is_none());
+
+    let mut next = b.design.clone();
+    next.select(1)?;
+    next.move_part("pin-3", 3)?;
+    b.draft(next)?;
+    b.commit("Change plate membership")?;
+    let replay = b.reproduce(&output.id, dir.path())?;
+    assert_eq!(output.digest, replay.digest);
+    assert_eq!(fs::read(output.path)?, fs::read(replay.path)?);
+    Ok(())
+}
+
+#[test]
+fn invalid_choices_and_cross_plate_slot_conflicts_publish_nothing() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut b, plan) = three_plates(dir.path())?;
+    let out = dir.path().join("unpublished");
+    let mut next = b.design.clone();
+    next.add_plate()?;
+    assert_eq!(next.nonempty_plates(), [1, 2, 3]);
+    b.draft(next)?;
+    b.commit("Leave plate four empty")?;
+    for invalid in [&[][..], &[0], &[4], &[5], &[1, 2, 1], &[1; 37]] {
+        assert!(b.export_plates("HEAD", invalid, None, &plan, &out).is_err());
+    }
+    // Each plate can use its spool on its own, but the pair must not alias.
+    for duplicate in [None, Some(1), Some(5)] {
+        let bad = plan.keys().map(|id| (id.clone(), duplicate)).collect();
+        assert!(b.export_plates("HEAD", &[2, 3], None, &bad, &out).is_err());
+    }
+    let mut missing = plan.clone();
+    missing.pop_first();
+    assert!(b
+        .export_plates("HEAD", &[2, 3], None, &missing, &out)
+        .is_err());
+    assert!(b.export_plates("HEAD", &[2], None, &plan, &out).is_err());
+    assert!(b.lib.exports(b.project.id())?.is_empty());
+    assert!(!out.exists());
+    Ok(())
+}
+
+#[test]
+fn four_slot_limit_counts_distinct_materials_across_the_whole_selection() -> Result<()> {
+    let mut design = Design::new(Scene::pins());
+    for part in &mut design.scene.parts {
+        part.material = format!("filament-{}", part.id);
+        let profile = Filament {
+            id: part.material.clone(),
+            ..Filament::default()
+        };
+        design.profiles.insert(profile.id.clone(), profile);
+    }
+    design.add_plate()?;
+    design.select(1)?;
+    design.move_part("pin-5", 2)?;
+    assert_eq!(design.selected_materials(&[1])?.len(), 4);
+    assert_eq!(design.selected_materials(&[2])?.len(), 1);
+    assert!(design.selected_materials(&[2, 1]).is_err());
+    assert_eq!(design.plate(), 2);
+    design.scene.parts[0].material = "filament-pin-1".into();
+    assert_eq!(design.selected_materials(&[2, 1])?.len(), 4);
+    Ok(())
+}
+
+#[test]
+fn review_restores_editor_and_checks_machine_temperature_and_late_fit_errors() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut b, plan) = three_plates(dir.path())?;
+    let out = dir.path().join("unpublished");
+    let mut next = b.design.clone();
+    next.select(3)?;
+    next.scene.printer = Printer::A1Mini;
+    next.select(2)?;
+    let before = next.bytes()?;
+    assert!(next.resolve_plates(&[1, 3], None, &plan).is_err());
+    // The link cannot be silently moved to a different printer.
+    assert!(next
+        .resolve_plates(&[3, 1], Some(Printer::A1Mini), &plan)
+        .is_err());
+    next.resolve_plates(&[3, 1], Some(Printer::A1), &plan)?;
+    assert_eq!(next.bytes()?, before);
+    next.select(3)?;
+    next.scene.parts[0].placement.xyz[0] = 300.;
+    b.draft(next)?;
+    let rev = b.commit("Invalid placement on plate three")?;
+    let err = b
+        .export_plates(&rev, &[2, 3], Some(Printer::A1), &plan, &out)
+        .err()
+        .context("Expected out-of-bounds plate")?;
+    assert!(err.to_string().contains("Plate 3"), "{err}");
+    assert!(!out.exists());
+    assert!(b.lib.exports(b.project.id())?.is_empty());
+
+    // Incompatible values on other plates cannot block a healthy subset.
+    let single = plan
+        .iter()
+        .filter(|(_, n)| **n == Some(1))
+        .map(|(id, _)| (id.clone(), None))
+        .collect();
+    b.export_plates(&rev, &[2], None, &single, &out)?;
+
+    let inlay = b.design.scene.parts[0].material.clone();
+    for first in [true, false] {
+        let mut sample = b.design.clone();
+        let f = sample.profiles.get_mut(&inlay).unwrap();
+        if first {
+            f.settings.as_mut().unwrap().tuning.first_bed_c = 60;
+        } else {
+            f.bed_c = 60;
+        }
+        let result = sample.resolve_plates(&[2, 3], Some(Printer::A1), &plan);
+        let err = result
+            .err()
+            .context("Expected cross-plate temperature conflict")?;
+        assert!(err.to_string().contains("bed temperatures"), "{err}");
+    }
+    Ok(())
+}

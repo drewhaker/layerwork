@@ -466,6 +466,9 @@ pub struct Exported {
 mod branch_tests;
 
 #[cfg(test)]
+mod plate_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
