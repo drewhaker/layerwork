@@ -1,14 +1,15 @@
-//! Keep the project header and global actions reachable while scrolling long
-//! editors. Each workspace and review has its own scroll position and focus.
+//! Window chrome stays in place while the editor, materials and review scroll.
+use super::widgets::{hit, item, popup, rect, rule, text, zone};
 use super::*;
-use egui::{Key, Modifiers};
+use crate::skin::{bold, paint_icon, regular, GREEN, MINT, MUTED, PAPER, TOP};
+use egui::{pos2, vec2, Align, Align2, Key, Modifiers, Rect, Response, Stroke, StrokeKind, Ui};
 
 const TABS: [(Panel, &str, Key); 6] = [
     (Panel::Model, "Models", Key::Num1),
     (Panel::Materials, "Filaments", Key::Num2),
     (Panel::Assistant, "AI assistant", Key::Num3),
     (Panel::History, "History", Key::Num4),
-    (Panel::Catalog, "Import & search", Key::Num5),
+    (Panel::Catalog, "Import part", Key::Num5),
     (Panel::Projects, "Projects", Key::Num6),
 ];
 
@@ -27,174 +28,697 @@ pub(super) fn line(text: &mut String, width: f32) -> egui::TextEdit<'_> {
         .desired_width(width)
 }
 
+// Use the native scale on large displays. Scale the whole layout together on
+// laptops. A small window can still collapse sidebars and scroll its editors.
+pub(super) fn adapt(ctx: &egui::Context) {
+    let logical = ctx.screen_rect().size() * ctx.zoom_factor();
+    let id = egui::Id::new("design-scale");
+    if ctx
+        .data(|d| d.get_temp::<egui::Vec2>(id))
+        .is_some_and(|previous| (logical - previous).length() < 2.)
+    {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(id, logical));
+    let scale = (logical.x / 1586.).min(logical.y / 992.).clamp(0.79, 1.);
+    if (ctx.zoom_factor() - scale).abs() > 0.003 {
+        ctx.set_zoom_factor(scale);
+    }
+}
+
+fn header_button(ui: &Ui, bounds: Rect, symbol: &str, label: &str, framed: bool) -> Response {
+    let r = hit(ui, symbol, bounds, label);
+    let focused = r.hovered() || r.has_focus();
+    if framed || focused {
+        let line = if focused {
+            MINT
+        } else {
+            Color32::from_rgb(38, 86, 83)
+        };
+        ui.painter().rect(
+            bounds,
+            9,
+            if focused {
+                Color32::from_rgb(21, 85, 79)
+            } else {
+                Color32::TRANSPARENT
+            },
+            Stroke::new(1., line),
+            StrokeKind::Inside,
+        );
+    }
+    if bounds.width() < 147. {
+        paint_icon(ui, bounds.center(), symbol, 27., PAPER);
+        return r.on_hover_text(label);
+    }
+    paint_icon(ui, bounds.left_center() + vec2(30., 0.), symbol, 29., PAPER);
+    text(
+        ui,
+        rect(bounds, 60., 0., bounds.width() - 102., bounds.height()),
+        Align::Min,
+        label,
+        bold(20.),
+        PAPER,
+    );
+    paint_icon(
+        ui,
+        bounds.right_center() - vec2(24., 0.),
+        "chevron-down",
+        25.,
+        PAPER,
+    );
+    r.on_hover_text(label)
+}
+
 impl App {
     pub(super) fn open_studio(&mut self) {
-        if self.panel != Panel::Studio {
+        if self.panel != Panel::Studio && !self.busy && self.view.is_some() {
             self.return_panel = self.panel;
             self.panel = Panel::Studio;
+            self.start_review();
         }
     }
 
     pub(super) fn dismiss_studio(&mut self) {
         self.status.clear();
         self.error = false;
-        if self.handoff.take().is_some() {
-            self.return_focus = ReturnFocus::Review;
-        } else {
-            self.panel = self.return_panel;
-            self.return_focus = ReturnFocus::Launcher;
+        self.handoff = None;
+        self.panel = self.return_panel;
+        self.return_focus = ReturnFocus::Launcher;
+    }
+
+    fn navigate(&mut self, panel: Panel) {
+        if self.panel == Panel::Studio {
+            self.handoff = None;
         }
+        self.panel = panel;
     }
 
     pub(super) fn keys(&mut self, ctx: &egui::Context) {
-        if self.view.as_ref().is_none_or(|v| v.readonly)
-            || self.busy
+        if self.busy
             || self.picker.is_some()
             || self.assistant.welcome
-            || ctx.memory(|m| m.any_popup_open())
+            || ctx.memory(|m| m.any_popup_open() || m.top_modal_layer().is_some())
         {
             return;
         }
         ctx.input_mut(|keys| {
+            let editable = self.view.as_ref().is_some_and(|v| !v.readonly);
             for (panel, _, key) in TABS {
-                if keys.consume_key(Modifiers::ALT, key) {
-                    self.panel = panel;
+                if keys.consume_key(Modifiers::ALT, key) && (editable || panel == Panel::Projects) {
+                    self.navigate(panel);
                 }
             }
-            if keys.consume_key(Modifiers::ALT, Key::S) {
+            if editable && keys.consume_key(Modifiers::ALT, Key::S) {
                 self.open_studio();
             }
-            if self.panel == Panel::Studio && keys.consume_key(Modifiers::NONE, Key::Escape) {
-                self.dismiss_studio();
-            }
-            if self.panel == Panel::Model
-                && self.color_edit.is_some()
-                && self.preview.is_none()
-                && keys.consume_key(Modifiers::NONE, Key::Escape)
-            {
-                self.color_edit = None;
-            }
-        });
-    }
-
-    pub(super) fn launcher(&mut self, ui: &mut egui::Ui) {
-        if self.view.is_none() {
-            return;
-        }
-        let button = ui
-            .add_enabled(
-                !self.busy && self.view.as_ref().is_some_and(|v| !v.readonly),
-                egui::Button::new(RichText::new("Open in Studio").color(Color32::WHITE)).fill(TEAL),
-            )
-            .on_hover_text("Review a checkpoint or draft · Alt+S");
-        if matches!(self.return_focus, ReturnFocus::Launcher) {
-            button.request_focus();
-            self.return_focus = ReturnFocus::None;
-        }
-        if button.clicked() {
-            self.open_studio();
-        }
-    }
-
-    fn tabs(&mut self, ui: &mut egui::Ui, v: &View) {
-        let compact = ui.available_width() < 420.
-            || (ui.available_height() < 450. && ui.available_width() < 620.);
-        ui.horizontal_wrapped(|ui| {
-            let title = if compact { 19. } else { 26. };
-            let width = (ui.available_width() * 0.55).max(90.);
-            ui.add_sized(
-                [
-                    width.min(ui.fonts(|f| {
-                        f.layout_no_wrap(v.name.clone(), egui::FontId::proportional(title), INK)
-                            .size()
-                            .x
-                            + 2.
-                    })),
-                    40.,
-                ],
-                egui::Label::new(RichText::new(&v.name).size(title)).truncate(),
-            )
-            .on_hover_text(&v.name);
-            ui.add(
-                egui::Label::new(format!(
-                    "{}   /   {}   {}",
-                    v.branch,
-                    &v.head[..8],
-                    if v.dirty { "·  Draft" } else { "" }
-                ))
-                .truncate(),
-            )
-            .on_hover_text(format!("{} · {}", v.branch, v.head));
-        });
-        ui.horizontal_wrapped(|ui| {
-            let selected = TABS
-                .iter()
-                .find(|(p, _, _)| *p == self.panel)
-                .map_or("Workspaces", |(_, l, _)| *l);
-            let mut draw = |ui: &mut egui::Ui| {
-                for (index, (p, label, _)) in TABS.into_iter().enumerate() {
-                    let choice = ui
-                        .selectable_value(&mut self.panel, p, label)
-                        .on_hover_text(format!("Alt+{}", index + 1));
-                    if compact && choice.clicked() {
-                        ui.close_menu();
-                    }
+            if keys.consume_key(Modifiers::NONE, Key::Escape) {
+                match self.panel {
+                    Panel::Studio => self.dismiss_studio(),
+                    Panel::Model if self.preview.is_none() => self.color_edit = None,
+                    Panel::Projects
+                    | Panel::Settings
+                    | Panel::Create
+                    | Panel::Catalog
+                    | Panel::History => self.navigate(Panel::Model),
+                    _ => {}
                 }
-            };
-            if v.readonly {
-                ui.strong("Read-only");
-            } else if compact {
-                egui::ComboBox::from_id_salt("workspace")
-                    .selected_text(selected)
-                    .show_ui(ui, draw);
-            } else {
-                draw(ui);
             }
-            if ui.button("Close project").clicked() {
+        });
+    }
+
+    fn project_menu(&mut self, ui: &mut Ui) {
+        if item(ui, "circle-plus", "Create new project", false) {
+            self.navigate(Panel::Create);
+        }
+        if item(ui, "folder-open", "Open project…", false) {
+            self.pick(ui.ctx(), Pick::OpenProject);
+        }
+        if item(ui, "folders", "Manage projects", false) {
+            self.navigate(Panel::Projects);
+        }
+        let current = self.view.as_ref().map(|v| v.project_id.as_str());
+        let mut chosen = None;
+        for (i, row) in self
+            .projects
+            .recent
+            .iter()
+            .filter(|p| !p.archived)
+            .take(8)
+            .enumerate()
+        {
+            if i == 0 {
+                ui.separator();
+                ui.weak("Recent projects");
+            }
+            let active = Some(row.id.as_str()) == current;
+            if item(
+                ui,
+                if active { "check" } else { "folder" },
+                &row.name,
+                active,
+            ) && !active
+            {
+                chosen = Some(row.root.clone());
+            }
+        }
+        if let Some(path) = chosen {
+            self.path = path.display().to_string();
+            self.open(None);
+        }
+        if self.view.is_some() {
+            ui.separator();
+            if item(ui, "folder-closed", "Close project", false) {
                 self.submit(Box::new(|b| {
                     *b = None;
                     projects::recent("Project closed")
                 }));
             }
-        });
-        ui.separator();
+        }
     }
 
-    pub(super) fn workspace(&mut self, ui: &mut egui::Ui) {
-        let Some(v) = self.view.clone() else {
-            egui::ScrollArea::vertical()
-                .id_salt("welcome")
-                .show(ui, |ui| self.welcome(ui));
+    pub(super) fn choose_branch(&mut self, v: &View, name: &str) {
+        if name == v.branch {
             return;
-        };
-        self.tabs(ui, &v);
-        let review = match self.panel {
-            Panel::Studio => self.handoff.is_some(),
-            Panel::Assistant => self.assistant.reviewing(),
-            Panel::Model => self.preview.is_some(),
-            _ => false,
-        };
-        egui::ScrollArea::vertical()
-            .id_salt((&v.project_id,self.panel,review))
-            .show(ui, |ui| {
-                if v.readonly {
-                    ui.colored_label(Color32::DARK_RED,"This preview can omit newer features. Open with a newer Layerwork before making changes or exporting.");
-                    self.camera.draw(ui, &v.objects, &mut self.selected, v.design.scene.printer.limit_mm(), 270.);
-                    for (n, scene) in v.design.plates().enumerate() {
-                        ui.strong(format!("Plate {} · {}", n+1,printer_name(&scene.printer)));
-                        for p in &scene.parts { ui.label(&p.name); }
+        }
+        if v.dirty {
+            self.projects.switch = Some(name.to_owned());
+        } else {
+            self.switch_to(name.to_owned(), None);
+        }
+    }
+
+    fn branch_menu(&mut self, ui: &mut Ui, v: &View) {
+        for branch in &v.branches {
+            let active = *branch == v.branch;
+            if item(
+                ui,
+                if active { "check" } else { "git-branch" },
+                branch,
+                active,
+            ) {
+                self.choose_branch(v, branch);
+            }
+        }
+        ui.separator();
+        if item(ui, "history", "Project history", false) {
+            self.navigate(Panel::History);
+        }
+    }
+
+    fn header(&mut self, ui: &mut Ui, bounds: Rect) {
+        let w = bounds.width();
+        let small = w < 820.;
+        let top = (bounds.height() - 44.) / 2.;
+        ui.painter().rect_filled(bounds, 0., TOP);
+        let view = self.view.clone();
+        let writable = view.as_ref().is_some_and(|v| !v.readonly);
+        let mut x = if w < 700. {
+            let menu = header_button(
+                ui,
+                rect(bounds, 4., top, 46., 44.),
+                "menu",
+                "Navigation",
+                false,
+            );
+            popup(ui, &menu, 244., |ui| {
+                for (panel, label, _) in TABS {
+                    if (writable || panel == Panel::Projects)
+                        && item(ui, nav_icon(panel), label, self.panel == panel)
+                    {
+                        self.navigate(panel);
                     }
-                    return;
                 }
-                match self.panel {
-                    Panel::Assistant=>self.assistant_ui(ui, &v),
-                    Panel::Projects=>self.manage_projects(ui,&v),
-                    Panel::Model => self.model_workspace(ui, &v),
-                    Panel::Catalog => self.catalog_ui(ui),
-                    Panel::History => self.history(ui, &v),
-                    Panel::Materials => self.materials(ui, &v),
-                    Panel::Studio => self.studio(ui, &v),
+                if item(ui, "circle-plus", "Create new", false) {
+                    self.navigate(Panel::Create);
+                }
+                if item(ui, "settings", "Settings", false) {
+                    self.navigate(Panel::Settings);
                 }
             });
+            51.
+        } else {
+            0.
+        };
+        if !small || w > 555. {
+            let logo = rect(
+                bounds,
+                x + if small { 10. } else { 26. },
+                top + 1.,
+                42.,
+                42.,
+            );
+            ui.put(logo, egui::Image::new((self.logo.id(), logo.size())));
+            if w >= 1120. || view.is_none() && w > 780. {
+                text(
+                    ui,
+                    rect(bounds, x + 81., top, 180., 44.),
+                    Align::Min,
+                    "Layerwork",
+                    bold(32.),
+                    PAPER,
+                );
+                let separator = bounds.left() + x + 268.;
+                ui.painter().vline(
+                    separator,
+                    bounds.top() + top + 1. ..=bounds.bottom() - top - 1.,
+                    Stroke::new(1.45, Color32::from_rgb(64, 108, 105)),
+                );
+                x += 293.;
+            } else {
+                x += if small { 58. } else { 82. };
+            }
+        }
+        let studio_width = if small { 48. } else { 195. };
+        let printer_width = if w < 975. { 47. } else { 226. };
+        let end = w - if small { 8. } else { 13. };
+        let printer_left = end - studio_width - printer_width - if small { 10. } else { 20. };
+        let available = printer_left - x - 8.;
+        let has_branch = view.is_some();
+        let project_width = if has_branch {
+            (available * 0.52).clamp(46., 295.)
+        } else {
+            available.clamp(46., 310.)
+        };
+        let title = view.as_ref().map_or("Open project", |v| v.name.as_str());
+        let measured = ui.fonts(|f| f.layout_no_wrap(title.into(), bold(20.), PAPER).size().x);
+        let project_width = project_width.min((measured + 105.).max(201.));
+        let project = header_button(
+            ui,
+            rect(bounds, x, top, project_width, 44.),
+            "folder",
+            title,
+            false,
+        );
+        popup(ui, &project, 302., |ui| self.project_menu(ui));
+        x += project_width + if small { 4. } else { 8. };
+        if let Some(v) = &view {
+            let width = (printer_left - x - 4.).clamp(41., 240.);
+            let measured = ui.fonts(|f| {
+                f.layout_no_wrap(v.branch.clone(), bold(20.), PAPER)
+                    .size()
+                    .x
+            });
+            let width = width.min(measured + 105.);
+            let branch = header_button(
+                ui,
+                rect(bounds, x, top, width, 44.),
+                "git-branch",
+                &v.branch,
+                false,
+            );
+            if v.dirty {
+                ui.painter().circle_filled(
+                    branch.rect.left_top() + vec2(40., 10.),
+                    4.,
+                    crate::skin::AMBER,
+                );
+            }
+            if writable {
+                popup(ui, &branch, 270., |ui| self.branch_menu(ui, v));
+            }
+        }
+        let studio = self.panel == Panel::Studio;
+        let printer = if studio {
+            self.handoff.as_ref().map(Handoff::printer)
+        } else {
+            view.as_ref().map(|v| v.design.scene.printer)
+        };
+        let label = format!(
+            "{}  ·  0.4 mm",
+            printer_name(&printer.unwrap_or(Printer::A1))
+        );
+        let r = header_button(
+            ui,
+            rect(bounds, printer_left, top, printer_width, 44.),
+            "printer",
+            &label,
+            true,
+        );
+        if let Some(current) = printer.filter(|_| writable && self.preview.is_none()) {
+            popup(ui, &r, 270., |ui| {
+                for p in [Printer::A1, Printer::A1Mini] {
+                    let name = format!("Bambu Lab {}  ·  0.4 mm", printer_name(&p));
+                    if item(ui, "printer", &name, p == current) && p != current {
+                        if studio {
+                            if let Some(h) = &mut self.handoff {
+                                h.set_printer(p);
+                            }
+                        } else {
+                            self.act(move |b| {
+                                let mut d = b.design.clone();
+                                d.scene.printer = p;
+                                b.draft(d)?;
+                                Ok(note("Printer updated in draft"))
+                            });
+                        }
+                    }
+                }
+            });
+        } else if view.is_none() && r.clicked() {
+            self.navigate(Panel::Settings);
+        }
+        let bounds = rect(bounds, end - studio_width, top, studio_width, 44.);
+        let r = hit(ui, "launch", bounds, "Open in Studio");
+        let fill = if !writable {
+            Color32::from_rgb(147, 183, 177)
+        } else if r.hovered() || r.has_focus() {
+            PAPER
+        } else {
+            Color32::from_rgb(193, 251, 232)
+        };
+        ui.painter().rect_filled(bounds, 9, fill);
+        if !small {
+            text(
+                ui,
+                rect(bounds, 5., 0., 159., 44.),
+                Align::Center,
+                "Open in Studio",
+                bold(20.),
+                INK,
+            );
+        }
+        paint_icon(
+            ui,
+            bounds.right_center() - vec2(if small { 24. } else { 26. }, 0.),
+            "arrow-up-right",
+            25.,
+            INK,
+        );
+        if matches!(self.return_focus, ReturnFocus::Launcher) {
+            r.request_focus();
+            self.return_focus = ReturnFocus::None;
+        }
+        if r.clicked() && writable {
+            self.open_studio();
+        }
+        r.on_hover_text(if writable {
+            "Review plates and materials · Alt+S"
+        } else {
+            "Open an editable project first"
+        });
+    }
+
+    fn rail(&mut self, ui: &mut Ui, bounds: Rect) {
+        let roomy = bounds.width() >= 140.;
+        let horizontal = self.panel == Panel::Assistant && roomy;
+        let compact = bounds.height() < 535.;
+        let h = if horizontal || compact {
+            48.
+        } else if roomy {
+            96.
+        } else {
+            81.
+        };
+        let margin = if roomy && !horizontal { 10. } else { 13. };
+        let start = bounds.top()
+            + if horizontal {
+                21.
+            } else if roomy {
+                25.
+            } else {
+                20.
+            };
+        let step = if horizontal || compact {
+            56.
+        } else if roomy {
+            108.
+        } else {
+            104.
+        };
+        let mut rows = vec![(Panel::Model, "Models"), (Panel::Materials, "Filaments")];
+        if horizontal || self.panel == Panel::Studio {
+            rows.extend([(Panel::History, "History"), (Panel::Catalog, "Import")]);
+        } else {
+            rows.push((Panel::Create, "Create new"));
+        }
+        rows.push((Panel::Settings, "Settings"));
+        for (i, (p, label)) in rows.into_iter().enumerate() {
+            let y = if p == Panel::Settings {
+                bounds.bottom() - h - if horizontal || compact { 18. } else { 23. }
+            } else {
+                start + step * (i as f32)
+            };
+            let tile = Rect::from_min_size(
+                pos2(bounds.left() + margin, y),
+                vec2(bounds.width() - 2. * margin, h),
+            );
+            let selected = self.panel == p
+                || p == Panel::Model && self.panel == Panel::Assistant
+                || p == Panel::Create && self.view.is_none() && self.panel == Panel::Model;
+            let r = hit(ui, p, tile, label);
+            if selected || r.hovered() || r.has_focus() {
+                ui.painter().rect_filled(
+                    tile,
+                    9,
+                    if selected {
+                        MINT
+                    } else {
+                        Color32::from_rgb(239, 250, 247)
+                    },
+                );
+            }
+            if r.has_focus() {
+                ui.painter()
+                    .rect_stroke(tile, 9, Stroke::new(1., TEAL), StrokeKind::Inside);
+            }
+            let icon_only = bounds.width() < 105. || compact && !horizontal;
+            if icon_only {
+                paint_icon(ui, tile.center(), nav_icon(p), 29., INK);
+            } else if horizontal {
+                paint_icon(
+                    ui,
+                    tile.left_center() + vec2(23., 0.),
+                    nav_icon(p),
+                    27.,
+                    if selected { INK } else { MUTED },
+                );
+                text(
+                    ui,
+                    rect(tile, 49., 0., tile.width() - 50., h),
+                    Align::Min,
+                    label,
+                    if selected { bold(18.) } else { regular(18.) },
+                    INK,
+                );
+            } else {
+                paint_icon(
+                    ui,
+                    tile.center_top() + vec2(0., if roomy { 32. } else { 26. }),
+                    nav_icon(p),
+                    if roomy { 35. } else { 33. },
+                    INK,
+                );
+                text(
+                    ui,
+                    rect(tile, -4., h - 36., tile.width() + 8., 29.),
+                    Align::Center,
+                    label,
+                    if selected { bold(18.5) } else { regular(18.5) },
+                    INK,
+                );
+            }
+            if r.clicked() {
+                if self.view.is_none() && matches!(p, Panel::Model | Panel::Materials) {
+                    self.navigate(Panel::Projects);
+                } else {
+                    self.navigate(p);
+                }
+            }
+            if icon_only {
+                r.on_hover_text(label);
+            }
+        }
+        rule(ui, bounds.right_top(), bounds.right_bottom());
+    }
+
+    pub(super) fn workspace(&mut self, ui: &mut Ui) {
+        let bounds = ui.max_rect();
+        let top = if bounds.width() < 700. { 58. } else { 67. };
+        self.header(ui, rect(bounds, 0., 0., bounds.width(), top));
+        let width = match (bounds.width(), self.panel) {
+            (w, _) if w < 700. => 0.,
+            (w, _) if w < 980. => 74.,
+            (_, Panel::Assistant | Panel::Create | Panel::Settings | Panel::Projects) => 150.,
+            (_, Panel::Materials | Panel::Studio) => 126.,
+            _ if self.view.is_none() => 150.,
+            _ => 118.,
+        };
+        if width > 0. {
+            self.rail(ui, rect(bounds, 0., top, width, bounds.height() - top));
+        }
+        let body = Rect::from_min_max(bounds.min + vec2(width + 1., top), bounds.max);
+        let v = self.view.clone();
+        let mut page = zone(ui, ("page", self.panel), body);
+        if let Some(v) = &v {
+            if !v.readonly && self.panel == Panel::Materials {
+                self.materials(&mut page, v);
+                return;
+            }
+            if !v.readonly && self.panel == Panel::Studio {
+                self.studio(&mut page, v);
+                return;
+            }
+        }
+        let mut page = zone(&mut page, "contents", body.shrink(20.));
+        let id = (
+            v.as_ref().map(|v| &v.project_id),
+            self.panel,
+            self.preview.is_some(),
+            self.assistant.reviewing(),
+        );
+        egui::ScrollArea::vertical().id_salt(id).show(&mut page,|ui| {
+            if self.panel==Panel::Settings {
+                ui.heading("Settings");
+                self.assistant.account_ui(ui);
+                return;
+            }
+            if self.panel==Panel::Create || v.is_none() {
+                self.welcome(ui);
+                return;
+            }
+            let v=v.as_ref().unwrap();
+            if v.readonly {
+                ui.colored_label(Color32::DARK_RED,"This preview can omit newer features. Open with a newer Layerwork before making changes or exporting.");
+                self.camera.draw(ui, &v.objects, &mut self.selected, v.design.scene.printer.limit_mm(), 270.);
+                for (n, scene) in v.design.plates().enumerate() {
+                    ui.strong(format!("Plate {} · {}", n+1,printer_name(&scene.printer)));
+                    for p in &scene.parts { ui.label(&p.name); }
+                }
+                return;
+            }
+            match self.panel {
+                Panel::Assistant=>{self.assistant.compact_usage(ui);self.assistant_ui(ui,v);},
+                Panel::Projects=>self.manage_projects(ui,v),
+                Panel::Model=>self.model_workspace(ui,v),
+                Panel::Catalog=>self.catalog_ui(ui),
+                Panel::History=>self.history(ui,v),
+                _=>{}
+            }
+        });
+    }
+
+    pub(super) fn overlays(&mut self, ctx: &egui::Context) {
+        if self.projects.switch.is_some() {
+            let m = egui::Modal::new(egui::Id::new("switch")).show(ctx, |ui| {
+                ui.set_width((ctx.screen_rect().width() - 60.).min(440.));
+                ui.heading("Switch branch");
+                ui.add_enabled_ui(!self.busy, |ui| self.switch_ui(ui));
+            });
+            if !self.busy && m.should_close() {
+                self.projects.switch = None;
+            }
+        }
+        if !self.busy && self.status.is_empty() {
+            self.last_status.clear();
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        if self.busy || self.last_status != self.status {
+            self.last_status.clone_from(&self.status);
+            self.hide_at = now + 5.5;
+        }
+        if !self.busy && !self.error {
+            if now >= self.hide_at {
+                self.status.clear();
+                return;
+            }
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(self.hide_at - now));
+        }
+        let max = (ctx.screen_rect().width() - 60.).min(630.);
+        egui::Area::new(egui::Id::new("notification"))
+            .order(egui::Order::Foreground)
+            .movable(false)
+            .anchor(Align2::CENTER_BOTTOM, vec2(0., -23.))
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style())
+                    .inner_margin(egui::Margin::symmetric(14, 9))
+                    .show(ui, |ui| {
+                        ui.set_max_width(max);
+                        ui.horizontal_wrapped(|ui| {
+                            if self.busy {
+                                ui.spinner();
+                                if let Some(gate) = &self.export_gate {
+                                    if gate.preparing() {
+                                        ui.label("Checking the 3MF…");
+                                        if ui.button("Cancel export").clicked() {
+                                            gate.cancel();
+                                        }
+                                    } else {
+                                        ui.label(if gate.cancelled() {
+                                            "Canceling export…"
+                                        } else {
+                                            "Saving 3MF…"
+                                        });
+                                    }
+                                } else {
+                                    ui.label("Working…");
+                                }
+                                if let Some(flag) = &self.cancel {
+                                    if ui.button("Cancel").clicked() {
+                                        flag.store(true, std::sync::atomic::Ordering::Release);
+                                    }
+                                }
+                            } else {
+                                let color = if self.error {
+                                    ui.visuals().error_fg_color
+                                } else {
+                                    GREEN
+                                };
+                                ui.label(
+                                    crate::skin::icon(
+                                        if self.error {
+                                            "circle-alert"
+                                        } else {
+                                            "circle-check"
+                                        },
+                                        25.,
+                                    )
+                                    .color(color),
+                                );
+                                let w = ui.fonts(|f| {
+                                    f.layout_no_wrap(self.status.clone(), regular(18.), INK)
+                                        .size()
+                                        .x
+                                });
+                                ui.allocate_ui(vec2(w.min(max - 106.).max(80.) + 2., 22.), |ui| {
+                                    egui::ScrollArea::vertical()
+                                        .max_height(115.)
+                                        .show(ui, |ui| {
+                                            ui.add(
+                                                egui::Label::new(&self.status)
+                                                    .wrap()
+                                                    .selectable(true),
+                                            );
+                                        });
+                                });
+                                if ui
+                                    .add(
+                                        egui::Button::new(crate::skin::icon("x", 22.)).frame(false),
+                                    )
+                                    .on_hover_text("Dismiss")
+                                    .clicked()
+                                {
+                                    self.status.clear();
+                                    self.error = false;
+                                }
+                            }
+                        });
+                    });
+            });
+    }
+}
+
+fn nav_icon(p: Panel) -> &'static str {
+    match p {
+        Panel::Model => "box",
+        Panel::Materials => "spool",
+        Panel::History => "history",
+        Panel::Catalog => "download",
+        Panel::Assistant => "sparkles",
+        Panel::Projects => "folders",
+        Panel::Settings => "settings",
+        Panel::Studio => "printer",
+        Panel::Create => "circle-plus",
     }
 }

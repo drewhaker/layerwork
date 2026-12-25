@@ -10,6 +10,7 @@ use navigation::{line, ReturnFocus};
 mod projects;
 mod revisions;
 mod studio;
+mod widgets;
 use crate::review::Review;
 use crate::viewport::{Camera, Object};
 use crate::workbench::{data_dir, printer_name, Bench, Design, Filament};
@@ -104,6 +105,8 @@ enum Panel {
     Assistant,
     Catalog,
     Projects,
+    Create,
+    Settings,
     Model,
     Materials,
     History,
@@ -117,6 +120,7 @@ enum Pick {
     Label,
     MaterialTest,
     Project,
+    OpenProject,
     ModelFile,
     Studio,
 }
@@ -137,6 +141,8 @@ struct App {
     view: Option<Arc<View>>,
     status: String,
     error: bool,
+    last_status: String,
+    hide_at: f64,
     path: String,
     return_panel: Panel,
     return_focus: ReturnFocus,
@@ -211,6 +217,8 @@ impl App {
             view: None,
             status: String::new(),
             error: false,
+            last_status: String::new(),
+            hide_at: 0.,
             path: path.clone().unwrap_or(default).display().to_string(),
             return_panel: Panel::Model,
             return_focus: ReturnFocus::None,
@@ -251,7 +259,7 @@ impl App {
             let mut cmd = std::process::Command::new("zenity");
             cmd.arg("--file-selection");
             match kind {
-                Pick::Project => {
+                Pick::Project | Pick::OpenProject => {
                     cmd.args(["--directory", "--title=Choose a project folder"]);
                 }
                 Pick::ModelFile => {
@@ -319,7 +327,7 @@ impl App {
                 Some(demo) => Bench::create(&path, demo, &data)?,
                 None => Bench::open(&path, &data)?,
             });
-            projects::recent("Project opened")
+            projects::recent("")
         }));
     }
     fn collect(&mut self) {
@@ -330,6 +338,10 @@ impl App {
                     Pick::AiVideo => self.assistant.media.clip_path = path,
                     Pick::AiPhoto => self.assistant.media.path = path,
                     Pick::Project => self.path = path,
+                    Pick::OpenProject => {
+                        self.path = path;
+                        self.open(None);
+                    }
                     Pick::ModelFile => self.model_path = path,
                     Pick::Photo => self.photo = path,
                     Pick::Label => self.filaments.labels.push(path.into()),
@@ -904,7 +916,6 @@ impl App {
                 }
             }
         });
-        self.switch_ui(ui);
     }
     fn model_workspace(&mut self, ui: &mut egui::Ui, v: &View) {
         let width = ui.available_width();
@@ -1003,71 +1014,16 @@ impl eframe::App for App {
         self.collect();
         self.collect_assistant(ctx);
         self.keys(ctx);
-        egui::TopBottomPanel::top("top")
-            .frame(egui::Frame::new().fill(INK).inner_margin(12))
+        navigation::adapt(ctx);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(Color32::WHITE))
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.image((self.logo.id(), egui::vec2(38., 38.)));
-                    ui.label(
-                        RichText::new("Layerwork")
-                            .color(Color32::WHITE)
-                            .size(24.)
-                            .strong(),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        self.launcher(ui);
-                        if self.panel == Panel::Assistant && self.view.is_some() {
-                            self.assistant.compact_usage(ui);
-                        }
-                    });
-                });
-            });
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            ui.horizontal(|ui| {
                 if self.busy {
-                    ui.spinner();
-                    if let Some(gate) = &self.export_gate {
-                        if gate.preparing() {
-                            ui.label("Preparing and checking the 3MF…");
-                            if ui.button("Cancel export").clicked() {
-                                gate.cancel();
-                            }
-                        } else if gate.cancelled() {
-                            ui.label("Canceling export…");
-                        } else {
-                            ui.label("Saving 3MF…");
-                        }
-                    } else {
-                        ui.label("Working…");
-                    }
-                    if let Some(flag) = &self.cancel {
-                        if ui.button("Cancel").clicked() {
-                            flag.store(true, std::sync::atomic::Ordering::Release);
-                        }
-                    }
-                } else if !self.status.is_empty() {
-                    if self.error {
-                        ui.colored_label(Color32::DARK_RED, RichText::new("Error").strong());
-                    }
-                    let color = if self.error { Color32::DARK_RED } else { TEAL };
-                    egui::ScrollArea::vertical()
-                        .id_salt("status-message")
-                        .max_height(76.)
-                        .show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(RichText::new(&self.status).color(color))
-                                    .wrap()
-                                    .selectable(true),
-                            );
-                        });
+                    ui.disable();
                 }
-            });
-        });
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.add_enabled_ui(!self.busy, |ui| {
                 self.workspace(ui);
             });
-        });
+        self.overlays(ctx);
         self.assistant.welcome(ctx);
     }
 }
@@ -1078,7 +1034,7 @@ pub fn run(path: Option<PathBuf>) -> Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("layerwork")
             .with_icon(icon)
-            .with_inner_size([1100., 800.])
+            .with_inner_size([1440., 900.])
             .with_min_inner_size([320., 400.]),
         ..Default::default()
     };
