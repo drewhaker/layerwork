@@ -144,6 +144,36 @@ fn atomic_slot_updates_preserve_previous_plan_and_other_printers() -> Result<()>
 }
 
 #[test]
+fn clearing_a_plan_removes_its_assignments_but_keeps_profiles_and_other_printers() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("library.sqlite3");
+    let db = Library::open(&path)?;
+    let a1 = PrinterRevision::nominal("A1")?.revision_id;
+    let mini = PrinterRevision::nominal("A1 mini")?.revision_id;
+    db.save_profile("body", br##"{"color":"#00FFFF"}"##)?;
+    db.confirm_slots(&a1, &[slot("body", "#00FFFF", Some(3))])?;
+    let spool = db.confirm_slots(&mini, &[slot("body", "#00FFFF", None)])?;
+    assert!(db.clear_slot_plan("unknown").is_err());
+    assert!(db.slot_confirmation("A1")?.is_some());
+    db.clear_slot_plan("A1")?;
+    db.clear_slot_plan("A1")?;
+    assert!(db.slot_plan("A1")?.is_none());
+    assert!(db.slot_confirmation("A1")?.is_none());
+    let raw = Connection::open(&path)?;
+    assert!(!raw
+        .prepare("SELECT 1 FROM slot_assignment WHERE printer_id='A1'")?
+        .exists([])?);
+    db.save_slot_plan("A1", br#"{"body":3}"#)?;
+    db.clear_slot_plan("A1")?;
+    drop(db);
+    let db = Library::open(&path)?;
+    assert!(db.slot_plan("A1")?.is_none());
+    assert_eq!(db.slot_confirmation("A1 mini")?, Some(spool));
+    assert_eq!(db.profiles()?.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn v5_upgrade_keeps_opaque_plans_verbatim_and_does_not_infer_confirmation() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("library.sqlite3");

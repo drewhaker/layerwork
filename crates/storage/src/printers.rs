@@ -309,6 +309,15 @@ impl Library {
         ids.map(|id| self.printer_revision(&id?)).collect()
     }
 
+    /// Forget just this machine's plan, including any confirmed assignments
+    /// linked by ON DELETE CASCADE. Stored profiles and exports are unaffected.
+    pub fn clear_slot_plan(&self, printer_id: &str) -> Result<()> {
+        PrinterRevision::nominal(printer_id)?;
+        self.connection
+            .execute("DELETE FROM slot_plan WHERE printer_id=?", [printer_id])?;
+        Ok(())
+    }
+
     /// Replace a printer's plan as one write, including the JSON used by
     /// older callers. A failed validation leaves the previous plan intact.
     pub fn confirm_slots(
