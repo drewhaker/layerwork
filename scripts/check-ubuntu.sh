@@ -141,7 +141,8 @@ test -s /usr/share/icons/hicolor/scalable/apps/layerwork.svg
 test -s /usr/share/icons/hicolor/256x256/apps/layerwork.png
 XDG_RUNTIME_DIR=$(mktemp -d)
 export XDG_RUNTIME_DIR
-timeout 45s xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -euo pipefail <<'MENU'
+timeout 45s xvfb-run -a -s '-noreset -screen 0 1280x800x24' dbus-run-session -- bash -euo pipefail <<'MENU'
+xwininfo -root >/dev/null
 NO_AT_BRIDGE=1 gtk-launch layerwork
 for attempt in {1..100}; do
     window=$(xwininfo -root -tree | awk '/"Layerwork"/ && !found {print $1; found=1}')
