@@ -285,6 +285,50 @@ fn perspective_projection_preserves_crossing_triangle_occlusion() {
 }
 
 #[test]
+fn print_texture_follows_the_model_and_fades_out_on_caps_and_at_card_scale() {
+    let mut raster = Raster::default();
+    raster.reset([16, 16]);
+    raster.samples.fill(Sample {
+        depth: 0.,
+        owner: 3,
+        color: Color32::GRAY,
+    });
+    let draw = |offset, scale, pitch| {
+        let frame = Frame {
+            projection: Projection {
+                offset,
+                scale,
+                pitch,
+                ..projection()
+            },
+            size: [16, 16],
+            extent: vec2(16., 16.),
+            selected: Some(3),
+            objects: vec![],
+        };
+        let mut image = raster.resolve();
+        frame.layers(&raster, &mut image);
+        image
+    };
+    let original = raster.resolve();
+    let front = (0., 1.);
+    let close = draw(Vec2::ZERO, 12., front);
+    let panned = draw(vec2(2., 1.), 12., front);
+    assert_ne!(original, close);
+    for y in 0..15 {
+        for x in 0..14 {
+            let p = close[(x, y)];
+            assert_eq!(p, panned[(x + 2, y + 1)]);
+            assert_eq!(p.r(), p.b());
+            assert!(p.r().abs_diff(Color32::GRAY.r()) <= 7);
+        }
+    }
+    assert_eq!(draw(Vec2::ZERO, 12., (1., 0.)), original);
+    assert_eq!(draw(Vec2::ZERO, 2., front), original);
+    assert_eq!(raster.pick(vec2(4., 3.)), Some(3));
+}
+
+#[test]
 fn soft_floor_shadows_leave_transparent_borders_and_are_not_pickable() {
     let part = layerwork_domain::Scene::pins().parts.remove(0);
     let mesh = part.placed_mesh().unwrap();

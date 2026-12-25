@@ -1,5 +1,6 @@
 //! Depth-tested solid rendering. Each of four subpixels keeps its own depth
 //! and part index. The bed stays visible through the transparent background.
+mod layers;
 mod relief;
 mod shadow;
 use super::{egui, pos2, vec2, Color32, Object, Pos2, Projection, Rect, Vec2};
@@ -369,6 +370,7 @@ impl Frame {
             }
         }
         let mut image = raster.resolve();
+        self.layers(raster, &mut image);
         self.shadow(objects, &mut image);
         image
     }
