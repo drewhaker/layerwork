@@ -1,5 +1,30 @@
 # Bambu Studio compatibility
 
+## Two plates from the Spice rack sample
+
+1. In **Projects** choose **Spice rack sample**, then **Open in Studio** or **Alt+S**. Layerwork [selects both populated plates](evidence/spice-review.png). Toggle a plate to change the selection. The menu under the title lets you choose another checkpoint or review the working draft.
+2. Check the printer and the bed, nozzle and layer settings. The sample suggests Lagoon on A1 and Honey on A3 without changing your saved trays. Verify the spools on your printer separately.
+3. Choose **Save 3MF only**. [Export history](evidence/export-history.png) lets you reopen or reproduce the file. Expand **File details** only if you need **Copy path** or **Show file**.
+4. To launch Studio directly, choose **Studio settings → Locate Studio** and select your executable or executable AppImage. Choose **Remember path** to reuse it. **Generate and open** creates a new file. **Open in Studio** in the history opens an existing one. Neither action starts a print.
+
+For a repeatable terminal check, use a temporary library and leave the resulting directory in place for comparison.
+
+```sh
+demo=$(mktemp -d)
+XDG_DATA_HOME="$demo/data" layerwork spice-demo "$demo/Spice rack" "$demo/output"
+```
+
+On December 25, 2026, Bambu Studio 02.09.02.65 opened [both plates together](evidence/studio-spice-rack.png). The CLI and desktop **Save Project as** preserved all 11 objects, 16 meshes, 9,362 faces, object names, assignments and 31 checked project settings. Maximum vertex shift was 0.000006 mm.
+
+| Plate | What to look for in Prepare |
+| --- | --- |
+| [Five pins](evidence/studio-numbered.png) | Five Lagoon bodies and five Honey numbers. The control is Pin 3. |
+| [End clips](evidence/studio-clips.png) | Six Lagoon clips, each with a mounting hole. |
+
+An additional offline CLI slice at 0.16 mm produced toolpaths for all five pins and all six clips. The headless CLI skipped thumbnail generation. The distributed example is the editable, unsliced project. Studio recommended enabling the prime tower for multiple colors. We kept the sample settings unchanged. Review tower placement, purging, bridge support, adhesion and actual tray assignments before printing. No printer was connected.
+
+## Earlier reference projects
+
 On December 24, 2026, six editable projects passed a round trip through **Bambu Studio 02.09.02.65** on Ubuntu 24.04.5 x86-64. The tested [Ubuntu 24.04 AppImage](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65) has SHA-256 `7a94fed5e851157dd6ec18877a7657dd6d6407284c592736d3144555ed5bc04c`. The tests used its extracted `AppRun` executable.
 
 Studio’s command-line exporter read a single-spool A1 project, an A1 project with two separate objects, multipart pins for both printers and three-plate projects for both printers. We also opened both inlaid pins and both three-plate projects in the desktop **Prepare** view and checked new copies made with **Save Project as**. Studio showed its customized-preset confirmation before opening. No printer was connected and no slicing or printing was requested. [Inlaid pin in Prepare](evidence/studio-inlay.png) · [Separate objects in Prepare](evidence/studio-prepare.png)
