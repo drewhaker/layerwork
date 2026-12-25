@@ -2005,6 +2005,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "layerwork-fs",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",

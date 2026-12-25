@@ -69,5 +69,20 @@ fn unicode_project_journal_and_backup_paths() -> Result<()> {
 #[test]
 fn non_utf8_project_journal_and_backup_paths() -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
-    round_trip(OsStr::from_bytes(b"Rack \xff"))
+    let folder = OsStr::from_bytes(b"Rack \xff");
+    #[cfg(target_os = "macos")]
+    {
+        // APFS rejects invalid UTF-8 at mkdir. Check that Layerwork fails
+        // without substituting a lossy name, then exercise a decomposed path.
+        // On a volume accepting arbitrary bytes, keep the byte-for-byte test.
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join(folder);
+        if let Err(err) = fs::create_dir(&path) {
+            assert_eq!(err.raw_os_error(), Some(libc::EILSEQ));
+            assert!(Project::create(&path, "Tray", b"{}").is_err());
+            assert_eq!(fs::read_dir(tmp.path())?.count(), 0);
+            return round_trip(OsStr::new("Ra\u{308}ck — tray"));
+        }
+    }
+    round_trip(folder)
 }
