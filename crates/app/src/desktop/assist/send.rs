@@ -28,18 +28,22 @@ impl Assistant {
     pub(super) fn remember(&mut self, reply: &str) {
         if !self.question.is_empty() && !reply.is_empty() {
             self.turns.push((self.question.clone(), reply.to_owned()));
-            // Keep ordinary text, never the wire response, private identifiers
-            // or copies of photos from previous exchanges.
-            while self.turns.len() > 32
-                || self
-                    .turns
-                    .iter()
-                    .map(|(q, a)| q.len() + a.len())
-                    .sum::<usize>()
-                    > 64 * 1024
-            {
-                self.turns.remove(0);
-            }
+            // Retain all turns that could fit in a future request. The
+            // serializer accounts for the actual project and JSON overhead.
+            let mut budget = 128 * 1024usize;
+            let keep = self
+                .turns
+                .iter()
+                .rev()
+                .take_while(|(q, a)| {
+                    let Some(rest) = budget.checked_sub(q.len() + a.len()) else {
+                        return false;
+                    };
+                    budget = rest;
+                    true
+                })
+                .count();
+            self.turns.drain(..self.turns.len() - keep);
         }
     }
 
@@ -222,9 +226,11 @@ mod tests {
     fn clearing_chat_forgets_exchanges_and_unsent_attachments() -> Result<()> {
         let (mut a, _) = setup(|_, _| unreachable!())?;
         a.question = "About that pin".into();
-        a.remember("Try a fit test");
+        for _ in 0..40 {
+            a.remember("Try a fit test");
+        }
         a.media.path = "unsent".into();
-        assert_eq!(a.turns.len(), 1);
+        assert_eq!(a.turns.len(), 40);
         a.clear_conversation();
         assert!(a.turns.is_empty());
         assert!(a.question.is_empty());
