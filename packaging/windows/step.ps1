@@ -1,7 +1,7 @@
 #Requires -Version 7.2
 <#
 .SYNOPSIS
-Build the x64 STEP adapter with Visual Studio 2022, CMake and vcpkg.
+Build the x64 STEP adapter with Visual Studio, CMake and vcpkg.
 .EXAMPLE
 pwsh -NoProfile -File packaging/windows/step.ps1 -Stage stage -DebugDir target/debug
 .NOTES
@@ -80,7 +80,8 @@ function Write-StepNotices([string] $Package, [string] $Prefix) {
         "Source available at https://github.com/Open-Cascade-SAS/OCCT/tree/$SourceTag"
         'Built with https://github.com/microsoft/vcpkg/tree/master/ports/opencascade'
         ''
-        'Microsoft Visual C++ Redistributable for Visual Studio 2022'
+        'Microsoft Visual C++ Redistributable (v14)'
+        'https://learn.microsoft.com/visualstudio/releases/2026/redistribution'
         'https://learn.microsoft.com/visualstudio/releases/2022/redistribution'
     )
     foreach ($File in Get-ChildItem -LiteralPath $Package -File -Filter '*.dll' | Sort-Object Name) {
@@ -150,8 +151,10 @@ endif()
         "--x-packages-root=$Scratch/packages", '--disable-metrics'
     )
     if ($env:GITHUB_OUTPUT) { 'sdk_ready=true' >> $env:GITHUB_OUTPUT }
+    # Let CMake discover the installed Visual Studio generation. The hosted
+    # image and local workstations can have different versions of MSVC.
     Invoke-StepTool $CMake @(
-        '-S', "$Import/step", '-B', $Build, '-G', 'Visual Studio 17 2022', '-A', 'x64',
+        '-S', "$Import/step", '-B', $Build, '-A', 'x64',
         "-DOCCT_INCLUDE_DIR:PATH=$Prefix/include/opencascade"
     )
     Invoke-StepTool $CMake @('--build', $Build, '--config', 'Release', '--parallel')

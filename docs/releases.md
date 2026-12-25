@@ -52,7 +52,9 @@ python3 -B packaging/macos/build.py
 
 ### Windows x64
 
-Use PowerShell 7.2 or later with Visual Studio 2022 C++ tools, the MSVC Rust toolchain, CMake, vcpkg, NSIS 3, Git, OpenSSL and Python 3.11 or later. Start with an empty `stage` directory. The first command builds and tests the STEP reader, then stages its runtime DLLs and license files. Set `VCPKG_INSTALLATION_ROOT` to the SDK checkout if vcpkg is outside PATH.
+Use PowerShell 7.2 or later with Visual Studio C++ tools, the MSVC Rust toolchain, CMake, vcpkg, NSIS 3, Git, OpenSSL and Python 3.11 or later. Use [CMake 4.2 or newer with Visual Studio 2026](https://cmake.org/cmake/help/latest/generator/Visual%20Studio%2018%202026.html) or CMake 3.21 or newer with Visual Studio 2022. Let CMake use its default Visual Studio generator.
+
+Start with an empty `stage` directory. The first command builds and tests the STEP reader, then stages its runtime DLLs and license files. Set `VCPKG_INSTALLATION_ROOT` to the SDK checkout if vcpkg is outside PATH.
 
 ```powershell
 ./packaging/windows/step.ps1 -Stage stage -DebugDir target/debug
