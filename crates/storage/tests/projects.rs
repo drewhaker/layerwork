@@ -239,3 +239,64 @@ fn external_switch_to_an_equal_commit_cannot_move_a_draft() -> Result<()> {
     assert_eq!(p.draft()?.unwrap(), b"[]");
     Ok(())
 }
+
+#[test]
+fn checkpoint_refs_publish_together_without_switching_or_inheriting_a_draft() -> Result<()> {
+    let tmp = tempdir()?;
+    let p = Project::create(tmp.path(), "Review", b"{}")?;
+    let original = p.head()?;
+    let current = p.commit(b"[]", "Current")?;
+    p.save_draft(b"[1,2,3]")?;
+    let draft = p.draft()?;
+    let lock = p.root().join(".git/refs/tags/checked.lock");
+    std::fs::write(&lock, b"busy")?;
+    assert!(p
+        .create_refs(&original, Some("trial"), Some("checked"))
+        .is_err());
+    assert!(!p.branches()?.contains(&"trial".into()));
+    assert!(p.tags()?.is_empty());
+    std::fs::remove_file(lock)?;
+    p.create_refs(&original, Some("trial"), Some("checked"))?;
+    assert_eq!(p.resolve("trial")?, original);
+    assert_eq!(p.resolve("checked")?, original);
+    assert_eq!(p.head()?, current);
+    assert_eq!(p.branch()?, "main");
+    assert_eq!(p.draft()?, draft);
+
+    p.fork("orphan", &current)?;
+    p.save_draft(b"[4]")?;
+    p.switch("main")?;
+    assert!(std::process::Command::new("git")
+        .current_dir(p.root())
+        .args(["branch", "-D", "orphan"])
+        .output()?
+        .status
+        .success());
+    for (branch, tag) in [
+        ("orphan", "fresh"),
+        ("checked", "fresh"),
+        ("fresh", "trial"),
+        ("fresh", "fresh"),
+        ("fresh", "HEAD"),
+        ("fresh", "bad..name"),
+        ("bad\nname", "fresh"),
+    ] {
+        assert!(p.create_refs(&original, Some(branch), Some(tag)).is_err());
+    }
+    assert_eq!(p.branches()?, ["main", "trial"]);
+    assert_eq!(p.tags()?, ["checked"]);
+    assert_eq!(p.draft()?, draft);
+    Ok(())
+}
+
+#[test]
+fn a_prefix_in_another_namespace_remains_a_legal_name() -> Result<()> {
+    let tmp = tempdir()?;
+    let p = Project::create(tmp.path(), "Review", b"{}")?;
+    p.tag("fit/base", "HEAD")?;
+    p.create_refs("HEAD", Some("fit"), Some("fit/baseline"))?;
+    p.create_refs("HEAD", Some("variant/small"), Some("variant"))?;
+    assert_eq!(p.branches()?, ["fit", "main", "variant/small"]);
+    assert_eq!(p.tags()?, ["fit/base", "fit/baseline", "variant"]);
+    Ok(())
+}

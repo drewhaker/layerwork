@@ -9,7 +9,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 use tempfile::NamedTempFile;
 use uuid::Uuid;
@@ -53,12 +53,16 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
     git_index(root, args, None)
 }
 fn git_index(root: &Path, args: &[&str], index: Option<&Path>) -> Result<Vec<u8>> {
+    run_git(root, args, index, Stdio::null())
+}
+fn run_git(root: &Path, args: &[&str], index: Option<&Path>, input: Stdio) -> Result<Vec<u8>> {
     let mut command = Command::new("git");
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
     }
     let result = command
         .current_dir(root)
+        .stdin(input)
         .env("GIT_TERMINAL_PROMPT", "0")
         .args([
             "-c",
@@ -738,11 +742,70 @@ impl Project {
         );
         Ok(())
     }
-    pub fn fork(&self, name: &str, from: &str) -> Result<()> {
+    /// Validate before presenting a proposal. Recheck on approval because
+    /// external Git commands can add a name without moving the active HEAD.
+    pub fn check_new_refs(&self, branch: Option<&str>, tag: Option<&str>) -> Result<()> {
         self.check_head()?;
-        self.check_new_name(name, "heads")?;
-        self.check_unowned_work(&digest(name.as_bytes()))
-            .with_context(|| format!("Cannot create branch '{name}'"))?;
+        ensure!(branch != tag, "Choose distinct branch and tag names");
+        if let Some(name) = branch {
+            self.check_new_name(name, "heads")?;
+            self.check_unowned_work(&digest(name.as_bytes()))
+                .with_context(|| format!("Cannot create branch '{name}'"))?;
+        }
+        if let Some(name) = tag {
+            self.check_new_name(name, "tags")?;
+        }
+        Ok(())
+    }
+
+    /// Create references at one checkpoint without switching the checkout,
+    /// inheriting a removed branch's draft, or publishing half a pair.
+    pub fn create_refs(
+        &self,
+        revision: &str,
+        branch: Option<&str>,
+        tag: Option<&str>,
+    ) -> Result<()> {
+        use std::io::Seek;
+        self.check_new_refs(branch, tag)?;
+        let commit = self.resolve(revision)?;
+        // Git locks every creation and verification before publishing.
+        // Verify the opposite namespace too so an external tag cannot race
+        // a new branch of that name into existence (or vice versa).
+        let mut commands = tempfile::tempfile()?;
+        for (kind, name, opposite, other) in [
+            ("heads", branch, "tags", tag),
+            ("tags", tag, "heads", branch),
+        ] {
+            let Some(name) = name else { continue };
+            write!(commands, "create refs/{kind}/{name}\0{commit}\0")?;
+            // "test" can coexist with "test/base" across namespaces.
+            // Git cannot lock a missing ref if a parent or child occupies
+            // that path. Such a ref already precludes an exact name clash.
+            let overlaps = |n: &str| {
+                name.strip_prefix(n).is_some_and(|s| s.starts_with('/'))
+                    || n.strip_prefix(name).is_some_and(|s| s.starts_with('/'))
+            };
+            if !other.is_some_and(overlaps)
+                && !self
+                    .refs(&format!("refs/{opposite}"))?
+                    .iter()
+                    .any(|n| overlaps(n))
+            {
+                write!(commands, "verify refs/{opposite}/{name}\0\0")?;
+            }
+        }
+        commands.rewind()?;
+        run_git(
+            &self.root,
+            &["update-ref", "--no-deref", "--stdin", "-z"],
+            None,
+            commands.into(),
+        )?;
+        Ok(())
+    }
+    pub fn fork(&self, name: &str, from: &str) -> Result<()> {
+        self.check_new_refs(Some(name), None)?;
         let commit = self.resolve(from)?;
         git(&self.root, &["switch", "-c", name, &commit])?;
         self.expected.replace(commit);
@@ -762,8 +825,7 @@ impl Project {
         Ok(())
     }
     pub fn tag(&self, name: &str, revision: &str) -> Result<()> {
-        self.check_head()?;
-        self.check_new_name(name, "tags")?;
+        self.check_new_refs(None, Some(name))?;
         git(&self.root, &["tag", "--", name, &self.resolve(revision)?])?;
         Ok(())
     }
