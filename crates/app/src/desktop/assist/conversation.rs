@@ -737,6 +737,7 @@ impl App {
                             let measure =
                                 a.input.intent == Intent::Reference && a.input.reference_mm <= 0.;
                             if a.flight.is_none()
+                                && !a.media.phone_active()
                                 && action(
                                     ui,
                                     if measure {
@@ -781,6 +782,7 @@ impl App {
                     });
             });
         if !self.busy && self.picker.is_none() && (close || response.should_close()) {
+            self.assistant.media.stop_phone();
             self.assistant.dialog = None;
         }
     }

@@ -604,8 +604,19 @@ impl App {
         }
     }
     pub(super) fn collect_assistant(&mut self, ctx: &egui::Context) {
-        if self.panel != Panel::Assistant || self.assistant.dialog != Some(Dialog::Attachments) {
+        let hidden = self.assistant.welcome || self.manage_account || self.picker.is_some();
+        if hidden
+            || self.panel != Panel::Assistant
+            || self.assistant.dialog != Some(Dialog::Attachments)
+            || self.model_state.dialog.is_some()
+            || self.assistant.scan.is_some()
+        {
             self.assistant.media.stop_phone();
+        }
+        if hidden {
+            if let Some(scan) = &mut self.assistant.scan {
+                scan.media.stop_phone();
+            }
         }
         self.assistant
             .checkpoint_changed(self.model_state.past.as_ref());
@@ -676,6 +687,7 @@ impl App {
     fn submit_request(&mut self) {
         if self.busy
             || self.preview.is_some()
+            || self.assistant.media.phone_active()
             || self.assistant.flight.is_some()
             || self.assistant.reviewing()
         {

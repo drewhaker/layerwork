@@ -21,6 +21,7 @@ pub(super) struct Scan {
 
 impl Scan {
     pub(super) fn reset(&mut self) {
+        self.media.stop_phone();
         self.stage = Stage::Attach;
     }
 
@@ -114,6 +115,9 @@ impl Assistant {
         }
         self.status.clear();
         self.error = false;
+        if let Some(scan) = &mut self.scan {
+            scan.media.stop_phone();
+        }
         self.scan.take()
     }
 }
@@ -211,6 +215,9 @@ impl App {
         let a = &mut self.assistant;
         let ready = a.connected() && a.model.is_some();
         let Some(scan) = &mut a.scan else { return };
+        if scan.media.phone_active() {
+            return;
+        }
         let send = ui
             .add_enabled_ui(a.flight.is_none(), |ui| {
                 field(ui, "Request", &mut scan.prompt);
@@ -314,6 +321,11 @@ mod tests {
             ("Photo".into(), photo.clone()),
             ("Frame at 0 s".into(), photo),
         ]))?;
+        a.attachments().simulate_network_choice();
+        assert!(a.send_label(&ctx).is_err());
+        a.scan.as_mut().unwrap().reset();
+        assert!(!a.attachments().phone_active());
+        assert_eq!(a.attachments().count(), 2);
         assert!(a.flight.is_none());
         a.send_label(&ctx)?;
         assert!(a.send_label(&ctx).is_err());

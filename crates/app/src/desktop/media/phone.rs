@@ -75,6 +75,16 @@ impl Picker {
 }
 
 impl Attachments {
+    pub(in crate::desktop) fn phone_active(&self) -> bool {
+        matches!(self.phone, Picker::Choose(_) | Picker::Waiting { .. })
+    }
+
+    #[cfg(test)]
+    pub(in crate::desktop) fn simulate_network_choice(&mut self) {
+        // Do not enumerate real networks or open a port in desktop tests.
+        self.phone = Picker::Choose(vec![]);
+    }
+
     pub(in crate::desktop) fn stop_phone(&mut self) {
         self.phone = Picker::Off;
     }

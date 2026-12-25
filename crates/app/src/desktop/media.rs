@@ -141,6 +141,10 @@ impl Attachments {
     /// Take precisely the visible selection. The immutable Photo views share
     /// storage, and jpeg() renders only the chosen area on the worker.
     pub(super) fn included(&self) -> Result<Vec<(String, Photo)>> {
+        anyhow::ensure!(
+            !self.phone_active(),
+            "Finish or cancel the phone transfer before sending."
+        );
         self.photos
             .iter()
             .map(|s| Ok((s.label.clone(), s.photo.crop(s.crop)?)))
@@ -178,6 +182,10 @@ impl Attachments {
                 self.open_phone(ui.ctx());
             }
         });
+        if self.phone_active() {
+            ui.ctx().request_repaint();
+            return None;
+        }
         self.phone.feedback(ui);
         for device in &self.devices {
             if ui

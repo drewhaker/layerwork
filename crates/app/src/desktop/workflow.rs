@@ -454,3 +454,47 @@ fn chat_steps(_home: PathBuf) -> Result<()> {
     assert!(rx.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn dismiss_phone_picker() -> Result<()> {
+    isolated("dismiss_phone_picker", |_home| {
+        let mut d = Desktop::new();
+        d.replace("Drawer organizer", "Phone photos");
+        d.click("Create project");
+        d.alt(Key::Num3);
+        d.click(crate::skin::glyph("paperclip"));
+        assert!(d.targets.contains_key("Use phone camera"));
+        let photo = layerwork_media::decode_photo(
+            include_bytes!("../../../../packaging/layerwork.png"),
+            &std::sync::atomic::AtomicBool::new(false),
+        )?;
+        d.app
+            .assistant
+            .media
+            .received(media::Change::Photos(vec![("Photo".into(), photo)]))?;
+        d.app.assistant.media.simulate_network_choice();
+        d.draw(vec![]);
+        assert!(d
+            .targets
+            .contains_key("Which network does your phone share?"));
+        assert!(!d.targets.contains_key("Done"));
+        assert!(d.app.assistant.media.included().is_err());
+        d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
+        assert!(!d.app.assistant.media.phone_active());
+        assert_eq!(d.app.assistant.media.included()?.len(), 1);
+        d.alt(Key::Num2);
+        d.click("Scan");
+        assert!(d.targets.contains_key("Use phone camera"));
+        d.app.assistant.attachments().simulate_network_choice();
+        d.draw(vec![]);
+        assert!(d
+            .targets
+            .contains_key("Which network does your phone share?"));
+        assert!(!d.targets.contains_key("Send to ChatGPT"));
+        d.click("Cancel");
+        assert!(!d.app.assistant.attachments().phone_active());
+        d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
+        assert_eq!(d.app.assistant.media.included()?.len(), 1);
+        Ok(())
+    })
+}
