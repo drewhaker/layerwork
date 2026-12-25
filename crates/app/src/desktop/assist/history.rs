@@ -126,6 +126,52 @@ pub(super) fn plan(ui: &mut Ui, logo: &egui::TextureHandle, proposal: HistoryPla
 }
 
 impl App {
+    pub(super) fn reference_names(&mut self, ui: &mut Ui) {
+        let Some(past) = &self.model_state.past else {
+            return;
+        };
+        ui.label(format!(
+            "Both names will point to {}. Choose distinct names, then review the changes.",
+            &past.rev[..8]
+        ));
+        let [branch, tag] = &mut self.assistant.names;
+        field(ui, "Branch name", branch);
+        field(ui, "Tag name", tag);
+        let valid =
+            !branch.trim().is_empty() && !tag.trim().is_empty() && branch.trim() != tag.trim();
+        if !branch.trim().is_empty() && branch.trim() == tag.trim() {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                "Choose different names for the branch and tag.",
+            );
+        }
+        if ui
+            .add_enabled_ui(valid, |ui| {
+                action(
+                    ui,
+                    "Preview changes",
+                    "scan",
+                    ui.available_width(),
+                    49.,
+                    true,
+                )
+            })
+            .inner
+            .clicked()
+        {
+            let target = past.rev.clone();
+            let branch = branch.trim().to_owned();
+            let tag = tag.trim().to_owned();
+            self.act(move |b| {
+                let pending = Pending::named_pair(b, &target, &branch, &tag)?;
+                Ok(Notice {
+                    assistant: Some(Update::LocalPair(Box::new(pending))),
+                    ..Default::default()
+                })
+            });
+        }
+    }
+
     pub(super) fn history_tools(&mut self, ui: &mut Ui) {
         let w = ui.available_width();
         let narrow = w < 341.;

@@ -13,6 +13,7 @@ pub(super) enum Dialog {
     Attachments,
     Review,
     Approval,
+    Names,
 }
 
 const INTENTS: &[(Intent, &str, &str)] = &[
@@ -317,6 +318,23 @@ impl App {
                 format!("Ask about the model as it was at {}.", &past.rev[..8])
             };
             bubble(ui, &self.logo, false, &prompt);
+            if a.input.intent == Intent::History {
+                ui.add_space(6.);
+                if action(
+                    ui,
+                    "Create branch and tag",
+                    "git-branch",
+                    ui.available_width(),
+                    47.,
+                    false,
+                )
+                .clicked()
+                {
+                    self.assistant.names = Default::default();
+                    self.assistant.dialog = Some(Dialog::Names);
+                }
+                ui.weak("Local preview · No request sent");
+            }
             return;
         }
         self.suggestions(ui, v);
@@ -601,6 +619,7 @@ impl App {
             Dialog::Attachments => "Photos and video",
             Dialog::Context => "Review context",
             Dialog::Approval => "Review changes",
+            Dialog::Names => "Create branch and tag",
             Dialog::Review => "Review request",
         };
         let wide = dialog == Dialog::Context || dialog == Dialog::Review;
@@ -690,6 +709,7 @@ impl App {
                             }
                         }
                         Dialog::Approval => self.approval_ui(ui),
+                        Dialog::Names => self.reference_names(ui),
                     });
             });
         if !self.busy && self.picker.is_none() && (close || response.should_close()) {

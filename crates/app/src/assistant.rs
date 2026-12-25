@@ -930,6 +930,28 @@ impl Request {
 }
 
 impl Pending {
+    /// Stage the same history approval locally when the user supplied both
+    /// names. No model, account or serialized provider response is involved.
+    pub fn named_pair(b: &Bench, revision: &str, branch: &str, tag: &str) -> Result<Self> {
+        b.writable()?;
+        ensure!(
+            b.project.resolve(revision)? == revision,
+            "Select an immutable checkpoint"
+        );
+        b.project.check_new_refs(Some(branch), Some(tag))?;
+        let target = Checkpoint {
+            revision: revision.to_owned(),
+            source_sha256: digest(&b.project.scene(revision)?),
+            draft_sha256: b.project.draft()?.as_deref().map(digest),
+        };
+        Ok(Self {
+            base:b.base()?,
+            pinned:Some(target),
+            description:format!("Create branch “{branch}” and tag “{tag}” at {revision}. Both will include every plate and part. Your current branch and its draft will stay in place."),
+            op: Operation::BranchAndTag {branch:branch.into(),tag:tag.into()},
+        })
+    }
+
     pub fn history_plan(&self) -> Option<HistoryPlan<'_>> {
         self.op.history_plan(
             self.pinned

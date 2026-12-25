@@ -305,3 +305,23 @@ fn a_live_history_request_can_still_tag_and_commit_the_draft() -> Result<()> {
     assert!(b.project.draft()?.is_none());
     Ok(())
 }
+
+#[test]
+fn a_locally_named_pair_needs_approval_and_stays_at_the_selected_revision() -> Result<()> {
+    let t = tempfile::tempdir()?;
+    let (mut b, saved) = sample(t.path())?;
+    let original = b.base()?;
+    assert!(Pending::named_pair(&b, "HEAD", "tight", "proof").is_err());
+    assert!(Pending::named_pair(&b, &saved, "same", "same").is_err());
+    let pending = Pending::named_pair(&b, &saved, "tight", "proof")?;
+    assert!(b.project.resolve("tight").is_err());
+    assert!(b.project.resolve("proof").is_err());
+    assert_eq!(pending.history_plan().unwrap().revision, saved);
+    pending.accept(&mut b)?;
+    for name in ["tight", "proof"] {
+        assert_eq!(b.project.resolve(name)?, saved);
+    }
+    assert_eq!(original.head, b.project.head()?);
+    assert_eq!(original.hash, b.base()?.hash);
+    Ok(())
+}

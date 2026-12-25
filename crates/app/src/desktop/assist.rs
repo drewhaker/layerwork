@@ -23,6 +23,7 @@ pub(super) enum Update {
     Answer(String),
     Intent(Intent),
     LocalPins(&'static str),
+    LocalPair(Box<Pending>),
     Label(Box<crate::materials::Claims>, Vec<Vec<u8>>),
     Evidence(layerwork_media::Photo),
 }
@@ -45,6 +46,7 @@ pub(super) struct Assistant {
     dialog: Option<Dialog>,
     checkpoint: Option<(String, usize)>,
     live_input: Option<Input>,
+    names: [String; 2],
     question: String,
     pub(super) local: bool,
     default_profiles: bool,
@@ -744,6 +746,12 @@ impl App {
                 a.answer.clear();
                 a.previews.clear();
                 a.status.clear();
+            }
+            Update::LocalPair(p) => {
+                a.invalidate();
+                a.question = "Create a branch and tag from this checkpoint.".into();
+                a.approval = Some(p);
+                a.local = true;
             }
             Update::Approval(p) => {
                 a.approval = Some(p);
