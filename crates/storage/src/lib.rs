@@ -492,3 +492,6 @@ impl Project {
 
 mod library;
 pub use library::{ExportRecord, Library};
+
+mod backup;
+pub use backup::restore;

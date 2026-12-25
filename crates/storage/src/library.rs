@@ -10,7 +10,7 @@ use std::{
 };
 
 pub struct Library {
-    connection: Connection,
+    pub(crate) connection: Connection,
 }
 
 #[derive(Debug, Clone)]

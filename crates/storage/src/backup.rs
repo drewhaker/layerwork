@@ -1,0 +1,308 @@
+//! Portable one-project backups. Data files have content-derived names. A restore
+//! reconstructs local paths and creates a new working tree and SQLite database.
+use crate::{digest, git, line, write_atomic, Library, Project};
+use anyhow::{ensure, Context, Result};
+use rusqlite::params;
+use rustix::fs::{renameat_with, RenameFlags, CWD};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File},
+    io,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
+
+#[derive(Serialize, Deserialize)]
+struct Draft {
+    branch_key: String,
+    scene: Option<String>,
+    assets: Vec<String>,
+}
+#[derive(Serialize, Deserialize)]
+struct Export {
+    id: String,
+    revision: String,
+    artifact: String,
+    manifest: Vec<u8>,
+    state: String,
+    date: String,
+    events: Vec<(String, String, String)>,
+}
+#[derive(Serialize, Deserialize)]
+struct Manifest {
+    version: u32,
+    project: String,
+    branch: String,
+    bundle: String,
+    drafts: Vec<Draft>,
+    profiles: Vec<(String, Vec<u8>, String)>,
+    slots: Vec<(String, Vec<u8>, String)>,
+    exports: Vec<Export>,
+}
+
+fn checked_key(key: &str) -> Result<&str> {
+    ensure!(
+        key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Invalid content identifier"
+    );
+    Ok(key)
+}
+fn checked_file(path: &Path) -> Result<File> {
+    ensure!(
+        path.symlink_metadata()?.is_file(),
+        "Expected a regular backup file"
+    );
+    Ok(File::open(path)?)
+}
+fn file_hash(path: &Path) -> Result<String> {
+    let mut hash = Sha256::new();
+    io::copy(&mut checked_file(path)?, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+fn blob(store: &Path, key: &str) -> Result<PathBuf> {
+    let file = store.join(checked_key(key)?);
+    ensure!(file_hash(&file)? == key, "Backup data failed its checksum");
+    Ok(file)
+}
+fn store_file(store: &Path, file: &Path) -> Result<String> {
+    let key = file_hash(file)?;
+    let dest = store.join(&key);
+    if !dest.exists() {
+        fs::copy(file, &dest)?;
+    }
+    blob(store, &key)?;
+    Ok(key)
+}
+fn build_new(destination: &Path, build: impl FnOnce(&Path, &Path) -> Result<()>) -> Result<()> {
+    let parent = destination
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .canonicalize()?;
+    let target = parent.join(
+        destination
+            .file_name()
+            .context("Choose a new folder name")?,
+    );
+    ensure!(!target.try_exists()?, "Choose a new destination directory");
+    let tmp = tempfile::tempdir_in(&parent)?;
+    build(tmp.path(), &target)?;
+    renameat_with(CWD, tmp.path(), CWD, &target, RenameFlags::NOREPLACE)?;
+    File::open(parent)?.sync_all()?;
+    Ok(())
+}
+impl Library {
+    pub fn backup(&self, project: &Project, destination: &Path) -> Result<()> {
+        build_new(destination, |stage, _| {
+            let store = stage.join("objects");
+            fs::create_dir(&store)?;
+            let bundle = stage.join("project.bundle");
+            git(
+                project.root(),
+                &[
+                    "bundle",
+                    "create",
+                    bundle.to_str().context("Backup path must be UTF-8")?,
+                    "--branches",
+                    "--tags",
+                    "--glob=refs/layerwork/*",
+                ],
+            )?;
+            let mut drafts = vec![];
+            for branch in project.branches()? {
+                let branch_key = digest(branch.as_bytes());
+                let local = project.root().join(".git/layerwork");
+                let draft = local.join("drafts").join(&branch_key);
+                let scene = if draft.try_exists()? {
+                    Some(store_file(&store, &draft)?)
+                } else {
+                    None
+                };
+                let queue = local.join("imports").join(&branch_key);
+                let mut assets = vec![];
+                if queue.try_exists()? {
+                    for item in fs::read_dir(queue)? {
+                        let key = item?
+                            .file_name()
+                            .into_string()
+                            .map_err(|_| anyhow::anyhow!("Invalid asset name"))?;
+                        let file = project.root().join("assets").join(checked_key(&key)?);
+                        ensure!(store_file(&store, &file)? == key, "Source asset changed");
+                        assets.push(key);
+                    }
+                }
+                if scene.is_some() || !assets.is_empty() {
+                    drafts.push(Draft {
+                        branch_key,
+                        scene,
+                        assets,
+                    });
+                }
+            }
+            let tx = self.connection.unchecked_transaction()?;
+            let triples = |sql: &str| -> Result<Vec<(String, Vec<u8>, String)>> {
+                let mut stmt = tx.prepare(sql)?;
+                let rows = stmt
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok(rows)
+            };
+            let profiles = triples("SELECT revision_id,profile,created_at FROM profile_revision")?;
+            let slots = triples("SELECT printer_id,plan,confirmed_at FROM slot_plan")?;
+            let mut exports = vec![];
+            for record in self.exports(project.id())? {
+                let artifact = store_file(&store, &record.path)?;
+                ensure!(artifact == record.digest, "An exported file has changed");
+                let date = tx.query_row(
+                    "SELECT created_at FROM export WHERE export_id=?",
+                    [&record.id],
+                    |r| r.get(0),
+                )?;
+                let mut stmt=tx.prepare("SELECT state,detail,occurred_at FROM export_event WHERE export_id=? ORDER BY event_id")?;
+                let events = stmt
+                    .query_map([&record.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+                exports.push(Export {
+                    id: record.id,
+                    revision: record.revision,
+                    artifact,
+                    manifest: record.manifest,
+                    state: record.state,
+                    date,
+                    events,
+                });
+            }
+            tx.commit()?;
+            let manifest = Manifest {
+                version: 1,
+                project: project.id().into(),
+                branch: project.branch()?,
+                bundle: file_hash(&bundle)?,
+                drafts,
+                profiles,
+                slots,
+                exports,
+            };
+            write_atomic(
+                &stage.join("backup.json"),
+                &serde_json::to_vec_pretty(&manifest)?,
+            )?;
+            Ok(())
+        })
+    }
+}
+pub fn restore(source: &Path, destination: &Path) -> Result<()> {
+    build_new(destination, |stage, target| {
+        let source = source.canonicalize()?;
+        let manifest = checked_file(&source.join("backup.json"))?;
+        ensure!(
+            manifest.metadata()?.len() <= 64 * 1024 * 1024,
+            "Backup manifest exceeds 64 MiB"
+        );
+        let m: Manifest = serde_json::from_reader(manifest)?;
+        ensure!(m.version == 1, "Unknown backup version");
+        let store = source.join("objects");
+        ensure!(
+            store.symlink_metadata()?.is_dir(),
+            "Invalid backup object directory"
+        );
+        let bundle = source.join("project.bundle");
+        ensure!(
+            file_hash(&bundle)? == m.bundle,
+            "Git bundle checksum mismatch"
+        );
+        let root = stage.join("project");
+        fs::create_dir(&root)?;
+        git(&root, &["init", "-b", "_restore"])?;
+        let bundle = bundle.to_str().context("Backup path must be UTF-8")?;
+        git(&root, &["bundle", "verify", bundle])?;
+        git(
+            &root,
+            &[
+                "fetch",
+                "--update-head-ok",
+                "--",
+                bundle,
+                "refs/heads/*:refs/heads/*",
+                "refs/tags/*:refs/tags/*",
+                "refs/layerwork/*:refs/layerwork/*",
+            ],
+        )?;
+        git(&root, &["fsck", "--strict"])?;
+        ensure!(!m.branch.starts_with('-'), "Invalid active branch");
+        git(
+            &root,
+            &["check-ref-format", &format!("refs/heads/{}", m.branch)],
+        )?;
+        let branch_ref = format!("refs/heads/{}", m.branch);
+        git(&root, &["show-ref", "--verify", &branch_ref])?;
+        let tree = line(&root, &["ls-tree", "-r", &branch_ref])?;
+        for row in tree.lines() {
+            ensure!(
+                row.starts_with("100644 blob "),
+                "Unsupported entry in project tree"
+            );
+        }
+        git(&root, &["symbolic-ref", "HEAD", &branch_ref])?;
+        git(&root, &["reset", "--hard", "HEAD"])?;
+        for draft in m.drafts {
+            let local = root.join(".git/layerwork");
+            let branch = checked_key(&draft.branch_key)?;
+            if let Some(key) = draft.scene {
+                write_atomic(
+                    &local.join("drafts").join(branch),
+                    &fs::read(blob(&store, &key)?)?,
+                )?;
+            }
+            for key in draft.assets {
+                let asset = blob(&store, &key)?;
+                write_atomic(&root.join("assets").join(&key), &fs::read(asset)?)?;
+                write_atomic(&local.join("imports").join(branch).join(&key), b"")?;
+            }
+        }
+        let p = Project::open(&root)?;
+        ensure!(p.id() == m.project, "Project identity mismatch");
+        let relative = Path::new("data-home/layerwork");
+        let data = stage.join(relative);
+        let library = Library::open(&data.join("library.sqlite3"))?;
+        let tx = library.connection.unchecked_transaction()?;
+        for (id, bytes, date) in m.profiles {
+            tx.execute(
+                "INSERT INTO profile_revision VALUES(?,?,?)",
+                params![id, bytes, date],
+            )?;
+        }
+        for (printer, plan, time) in m.slots {
+            tx.execute(
+                "INSERT INTO slot_plan VALUES(?,?,?)",
+                params![printer, plan, time],
+            )?;
+        }
+        fs::create_dir(data.join("exports"))?;
+        for e in m.exports.into_iter().rev() {
+            p.resolve(&e.revision)?;
+            let artifact = blob(&store, &e.artifact)?;
+            let filename = format!("{}.3mf", digest(e.id.as_bytes()));
+            fs::copy(artifact, data.join("exports").join(&filename))?;
+            let path = target.join(relative).join("exports").join(filename);
+            tx.execute("INSERT INTO export(export_id,project_id,revision,path,digest,manifest,state,created_at) VALUES(?,?,?,?,?,?,?,?)",params![e.id,m.project,e.revision,path.as_os_str().as_bytes(),e.artifact,e.manifest,e.state,e.date])?;
+            for (state, detail, date) in e.events {
+                tx.execute(
+                    "INSERT INTO export_event(export_id,state,detail,occurred_at) VALUES(?,?,?,?)",
+                    params![e.id, state, detail, date],
+                )?;
+            }
+        }
+        tx.execute(
+            "INSERT INTO project_index(project_id,root,last_known_head) VALUES(?,?,?)",
+            params![
+                p.id(),
+                target.join("project").as_os_str().as_bytes(),
+                p.head()?
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    })
+}
