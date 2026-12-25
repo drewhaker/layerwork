@@ -1,11 +1,12 @@
 mod compare;
+mod document;
 mod viewport;
 mod workbench;
 use anyhow::{bail, Context, Result};
 use std::{collections::BTreeMap, env, path::Path};
 use workbench::{data_dir, Bench};
 
-const HELP: &str = "Layerwork · local print design\n\nlayerwork [gui [PROJECT]]\nlayerwork demo PROJECT\nlayerwork inspect PROJECT\nlayerwork compare PROJECT FROM TO\nlayerwork tests PROJECT REVISION\nlayerwork record-test PROJECT REVISION PART_ID OUTCOME NOTE [PHOTO]\nlayerwork five-pins PROJECT\nlayerwork export PROJECT REVISION OUTPUT_DIR\nlayerwork reproduce PROJECT EXPORT_ID OUTPUT_DIR\nlayerwork backup PROJECT DEST\nlayerwork restore BACKUP DEST\nlayerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE\n\nCLI export uses a single external spool. Use the desktop handoff for AMS assignment.";
+const HELP: &str = "Layerwork · local print design\n\nlayerwork [gui [PROJECT]]\nlayerwork demo PROJECT\nlayerwork inspect PROJECT\nlayerwork compare PROJECT FROM TO\nlayerwork tests PROJECT REVISION\nlayerwork record-test PROJECT REVISION PART_ID OUTCOME NOTE [PHOTO]\nlayerwork five-pins PROJECT\nlayerwork export PROJECT REVISION OUTPUT_DIR [PLATE]\nlayerwork reproduce PROJECT EXPORT_ID OUTPUT_DIR\nlayerwork backup PROJECT DEST\nlayerwork restore BACKUP DEST\nlayerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE\n\nCLI export uses a single external spool. Use the desktop handoff for AMS assignment.";
 fn run() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let s: Vec<_> = args.iter().map(String::as_str).collect();
@@ -82,7 +83,7 @@ fn run() -> Result<()> {
                         b.project.head()?,
                         b.design.scene.parts.len(),
                         workbench::printer_name(&b.design.scene.printer),
-                        b.design.scene.fit().errors.join("\n")
+                        b.design.fit().errors.join("\n")
                     );
                     for r in b.lib.exports(b.project.id())? {
                         println!("{}  {}  {}", r.id, r.state, r.path.display());
@@ -96,14 +97,17 @@ fn run() -> Result<()> {
                     b.pins()?;
                     println!("{}", b.commit("Arrange five pin variants")?);
                 }
-                ("export", [rev, out]) => {
-                    let d = workbench::Design::read(&b.project.scene(rev)?)?;
+                ("export", [rev, out, tail @ ..]) if tail.len() <= 1 => {
+                    let mut d = workbench::Design::read(&b.project.scene(rev)?)?;
+                    if let Some(n) = tail.first() {
+                        d.select(n.parse()?)?;
+                    }
                     let plan = d
                         .used()
                         .into_iter()
                         .map(|id| (id, None))
                         .collect::<BTreeMap<_, _>>();
-                    let a = b.export(rev, None, &plan, Path::new(out))?;
+                    let a = b.export(rev, d.plate(), None, &plan, Path::new(out))?;
                     println!("{}  {}  {}", a.id, a.digest, a.path.display());
                 }
                 ("reproduce", [id, out]) => {

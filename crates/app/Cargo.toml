@@ -8,7 +8,7 @@ description = "Local design history and print preparation for makers"
 eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 uuid = { version = "1", features = ["v4"] }
 layerwork-domain = { path = "../domain" }
 layerwork-storage = { path = "../storage" }

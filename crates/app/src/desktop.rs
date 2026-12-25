@@ -86,7 +86,7 @@ impl View {
                 .into_iter()
                 .map(|r| (r.id, r.path.display().to_string(), r.state))
                 .collect(),
-            fit: b.design.scene.fit().errors,
+            fit: b.design.fit().errors,
         })
     }
 }
@@ -372,6 +372,14 @@ impl App {
     fn model(&mut self, ui: &mut egui::Ui, v: &View) {
         ui.horizontal_wrapped(|ui| {
             ui.heading("Build plate");
+            let mut number = v.design.plate();
+            plate_picker(ui, &mut number, v.design.count());
+            if number != v.design.plate() {
+                self.act(move |b| {
+                    b.design.select(number)?;
+                    Ok(note(format!("Plate {number}")))
+                });
+            }
             ui.separator();
             let mut p = v.design.scene.printer;
             printer_picker(ui, &mut p);
@@ -521,6 +529,42 @@ impl App {
                 }
             });
         }
+        ui.collapsing("Manage plates", |ui| {
+            if ui.button("Add empty plate").clicked() {
+                self.act(|b| {
+                    let mut d = b.design.clone();
+                    d.add_plate()?;
+                    b.draft(d)?;
+                    Ok(note("Added plate"))
+                });
+            }
+            if v.design.scene.parts.is_empty()
+                && v.design.count() > 1
+                && ui.button("Remove empty plate").clicked()
+            {
+                self.act(|b| {
+                    let mut d = b.design.clone();
+                    d.remove_empty()?;
+                    b.draft(d)?;
+                    Ok(note("Removed empty plate"))
+                });
+            }
+            if let Some(part) = v.design.scene.parts.get(self.selected) {
+                for n in 1..=v.design.count() {
+                    if n != v.design.plate()
+                        && ui.button(format!("Move selection to plate {n}")).clicked()
+                    {
+                        let id = part.id.clone();
+                        self.act(move |b| {
+                            let mut d = b.design.clone();
+                            d.move_part(&id, n)?;
+                            b.draft(d)?;
+                            Ok(note("Moved selection"))
+                        });
+                    }
+                }
+            }
+        });
         ui.collapsing("Import STL", |ui| {
             field(ui, "STL file", &mut self.stl);
             if ui.button("Browse…").clicked() {
@@ -736,7 +780,10 @@ impl App {
             } else {
                 b.project.resolve(&r)?
             };
-            let design = Design::read(&b.project.scene(&rev)?)?;
+            let mut design = Design::read(&b.project.scene(&rev)?)?;
+            if (draft || rev == b.project.head()?) && b.design.plate() <= design.count() {
+                design.select(b.design.plate())?;
+            }
             let printer = design.scene.printer;
             let previous: Slots = b
                 .lib
@@ -784,10 +831,25 @@ impl App {
         if let Some(h) = &mut self.handoff {
             ui.separator();
             ui.label(format!(
-                "Plate 1 · {} · {} parts",
+                "Plate {} · {} · {} parts",
+                h.design.plate(),
                 &h.rev[..8],
                 h.design.scene.parts.len()
             ));
+            let mut number = h.design.plate();
+            plate_picker(ui, &mut number, h.design.count());
+            if number != h.design.plate() && h.design.select(number).is_ok() {
+                h.printer = h.design.scene.printer;
+                h.slots = h
+                    .design
+                    .used()
+                    .into_iter()
+                    .map(|id| {
+                        let slot = h.slots.get(&id).copied().flatten();
+                        (id, slot)
+                    })
+                    .collect();
+            }
             printer_picker(ui, &mut h.printer);
             ui.label("0.4 mm nozzle · Textured PEI plate");
             for (id, slot) in &mut h.slots {
@@ -810,7 +872,7 @@ impl App {
             }
             ui.label("Confirm the physical slots and settings in Studio before slicing.");
             h.design.scene.printer = h.printer;
-            let fit = h.design.scene.fit();
+            let fit = h.design.fit();
             for e in &fit.errors {
                 ui.colored_label(Color32::DARK_RED, e);
             }
@@ -823,23 +885,35 @@ impl App {
                     .add_enabled(valid, egui::Button::new("Generate and open"))
                     .clicked()
                 {
-                    export = Some((h.rev.clone(), h.printer, h.slots.clone(), true));
+                    export = Some((
+                        h.rev.clone(),
+                        h.design.plate(),
+                        h.printer,
+                        h.slots.clone(),
+                        true,
+                    ));
                 }
                 if ui
                     .add_enabled(valid, egui::Button::new("Save 3MF only"))
                     .clicked()
                 {
-                    export = Some((h.rev.clone(), h.printer, h.slots.clone(), false));
+                    export = Some((
+                        h.rev.clone(),
+                        h.design.plate(),
+                        h.printer,
+                        h.slots.clone(),
+                        false,
+                    ));
                 }
             });
             if ui.button("Cancel review").clicked() {
                 self.handoff = None;
             }
         }
-        if let Some((rev, printer, slots, launch)) = export {
+        if let Some((rev, number, printer, slots, launch)) = export {
             let exe = self.exe.clone();
             self.act(move |b| {
-                let e = b.export(&rev, Some(printer), &slots, &b.data.join("exports"))?;
+                let e = b.export(&rev, number, Some(printer), &slots, &b.data.join("exports"))?;
 
                 if launch {
                     b.launch(&e.id, Path::new(&exe))?;
@@ -898,6 +972,17 @@ fn primary(ui: &mut egui::Ui, label: &str) -> bool {
 fn slot_label(slot: Option<u8>) -> String {
     slot.map(|n| format!("AMS Lite A{n}"))
         .unwrap_or_else(|| "External spool".into())
+}
+fn plate_picker(ui: &mut egui::Ui, number: &mut usize, count: usize) {
+    if count > 1 {
+        egui::ComboBox::from_id_salt("plate-number")
+            .selected_text(format!("Plate {number}"))
+            .show_ui(ui, |ui| {
+                for n in 1..=count {
+                    ui.selectable_value(number, n, format!("Plate {n}"));
+                }
+            });
+    }
 }
 fn printer_picker(ui: &mut egui::Ui, p: &mut Printer) {
     egui::ComboBox::from_id_salt("printer")

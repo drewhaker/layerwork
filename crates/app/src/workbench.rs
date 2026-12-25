@@ -61,47 +61,7 @@ impl Filament {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Design {
-    pub schema: u32,
-    pub scene: Scene,
-    pub profiles: BTreeMap<String, Filament>,
-    pub sources: BTreeMap<String, String>,
-    pub wall_speed: f64,
-}
-impl Design {
-    fn new(mut scene: Scene) -> Self {
-        let filament = Filament::default();
-        for part in &mut scene.parts {
-            part.material = filament.id.clone();
-        }
-        Self {
-            schema: 1,
-            scene,
-            profiles: BTreeMap::from([(filament.id.clone(), filament)]),
-            sources: BTreeMap::new(),
-            wall_speed: 40.0,
-        }
-    }
-    pub fn read(bytes: &[u8]) -> Result<Self> {
-        let design: Self = serde_json::from_slice(bytes)?;
-        ensure!(
-            design.schema == 1,
-            "This design needs a different version of Layerwork"
-        );
-        Ok(design)
-    }
-    pub fn bytes(&self) -> Result<Vec<u8>> {
-        Ok(serde_json::to_vec(self)?)
-    }
-    pub fn used(&self) -> BTreeSet<String> {
-        self.scene
-            .parts
-            .iter()
-            .map(|p| p.material.clone())
-            .collect()
-    }
-}
+pub use crate::document::Design;
 pub fn printer_name(p: &Printer) -> &'static str {
     match p {
         Printer::A1 => "A1",
@@ -191,6 +151,7 @@ impl Bench {
         })
     }
     pub fn draft(&mut self, next: Design) -> Result<()> {
+        next.validate()?;
         self.project.save_draft(&next.bytes()?)?;
         self.design = next;
         Ok(())
@@ -273,16 +234,18 @@ impl Bench {
     pub fn export(
         &self,
         rev: &str,
+        plate_number: usize,
         override_printer: Option<Printer>,
         slots: &BTreeMap<String, Option<u8>>,
         dir: &Path,
     ) -> Result<Exported> {
         let revision = self.project.resolve(rev)?;
         let mut d = Design::read(&self.project.scene(&revision)?)?;
+        d.select(plate_number)?;
         if let Some(p) = override_printer {
             d.scene.printer = p;
         }
-        let fit = d.scene.fit();
+        let fit = d.fit();
         ensure!(fit.errors.is_empty(), "{}", fit.errors.join(" · "));
         let mut materials = Vec::new();
         let mut indices = BTreeMap::new();
@@ -340,7 +303,7 @@ impl Bench {
             outer_wall_mm_s: d.wall_speed,
         };
         let a = studio::write_project(dir, &plate).map_err(|e| anyhow!("{e}"))?;
-        let manifest = serde_json::json!({"studio":a.manifest,"printer":d.scene.printer,"slot_plan":slots, "plate":"default","warnings":fit.warnings});
+        let manifest = serde_json::json!({"studio":a.manifest,"printer":d.scene.printer,"slot_plan":slots, "plate":plate_number,"warnings":fit.warnings});
         let id = a.manifest["export_id"]
             .as_str()
             .context("Missing artifact identifier")?
@@ -390,6 +353,7 @@ impl Bench {
         let manifest: serde_json::Value = serde_json::from_slice(&r.manifest)?;
         self.export(
             &r.revision,
+            manifest["plate"].as_u64().unwrap_or(1) as usize,
             Some(serde_json::from_value(manifest["printer"].clone())?),
             &serde_json::from_value(manifest["slot_plan"].clone())?,
             dir,
@@ -405,6 +369,29 @@ pub struct Exported {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn handoff_pins_the_selected_plate_across_reopen() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let project = temp.path().join("pins");
+        let mut bench = Bench::create(&project, true, temp.path())?;
+        bench.pins()?;
+        let mut next = bench.design.clone();
+        next.add_plate()?;
+        next.select(1)?;
+        next.move_part("pin-3", 2)?;
+        next.select(1)?;
+        bench.draft(next)?;
+        let rev = bench.commit("Isolate the control pin")?;
+        let slots = BTreeMap::from([(Filament::default().id, None)]);
+        let a = bench.export(&rev, 2, None, &slots, temp.path())?;
+        let other = bench.export(&rev, 1, None, &slots, temp.path())?;
+        assert_ne!(a.digest, other.digest);
+        drop(bench);
+        let bench = Bench::open(&project, temp.path())?;
+        assert_eq!(bench.design.plate(), 1);
+        assert_eq!(a.digest, bench.reproduce(&a.id, temp.path())?.digest);
+        Ok(())
+    }
     #[test]
     fn reopen_the_five_pin_checkpoint_and_reproduce_its_export() -> Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -425,7 +412,7 @@ mod tests {
         let rev = b.commit("Five shank diameters")?;
         assert_eq!(b.design.scene.parts.len(), 5);
         let plan = BTreeMap::from([(saved, None)]);
-        let a = b.export(&rev, None, &plan, &out)?;
+        let a = b.export(&rev, 1, None, &plan, &out)?;
         assert!(b.launch(&a.id, &tmp.path().join("Missing Studio")).is_err());
         assert!(a.path.is_file());
         drop(b);
@@ -440,7 +427,7 @@ mod tests {
         let rack = Design::read(&b.project.scene("main")?)?;
         let slots = rack.used().into_iter().map(|id| (id, None)).collect();
         let err = b
-            .export("main", Some(Printer::A1Mini), &slots, &out)
+            .export("main", 1, Some(Printer::A1Mini), &slots, &out)
             .err()
             .context("Expected fit failure")?;
         assert!(err.to_string().contains("40"), "{err}");
