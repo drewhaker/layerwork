@@ -7,11 +7,10 @@ use anyhow::{bail, ensure, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::Url;
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, process::Stdio, time::Duration};
+use std::{collections::HashMap, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
-    process::Command,
     time::timeout,
 };
 
@@ -196,26 +195,77 @@ pub async fn authorize(host: &str, previous: Option<&Registration>) -> Result<Gr
         .and_then(|entry| entry.session.as_ref())
         .is_some_and(|s| !s.permitted());
     let url = attempt.url(host, reconsent)?;
-    let status = timeout(
-        Duration::from_secs(10),
-        Command::new("/usr/bin/gio")
-            .args(["open", url.as_str()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .status(),
-    )
-    .await
-    .context("System browser timed out")?
-    .context("Cannot open your system browser")?;
-    ensure!(
-        status.success(),
-        "Set up a default web browser for ChatGPT sign-in"
-    );
+    let opened = timeout(Duration::from_secs(10), open_browser(url))
+        .await
+        .context("System browser timed out")??;
+    ensure!(opened, "Set up a default web browser for ChatGPT sign-in");
     timeout(Duration::from_secs(300), attempt.listen(listener))
         .await
         .context("ChatGPT sign-in timed out. Start a new attempt.")?
+}
+
+#[cfg(unix)]
+async fn open_browser(url: Url) -> Result<bool> {
+    use std::process::Stdio;
+    use tokio::process::Command;
+
+    #[cfg(target_os = "macos")]
+    let mut browser = Command::new("/usr/bin/open");
+    #[cfg(target_os = "linux")]
+    let mut browser = {
+        let mut gio = Command::new("/usr/bin/gio");
+        gio.arg("open");
+        gio
+    };
+    Ok(browser
+        .arg(url.as_str())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .status()
+        .await
+        .context("Cannot open your system browser")?
+        .success())
+}
+
+#[cfg(windows)]
+async fn open_browser(url: Url) -> Result<bool> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::{
+        core::w,
+        Win32::{
+            System::Com::{
+                CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+            },
+            UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        },
+    };
+
+    tokio::task::spawn_blocking(move || {
+        let target: Vec<_> = url.as_str().encode_utf16().chain([0]).collect();
+        // SAFETY: Both strings are NUL-terminated and live throughout the call.
+        // Pass the HTTPS URL directly to its registered handler, with no shell
+        // arguments. Balance every successful COM initialization on this thread.
+        unsafe {
+            let mode = (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32;
+            if CoInitializeEx(null(), mode) < 0 {
+                return false;
+            }
+            let result = ShellExecuteW(
+                null_mut(),
+                w!("open"),
+                target.as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL,
+            );
+            CoUninitialize();
+            result as isize > 32
+        }
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("Cannot open your system browser"))
 }
 
 #[cfg(test)]
