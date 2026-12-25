@@ -2,10 +2,11 @@
 //! inode, so another editor cannot intervene between the move and reindex.
 use crate::{management::valid_name, Library, Metadata, Project, ProjectRecord};
 use anyhow::{ensure, Context, Result};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use rustix::fs::{renameat_with, RenameFlags, CWD};
 use std::{
     collections::HashMap,
+    ffi::OsStr,
     fs,
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Component, Path},
@@ -42,22 +43,22 @@ fn inspect(root: &Path) -> Option<Metadata> {
 }
 
 impl ProjectRecord {
-    fn location_match(&self) -> Option<bool> {
-        if !self.root.symlink_metadata().ok()?.is_dir() {
+    fn location_match_at(&self, root: &Path) -> Option<bool> {
+        if !root.symlink_metadata().ok()?.is_dir() {
             return Some(false);
         }
-        inspect(&self.root).map(|meta| meta.project_id == self.id)
+        inspect(root).map(|meta| meta.project_id == self.id)
     }
 
     /// A positive identity check for choosing between two discovered paths.
     pub fn matches_location(&self) -> bool {
-        self.location_match() == Some(true)
+        self.location_match_at(&self.root) == Some(true)
     }
 
     /// An unavailable drive does not prove that the project was replaced.
     /// Hide a reused path only after scanning all locations for the original.
     pub fn location_replaced(&self) -> bool {
-        self.location_match() == Some(false)
+        self.location_match_at(&self.root) == Some(false)
     }
 }
 
@@ -65,9 +66,36 @@ impl Library {
     /// A project discovered in a configured location may never have been
     /// opened in this library. Archiving it only updates the local index.
     pub fn set_listed_archived(&self, row: &ProjectRecord, archived: bool) -> Result<()> {
-        if !row.head.is_empty() || !archived {
-            return self.set_archived(&row.id, archived);
+        let stored: Option<Vec<u8>> = self
+            .connection
+            .query_row(
+                "SELECT root FROM project_index WHERE project_id=?1",
+                [&row.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(root) = stored {
+            let old = Path::new(OsStr::from_bytes(&root));
+            let valid = if row.root == old {
+                !row.location_replaced()
+            } else {
+                // Only a confirmed move can replace an indexed location.
+                // Never redirect it to a second copy with the same identity.
+                row.matches_location()
+                    && (row.location_match_at(old) == Some(false) || !old.try_exists()?)
+            };
+            ensure!(valid, "Project changed. Refresh Projects.");
+            let updated = self.connection.execute(
+                "UPDATE project_index SET archived=?1, root=?2 WHERE project_id=?3 AND root=?4",
+                rusqlite::params![archived, row.root.as_os_str().as_bytes(), row.id, root],
+            )?;
+            ensure!(updated == 1, "Project moved. Refresh Projects.");
+            return Ok(());
         }
+        ensure!(
+            row.head.is_empty() && archived,
+            "Project changed. Refresh Projects."
+        );
         ensure!(row.root.symlink_metadata()?.is_dir(), "Project unavailable");
         let meta = inspect(&row.root).context("Could not read project information")?;
         ensure!(
@@ -318,6 +346,7 @@ mod tests {
         fs::rename(&old, &moved)?;
         let replacement = Project::create(&old, "Tray", SCENE)?;
         library.index_project(&replacement)?;
+        assert!(library.set_listed_archived(&stale, false).is_err());
         let rows = library.projects_in(&root)?;
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].root, old);
@@ -330,6 +359,40 @@ mod tests {
         fs::rename(&moved, t.path().join("offline"))?;
         assert_eq!(library.projects_in(&root)?.len(), 1);
         assert_eq!(library.recent_projects()?.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn archiving_a_discovered_project_after_a_move_updates_its_index() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let root = t.path().join("Projects");
+        let old = root.join("Tray");
+        let moved = root.join("Renamed");
+        drop(Project::create(&old, "Tray", SCENE)?);
+        let library = Library::open(&t.path().join("db"))?;
+        let row = library.projects_in(&root)?.remove(0);
+        library.set_listed_archived(&row, true)?;
+        fs::rename(&old, &moved)?;
+        let row = library.projects_in(&root)?.remove(0);
+        assert!(row.archived);
+        assert_eq!(row.root, moved);
+        library.set_listed_archived(&row, false)?;
+        assert_eq!(library.recent_projects()?[0].root, moved);
+        let row = library.projects_in(&root)?.remove(0);
+        assert!(!row.archived);
+        library.set_listed_archived(&row, true)?;
+        let latest = library.recent_projects()?.remove(0);
+        assert_eq!(latest.root, moved);
+        assert!(latest.archived);
+        assert!(latest.head.is_empty());
+        // A copied tree can share a project ID but cannot displace the
+        // valid indexed directory via a stale archive request.
+        fs::create_dir_all(old.join(".git"))?;
+        fs::copy(moved.join("project.json"), old.join("project.json"))?;
+        let mut alias = latest;
+        alias.root = old;
+        assert!(library.set_listed_archived(&alias, false).is_err());
+        assert_eq!(library.recent_projects()?[0].root, moved);
         Ok(())
     }
 
