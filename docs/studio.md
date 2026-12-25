@@ -1,8 +1,8 @@
 # Bambu Studio compatibility
 
-On December 24, 2026, four editable projects passed a round trip through **Bambu Studio 02.09.02.65** on Ubuntu 24.04.5 x86-64. The tested [Ubuntu 24.04 AppImage](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65) has SHA-256 `7a94fed5e851157dd6ec18877a7657dd6d6407284c592736d3144555ed5bc04c`. The tests used its extracted `AppRun` executable.
+On December 24, 2026, six editable projects passed a round trip through **Bambu Studio 02.09.02.65** on Ubuntu 24.04.5 x86-64. The tested [Ubuntu 24.04 AppImage](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65) has SHA-256 `7a94fed5e851157dd6ec18877a7657dd6d6407284c592736d3144555ed5bc04c`. The tests used its extracted `AppRun` executable.
 
-Studio’s command-line exporter read a single-spool A1 project, an A1 project with two separate objects, and multipart pins for the A1 and A1 mini. We also opened both inlaid pins in the desktop **Prepare** view and checked new copies made with **Save Project as**. Studio showed its customized-preset confirmation before opening. No printer was connected and no slicing or printing was requested. [Inlaid pin in Prepare](evidence/studio-inlay.png) · [Separate objects in Prepare](evidence/studio-prepare.png)
+Studio’s command-line exporter read a single-spool A1 project, an A1 project with two separate objects, multipart pins for both printers and three-plate projects for both printers. We also opened both inlaid pins and both three-plate projects in the desktop **Prepare** view and checked new copies made with **Save Project as**. Studio showed its customized-preset confirmation before opening. No printer was connected and no slicing or printing was requested. [Inlaid pin in Prepare](evidence/studio-inlay.png) · [Separate objects in Prepare](evidence/studio-prepare.png)
 
 ## What survived the desktop saves
 
@@ -19,9 +19,25 @@ The following values are test inputs. Confirm your own material settings before 
 
 Suggested physical slots A1 and A3 stay in Layerwork’s manifest. Verify the tray mapping, first-layer clearance, purge volumes and support geometry in Studio. The project uses filament indices 1 and 2. The exporter rejects requests to apply a measured pressure advance K through these project settings. Keep it as a calibration observation. [Studio pressure advance settings](https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/src/libslic3r/PrintConfig.cpp#L3156-L3161)
 
+## Multiple plates in one project
+
+Both the A1 and A1 mini desktop checks opened all three beds together. Each bed retained its name, its parts and its position. The three project filaments appeared in the same order in both saves. [Three plates in Prepare on the A1 mini](evidence/studio-multiplate.png)
+
+| Studio plate | Body and project filament | Inlay and project filament |
+| --- | --- | --- |
+| 1 | Orange silk sample · 1 | None |
+| 2 | Teal pin · 2 | Orange silk · 1 |
+| 3 | Copper pin · 3 | Orange silk · 1 |
+
+The first plate uses one filament, so Studio displayed towers only on the second and third beds. The suggested physical slots were A3, A1 and A4 for project filaments 1, 2 and 3. The manifest records each assignment with its exported plate number, original part ID, mesh ID, object ID and project filament index. Repeating a part ID on another bed does not merge the parts.
+
+Combine nonempty plates from one snapshot with the same printer, process, outer-wall speed and bed temperatures. They may use different subsets of up to four project profiles. Each revision must agree on its settings and suggested slot. An external spool requires a single material for the whole project. The writer checks a combined limit of one million triangles and three million vertices.
+
+Studio supports [up to 36 plates](https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/src/slic3r/GUI/PartPlate.hpp#L36-L48). Unit tests cover the full grid. The desktop check covered three beds. Build item translations preserve each bed’s local coordinates, using Studio’s [grid layout](https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/src/slic3r/GUI/PartPlate.cpp#L4910-L4921) and [spacing](https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/src/slic3r/GUI/PartPlate.cpp#L5799-L5813) of 307.2 mm on the A1 or 216 mm on the A1 mini.
+
 ## Repeat the checks
 
-From the repository root, run the unit tests and the Python 3 round trip. Substitute your absolute Studio executable path. The script creates four fixtures and temporary Studio preferences. On headless Ubuntu, prefix the Python command with `xvfb-run -a`.
+From the repository root, run the unit tests and the Python 3 round trip. Substitute your absolute Studio executable path. The script creates six fixtures and temporary Studio preferences. On headless Ubuntu, prefix the Python command with `xvfb-run -a`.
 
 ```sh
 cargo test --locked -p layerwork-studio
@@ -35,7 +51,7 @@ export LAYERWORK_REFERENCE_DIR="$(mktemp -d)"
 cargo test --locked -p layerwork-studio studio_reference_plates -- --ignored --nocapture
 ```
 
-Open each printed `inlay` path as a project in Studio. Inspect **Prepare**, including the actual layer height under **Quality**, then choose **File → Save Project as** and save to a new path. Compare those two files without reopening Studio.
+Open each printed `inlay` and `three plates` path as a project in Studio. Inspect **Prepare**, including the actual layer height under **Quality**, then choose **File → Save Project as** and save to a new path. Compare those two files without reopening Studio.
 
 ```sh
 python3 crates/studio/tests/studio_roundtrip.py --compare "/path/to/original.3mf" "/path/to/saved.3mf"
