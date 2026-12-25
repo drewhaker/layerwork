@@ -147,6 +147,8 @@ impl Recalled {
 
 pub(super) struct Handoff {
     rev: String,
+    draft: Option<crate::review::Base>,
+    previews: Vec<Vec<Object>>,
     design: Design,
     slots: Slots,
     selected: BTreeSet<usize>,
@@ -156,16 +158,52 @@ pub(super) struct Handoff {
     fit: Vec<[layerwork_domain::Fit; 2]>,
 }
 impl Handoff {
+    // Opening Studio is a read operation, including for unsaved edits. The
+    // private Git ref for a draft is created only on explicit confirmation.
+    fn current(b: &Bench, cancel: &AtomicBool) -> Result<Self> {
+        b.writable()?;
+        let rev = b.project.head()?;
+        if b.project.draft()?.is_some() {
+            let mut review = Self::new(b, rev, b.design.clone(), cancel)?;
+            review.draft = Some(b.base()?);
+            Ok(review)
+        } else {
+            // Resolve and read the same pinned checkpoint that will be exported.
+            let mut design = Design::read_supported(&b.project.scene(&rev)?)?;
+            if b.design.plate() <= design.count() {
+                design.select(b.design.plate())?;
+            }
+            Self::new(b, rev, design, cancel)
+        }
+    }
+
+    fn export_revision(
+        b: &Bench,
+        rev: String,
+        draft: Option<crate::review::Base>,
+    ) -> Result<String> {
+        if let Some(base) = draft {
+            anyhow::ensure!(
+                b.base()? == base,
+                "The working draft changed. Open a fresh review before exporting."
+            );
+            b.project.snapshot(&b.design.bytes()?)
+        } else {
+            Ok(rev)
+        }
+    }
     fn new(b: &Bench, rev: String, mut design: Design, cancel: &AtomicBool) -> Result<Self> {
         let saved = [
             Recalled::read(b, Printer::A1)?,
             Recalled::read(b, Printer::A1Mini)?,
         ];
         let mut fit = Vec::new();
+        let mut previews = Vec::new();
         let active = design.plate();
         for n in 1..=design.count() {
             anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
             design.select(n)?;
+            previews.push(revisions::checked_objects(&design)?.0);
             let original = design.scene.printer;
             fit.push([Printer::A1, Printer::A1Mini].map(|p| {
                 design.scene.printer = p;
@@ -175,13 +213,17 @@ impl Handoff {
         }
         design.select(active)?;
         let available = design.nonempty_plates();
-        let selected = if available.contains(&active) {
+        let selected = if available.len() <= 36 {
+            available.into_iter().collect()
+        } else if available.contains(&active) {
             BTreeSet::from([active])
         } else {
             available.into_iter().take(1).collect()
         };
         let mut h = Self {
             selected,
+            previews,
+            draft: None,
             rev,
             printer: design.scene.printer,
             design,
@@ -193,6 +235,19 @@ impl Handoff {
         h.restore_slots();
         Ok(h)
     }
+    pub(super) fn printer(&self) -> Printer {
+        self.printer
+    }
+
+    pub(super) fn set_printer(&mut self, printer: Printer) {
+        if self.printer != printer {
+            let previous = self.index();
+            self.plans[previous].extend(self.slots.clone());
+            self.printer = printer;
+            self.restore_slots();
+        }
+    }
+
     fn index(&self) -> usize {
         usize::from(self.printer == Printer::A1Mini)
     }
@@ -487,6 +542,22 @@ impl Handoff {
 }
 
 impl App {
+    pub(super) fn start_review(&mut self) {
+        if self.busy {
+            return;
+        }
+        self.handoff = None;
+        self.studio_revision = "HEAD".into();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = Some(cancel.clone());
+        self.act(move |b| {
+            Ok(Notice {
+                handoff: Some(Handoff::current(b, &cancel)?),
+                ..Notice::default()
+            })
+        });
+    }
+
     pub(super) fn prepare(&mut self, draft: bool) {
         if self.busy {
             return;
@@ -507,8 +578,7 @@ impl App {
             }
             Ok(Notice {
                 handoff: Some(Handoff::new(b, rev, design, &cancel)?),
-                show_studio: true,
-                ..note("Review the selected version and material assignments")
+                ..Notice::default()
             })
         });
     }
@@ -635,6 +705,7 @@ impl App {
                         if ui.add_enabled(valid, button).clicked() {
                             export = Some((
                                 h.rev.clone(),
+                                h.draft.clone(),
                                 h.numbers(),
                                 h.printer,
                                 h.slots.clone(),
@@ -649,11 +720,12 @@ impl App {
                 self.dismiss_studio();
             }
         }
-        if let Some((rev, numbers, printer, slots, launch)) = export {
+        if let Some((rev, draft, numbers, printer, slots, launch)) = export {
             let exe = self.exe.clone();
             let gate = Arc::new(ExportGate::default());
             self.export_gate = Some(gate.clone());
             self.act(move |b| {
+                let rev = Handoff::export_revision(b, rev, draft)?;
                 let e = b.write_export(
                     &rev,
                     &numbers,
@@ -730,6 +802,34 @@ mod tests {
     use crate::materials::{example_filaments, Link, Process};
 
     #[test]
+    fn opening_a_working_draft_does_not_export_or_pin_it() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("Pin");
+        let mut b = Bench::create(&root, true, dir.path())?;
+        let original = b.project.head()?;
+        let mut working = b.design.clone();
+        working.wall_speed = 30.;
+        b.draft(working)?;
+        let review = Handoff::current(&b, &AtomicBool::new(false))?;
+        assert!(review.draft.is_some());
+        assert_eq!(review.design.wall_speed, 30.);
+        assert_eq!(b.project.head()?, original);
+        assert!(!root.join(".git/refs/layerwork/snapshots").exists());
+        assert!(b.lib.exports(b.project.id())?.is_empty());
+        let mut changed = b.design.clone();
+        changed.wall_speed = 35.;
+        b.draft(changed)?;
+        assert!(Handoff::export_revision(&b, review.rev, review.draft).is_err());
+        assert!(!root.join(".git/refs/layerwork/snapshots").exists());
+        let review = Handoff::current(&b, &AtomicBool::new(false))?;
+        let pinned = Handoff::export_revision(&b, review.rev, review.draft)?;
+        assert_ne!(pinned, original);
+        assert_eq!(b.project.head()?, original);
+        assert_eq!(Design::read(&b.project.scene(&pinned)?)?.wall_speed, 35.);
+        Ok(())
+    }
+
+    #[test]
     fn history_preserves_source_order_for_new_and_legacy_receipts() {
         for (manifest, expected) in [
             (
@@ -786,9 +886,11 @@ mod tests {
             bands.contains("Z band 1") && bands.contains("Z band 3") && !bands.contains("Z band 2")
         );
         assert!(h.material_parts(&c).contains("Z band 2"));
-        h.printer = Printer::A1Mini;
-        h.restore_slots();
+        h.set_printer(Printer::A1Mini);
+        assert_eq!(h.printer(), Printer::A1Mini);
         assert!(h.slots.values().all(Option::is_none));
+        h.set_printer(Printer::A1);
+        assert_eq!(h.slots, slots);
         Ok(())
     }
 
@@ -813,11 +915,10 @@ mod tests {
         design.add_plate()?;
         let bytes = design.bytes()?;
         let mut h = Handoff::new(&b, b.project.head()?, design, &AtomicBool::new(false))?;
-        assert_eq!(h.numbers(), [1]);
-        assert_eq!(h.slots.len(), 1);
-        h.selected.extend(h.design.nonempty_plates());
-        h.restore_slots();
         assert_eq!(h.numbers(), [1, 2]);
+        assert_eq!(h.previews.len(), 3);
+        assert_eq!(h.previews[1].len(), 1);
+        assert!(h.previews[2].is_empty());
         assert_eq!(h.slots.len(), 2);
         assert!(h.material_parts(&body).contains("Plate 1"));
         assert!(h.material_parts(&body).contains("Plate 2"));
