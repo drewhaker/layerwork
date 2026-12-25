@@ -509,3 +509,6 @@ pub use library::{ExportRecord, Library};
 
 mod backup;
 pub use backup::restore;
+
+mod evidence;
+pub use evidence::TestObservation;
