@@ -2,6 +2,52 @@ use anyhow::Result;
 use layerwork_storage::{digest, restore, Library, Project};
 
 #[test]
+fn existing_branch_and_tag_with_the_same_name_require_qualified_refs_after_restore() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let p = Project::create(&root.join("original"), "Sample", b"[1]")?;
+    let base = p.head()?;
+    p.fork("variants/pins", &base)?;
+    let plates = p.commit(b"[1,2,3]", "Three plates")?;
+    // Git and earlier releases allowed this collision, even when diagnostics
+    // about ambiguous refnames were disabled in the user's Git configuration.
+    for args in [
+        ["tag", "variants/pins", &base],
+        ["config", "core.warnAmbiguousRefs", "false"],
+    ] {
+        assert!(std::process::Command::new("git")
+            .current_dir(p.root())
+            .args(args)
+            .status()?
+            .success());
+    }
+    p.save_draft(b"[]")?;
+    let backup = root.join("backup");
+    Library::open(&root.join("library.db"))?.backup(&p, &backup)?;
+    let dest = root.join("restored");
+    restore(&backup, &dest)?;
+    let copy = Project::open(&dest.join("project"))?;
+    for project in [&p, &copy] {
+        for rev in ["variants/pins", "variants/pins~0", "variants/pins^{commit}"] {
+            let error = project.resolve(rev).unwrap_err().to_string();
+            assert!(error.contains("refs/heads/variants/pins"), "{error}");
+            assert!(error.contains("refs/tags/variants/pins"), "{error}");
+        }
+        assert!(project.fork("copy", "variants/pins").is_err());
+        assert_eq!(project.resolve("refs/heads/variants/pins")?, plates);
+        assert_eq!(project.resolve("refs/tags/variants/pins")?, base);
+        assert_eq!(project.resolve("refs/heads/variants/pins^")?, base);
+        project.switch("main")?;
+        project.switch("variants/pins")?;
+        assert_eq!(project.head()?, plates);
+        assert_eq!(project.draft()?.unwrap(), b"[]");
+        project.fork("copy", "refs/tags/variants/pins")?;
+        assert_eq!(project.head()?, base);
+    }
+    Ok(())
+}
+
+#[test]
 fn restore_relocates_history_exports_and_uncommitted_imports() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let t = tmp.path();

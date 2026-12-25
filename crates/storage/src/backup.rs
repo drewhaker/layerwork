@@ -137,8 +137,10 @@ impl Library {
                     "bundle",
                     "create",
                     bundle.to_str().context("Backup path must be UTF-8")?,
-                    "--branches",
-                    "--tags",
+                    // The short --branches/--tags forms can silently omit
+                    // both refs when an older project used the same name.
+                    "--glob=refs/heads/*",
+                    "--glob=refs/tags/*",
                     "--glob=refs/layerwork/*",
                 ],
             )?;
