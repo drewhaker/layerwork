@@ -62,6 +62,8 @@ Close Layerwork, install the update, then reopen it from the same Ubuntu account
 | Studio executable saved with **Remember path** | `~/.config/layerwork/studio-path` |
 | ChatGPT registrations, sessions, selected account and model choices | [Ubuntu Secret Service keyring](chatgpt.md#after-an-upgrade) |
 
+In the experimental Windows build, settings live in `%APPDATA%\Layerwork` and library data lives in `%LOCALAPPDATA%\Layerwork`. On macOS, both use `~/Library/Application Support/Layerwork`. Each platform defaults to the Documents folder under your home directory for new projects. Keep [account files](chatgpt.md#account-protection-and-recovery) private. Use **Back up project and library** to move designs and inventory between computers.
+
 If your setup defines absolute `XDG_DATA_HOME` or `XDG_CONFIG_HOME` paths, they replace `~/.local/share` and `~/.config` respectively. A terminal running the temporary demo and the desktop launcher can therefore show different data. Reopen the app with your usual environment before creating a replacement library. Use your own account to launch Layerwork, even when you used `sudo` to install the package.
 
 If Layerwork cannot read `settings.json`, it shows defaults. Saving new settings first preserves the unreadable file as `settings-<uuid>.json.bak` in the same folder. For a new computer, keep a separate copy of the configuration folder alongside your portable project backups and sign in again. Project backups exclude app preferences and account credentials.
