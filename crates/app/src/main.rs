@@ -7,7 +7,29 @@ use anyhow::{bail, Context, Result};
 use std::{collections::BTreeMap, env, path::Path};
 use workbench::{data_dir, Bench};
 
-const HELP: &str = "Layerwork · local print design\n\nlayerwork [gui [PROJECT]]\nlayerwork demo PROJECT\nlayerwork inspect PROJECT\nlayerwork rename PROJECT NAME\nlayerwork duplicate PROJECT REVISION DEST NAME\nlayerwork archive PROJECT\nlayerwork unarchive PROJECT\nlayerwork compare PROJECT FROM TO\nlayerwork tests PROJECT REVISION\nlayerwork record-test PROJECT REVISION PART_ID OUTCOME NOTE [PHOTO]\nlayerwork five-pins PROJECT\nlayerwork export PROJECT REVISION OUTPUT_DIR [PLATE]\nlayerwork reproduce PROJECT EXPORT_ID OUTPUT_DIR\nlayerwork backup PROJECT DEST\nlayerwork restore BACKUP DEST\nlayerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE\n\nCLI export uses a single external spool. Use the desktop handoff for AMS assignment.";
+const HELP: &str = "Layerwork · local print design
+
+layerwork [gui [PROJECT]]
+layerwork new PROJECT
+layerwork demo PROJECT
+layerwork import PROJECT FILE MM_PER_STL_UNIT [--apply]
+layerwork commit PROJECT MESSAGE
+layerwork inspect PROJECT
+layerwork rename PROJECT NAME
+layerwork duplicate PROJECT REVISION DEST NAME
+layerwork archive PROJECT
+layerwork unarchive PROJECT
+layerwork compare PROJECT FROM TO
+layerwork tests PROJECT REVISION
+layerwork record-test PROJECT REVISION PART_ID OUTCOME NOTE [PHOTO]
+layerwork five-pins PROJECT
+layerwork export PROJECT REVISION OUTPUT_DIR [PLATE]
+layerwork reproduce PROJECT EXPORT_ID OUTPUT_DIR
+layerwork backup PROJECT DEST
+layerwork restore BACKUP DEST
+layerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE
+
+CLI export uses a single external spool. Use the desktop handoff for AMS assignment.";
 fn run() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let s: Vec<_> = args.iter().map(String::as_str).collect();
@@ -23,8 +45,8 @@ fn run() -> Result<()> {
             Ok(())
         }
         ["restore", backup, dest] => layerwork_storage::restore(Path::new(backup), Path::new(dest)),
-        ["demo", p] => {
-            let b = Bench::create(Path::new(p), true, &data_dir()?)?;
+        [mode @ ("demo" | "new"), p] => {
+            let b = Bench::create(Path::new(p), *mode == "demo", &data_dir()?)?;
             println!(
                 "Created {} at {}",
                 b.project.name(),
@@ -35,6 +57,30 @@ fn run() -> Result<()> {
         [command, p, tail @ ..] => {
             let mut b = Bench::open(Path::new(p), &data_dir()?)?;
             match (*command, tail) {
+                ("import", [file, scale, flags @ ..])
+                    if flags.is_empty() || flags == ["--apply"] =>
+                {
+                    let preview = b.import_preview(
+                        Path::new(file),
+                        scale.parse()?,
+                        Default::default(),
+                        &Default::default(),
+                    )?;
+                    println!("{}", preview.title);
+                    for line in preview.warnings.iter().chain(&preview.next.fit().errors) {
+                        println!("{line}");
+                    }
+                    if flags.is_empty() {
+                        println!("Review these changes. Add --apply to import into the draft.");
+                    } else {
+                        b.accept(preview)?;
+                        println!("Draft saved");
+                    }
+                }
+                ("commit", [message]) => {
+                    anyhow::ensure!(b.project.draft()?.is_some(), "No saved draft to commit");
+                    println!("{}", b.commit(message)?);
+                }
                 ("rename", [name]) => {
                     b.project.rename(name)?;
                     b.refresh_index()?;
@@ -57,7 +103,10 @@ fn run() -> Result<()> {
                 ("record-test", [rev, part, outcome, note, photo @ ..]) if photo.len() <= 1 => {
                     let design = workbench::Design::read(&b.project.scene(rev)?)?;
                     anyhow::ensure!(
-                        design.scene.parts.iter().any(|p| p.id == *part),
+                        design
+                            .plates()
+                            .flat_map(|s| &s.parts)
+                            .any(|p| p.id == *part),
                         "Unknown part ID in this checkpoint"
                     );
                     println!(
