@@ -311,7 +311,7 @@ enum Operation {
     Label {
         fields: Box<Claims>,
     },
-    PrepareExport,
+    PrepareExport {},
 }
 impl Operation {
     fn target(&self) -> Option<&str> {
@@ -332,7 +332,7 @@ impl Operation {
             Self::Branch { .. } | Self::Tag { .. } | Self::Commit { .. } => Intent::History,
             Self::RecordTest { .. } => Intent::Test,
             Self::Label { .. } => Intent::Label,
-            Self::PrepareExport => Intent::Export,
+            Self::PrepareExport {} => Intent::Export,
             _ => Intent::Design,
         }
     }
@@ -519,7 +519,35 @@ impl Request {
             }
             let fields = serde_json::to_string(op)?;
             bounded(&fields, 8192)?;
-            explain.push_str(&format!("\n{fields}"));
+            let detail = match op {
+                Operation::Branch { name } => format!("Create branch “{name}”"),
+                Operation::Tag { name } => format!("Add tag “{name}”"),
+                Operation::Commit { message } => format!("Commit “{message}”"),
+                Operation::RecordTest { id, outcome, notes } => {
+                    format!("Part {id} · {outcome} · {notes}")
+                }
+                Operation::PrepareExport {} => "Prepare Studio handoff".into(),
+                Operation::Label { fields } => {
+                    let mut lines = Vec::new();
+                    for (key, value) in serde_json::to_value(fields)?
+                        .as_object()
+                        .context("Invalid label")?
+                    {
+                        let label = key.replace('_', " ");
+                        let display = match value {
+                            Value::Null => "unknown".into(),
+                            Value::String(v) if v.is_empty() => "unknown".into(),
+                            Value::String(v) => v.clone(),
+                            Value::Object(_) => format!("{}–{}", value["min"], value["max"]),
+                            _ => value.to_string(),
+                        };
+                        lines.push(format!("{label} · {display}"));
+                    }
+                    lines.join("\n")
+                }
+                _ => continue, // The typed before/after diff presents design operations.
+            };
+            explain.push_str(&format!("\n{detail}"));
         }
         if kind == Intent::Design {
             let mut d = b.design.clone();
@@ -572,7 +600,7 @@ impl Request {
                     self.base.head
                 ));
             }
-            Operation::PrepareExport => explain.push_str(
+            Operation::PrepareExport {} => explain.push_str(
                 "\nOpens local handoff review. Choose the version and approve the file separately.",
             ),
             _ => bail!("Unrecognized operation"),
@@ -608,9 +636,12 @@ impl Pending {
                 "Saved checkpoint observation".into()
             }
             Operation::Label { fields } => return Ok(Outcome::ReviewLabel(fields)),
-            Operation::PrepareExport => return Ok(Outcome::InspectExport),
+            Operation::PrepareExport {} => return Ok(Outcome::InspectExport),
             _ => bail!("Only a reviewed design preview may edit a model"),
         };
+        // Test notes and tags leave Git HEAD unchanged. Consume the prior
+        // request generation so an old provider response cannot be replayed.
+        b.edits.invalidate_requests();
         Ok(Outcome::Message(message))
     }
 }
@@ -742,6 +773,85 @@ mod tests {
         action.accept(&mut b)?;
         assert_eq!(b.project.branch()?, "checked");
         assert!(r.interpret(&b, &raw).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_approval_cannot_record_the_same_physical_result_twice() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let mut b = Bench::create(&t.path().join("pins"), true, t.path())?;
+        let r = make_request(&b, Intent::Test)?;
+        let response = reply(
+            &r,
+            json!([{"tool":"record_test","id":"pin-3","outcome":"inconclusive","notes":"Inspect the seam"}]),
+            &["pin-3"],
+        );
+        let Answer::Approval(a) = r.interpret(&b, &response)? else {
+            panic!()
+        };
+        let Answer::Approval(duplicate) = r.interpret(&b, &response)? else {
+            panic!()
+        };
+        assert!(b.project.tests("HEAD")?.is_empty());
+        a.accept(&mut b)?;
+        assert!(duplicate.accept(&mut b).is_err());
+        assert!(r.interpret(&b, &response).is_err());
+        assert_eq!(b.project.tests("HEAD")?.len(), 1);
+        Ok(())
+    }
+    #[test]
+    fn export_review_cannot_name_a_path_or_request_launch() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let mut b = Bench::create(&t.path().join("pins"), true, t.path())?;
+        let r = make_request(&b, Intent::Export)?;
+        for op in [
+            json!({"tool":"prepare_export","launch":true}),
+            json!({"tool":"prepare_export","path":"anything"}),
+        ] {
+            assert!(r.interpret(&b, &reply(&r, json!([op]), &[])).is_err());
+        }
+        let Answer::Approval(a) =
+            r.interpret(&b, &reply(&r, json!([{"tool":"prepare_export"}]), &[]))?
+        else {
+            panic!()
+        };
+        assert!(matches!(a.accept(&mut b)?, Outcome::InspectExport));
+        assert!(b.lib.exports(b.project.id())?.is_empty());
+        Ok(())
+    }
+    #[test]
+    fn dimensioned_photo_starts_need_a_length_and_do_not_invent_history() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let mut b = Bench::create(&t.path().join("blank"), false, t.path())?;
+        let mut input = Input {
+            intent: Intent::Reference,
+            prompt: "Block like this photo".into(),
+            hidden: "unknown".into(),
+            tolerance: "0.2 mm".into(),
+            ..Default::default()
+        };
+        let media = vec!["Approved crop".into()];
+        assert!(Request::capture(&b, &input, 0, &media).is_err());
+        input.reference_mm = 40.;
+        assert!(Request::capture(&b, &input, 0, &[]).is_err());
+        let r = Request::capture(&b, &input, 0, &media)?;
+        let text = reply(
+            &r,
+            json!([{"tool":"add_box","name":"Block","size_mm":[40,10,2],"xyz":[10,10,0]}]),
+            &[],
+        );
+        let Answer::Draft(review) = r.interpret(&b, &text)? else {
+            panic!()
+        };
+        assert!(b.design.scene.parts.is_empty());
+        assert!(review.warnings[0].contains("Assumption"));
+        b.accept(*review)?;
+        assert_eq!(
+            b.design.scene.parts[0].bounds().unwrap().size(),
+            [40., 10., 2.]
+        );
+        b.undo()?;
+        assert!(b.design.scene.parts.is_empty());
         Ok(())
     }
 }

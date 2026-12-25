@@ -53,6 +53,9 @@ impl EditHistory {
     pub fn can_redo(&self) -> bool {
         !self.future.is_empty()
     }
+    pub fn invalidate_requests(&mut self) {
+        self.generation += 1;
+    }
     pub fn reset(&mut self) {
         self.past.clear();
         self.future.clear();
