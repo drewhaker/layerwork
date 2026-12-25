@@ -29,6 +29,7 @@ jobs:
           cargo test -p layerwork-import --locked -- --include-ignored
           ./scripts/smoke-test.sh
           ./scripts/check-link.sh
+          ./scripts/check-plates.sh
       - name: Build Ubuntu installer
         run: ./packaging/build-deb.sh
 
