@@ -24,6 +24,7 @@ pub(super) struct Browser {
     links: links::State,
     open_test: Option<String>,
     evidence_visible: bool,
+    last_tab: Option<Tab>,
 }
 
 impl Browser {
@@ -31,6 +32,24 @@ impl Browser {
         self.selected = id.to_owned();
         self.query.clear();
         self.linked = false;
+        self.last_tab = None;
+    }
+
+    fn workspace_scroll(&mut self, tab: Tab, evidence: bool) -> egui::ScrollArea {
+        let previous = self.last_tab.replace(tab);
+        // A new form must not inherit the scroll position of its last Save
+        // button. Back to the shelf keeps the user's place in the details.
+        let opening = previous.is_none() || (previous != Some(tab) && tab != Tab::Library);
+        let reveal = evidence && !self.evidence_visible;
+        self.evidence_visible = evidence;
+        let scroll = egui::ScrollArea::vertical()
+            .id_salt(("filament-workspace", tab))
+            .auto_shrink([false, false]);
+        if opening || reveal {
+            scroll.vertical_scroll_offset(0.)
+        } else {
+            scroll
+        }
     }
 
     fn visible<'a>(&self, stock: &'a Stock) -> Vec<&'a Filament> {
@@ -127,14 +146,10 @@ impl App {
     pub(in crate::desktop) fn materials(&mut self, ui: &mut Ui, v: &View) {
         let tab = self.filaments.tab;
         let margin = ((ui.available_width() * 0.02) as i8).clamp(10, 28);
-        let mut scroll = egui::ScrollArea::vertical()
-            .id_salt(("filament-workspace", tab))
-            .auto_shrink([false, false]);
-        let evidence_visible = self.assistant.media.evidence.is_some();
-        if evidence_visible && !self.filaments.browser.evidence_visible {
-            scroll = scroll.vertical_scroll_offset(0.);
-        }
-        self.filaments.browser.evidence_visible = evidence_visible;
+        let scroll = self
+            .filaments
+            .browser
+            .workspace_scroll(tab, self.assistant.media.evidence.is_some());
         scroll.show(ui, |ui| {
             egui::Frame::new()
                 .inner_margin(egui::Margin {
@@ -585,6 +600,39 @@ fn tabs(ui: &mut Ui, linked: &mut bool, count: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_form_opens_at_the_top_and_back_keeps_the_shelf_position() {
+        let ctx = egui::Context::default();
+        skin::install(&ctx);
+        let mut browser = Browser::default();
+        let frame = |browser: &mut Browser, tab, offset: Option<f32>| {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(320., 400.))),
+                ..Default::default()
+            };
+            let mut y = -1.;
+            let _ = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut scroll = browser.workspace_scroll(tab, false);
+                    if let Some(value) = offset {
+                        scroll = scroll.vertical_scroll_offset(value);
+                    }
+                    y = scroll.show(ui, |ui| ui.add_space(1800.)).state.offset.y;
+                });
+            });
+            y
+        };
+        assert_eq!(frame(&mut browser, Tab::Library, Some(280.)), 280.);
+        for form in [Tab::Profile, Tab::Tests, Tab::Pair] {
+            assert_eq!(frame(&mut browser, form, Some(950.)), 950.);
+            assert_eq!(frame(&mut browser, form, None), 950.);
+            assert_eq!(frame(&mut browser, Tab::Library, None), 280.);
+            assert_eq!(frame(&mut browser, form, None), 0.);
+        }
+        browser.select("newly-saved");
+        assert_eq!(frame(&mut browser, Tab::Library, None), 0.);
+    }
 
     #[test]
     fn profile_scanning_stays_on_one_line_and_leaves_room_for_tools() {
