@@ -1,6 +1,6 @@
 use layerwork_studio::{
-    launch, write_project, write_project_tracked, write_project_with, ExportSettings,
-    FilamentSettings, Material, Part, Plate, ProcessSettings,
+    launch, write_plates_tracked, write_project, write_project_tracked, write_project_with,
+    ExportSettings, FilamentSettings, Material, Part, Plate, ProcessSettings,
 };
 use std::path::Path;
 use std::{fs, os::unix::fs::PermissionsExt};
@@ -175,6 +175,12 @@ fn inlaid_pin_reopens_from_immutable_settings() {
     for (mini, y) in [(false, "206"), (true, "130")] {
         let plate = inlay_plate(mini);
         let first = write_project_with(temp.path(), &plate, &grouped_settings()).unwrap();
+        let legacy_v2 = if mini {
+            "9743ce68439e17cad23d56aea9167123d5482a2647166575d63f9c606e8820fc"
+        } else {
+            "2b02b9cd47d2171f430ea78b49a0140d415738ed9ec18ffe623c8fe0721e1052"
+        };
+        assert_eq!(first.sha256, legacy_v2);
         let settings = serde_json::from_value(first.manifest["settings"].clone()).unwrap();
         let second = write_project_with(temp.path(), &inlay_plate(mini), &settings).unwrap();
         assert_eq!(first.sha256, second.sha256);
@@ -186,6 +192,140 @@ fn inlaid_pin_reopens_from_immutable_settings() {
         assert_eq!(config["wipe_tower_x"], serde_json::json!(["15"]));
         assert_eq!(config["wipe_tower_y"], serde_json::json!([y]));
     }
+}
+
+fn multi_plate(mini: bool) -> Vec<(Plate, ExportSettings)> {
+    let mut swatch = sample(false);
+    let inlay = inlay_plate(mini);
+    swatch.printer = inlay.printer.clone();
+    swatch.materials[0] = inlay.materials[1].clone();
+    swatch.parts[0].name = "Silk sample".into();
+    for p in &mut swatch.parts[0].vertices {
+        p[0] += 65.;
+        p[1] += 65.;
+    }
+    let mut single = grouped_settings();
+    single.filaments.remove(0);
+    single.groups.clear();
+    let mut second = inlay.clone();
+    second.parts[0].name = "Copper pin".into();
+    second.materials[0] = Material {
+        revision: "copper-r1".into(),
+        name: "Copper PLA".into(),
+        slot: Some(4),
+        color: "#B96348".into(),
+        ..inlay.materials[0].clone()
+    };
+    vec![
+        (swatch, single),
+        (inlay, grouped_settings()),
+        (second, grouped_settings()),
+    ]
+}
+
+#[test]
+fn multi_plate_groups_reindex_and_keep_local_ids() {
+    let temp = tempfile::tempdir().unwrap();
+    for (mini, stride) in [(false, 307.2), (true, 216.)] {
+        let plates = multi_plate(mini);
+        let a = write_plates_tracked(temp.path(), &plates, |artifact| {
+            assert!(!artifact.path.exists());
+            assert_eq!(artifact.manifest["plate_count"], 3);
+            assert_eq!(artifact.manifest["sha256"], artifact.sha256);
+            Ok(())
+        })
+        .unwrap();
+        let m = a.manifest;
+        assert_eq!(m["serializer"], "layerwork-multiplate-v3");
+        assert_eq!(m["materials"][0]["slot"], 3);
+        assert_eq!(m["materials"][1]["slot"], 1);
+        assert_eq!(m["materials"][2]["slot"], 4);
+        assert_eq!(m["plates"][1]["origin_mm"], serde_json::json!([stride, 0.]));
+        assert_eq!(
+            m["plates"][2]["origin_mm"],
+            serde_json::json!([0., -stride])
+        );
+        assert_eq!(
+            m["plates"][1]["material_indices"],
+            serde_json::json!([2, 1])
+        );
+        assert_eq!(
+            m["plates"][2]["material_indices"],
+            serde_json::json!([3, 1])
+        );
+        let expected = [
+            (1, 1, 1, "p1"),
+            (2, 6, 2, "p1"),
+            (2, 6, 1, "p2"),
+            (3, 7, 3, "p1"),
+            (3, 7, 1, "p2"),
+        ];
+        assert_eq!(m["assignments"].as_array().unwrap().len(), expected.len());
+        for (i, (bed, object, material, id)) in expected.into_iter().enumerate() {
+            assert_eq!(
+                m["assignments"][i],
+                serde_json::json!({
+                    "part":id,"plate":bed,"object_id":object,"material_index":material,"mesh_id":i+1
+                })
+            );
+        }
+        let b = write_plates_tracked(temp.path(), &plates, |_| Ok(())).unwrap();
+        assert_eq!(a.sha256, b.sha256);
+        assert_ne!(a.path, b.path);
+        let c = write_plates_tracked(temp.path(), &plates[1..2], |_| Ok(())).unwrap();
+        let d = write_project_with(temp.path(), &plates[1].0, &plates[1].1).unwrap();
+        assert_eq!(c.sha256, d.sha256);
+        assert_eq!(c.manifest["serializer"], "layerwork-multipart-v2");
+    }
+}
+
+#[test]
+fn only_compatible_plates_can_reach_the_publication_hook() {
+    let temp = tempfile::tempdir().unwrap();
+    for case in 0..13 {
+        let mut plates = multi_plate(false);
+        match case {
+            0 => plates.clear(),
+            1 => plates.resize(37, plates[0].clone()),
+            2 => plates[1].0.printer = "A1 mini".into(),
+            3 => plates[2].0.revision = "detached".into(),
+            4 => plates[2].0.project_id = "different project".into(),
+            5 => plates[1].1.process.brim_mm = 0.,
+            6 => plates[1].0.outer_wall_mm_s = 60.,
+            7 => plates[1].0.materials[1].slot = Some(2),
+            8 => plates[0].0.materials[0].slot = None,
+            9 => plates[2].0.materials[0].slot = Some(1),
+            10 => plates[1].1.filaments[1].cooling_percent = 60,
+            11 => plates[1].1.groups[0].push("missing".into()),
+            _ => plates[0].1.filaments[0].first_bed_c = 57,
+        }
+        let result = write_plates_tracked(temp.path(), &plates, |_| {
+            panic!("Accepted invalid case {case}")
+        });
+        assert!(result.is_err());
+        assert_eq!(temp.path().read_dir().unwrap().count(), 0);
+    }
+    let failed = write_plates_tracked(temp.path(), &multi_plate(false), |_| {
+        anyhow::bail!("canceled")
+    });
+    assert_eq!(failed.unwrap_err().to_string(), "canceled");
+    assert_eq!(temp.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn external_spool_across_beds_and_grid_wrap() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut s = grouped_settings();
+    s.groups.clear();
+    s.filaments.truncate(1);
+    s.process.prime_tower = false;
+    let plates = vec![(sample(false), s); 36];
+    let a = write_plates_tracked(temp.path(), &plates, |_| Ok(())).unwrap();
+    assert_eq!(a.manifest["materials"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        a.manifest["plates"][35]["origin_mm"],
+        serde_json::json!([1536., -1536.])
+    );
 }
 
 #[test]

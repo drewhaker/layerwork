@@ -1,4 +1,4 @@
-use super::{settings::BuildObject, *};
+use super::{plan::Project, *};
 use std::fmt::Write;
 
 pub(crate) const CORE: &str = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
@@ -13,7 +13,7 @@ fn meta(key: &str, value: &str) -> String {
     format!(r#"<metadata key="{key}" value="{}"/>"#, escape(value))
 }
 
-pub(crate) fn settings(p: &Plate, options: Option<&ExportSettings>) -> Value {
+pub(crate) fn settings(p: &Project<'_>) -> Value {
     let machine = format!("Bambu Lab {}", p.printer);
     let process = if p.printer == "A1" { "A1" } else { "A1M" };
     let names: Vec<_> = p.materials.iter().map(|m| m.name.clone()).collect();
@@ -34,7 +34,7 @@ pub(crate) fn settings(p: &Plate, options: Option<&ExportSettings>) -> Value {
         "nozzle_temperature_initial_layer":hotend,"textured_plate_temp":bed,
         "textured_plate_temp_initial_layer":bed,"outer_wall_speed":[p.outer_wall_mm_s.to_string()]
     });
-    if let Some(options) = options {
+    if let Some(options) = &p.settings {
         let values = |field: fn(&FilamentSettings) -> String| {
             Value::Array(
                 options
@@ -65,8 +65,11 @@ pub(crate) fn settings(p: &Plate, options: Option<&ExportSettings>) -> Value {
         if process.prime_tower {
             // Project coordinates are relative to the plate's front-left
             // corner. Studio's default Y of 220 mm is outside an A1 mini.
-            settings["wipe_tower_x"] = json!(["15"]);
-            settings["wipe_tower_y"] = json!([if p.printer == "A1" { "206" } else { "130" }]);
+            settings["wipe_tower_x"] = json!(vec!["15"; p.beds.len()]);
+            settings["wipe_tower_y"] = json!(vec![
+                if p.printer == "A1" { "206" } else { "130" };
+                p.beds.len()
+            ]);
         }
         // Desktop Studio refreshes unmarked keys from installed system presets,
         // even when its CLI round trip preserves our original JSON. Each entry
@@ -103,12 +106,8 @@ pub(crate) fn settings(p: &Plate, options: Option<&ExportSettings>) -> Value {
     settings
 }
 
-pub(crate) fn files(
-    p: &Plate,
-    options: Option<&ExportSettings>,
-    objects: &[BuildObject],
-) -> Vec<(&'static str, String)> {
-    let designer = if options.is_some() {
+pub(crate) fn files(p: &Project<'_>) -> Vec<(&'static str, String)> {
+    let designer = if p.settings.is_some() {
         "Layerwork"
     } else {
         "Layerwork 0.1.0"
@@ -118,12 +117,22 @@ pub(crate) fn files(
     );
     let mut config = String::from("<config>");
     let mut build = String::from("<build>");
-    let mut plate = format!(
-        "<plate>{}{}",
-        meta("plater_id", "1"),
-        meta("plater_name", "Layerwork")
-    );
-    for (i, part) in p.parts.iter().enumerate() {
+    let mut plates: Vec<_> = (1..=p.beds.len())
+        .map(|number| {
+            let name = if p.beds.len() == 1 {
+                "Layerwork".to_owned()
+            } else {
+                format!("Layerwork {number}")
+            };
+            format!(
+                "<plate>{}{}",
+                meta("plater_id", &number.to_string()),
+                meta("plater_name", &name)
+            )
+        })
+        .collect();
+    for (i, mesh) in p.parts.iter().enumerate() {
+        let part = mesh.part;
         let id = i + 1;
         write!(
             model,
@@ -140,14 +149,14 @@ pub(crate) fn files(
         }
         model.push_str("</triangles></mesh></object>");
     }
-    for object in objects {
+    for object in &p.objects {
         let id = object.id;
         let base = &p.parts[object.members[0]];
         if object.members.len() > 1 {
             write!(
                 model,
                 r#"<object id="{id}" type="model" name="{}"><components>"#,
-                escape(&base.name)
+                escape(&base.part.name)
             )
             .unwrap();
             for index in &object.members {
@@ -155,11 +164,20 @@ pub(crate) fn files(
             }
             model.push_str("</components></object>");
         }
-        write!(build, r#"<item objectid="{id}"/>"#).unwrap();
+        if base.bed == 0 {
+            write!(build, r#"<item objectid="{id}"/>"#).unwrap();
+        } else {
+            let [x, y] = p.beds[base.bed].origin;
+            write!(
+                build,
+                r#"<item objectid="{id}" transform="1 0 0 0 1 0 0 0 1 {x} {y} 0"/>"#
+            )
+            .unwrap();
+        }
         write!(
             config,
             r#"<object id="{id}">{}{}"#,
-            meta("name", &base.name),
+            meta("name", &base.part.name),
             meta("extruder", &(base.material + 1).to_string())
         )
         .unwrap();
@@ -169,14 +187,14 @@ pub(crate) fn files(
                 config,
                 r#"<part id="{}" subtype="normal_part">{}{}</part>"#,
                 index + 1,
-                meta("name", &part.name),
+                meta("name", &part.part.name),
                 meta("extruder", &(part.material + 1).to_string())
             )
             .unwrap();
         }
         config.push_str("</object>");
         write!(
-            plate,
+            plates[base.bed],
             "<model_instance>{}{}{}</model_instance>",
             meta("object_id", &id.to_string()),
             meta("instance_id", "0"),
@@ -187,13 +205,16 @@ pub(crate) fn files(
     model.push_str("</resources>");
     model.push_str(&build);
     model.push_str("</build></model>");
-    config.push_str(&plate);
-    config.push_str("</plate></config>");
+    for plate in plates {
+        config.push_str(&plate);
+        config.push_str("</plate>");
+    }
+    config.push_str("</config>");
     vec![
         ("[Content_Types].xml",r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Override PartName="/Metadata/model_settings.config" ContentType="application/xml"/><Override PartName="/Metadata/project_settings.config" ContentType="application/json"/></Types>"#.into()),
         ("_rels/.rels",format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="model" Target="/3D/3dmodel.model" Type="{REL}"/></Relationships>"#)),
         ("3D/3dmodel.model",model),
         ("Metadata/model_settings.config",config),
-        ("Metadata/project_settings.config",settings(p,options).to_string())
+        ("Metadata/project_settings.config",settings(p).to_string())
     ]
 }

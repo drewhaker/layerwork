@@ -19,12 +19,8 @@ fn meta(n: Node<'_, '_>, key: &str) -> Option<String> {
         .attribute("value")
         .map(str::to_owned)
 }
-pub fn read_back(
-    path: &Path,
-    p: &Plate,
-    options: Option<&ExportSettings>,
-    plan: &[settings::BuildObject],
-) -> Result<()> {
+pub fn read_back(path: &Path, p: &plan::Project<'_>) -> Result<()> {
+    let plan = &p.objects;
     let mut z = ZipArchive::new(File::open(path)?)?;
     ensure!(z.len() == 5, "Unexpected package entries");
     let mut read = |name: &str| -> Result<String> {
@@ -60,7 +56,17 @@ pub fn read_back(
     let config = read("Metadata/model_settings.config")?;
     let cfg = Document::parse(&config)?;
     let assignments = children(cfg.root_element(), "object");
-    let instances = children(section(cfg.root_element(), "plate")?, "model_instance");
+    let plates = children(cfg.root_element(), "plate");
+    ensure!(plates.len() == p.beds.len(), "Unexpected plate count");
+    let mut instances = Vec::new();
+    for (i, plate) in plates.into_iter().enumerate() {
+        let items = children(plate, "model_instance");
+        ensure!(
+            !items.is_empty() && meta(plate, "plater_id") == Some((i + 1).to_string()),
+            "Invalid or empty plate"
+        );
+        instances.extend(items.into_iter().map(|instance| (i, instance)));
+    }
     let groups = plan.iter().filter(|o| o.members.len() > 1).count();
     ensure!(
         objects.len() == p.parts.len() + groups
@@ -70,17 +76,41 @@ pub fn read_back(
         "Inconsistent object or plate instance counts"
     );
     let mut covered = HashSet::new();
+    let mut resources = std::collections::HashMap::new();
+    for &node in &objects {
+        let id = node.attribute("id").context("Missing resource ID")?;
+        ensure!(
+            resources.insert(id, node).is_none(),
+            "Duplicate resource ID"
+        );
+    }
     for (i, object) in plan.iter().enumerate() {
         let id = object.id.to_string();
         let root = p
             .parts
             .get(object.members[0])
             .context("Missing assembly root")?;
+        let (bed, instance) = instances[i];
+        let [x, y] = p.beds[bed].origin;
+        let transform = items[i]
+            .attribute("transform")
+            .unwrap_or("1 0 0 0 1 0 0 0 1 0 0 0");
+        let matrix = transform
+            .split_whitespace()
+            .map(str::parse::<f64>)
+            .collect::<Result<Vec<_>, _>>()?;
+        ensure!(
+            matrix == [1., 0., 0., 0., 1., 0., 0., 0., 1., x, y, 0.],
+            "Invalid transform for plate {}",
+            bed + 1
+        );
         ensure!(
             items[i].attribute("objectid") == Some(id.as_str())
                 && assignments[i].attribute("id") == Some(id.as_str())
-                && meta(instances[i], "object_id").as_ref() == Some(&id)
-                && meta(instances[i], "instance_id").as_deref() == Some("0")
+                && meta(instance, "object_id").as_ref() == Some(&id)
+                && meta(instance, "instance_id").as_deref() == Some("0")
+                && meta(instance, "identify_id").as_ref() == Some(&id)
+                && meta(assignments[i], "name").as_ref() == Some(&root.part.name)
                 && meta(assignments[i], "extruder") == Some((root.material + 1).to_string()),
             "Broken build item, instance or object assignment"
         );
@@ -90,9 +120,8 @@ pub fn read_back(
             "Unexpected component count"
         );
         let components = if object.members.len() > 1 {
-            let parent = objects[p.parts.len()..]
-                .iter()
-                .find(|n| n.attribute("id") == Some(id.as_str()))
+            let parent = resources
+                .get(id.as_str())
                 .context("Missing multipart object")?;
             let links = children(section(*parent, "components")?, "component");
             ensure!(links.len() == parts.len(), "Broken multipart assembly");
@@ -106,9 +135,11 @@ pub fn read_back(
             let part = p.parts.get(index).context("Unknown part assignment")?;
             ensure!(
                 covered.insert(index)
+                    && part.bed == bed
+                    && p.beds[bed].materials.get(part.part.material) == Some(&part.material)
                     && parts[j].attribute("id") == label
                     && meta(parts[j], "extruder") == Some((part.material + 1).to_string())
-                    && meta(parts[j], "name").as_ref() == Some(&part.name),
+                    && meta(parts[j], "name").as_ref() == Some(&part.part.name),
                 "Missing or duplicate part or incorrect extruder assignment"
             );
             if let Some(link) = components.get(j) {
@@ -125,7 +156,8 @@ pub fn read_back(
         covered.len() == p.parts.len(),
         "Incomplete plate membership"
     );
-    for (i, part) in p.parts.iter().enumerate() {
+    for (i, mesh_ref) in p.parts.iter().enumerate() {
+        let part = mesh_ref.part;
         ensure!(
             objects[i].attribute("id") == Some((i + 1).to_string().as_str()),
             "Incorrect mesh resource ID"
@@ -155,15 +187,17 @@ pub fn read_back(
         }
     }
     let settings: Value = serde_json::from_str(&read("Metadata/project_settings.config")?)?;
-    ensure!(
-        settings == package::settings(p, options),
-        "Settings mismatch"
-    );
+    ensure!(settings == package::settings(p), "Settings mismatch");
     for (key, value) in settings
         .as_object()
         .context("Expected a Studio settings object")?
     {
-        if key.starts_with("filament_")
+        if key == "wipe_tower_x" || key == "wipe_tower_y" {
+            ensure!(
+                value.as_array().is_some_and(|v| v.len() == p.beds.len()),
+                "Prime tower array length mismatch for {key}"
+            );
+        } else if key.starts_with("filament_")
             || key.starts_with("nozzle_temperature")
             || key.starts_with("textured_plate_temp")
             || key.starts_with("fan_")

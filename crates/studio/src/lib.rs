@@ -1,4 +1,4 @@
-//! Generate a single editable plate and request a local Studio launch.
+//! Generate editable build plates and request a local Studio launch.
 use anyhow::{bail, ensure, Context, Result};
 use rustix::fs::{renameat_with, RenameFlags, CWD};
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,7 @@ use uuid::Uuid;
 use zip::{write::FileOptions, CompressionMethod, ZipWriter};
 
 mod package;
+mod plan;
 mod settings;
 mod verify;
 pub use settings::{ExportSettings, FilamentSettings, ProcessSettings};
@@ -31,7 +32,7 @@ pub struct Plate {
     pub outer_wall_mm_s: f64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Material {
     pub revision: String,
     pub name: String,
@@ -195,19 +196,34 @@ pub fn write_project_tracked(
     settings: Option<&ExportSettings>,
     before_publish: impl FnOnce(&Artifact) -> Result<()>,
 ) -> Result<Artifact> {
-    check(plate)?;
-    if let Some(s) = settings {
-        s.check(plate)?;
+    publish(dir, plan::Project::single(plate, settings)?, before_publish)
+}
+
+/// Export one project with globally numbered resources and material profiles.
+/// Input order determines the plate numbers shown in Studio, starting at one.
+pub fn write_plates_tracked(
+    dir: &Path,
+    plates: &[(Plate, ExportSettings)],
+    before_publish: impl FnOnce(&Artifact) -> Result<()>,
+) -> Result<Artifact> {
+    if let [(plate, settings)] = plates {
+        return write_project_tracked(dir, plate, Some(settings), before_publish);
     }
-    let groups = settings.map_or(&[][..], |s| s.groups.as_slice());
-    let objects = settings::objects(plate, groups)?;
+    publish(dir, plan::Project::multiple(plates)?, before_publish)
+}
+
+fn publish(
+    dir: &Path,
+    project: plan::Project<'_>,
+    before_publish: impl FnOnce(&Artifact) -> Result<()>,
+) -> Result<Artifact> {
     fs::create_dir_all(dir)?;
     let temp = tempfile::tempdir_in(dir)?;
     let id = Uuid::new_v4().to_string();
     let name = format!("plate-{id}.3mf");
     let staging = temp.path().join(&name);
     let mut zip = ZipWriter::new(File::create(&staging)?);
-    for (name, data) in package::files(plate, settings, &objects) {
+    for (name, data) in package::files(&project) {
         zip.start_file(
             name,
             FileOptions::default().compression_method(CompressionMethod::Deflated),
@@ -215,33 +231,57 @@ pub fn write_project_tracked(
         zip.write_all(data.as_bytes())?;
     }
     zip.finish()?.sync_all()?;
-    verify::read_back(&staging, plate, settings, &objects)?;
+    verify::read_back(&staging, &project)?;
     let sha256 = checksum(&staging)?;
     let mut assignments = Vec::new();
-    for object in &objects {
+    let multi = project.beds.len() > 1;
+    for object in &project.objects {
         for &index in &object.members {
-            let p = &plate.parts[index];
+            let p = &project.parts[index];
             let mut entry =
-                json!({"part":p.id,"object_id":object.id,"material_index":p.material+1});
-            if settings.is_some() {
+                json!({"part":p.part.id,"object_id":object.id,"material_index":p.material+1});
+            if project.settings.is_some() {
                 entry["mesh_id"] = json!(index + 1);
+            }
+            if multi {
+                entry["plate"] = json!(p.bed + 1);
             }
             assignments.push(entry);
         }
     }
-    let serializer = if settings.is_some() {
+    let serializer = if multi {
+        "layerwork-multiplate-v3"
+    } else if project.settings.is_some() {
         "layerwork-multipart-v2"
     } else {
         "layerwork-single-plate-v1"
     };
     let mut manifest = json!({
         "export_id":id, "exporter_version":env!("CARGO_PKG_VERSION"), "serializer":serializer,
-        "file":name, "sha256":sha256, "project_id":plate.project_id, "revision":plate.revision,
-        "plate":1, "printer":plate.printer, "nozzle_mm":0.4, "surface":"Textured PEI Plate",
-        "materials":plate.materials, "outer_wall_mm_s":plate.outer_wall_mm_s,
+        "file":name, "sha256":sha256, "project_id":project.project_id, "revision":project.revision,
+        "printer":project.printer, "nozzle_mm":0.4, "surface":"Textured PEI Plate",
+        "materials":project.materials, "outer_wall_mm_s":project.outer_wall_mm_s,
         "assignments":assignments, "advisory":"Confirm physical slot assignments and slicer-dependent clearances in Studio."
     });
-    if let Some(s) = settings {
+    if multi {
+        manifest["plate_count"] = json!(project.beds.len());
+        manifest["plates"] = Value::Array(
+            project
+                .beds
+                .iter()
+                .enumerate()
+                .map(|(i, bed)| {
+                    json!({
+                        "plate":i+1, "origin_mm":bed.origin, "groups":bed.groups,
+                        "material_indices":bed.materials.iter().map(|n|n+1).collect::<Vec<_>>()
+                    })
+                })
+                .collect(),
+        );
+    } else {
+        manifest["plate"] = json!(1);
+    }
+    if let Some(s) = &project.settings {
         manifest["settings"] = serde_json::to_value(s)?;
     }
     let mut f = File::create(temp.path().join("manifest.json"))?;
