@@ -3,7 +3,7 @@
 use crate::{digest, git, line, Project};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::{fs::File, io::Read, path::Path};
+use std::{fs::OpenOptions, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
 use uuid::Uuid;
 
 const PHOTO_LIMIT: u64 = 16 * 1024 * 1024;
@@ -17,8 +17,13 @@ pub struct TestObservation {
     pub recorded_at: String,
     pub photo_sha256: Option<String>,
 }
-fn read_photo(path: &Path) -> Result<Vec<u8>> {
-    let file = File::open(path).context("Open the test photo")?;
+pub(super) fn read_photo(path: &Path) -> Result<Vec<u8>> {
+    // Avoid blocking the application on a FIFO before the file-type check.
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+        .open(path)
+        .context("Open the selected photo")?;
     ensure!(file.metadata()?.is_file(), "Choose a local photo file");
     let mut bytes = Vec::new();
     file.take(PHOTO_LIMIT + 1).read_to_end(&mut bytes)?;

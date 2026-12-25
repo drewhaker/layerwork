@@ -1,8 +1,12 @@
 //! Portable one-project backups. Data files have content-derived names. A restore
 //! reconstructs local paths and creates a new working tree and SQLite database.
 use crate::{
-    digest, git, line, materials::insert_members, write_atomic, Library, LinkedRecord,
-    ProfileRecord, Project,
+    digest,
+    evidence::read_photo,
+    git, line,
+    material_evidence::{insert_observation, insert_photo},
+    materials::insert_members,
+    write_atomic, Library, LinkedRecord, MaterialObservation, ProfileRecord, Project,
 };
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, OptionalExtension};
@@ -37,6 +41,10 @@ struct Materials {
     profiles: Vec<ProfileRecord>,
     processes: Vec<(String, Vec<u8>, String)>,
     links: Vec<LinkedRecord>,
+    #[serde(default)]
+    tests: Vec<MaterialObservation>,
+    #[serde(default)]
+    media: Vec<String>,
 }
 #[derive(Serialize, Deserialize)]
 struct Manifest {
@@ -164,12 +172,23 @@ impl Library {
                     .collect::<rusqlite::Result<_>>()?;
                 Ok(rows)
             };
+            let mut photos = tx.prepare("SELECT sha256 FROM material_media ORDER BY sha256")?;
+            let media = photos
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<Vec<String>>>()?;
+            drop(photos);
+            for hash in &media {
+                let bytes = self.material_photo(hash)?;
+                write_atomic(&store.join(hash), &bytes)?;
+            }
             let materials = Materials {
                 profiles: self.profile_records()?,
                 processes: triples(
                     "SELECT revision_id,body,created_at FROM process_revision ORDER BY rowid",
                 )?,
                 links: self.links()?,
+                tests: self.material_tests()?,
+                media,
             };
             let slots = triples("SELECT printer_id,plan,confirmed_at FROM slot_plan")?;
             let mut exports = vec![];
@@ -216,10 +235,12 @@ impl Library {
                 slots,
                 exports,
             };
-            write_atomic(
-                &stage.join("backup.json"),
-                &serde_json::to_vec_pretty(&manifest)?,
-            )?;
+            let bytes = serde_json::to_vec(&manifest)?;
+            ensure!(
+                bytes.len() <= 64 * 1024 * 1024,
+                "Backup manifest exceeds 64 MiB"
+            );
+            write_atomic(&stage.join("backup.json"), &bytes)?;
             Ok(())
         })
     }
@@ -320,6 +341,8 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
                 .collect(),
             processes: Vec::new(),
             links: Vec::new(),
+            tests: Vec::new(),
+            media: Vec::new(),
         });
         // Profile and link lists are newest-first. Replay parents before children.
         for p in materials.profiles.into_iter().rev() {
@@ -343,6 +366,22 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
                 params![link.id, link.process_id, link.body, link.created_at],
             )?;
             insert_members(&tx, &link.id, &link.members)?;
+        }
+        for hash in materials.media {
+            let path = blob(&store, &hash)?;
+            ensure!(
+                insert_photo(&tx, &read_photo(&path)?)? == hash,
+                "Invalid material media"
+            );
+        }
+        for observation in materials.tests.into_iter().rev() {
+            insert_observation(
+                &tx,
+                &observation.id,
+                &observation.test,
+                observation.photo_sha256.as_deref(),
+                Some(&observation.recorded_at),
+            )?;
         }
         for (printer, plan, time) in m.slots {
             tx.execute(
