@@ -2,6 +2,29 @@ use super::*;
 use preferences::Defaults;
 use std::os::unix::fs::symlink;
 
+#[test]
+fn recovered_titles_keep_the_date_without_repeating_the_folder_spelling() {
+    let date = "2026-12-25";
+    let source = "Tray - base · 2026-12-25 2 recovered 3";
+    assert_eq!(
+        recovery_title("Tray / base", source),
+        "Tray / base · 2026-12-25 2 recovered 3"
+    );
+    assert_eq!(
+        recovery_title("Kitchen", source),
+        "Kitchen · 2026-12-25 2 recovered 3"
+    );
+    let title = "茶🫖".repeat(95);
+    let archive = backup_title(&title, date);
+    let folder = format!("{archive} 100000 recovered");
+    assert!(folder.len() <= 220);
+    assert_eq!(
+        recovery_title(&title, &folder),
+        format!("{title} · {date} 100000 recovered")
+    );
+    assert_eq!(recovery_title("Tray", "Tray recovered"), "Tray recovered");
+}
+
 fn relocate(old: &Defaults, root: &Path, config: &Path) -> Result<Defaults> {
     let mut next = old.clone();
     next.directory = root.display().to_string();

@@ -205,7 +205,7 @@ fn month_days(year: u32) -> [u32; 12] {
     ]
 }
 
-fn valid_date(text: &str) -> bool {
+pub(crate) fn valid_date(text: &str) -> bool {
     if text.len() != 10
         || !text.bytes().enumerate().all(|(i, b)| {
             if i == 4 || i == 7 {

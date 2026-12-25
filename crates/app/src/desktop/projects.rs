@@ -38,13 +38,34 @@ struct Recovery {
 impl Recovery {
     fn read(folder: PathBuf) -> Option<Self> {
         let title = Library::recovered_name(&folder).ok()?;
-        let source = label(&folder);
-        let name = if source.starts_with(&title) {
-            source
-        } else {
-            format!("{title} · {source}")
-        };
+        let name = recovery_title(&title, &label(&folder));
         Some(Self { folder, name })
+    }
+}
+
+fn backup_title(title: &str, date: &str) -> String {
+    // A managed leaf has 220 bytes. Reserve room for the date, a possible
+    // collision number and the " recovered" suffix, even with multibyte names.
+    let prefix = &title[..title.floor_char_boundary(189)];
+    format!("{} · {date}", prefix.trim_end())
+}
+
+fn recovery_title(title: &str, source: &str) -> String {
+    // Use the saved title once, even after a rename or a slash substitution.
+    // Retain the date and both collision numbers so restores stay distinct.
+    if let Some((_, details)) = source.rsplit_once(" · ") {
+        if details
+            .split_whitespace()
+            .next()
+            .is_some_and(crate::discovery::valid_date)
+        {
+            return format!("{title} · {details}");
+        }
+    }
+    if source.starts_with(title) {
+        source.to_owned()
+    } else {
+        format!("{title} · {source}")
     }
 }
 
@@ -611,11 +632,7 @@ impl App {
         {
             self.act(|b| {
                 let root = data_dir()?.join("backups");
-                let title = format!(
-                    "{} · {}",
-                    b.project.name().chars().take(199).collect::<String>(),
-                    crate::discovery::today()
-                );
+                let title = backup_title(b.project.name(), &crate::discovery::today());
                 let to = managed::target(&root, &title, None)?;
                 b.lib.backup(&b.project, &to.path)?;
                 recent("Backup verified and saved")
@@ -655,7 +672,9 @@ impl App {
         if let Some(path) = selected {
             let base = self.defaults.directory();
             self.submit(Box::new(move |b| {
-                let to = managed::target(&base?, &format!("{} recovered", label(&path)), None)?;
+                let name = label(&path);
+                let prefix = &name[..name.floor_char_boundary(210)];
+                let to = managed::target(&base?, &format!("{prefix} recovered"), None)?;
                 layerwork_storage::restore(&path, &to.path)?;
                 *b = Some(open_recovery(&to.path)?);
                 recent("Recovered a separate copy with its own library")
