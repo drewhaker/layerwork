@@ -176,6 +176,8 @@ impl App {
             }
         });
         ui.separator();
+        self.tray_editor(ui, v);
+        ui.separator();
         ui.heading("Spools");
         ui.label("Stock and labels apply to every revision of the same filament. Saved designs keep their original settings.");
         let state = &mut self.filaments.inventory;

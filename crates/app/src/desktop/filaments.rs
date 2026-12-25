@@ -1,4 +1,5 @@
 mod inventory;
+mod trays;
 use super::*;
 use crate::materials::{example_filaments, Joint, Link, Observation, Process, Properties, SURFACE};
 use layerwork_domain::{BedDecision, Range};
@@ -6,6 +7,7 @@ use layerwork_storage::{MaterialObservation, MaterialTest, ProfileRecord};
 
 pub(super) struct Stock {
     shelf: inventory::Shelf,
+    trays: BTreeMap<&'static str, Result<trays::Plan>>,
     profiles: BTreeMap<String, Filament>,
     revisions: Vec<ProfileRecord>,
     processes: Vec<Process>,
@@ -21,6 +23,10 @@ impl Stock {
 
     pub(super) fn stock_label(&self, id: &str) -> Option<&str> {
         let row = self.revisions.iter().find(|r| r.id == id)?;
+        self.spool_label(row)
+    }
+
+    fn spool_label(&self, row: &ProfileRecord) -> Option<&str> {
         let label = self.shelf.spools.get(&row.filament_id)?.spool_label.trim();
         (!label.is_empty()).then_some(label)
     }
@@ -45,6 +51,7 @@ impl Stock {
             .collect::<Result<_, _>>()?;
         Ok(Self {
             shelf: inventory::Shelf::read(b, &revisions)?,
+            trays: trays::read(b),
             profiles,
             revisions,
             processes,
@@ -76,7 +83,7 @@ impl Stock {
                     ui.horizontal(|ui| {
                         let f = &self.profiles[&row.id];
                         swatch(ui, f);
-                        let detail = self.stock_label(&row.id).unwrap_or(&f.color);
+                        let detail = self.spool_label(row).unwrap_or(&f.color);
                         ui.selectable_value(
                             id,
                             row.id.clone(),
@@ -113,6 +120,7 @@ impl Stock {
 
 pub(super) enum Saved {
     Stock(String),
+    Trays(Printer),
     Profile(String),
     Process(Process),
     Pair([String; 2]),
@@ -132,6 +140,7 @@ enum Tab {
 #[derive(Default)]
 pub(super) struct Editor {
     inventory: inventory::State,
+    trays: trays::State,
     tab: Tab,
     archived: bool,
     profile: Filament,
@@ -245,6 +254,7 @@ impl Editor {
             Saved::Stock(id) => {
                 self.inventory.drafts.remove(&id);
             }
+            Saved::Trays(printer) => self.trays.saved(printer),
             Saved::Profile(id) => {
                 self.tab = Tab::Library;
                 self.parent = Some(id.clone());
