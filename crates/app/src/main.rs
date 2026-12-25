@@ -1,3 +1,102 @@
+mod compare;
+mod viewport;
+mod workbench;
+use anyhow::{bail, Context, Result};
+use std::{collections::BTreeMap, env, path::Path};
+use workbench::{data_dir, Bench};
+
+const HELP: &str = "Layerwork · local print design\n\nlayerwork [gui [PROJECT]]\nlayerwork demo PROJECT\nlayerwork inspect PROJECT\nlayerwork compare PROJECT FROM TO\nlayerwork five-pins PROJECT\nlayerwork export PROJECT REVISION OUTPUT_DIR\nlayerwork reproduce PROJECT EXPORT_ID OUTPUT_DIR\nlayerwork backup PROJECT DEST\nlayerwork restore BACKUP DEST\nlayerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE\n\nCLI export uses a single external spool. Use the desktop handoff for AMS assignment.";
+fn run() -> Result<()> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let s: Vec<_> = args.iter().map(String::as_str).collect();
+    match s.as_slice() {
+        [] | ["gui"] => desktop::run(None),
+        ["gui" | "open", p] => desktop::run(Some(p.into())),
+        ["--help"] | ["-h"] => {
+            println!("{HELP}");
+            Ok(())
+        }
+        ["--version"] => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        ["restore", backup, dest] => layerwork_storage::restore(Path::new(backup), Path::new(dest)),
+        ["demo", p] => {
+            let b = Bench::create(Path::new(p), true, &data_dir()?)?;
+            println!(
+                "Created {} at {}",
+                b.project.name(),
+                b.project.root().display()
+            );
+            Ok(())
+        }
+        [command, p, tail @ ..] => {
+            let mut b = Bench::open(Path::new(p), &data_dir()?)?;
+            match (*command, tail) {
+                ("backup", [dest]) => {
+                    b.lib.backup(&b.project, Path::new(dest))?;
+                }
+                ("compare", [old, new]) => {
+                    let a = workbench::Design::read(&b.project.scene(old)?)?;
+                    let d = workbench::Design::read(&b.project.scene(new)?)?;
+                    let changes = compare::revisions(&a, &d);
+                    println!(
+                        "{}",
+                        if changes.is_empty() {
+                            "Equivalent scene and process".into()
+                        } else {
+                            changes.join("\n")
+                        }
+                    );
+                }
+                ("inspect", []) => {
+                    println!(
+                        "{} · {} · {}\n{} parts · {}\n{}",
+                        b.project.name(),
+                        b.project.branch()?,
+                        b.project.head()?,
+                        b.design.scene.parts.len(),
+                        workbench::printer_name(&b.design.scene.printer),
+                        b.design.scene.fit().errors.join("\n")
+                    );
+                    for r in b.lib.exports(b.project.id())? {
+                        println!("{}  {}  {}", r.id, r.state, r.path.display());
+                    }
+                }
+                ("five-pins", []) => {
+                    anyhow::ensure!(
+                        b.project.draft()?.is_none(),
+                        "Resolve the existing draft first"
+                    );
+                    b.pins()?;
+                    println!("{}", b.commit("Arrange five pin variants")?);
+                }
+                ("export", [rev, out]) => {
+                    let d = workbench::Design::read(&b.project.scene(rev)?)?;
+                    let plan = d
+                        .used()
+                        .into_iter()
+                        .map(|id| (id, None))
+                        .collect::<BTreeMap<_, _>>();
+                    let a = b.export(rev, None, &plan, Path::new(out))?;
+                    println!("{}  {}  {}", a.id, a.digest, a.path.display());
+                }
+                ("reproduce", [id, out]) => {
+                    let a = b.reproduce(id, Path::new(out))?;
+                    println!("{}  {}  {}", a.id, a.digest, a.path.display());
+                }
+                ("launch", [id, exe]) => b.launch(id, Path::new(exe))?,
+                _ => bail!("{HELP}"),
+            }
+            Ok(())
+        }
+        _ => bail!("{HELP}"),
+    }
+}
+mod desktop;
 fn main() {
-    println!("Layerwork {}", env!("CARGO_PKG_VERSION"));
+    if let Err(e) = run().context("Layerwork") {
+        eprintln!("{e:#}");
+        std::process::exit(1);
+    }
 }
