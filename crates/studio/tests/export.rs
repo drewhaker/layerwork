@@ -205,6 +205,24 @@ fn grouped_parts_share_a_single_build_item_and_keep_distinct_extruders() {
     );
     assert_eq!(config["layer_height"], "0.16");
     assert_eq!(config["enable_support"], "1");
+    let overrides = config["different_settings_to_system"].as_array().unwrap();
+    assert_eq!(overrides.len(), 4);
+    assert_eq!(overrides[3], "");
+    assert_eq!(overrides[1], overrides[2]);
+    for (keys, required) in [
+        (
+            &overrides[0],
+            ["layer_height", "outer_wall_speed", "enable_support"],
+        ),
+        (
+            &overrides[1],
+            ["nozzle_temperature", "filament_flow_ratio", "fan_max_speed"],
+        ),
+    ] {
+        let keys = keys.as_str().unwrap().split(';').collect::<Vec<_>>();
+        assert!(required.iter().all(|name| keys.contains(name)));
+        assert!(keys.iter().all(|name| config.get(name).is_some()));
+    }
 }
 
 #[test]

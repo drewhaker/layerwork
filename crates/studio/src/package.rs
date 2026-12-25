@@ -62,6 +62,37 @@ pub(crate) fn settings(p: &Plate, options: Option<&ExportSettings>) -> Value {
         settings["brim_width"] = json!(process.brim_mm.to_string());
         settings["enable_support"] = json!(u8::from(process.support).to_string());
         settings["enable_prime_tower"] = json!(u8::from(process.prime_tower).to_string());
+        // Desktop Studio refreshes unmarked keys from installed system presets,
+        // even when its CLI round trip preserves our original JSON. Each entry
+        // lists overrides for the process, each filament, then the printer.
+        let mut overrides = vec![[
+            "brim_type",
+            "brim_width",
+            "enable_prime_tower",
+            "enable_support",
+            "initial_layer_speed",
+            "inner_wall_speed",
+            "layer_height",
+            "outer_wall_speed",
+        ]
+        .join(";")];
+        let filament = [
+            "fan_max_speed",
+            "fan_min_speed",
+            "filament_diameter",
+            "filament_flow_ratio",
+            "filament_is_support",
+            "filament_max_volumetric_speed",
+            "filament_type",
+            "nozzle_temperature",
+            "nozzle_temperature_initial_layer",
+            "textured_plate_temp",
+            "textured_plate_temp_initial_layer",
+        ]
+        .join(";");
+        overrides.resize(p.materials.len() + 1, filament);
+        overrides.push(String::new());
+        settings["different_settings_to_system"] = json!(overrides);
     }
     settings
 }
