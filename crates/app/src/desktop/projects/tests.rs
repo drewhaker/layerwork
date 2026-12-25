@@ -176,3 +176,44 @@ fn duplicate_titles_are_distinct_and_stable_across_recent_project_order() {
     reversed.reverse();
     assert_eq!(entries, reversed);
 }
+
+#[test]
+fn a_moved_project_keeps_its_identity_and_archive_across_locations() -> Result<()> {
+    let t = tempfile::tempdir()?;
+    let data = t.path().join("data");
+    let old = t.path().join("Archive");
+    let new = t.path().join("Current");
+    fs::create_dir(&old)?;
+    let original = managed::create(&new, "Tray", Printer::A1, false, &data)?;
+    let row = original.lib.recent_projects()?.remove(0);
+    original.lib.set_listed_archived(&row, true)?;
+    drop(original);
+    let moved = old.join("Original");
+    fs::rename(&row.root, &moved)?;
+    let replacement = managed::create(&new, "Tray", Printer::A1Mini, false, &data)?;
+    assert!(!row.matches_location());
+    let defaults = Defaults {
+        directory: new.display().to_string(),
+        previous_locations: vec![old.clone()],
+        ..Default::default()
+    };
+    let list = recent_in("", &data, Ok(defaults.clone()))?.recent.unwrap();
+    assert_eq!(list.rows.len(), 2);
+    assert_eq!(list.rows[0].id, replacement.project.id());
+    assert!(!list.rows[0].archived);
+    assert_eq!(list.rows[1].id, row.id);
+    assert_eq!(list.rows[1].root, moved);
+    assert!(list.rows[1].archived);
+    assert!(list.rows.iter().all(ProjectRecord::matches_location));
+    // Reconnection must restore the same original local index entry.
+    let offline = t.path().join("Disconnected");
+    fs::rename(&old, &offline)?;
+    let list = recent_in("", &data, Ok(defaults.clone()))?.recent.unwrap();
+    assert_eq!(list.rows.len(), 1);
+    assert_eq!(list.rows[0].id, replacement.project.id());
+    fs::rename(&offline, &old)?;
+    let list = recent_in("", &data, Ok(defaults))?.recent.unwrap();
+    assert_eq!(list.rows[1].id, row.id);
+    assert!(list.rows[1].archived);
+    Ok(())
+}

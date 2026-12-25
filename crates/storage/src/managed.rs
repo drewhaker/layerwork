@@ -41,6 +41,26 @@ fn inspect(root: &Path) -> Option<Metadata> {
     (meta.schema_version > 0).then_some(meta)
 }
 
+impl ProjectRecord {
+    fn location_match(&self) -> Option<bool> {
+        if !self.root.symlink_metadata().ok()?.is_dir() {
+            return Some(false);
+        }
+        inspect(&self.root).map(|meta| meta.project_id == self.id)
+    }
+
+    /// A positive identity check for choosing between two discovered paths.
+    pub fn matches_location(&self) -> bool {
+        self.location_match() == Some(true)
+    }
+
+    /// An unavailable drive does not prove that the project was replaced.
+    /// Hide a reused path only after scanning all locations for the original.
+    pub fn location_replaced(&self) -> bool {
+        self.location_match() == Some(false)
+    }
+}
+
 impl Library {
     /// A project discovered in a configured location may never have been
     /// opened in this library. Archiving it only updates the local index.
@@ -150,6 +170,7 @@ impl Library {
     pub fn projects_in(&self, base: &Path) -> Result<Vec<ProjectRecord>> {
         let mut rows = self.recent_projects()?;
         Self::discover_projects(base, &mut rows)?;
+        rows.retain(|r| !r.location_replaced());
         Ok(rows)
     }
 
@@ -179,7 +200,7 @@ impl Library {
                 continue;
             };
             if let Some(&i) = ids.get(&meta.project_id) {
-                if !rows[i].root.join("project.json").exists() {
+                if rows[i].root != root && !rows[i].matches_location() {
                     rows[i].root = root;
                 }
             } else {
@@ -279,6 +300,36 @@ mod tests {
         let rows = library.projects_in(t.path())?;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].root, p.root());
+        Ok(())
+    }
+
+    #[test]
+    fn a_reused_folder_cannot_open_the_replacement_as_the_original() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let root = t.path().join("Projects");
+        let old = root.join("Tray");
+        let moved = root.join("Old tray");
+        let library = Library::open(&t.path().join("db"))?;
+        let original = Project::create(&old, "Tray", SCENE)?;
+        library.index_project(&original)?;
+        let stale = library.recent_projects()?.remove(0);
+        library.set_archived(&stale.id, true)?;
+        drop(original);
+        fs::rename(&old, &moved)?;
+        let replacement = Project::create(&old, "Tray", SCENE)?;
+        library.index_project(&replacement)?;
+        let rows = library.projects_in(&root)?;
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].root, old);
+        assert_eq!(rows[0].id, replacement.id());
+        assert_eq!(rows[1].id, stale.id);
+        assert!(rows[1].archived);
+        assert_eq!(rows[1].root, moved);
+        // An unavailable location stays indexed for reconnection, but a
+        // known replacement must never be offered under the stale identity.
+        fs::rename(&moved, t.path().join("offline"))?;
+        assert_eq!(library.projects_in(&root)?.len(), 1);
+        assert_eq!(library.recent_projects()?.len(), 2);
         Ok(())
     }
 

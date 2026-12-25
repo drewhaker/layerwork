@@ -91,7 +91,7 @@ impl Projects {
         }
         self.recent
             .iter()
-            .find(|r| r.root == view.root)
+            .find(|r| r.id == view.project_id && r.root == view.root)
             .map_or_else(|| view.name.clone(), |r| r.name.clone())
     }
 
@@ -159,6 +159,7 @@ fn recent_in(status: &str, data: &Path, defaults: Result<preferences::Defaults>)
     if let Err(e) = active {
         reply.text = format!("Check the project location in Settings. {e}");
     }
+    rows.retain(|r| !r.location_replaced());
     distinguish(
         rows.iter_mut()
             .map(|r| (r.root.as_path(), &mut r.name))
@@ -345,7 +346,7 @@ impl App {
                 continue;
             }
             count += 1;
-            let active = current.is_some_and(|v| v.root == row.root);
+            let active = current.is_some_and(|v| v.project_id == row.id && v.root == row.root);
             let (bounds, _) = ui.allocate_exact_size(vec2(width, 76.), Sense::hover());
             if !ui.is_rect_visible(bounds) {
                 continue;
@@ -408,7 +409,7 @@ impl App {
                 if active {
                     self.panel = Panel::Model;
                 } else {
-                    chosen = Some(row.root.clone());
+                    chosen = Some(row.clone());
                 }
             }
             let label = if row.archived { "Unarchive" } else { "Archive" };
@@ -467,8 +468,8 @@ impl App {
                 .color(MUTED),
             );
         }
-        if let Some(path) = chosen {
-            self.open(path);
+        if let Some(row) = chosen {
+            self.open_listed(row, false);
         }
         if let Some(row) = archive {
             self.submit(Box::new(move |_| {
