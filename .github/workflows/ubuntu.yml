@@ -30,6 +30,7 @@ jobs:
           ./scripts/smoke-test.sh
           ./scripts/check-link.sh
           ./scripts/check-plates.sh
+          ./scripts/check-colors.sh
       - name: Build Ubuntu installer
         run: |
           ./packaging/build-deb.sh
