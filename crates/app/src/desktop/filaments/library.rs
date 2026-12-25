@@ -125,7 +125,9 @@ impl App {
                     })
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        if tab != Tab::Library {
+                        if tab != Tab::Library
+                            && !(tab == Tab::Pair && ui.available_width() >= 1060.)
+                        {
                             ui.horizontal_wrapped(|ui| {
                                 if skin::action(ui, "Filaments", "arrow-left", 0., 44., false)
                                     .clicked()

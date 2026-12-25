@@ -1,5 +1,6 @@
 //! Linked profiles pin both source revisions and a shared process. A result
 //! applies only to the tested machine, process, pin and orientation.
+mod editor;
 use super::*;
 use crate::desktop::widgets::{hit, rect, rule, text, zone};
 use layerwork_domain::Part;
@@ -180,7 +181,12 @@ fn compare(ui: &Ui, area: Rect, pair: [&Filament; 2], bed: bool) {
             )
         };
         value(1, if j == 0 { "Pin body" } else { "Ring inlay" });
-        value(2, &format!("{} °C", f.nozzle_c));
+        let nozzle = if x.tuning.first_nozzle_c == f.nozzle_c {
+            format!("{} °C", f.nozzle_c)
+        } else {
+            format!("{} / {} °C", x.tuning.first_nozzle_c, f.nozzle_c)
+        };
+        value(2, &nozzle);
         if bed {
             value(
                 3,

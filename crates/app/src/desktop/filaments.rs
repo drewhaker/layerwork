@@ -111,6 +111,8 @@ impl Stock {
     fn choose_process(&self, ui: &mut egui::Ui, process: &mut Process) {
         ui.label("Process revision");
         egui::ComboBox::from_id_salt("choose-process")
+            .width(ui.available_width().min(319.))
+            .wrap()
             .selected_text(format!("{} · {}", process.name, short(&process.id)))
             .show_ui(ui, |ui| {
                 for p in &self.processes {
@@ -159,6 +161,8 @@ pub(super) struct Editor {
     duplicate: bool,
     process: Process,
     link: Link,
+    link_target: usize,
+    link_filter: String,
     test_profile: String,
     test_process: Process,
     test_link: Option<String>,
@@ -241,6 +245,8 @@ pub(super) fn two_cards(ui: &mut egui::Ui, mut draw: impl FnMut(&mut egui::Ui, b
 impl Editor {
     pub(super) fn start_link(&mut self, id: &str, design: &Design) {
         self.tab = Tab::Pair;
+        self.link_target = usize::from(!id.is_empty());
+        self.link_filter.clear();
         self.link = Link {
             members: [id.to_owned(), String::new()],
             printer: design.scene.printer,
@@ -251,6 +257,8 @@ impl Editor {
 
     pub(super) fn edit_link(&mut self, link: &Link) {
         self.tab = Tab::Pair;
+        self.link_target = 0;
+        self.link_filter.clear();
         self.link = link.clone();
         self.link.confirmed = false;
     }
@@ -686,169 +694,6 @@ impl App {
                     Ok(Notice {
                         saved: Some(Saved::Process(b.save_process(p)?)),
                         ..note("Process saved. Preview to apply it to the project.")
-                    })
-                });
-            }
-        });
-    }
-
-    fn link_ui(&mut self, ui: &mut egui::Ui, v: &View) {
-        let stock = &v.stock;
-        let selected = self.selected;
-        let pin = v.design.scene.parts.get(selected);
-        two_cards(ui, |ui, right| {
-            if right {
-                ui.heading("Saved combinations");
-                ui.label("The test plate keeps the selected pin upright with its original rotation. The body comes first, followed by its 0.6 mm inlay.");
-                for link in stock.links() {
-                    ui.separator();
-                    ui.strong(format!(
-                        "{} + {}",
-                        stock.name(&link.members[0]),
-                        stock.name(&link.members[1])
-                    ));
-                    ui.label(format!(
-                        "{} · {} · {} / {} °C · {} mm/s",
-                        short(&link.id),
-                        printer_name(&link.printer),
-                        link.first_bed,
-                        link.bed,
-                        link.process.outer_mm_s
-                    ));
-                    let available = link.members.iter().all(|id| stock.is_available(id));
-                    if !available {
-                        ui.label("This link uses a revision outside your palette. Restock its spool in Inventory or revise the link before using it again.");
-                    }
-                    ui.label(&link.rationale);
-                    let joint = pin.and_then(|p| Joint::from_part(p).ok());
-                    let outcome = stock.tests.iter().find(|r| {
-                        r.test.link_id.as_ref() == Some(&link.id)
-                            && r.test.process_id == link.process.id
-                            && r.test.printer == printer_name(&link.printer)
-                            && r.test.nozzle_mm == 0.4
-                            && r.test.surface == SURFACE
-                            && joint.is_some()
-                            && serde_json::from_slice::<Observation>(&r.test.details)
-                                .is_ok_and(|o| o.joint == joint)
-                    });
-                    ui.label(outcome.map_or(
-                        "Unverified for this pin and orientation".into(),
-                        |o| {
-                            format!(
-                                "Latest matching test · {} · {}",
-                                o.test.outcome, o.recorded_at
-                            )
-                        },
-                    ));
-                    ui.horizontal_wrapped(|ui| {
-                        for (label, test, all) in [
-                            ("One-pin test", true, false),
-                            ("Apply to selected", false, false),
-                            ("Apply to all pins", false, true),
-                        ] {
-                            if ui
-                                .add_enabled(available && !v.readonly, egui::Button::new(label))
-                                .clicked()
-                            {
-                                let id = link.id.clone();
-                                self.stage(move |b| b.link_preview(&id, selected, test, all));
-                            }
-                        }
-                        if ui.button("Revise link").clicked() {
-                            self.filaments.edit_link(link);
-                        }
-                        if ui.button("Record result").clicked() {
-                            self.filaments.tab = Tab::Tests;
-                            self.filaments.test_link = Some(link.id.clone());
-                        }
-                    });
-                }
-                return;
-            }
-            ui.heading("Pin body and inlay");
-            let l = &mut self.filaments.link;
-            let before = l.clone();
-            stock.choose(ui, "Body", &mut l.members[0], true);
-            stock.choose(ui, "Inlay", &mut l.members[1], true);
-            stock.choose_process(ui, &mut l.process);
-            printer_picker(ui, &mut l.printer);
-            let profiles = &stock.profiles;
-            if let Ok(pair) = l.sources(profiles) {
-                for f in pair {
-                    let x = f.properties();
-                    ui.horizontal_wrapped(|ui| {
-                        swatch(ui, f);
-                        ui.strong(&f.name);
-                        ui.label(format!(
-                            "Nozzle {} / {} °C · bed {} / {} °C",
-                            x.tuning.first_nozzle_c, f.nozzle_c, x.tuning.first_bed_c, f.bed_c
-                        ));
-                    });
-                    let display = |r: Option<Range>| {
-                        r.map_or_else(|| "unknown".into(), |r| format!("{}–{} °C", r.min, r.max))
-                    };
-                    ui.weak(format!(
-                        "Label bed · first {} · later {} · wall limit {}",
-                        display(x.claims.first_bed),
-                        display(x.claims.bed),
-                        x.wall_limit_mm_s
-                            .map_or_else(|| "unknown".into(), |n| format!("{n} mm/s"))
-                    ));
-                }
-            }
-            for (first, stage) in [(true, "First bed"), (false, "Later bed")] {
-                let decision = l.ranges(profiles, first, None);
-                let selected = if first { &mut l.first_bed } else { &mut l.bed };
-                match decision {
-                    Ok(BedDecision::Propose { overlap, celsius }) => {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(format!("Shared range · {}–{} °C", overlap.min, overlap.max));
-                            if ui.button(format!("Use {} °C", celsius.ceil())).clicked() {
-                                *selected = celsius.ceil() as u16;
-                            }
-                        });
-                    }
-                    Ok(_) => {
-                        ui.label("Missing limits. Enter a reviewed temperature. Compatibility remains unknown.");
-                    }
-                    Err(err) => {
-                        ui.colored_label(Color32::DARK_RED, err.to_string());
-                    }
-                }
-                number(ui, stage, selected, " °C");
-            }
-            let limit = l
-                .limit(profiles)
-                .ok()
-                .flatten()
-                .map_or_else(|| "unknown".into(), |n| format!("{n} mm/s"));
-            ui.label(format!(
-                "Lowest wall limit · {limit}. Selected process · {} mm/s.",
-                l.process.outer_mm_s
-            ));
-            field(ui, "Reason for combining these materials", &mut l.rationale);
-            if before != *l {
-                l.confirmed = false;
-            }
-            ui.checkbox(
-                &mut l.confirmed,
-                "I reviewed both nozzle values, the shared bed and process",
-            );
-            if l.confirmed {
-                if let Err(err) = l.validate(profiles) {
-                    ui.colored_label(Color32::DARK_RED, err.to_string());
-                }
-            }
-            let available = l.members.iter().all(|id| stock.is_available(id));
-            if ui
-                .add_enabled_ui(available, |ui| primary(ui, "Save reviewed link"))
-                .inner
-            {
-                let link = l.clone();
-                self.act(move |b| {
-                    Ok(Notice {
-                        saved: Some(Saved::Link(b.save_link(link)?)),
-                        ..note("Saved a new combination. Test adhesion before using it.")
                     })
                 });
             }
