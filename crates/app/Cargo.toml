@@ -15,5 +15,8 @@ layerwork-domain = { path = "../domain" }
 layerwork-storage = { path = "../storage" }
 layerwork-studio = { path = "../studio" }
 
+layerwork-chatgpt = { path = "../chatgpt" }
+layerwork-media = { path = "../media" }
+
 [dev-dependencies]
 tempfile = "3"

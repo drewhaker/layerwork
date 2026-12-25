@@ -20,8 +20,8 @@ Architecture: amd64
 Maintainer: Layerwork contributors <layerwork@localhost>
 Section: graphics
 Priority: optional
-Depends: libocct-data-exchange-7.6t64, libstdc++6, libc6 (>= 2.39), libgcc-s1, git, libgl1, libegl1, libgl1-mesa-dri, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxrandr2, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libwayland-cursor0
-Recommends: zenity
+Depends: ca-certificates, libglib2.0-bin, libsecret-tools, ffmpeg, util-linux, libocct-data-exchange-7.6t64, libstdc++6, libc6 (>= 2.39), libgcc-s1, git, libgl1, libegl1, libgl1-mesa-dri, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxrandr2, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libwayland-cursor0
+Recommends: zenity, gnome-keyring
 Description: Local design history and print preparation for makers
  Explore part variants, compare checkpoints and hand an editable plate
  to Bambu Studio for review.
