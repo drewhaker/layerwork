@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod assistant;
 mod color_demo;
 mod colors;
@@ -330,6 +332,16 @@ fn run() -> Result<()> {
 }
 mod desktop;
 fn main() {
+    #[cfg(all(windows, not(debug_assertions)))]
+    if env::args_os().len() > 1 {
+        // GUI launches should not open a console. A CLI invocation can use
+        // the parent's console when one exists. Redirected pipes still work.
+        use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+        // SAFETY: this is a system-defined process selector, with no pointers.
+        unsafe {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
     if let Err(e) = run().context("Layerwork") {
         eprintln!("{e:#}");
         std::process::exit(1);
