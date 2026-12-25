@@ -5,7 +5,7 @@ use layerwork_domain::Scene;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const SCHEMA: u32 = 5;
+pub const SCHEMA: u32 = 6;
 pub const MAX_PLATES: usize = 64;
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -88,6 +88,10 @@ impl Design {
                 .collect();
         }
         if design.schema < SCHEMA {
+            ensure!(
+                design.links.values().all(|inlay| inlay.number.is_none()),
+                "Number inlays require design schema 6"
+            );
             design.schema = SCHEMA;
         }
         design.validate()?;
@@ -249,6 +253,7 @@ impl Design {
         source.parts = vec![original.clone()];
         let template =
             layerwork_domain::Proposal::pin_plate(&source).map_err(anyhow::Error::msg)?;
+        let rotation = original.placement.rotation_deg;
         let link = self.links.get(id).cloned();
         let colors = self.colors.get(id).cloned();
         for part in &self.scene.parts {
@@ -256,7 +261,7 @@ impl Design {
             self.colors.remove(&part.id);
         }
         let mut after = template.preview().clone();
-        for part in &mut after.parts {
+        for (i, part) in after.parts.iter_mut().enumerate() {
             if self
                 .other_plates
                 .iter()
@@ -265,8 +270,12 @@ impl Design {
             {
                 part.id = uuid::Uuid::new_v4().to_string();
             }
-            if let Some(l) = &link {
-                self.links.insert(part.id.clone(), l.clone());
+            if let Some(mut inlay) = link.clone() {
+                if inlay.number.is_some() {
+                    inlay.number = Some(i as u8 + 1);
+                    part.placement.rotation_deg = rotation;
+                }
+                self.links.insert(part.id.clone(), inlay);
             }
             if let Some(plan) = &colors {
                 self.colors.insert(part.id.clone(), plan.clone());

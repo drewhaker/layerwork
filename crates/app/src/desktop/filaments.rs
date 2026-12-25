@@ -845,7 +845,7 @@ impl App {
                     link.process.name, link.bed, link.process.outer_mm_s
                 ));
                 details = Observation {
-                    joint: current.and_then(|p| Joint::from_part(p).ok()),
+                    joint: current.and_then(|p| Joint::from_part(p, v.design.number(p)).ok()),
                     ..Default::default()
                 };
                 (None, Some(id.clone()), link.process.id.clone())

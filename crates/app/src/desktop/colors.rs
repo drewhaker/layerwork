@@ -123,7 +123,10 @@ fn display_colors(ui: &mut egui::Ui, design: &Design, part: &Part, object: &Obje
             }
         } else if let Some(link) = design.link(&part.id) {
             row("Body · ", &part.material);
-            row("Inlay · ", &link.members[1]);
+            match design.number(part) {
+                Some(n) => row(&format!("Number {n} · "), &link.members[1]),
+                None => row("Inlay · ", &link.members[1]),
+            }
         } else {
             row("", &part.material);
         }
@@ -142,6 +145,7 @@ impl App {
             if let Some(p) = d.scene.parts.get(self.selected) {
                 if d.colors.contains_key(&p.id)
                     || v.design.colors.contains_key(&p.id)
+                    || v.design.links.get(&p.id) != d.links.get(&p.id)
                     || v.design
                         .scene
                         .parts
@@ -322,8 +326,8 @@ impl App {
         } else {
             ui.label("One spool replaces all color regions.");
         }
-        if v.design.links.contains_key(&part.id) {
-            ui.label("This replaces the shoulder inlay.");
+        if let Some(inlay) = v.design.links.get(&part.id) {
+            ui.label(format!("This replaces the {}.", inlay.label()));
         }
         for (i, id) in plan.profiles.iter_mut().enumerate() {
             ui.push_id(("region", i), |ui| {

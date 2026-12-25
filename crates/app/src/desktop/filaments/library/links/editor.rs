@@ -202,7 +202,7 @@ impl App {
 impl App {
     fn link_form(&mut self, ui: &mut Ui, v: &View, sidebar: bool) {
         let width = ui.available_width();
-        let pin = v.design.scene.parts.get(self.selected);
+        let pin = SelectedPin::get(&v.design, self.selected);
         let e = &mut self.filaments;
         let l = &mut e.link;
         let before = l.clone();
@@ -212,11 +212,12 @@ impl App {
                     v.stock
                         .choose(&mut c[0], "Pin body", &mut l.members[0], true);
                     v.stock
-                        .choose(&mut c[1], "Ring inlay", &mut l.members[1], true);
+                        .choose(&mut c[1], SelectedPin::role(pin), &mut l.members[1], true);
                 });
             } else {
                 v.stock.choose(ui, "Pin body", &mut l.members[0], true);
-                v.stock.choose(ui, "Ring inlay", &mut l.members[1], true);
+                v.stock
+                    .choose(ui, SelectedPin::role(pin), &mut l.members[1], true);
             }
             if ui.button("New link").clicked() {
                 self.filaments.start_link("", &v.design);
@@ -230,7 +231,7 @@ impl App {
                 "Choose a different inlay filament"
             };
             ui.label(skin::strong(missing, 27.));
-            ui.label("Select two different in-stock revisions. The first forms the pin and the second fills its 0.6 mm shoulder ring.");
+            ui.label("Select two different in-stock revisions. The first forms the pin and the second fills its 0.6 mm inlay.");
             if let Some(f) = v.stock.profile(&l.members[0]) {
                 let (r, _) = ui.allocate_exact_size(vec2(width, 200.), Sense::hover());
                 spool::paint(
@@ -256,13 +257,13 @@ impl App {
         });
         if width >= 785. {
             let (r, _) = ui.allocate_exact_size(vec2(width, 292.), Sense::hover());
-            compare(ui, rect(r, 0., 18., width * 0.68, 254.), pair, true);
+            compare(ui, rect(r, 0., 18., width * 0.68, 254.), pair, true, pin);
             e.browser
                 .links
                 .preview(ui, rect(r, width * 0.7, -10., width * 0.3, 305.), pin, pair);
         } else {
             let (r, _) = ui.allocate_exact_size(vec2(width, 223.), Sense::hover());
-            compare(ui, r, pair, true);
+            compare(ui, r, pair, true, pin);
             let (r, _) = ui.allocate_exact_size(vec2(width, 174.), Sense::hover());
             e.browser.links.preview(ui, r, pin, pair);
         }

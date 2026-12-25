@@ -5,10 +5,32 @@ use super::*;
 use crate::desktop::widgets::{hit, rect, rule, text, zone};
 use layerwork_domain::Part;
 
+#[derive(Clone, Copy)]
+struct SelectedPin<'a> {
+    part: &'a Part,
+    number: Option<u8>,
+}
+impl<'a> SelectedPin<'a> {
+    fn get(design: &'a Design, selected: usize) -> Option<Self> {
+        let part = design.scene.parts.get(selected)?;
+        matches!(part.shape, Shape::Pin(_)).then(|| Self {
+            part,
+            number: design.number(part),
+        })
+    }
+    fn role(selection: Option<Self>) -> &'static str {
+        if selection.is_some_and(|s| s.number.is_some()) {
+            "Number inlay"
+        } else {
+            "Ring inlay"
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct State {
     open: BTreeMap<String, bool>,
-    models: BTreeMap<[String; 2], (Part, Object)>,
+    models: BTreeMap<[String; 2], (Part, Option<u8>, Object)>,
 }
 
 impl Browser {
@@ -22,9 +44,10 @@ impl Browser {
 fn result<'a>(
     stock: &'a Stock,
     link: &Link,
-    pin: Option<&Part>,
+    pin: Option<SelectedPin<'_>>,
 ) -> Option<&'a MaterialObservation> {
-    let joint = Joint::from_part(pin?).ok()?;
+    let pin = pin?;
+    let joint = Joint::from_part(pin.part, pin.number).ok()?;
     stock.tests.iter().find(|r| {
         let t = &r.test;
         t.link_id.as_ref() == Some(&link.id)
@@ -90,7 +113,7 @@ fn pair_dots(ui: &Ui, r: Rect, pair: [&Filament; 2], radius: f32) {
     }
 }
 
-fn compare(ui: &Ui, area: Rect, pair: [&Filament; 2], bed: bool) {
+fn compare(ui: &Ui, area: Rect, pair: [&Filament; 2], bed: bool, pin: Option<SelectedPin<'_>>) {
     let n = if bed { 5 } else { 4 };
     let h = area.height() / n as f32;
     let w = area.width();
@@ -180,7 +203,14 @@ fn compare(ui: &Ui, area: Rect, pair: [&Filament; 2], bed: bool) {
                 skin::INK,
             )
         };
-        value(1, if j == 0 { "Pin body" } else { "Ring inlay" });
+        value(
+            1,
+            if j == 0 {
+                "Pin body"
+            } else {
+                SelectedPin::role(pin)
+            },
+        );
         let nozzle = if x.tuning.first_nozzle_c == f.nozzle_c {
             format!("{} °C", f.nozzle_c)
         } else {
@@ -204,24 +234,29 @@ fn compare(ui: &Ui, area: Rect, pair: [&Filament; 2], bed: bool) {
 }
 
 impl State {
-    fn preview(&mut self, ui: &Ui, area: Rect, pin: Option<&Part>, pair: [&Filament; 2]) {
+    fn preview(&mut self, ui: &Ui, area: Rect, pin: Option<SelectedPin<'_>>, pair: [&Filament; 2]) {
         if !ui.is_rect_visible(area) {
             return;
         }
-        if let Some(p) = pin.filter(|p| matches!(p.shape, Shape::Pin(_))) {
+        if let Some(SelectedPin { part: p, number }) = pin {
             let colors = pair.map(|f| f.color.clone());
-            if !self.models.get(&colors).is_some_and(|(old, _)| old == p) {
+            if !self
+                .models
+                .get(&colors)
+                .is_some_and(|(old, n, _)| old == p && *n == number)
+            {
                 self.models.remove(&colors);
-                if let Ok((body, inlay)) = p.inlaid_pin() {
+                if let Ok((body, inlay)) = crate::materials::pin_meshes(p, number) {
                     let mut model = Object::new(p.name.clone(), p.id.clone(), body);
                     model.paint(&colors[0], Some((inlay, &colors[1])));
                     if self.models.len() >= 24 {
                         self.models.clear();
                     }
-                    self.models.insert(colors.clone(), (p.clone(), model));
+                    self.models
+                        .insert(colors.clone(), (p.clone(), number, model));
                 }
             }
-            if let Some((_, object)) = self.models.get(&colors) {
+            if let Some((_, _, object)) = self.models.get(&colors) {
                 crate::viewport::thumbnail(ui, area, std::slice::from_ref(object));
                 return;
             }
@@ -325,7 +360,7 @@ impl App {
                 continue;
             };
             ui.push_id(&l.id, |ui| {
-                let part = v.design.scene.parts.get(self.selected);
+                let part = SelectedPin::get(&v.design, self.selected);
                 let outcome = result(&v.stock, l, part);
                 let mut open = *self
                     .filaments
@@ -451,7 +486,7 @@ impl App {
                         Sense::hover(),
                     );
                     if w >= 975. {
-                        compare(ui, rect(row, 22., 13., w * 0.414, 188.), pair, false);
+                        compare(ui, rect(row, 22., 13., w * 0.414, 188.), pair, false, part);
                         let left = w * 0.445;
                         let right = w * 0.665;
                         for x in [left, right] {
@@ -460,7 +495,7 @@ impl App {
                         state.preview(ui, rect(row, left, -20., right - left, 257.), part, pair);
                         shared(ui, rect(row, right + 18., 13., w - right - 38., 189.), l);
                     } else {
-                        compare(ui, rect(row, 9., 0., w - 18., 184.), pair, false);
+                        compare(ui, rect(row, 9., 0., w - 18., 184.), pair, false, part);
                         if w >= 630. {
                             state.preview(ui, rect(row, 0., 195., w * 0.42, 225.), part, pair);
                             shared(ui, rect(row, w * 0.42, 209., w * 0.58 - 20., 185.), l);
@@ -625,9 +660,9 @@ mod tests {
         assert!(link.confirmed);
         editor.saved(Saved::Link(link.clone()));
         assert!(editor.browser.linked && editor.browser.selected == a);
-        let pin = &b.design.scene.parts[0];
+        let pin = SelectedPin::get(&b.design, 0).unwrap();
         let printed = Observation {
-            joint: Some(Joint::from_part(pin)?),
+            joint: Some(Joint::from_part(pin.part, pin.number)?),
             author: "Maker".into(),
             ..Default::default()
         };
@@ -646,9 +681,26 @@ mod tests {
         let stock = Stock::read(&b)?;
         assert_eq!(result(&stock, &link, Some(pin)).unwrap().test, test);
         assert!(result(&stock, &link, None).is_none());
-        let mut turned = pin.clone();
+        assert!(result(
+            &stock,
+            &link,
+            Some(SelectedPin {
+                number: Some(3),
+                ..pin
+            })
+        )
+        .is_none());
+        let mut turned = pin.part.clone();
         turned.placement.rotation_deg += 90.;
-        assert!(result(&stock, &link, Some(&turned)).is_none());
+        assert!(result(
+            &stock,
+            &link,
+            Some(SelectedPin {
+                part: &turned,
+                ..pin
+            })
+        )
+        .is_none());
         let mut changed = link.clone();
         changed.process.id = "another".into();
         assert!(result(&stock, &changed, Some(pin)).is_none());

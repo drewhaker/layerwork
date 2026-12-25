@@ -54,8 +54,10 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
     for (id, link) in &b.links {
         if a.links.get(id) != Some(link) {
             changes.push(format!(
-                "{id} · shoulder inlay · {} °C bed · {}",
-                link.profile.bed, link.profile.rationale
+                "{id} · {} · {} °C bed · {}",
+                link.label(),
+                link.profile.bed,
+                link.profile.rationale
             ));
         }
     }

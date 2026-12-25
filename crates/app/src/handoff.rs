@@ -278,7 +278,10 @@ impl Design {
                 )?;
                 push(
                     ring_id.clone(),
-                    format!("{} · inlay", p.name),
+                    match link.number {
+                        Some(n) => format!("{} · number {n} inlay", p.name),
+                        None => format!("{} · inlay", p.name),
+                    },
                     inlay,
                     &link.profile.members[1],
                 )?;
@@ -340,6 +343,51 @@ mod tests {
         workbench::Bench,
     };
     use layerwork_domain::Printer;
+
+    #[test]
+    fn numbering_is_local_to_each_pin_and_survives_profile_changes() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let mut b = Bench::create(&t.path().join("pins"), true, t.path())?;
+        let [a, c] = example_filaments();
+        let link = b.save_link(Link {
+            members: [b.save_profile(a)?, b.save_profile(c)?],
+            rationale: "Trial".into(),
+            confirmed: true,
+            ..Link::default()
+        })?;
+        b.accept(b.link_preview(&link.id, 0, false, false)?)?;
+        let mut old = b.design.clone();
+        old.schema = 5;
+        assert_eq!(Design::read_supported(&old.bytes()?)?.links, b.design.links);
+        old.links.get_mut("pin-3").unwrap().number = Some(3);
+        assert!(Design::read_supported(&old.bytes()?).is_err());
+        let mut d = b.design.clone();
+        d.scene.parts[0].placement.rotation_deg = 70.;
+        d.links.get_mut("pin-3").unwrap().number = Some(8);
+        assert!(d.validate().is_err());
+        d.links.get_mut("pin-3").unwrap().number = Some(3);
+        b.draft(d)?;
+        b.pins()?;
+        let other = b.save_link(Link {
+            rationale: "Second test".into(),
+            ..link.clone()
+        })?;
+        b.accept(b.link_preview(&other.id, 0, false, true)?)?;
+        let rev = b.commit("Number the fit test")?;
+        let saved = Design::read_supported(&b.project.scene(&rev)?)?;
+        for (i, part) in saved.scene.parts.iter().enumerate() {
+            assert_eq!(saved.number(part), Some(i as u8 + 1));
+            assert_eq!(part.placement.rotation_deg, 70.);
+            assert_eq!(saved.link(&part.id), Some(&other));
+        }
+        let review = b.link_preview(&link.id, 2, true, false)?;
+        assert_eq!(review.next.plate(), 2);
+        let copy = &review.next.scene.parts[0];
+        assert_eq!(review.next.number(copy), Some(3));
+        assert_eq!(review.next.link(&copy.id), Some(&link));
+        assert_eq!(review.next.links["pin-3"], saved.links["pin-3"]);
+        Ok(())
+    }
 
     #[test]
     fn joint_test_reopens_with_the_original_pair_and_process() -> Result<()> {

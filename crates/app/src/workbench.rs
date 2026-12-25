@@ -418,10 +418,17 @@ impl Bench {
             let mut local = fit.warnings;
             local.append(&mut resolved.warnings);
             let active: Vec<_> = d.active_links().collect();
+            let numbers_on_pins: BTreeMap<_, _> = d
+                .scene
+                .parts
+                .iter()
+                .filter_map(|p| d.number(p).map(|n| (&p.id, n)))
+                .collect();
             plate_reviews.push(serde_json::json!({
                 "source_plate": n, "studio_plate": plates.len(), "warnings": local,
                 "link_ids": active.iter().map(|link| &link.id).collect::<Vec<_>>(),
                 "color_bands": colors,
+                "number_inlays": numbers_on_pins,
             }));
             links.extend(active.into_iter().cloned());
             warnings.extend(local.into_iter().map(|text| {

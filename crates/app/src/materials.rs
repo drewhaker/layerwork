@@ -259,11 +259,32 @@ pub struct Link {
 pub struct Inlay {
     #[serde(flatten)]
     pub profile: Link,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u8>,
 }
 impl Inlay {
-    pub fn meshes(&self, part: &Part) -> Result<(Mesh, Mesh)> {
-        part.inlaid_pin().map_err(anyhow::Error::msg)
+    pub fn label(&self) -> String {
+        inlay_name(self.number)
     }
+    pub fn meshes(&self, part: &Part) -> Result<(Mesh, Mesh)> {
+        pin_meshes(part, self.number)
+    }
+}
+
+fn inlay_name(number: Option<u8>) -> String {
+    match number {
+        Some(n) => format!("number {n} inlay"),
+        None => "shoulder inlay".into(),
+    }
+}
+
+pub fn pin_meshes(part: &Part, number: Option<u8>) -> Result<(Mesh, Mesh)> {
+    match number {
+        Some(n) => part.numbered_pin(n),
+        None => part.inlaid_pin(),
+    }
+    .map_err(anyhow::Error::msg)
+    .with_context(|| format!("{} · {}", part.name, inlay_name(number)))
 }
 impl Default for Link {
     fn default() -> Self {
@@ -352,14 +373,14 @@ pub struct Joint {
     pub order: String,
 }
 impl Joint {
-    pub fn from_part(part: &Part) -> Result<Self> {
+    pub fn from_part(part: &Part, number: Option<u8>) -> Result<Self> {
         let Shape::Pin(pin) = part.shape else {
             anyhow::bail!("Select an upright pin")
         };
         Ok(Self {
             pin,
             rotation_deg: part.placement.rotation_deg,
-            order: "Body then 0.6 mm shoulder inlay".into(),
+            order: format!("Body then 0.6 mm {}", inlay_name(number)),
         })
     }
 }
@@ -400,6 +421,9 @@ impl Design {
     }
     pub fn link(&self, id: &str) -> Option<&Link> {
         self.links.get(id).map(|inlay| &inlay.profile)
+    }
+    pub fn number(&self, part: &Part) -> Option<u8> {
+        self.links.get(&part.id).and_then(|i| i.number)
     }
     pub fn active_links(&self) -> impl Iterator<Item = &Link> {
         self.scene.parts.iter().filter_map(|p| self.link(&p.id))
@@ -504,6 +528,9 @@ impl Bench {
             let original = pin.id.clone();
             pin.id = Uuid::new_v4().to_string();
             d.copy_source(&original, &pin.id);
+            if let Some(assignment) = d.links.get(&original).cloned() {
+                d.links.insert(pin.id.clone(), assignment);
+            }
             d.add_plate()?;
             d.scene.parts.push(pin);
         }
@@ -512,12 +539,14 @@ impl Bench {
             if (test || all || i == selected) && matches!(part.shape, Shape::Pin(_)) {
                 part.material = link.members[0].clone();
                 d.colors.remove(&part.id);
-                d.links.insert(
-                    part.id.clone(),
-                    Inlay {
+                // Changing a material pair does not change an existing mark.
+                d.links
+                    .entry(part.id.clone())
+                    .and_modify(|inlay| inlay.profile.clone_from(&link))
+                    .or_insert_with(|| Inlay {
                         profile: link.clone(),
-                    },
-                );
+                        number: None,
+                    });
                 count += 1;
             }
         }

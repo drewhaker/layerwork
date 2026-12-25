@@ -209,7 +209,12 @@ fn current_colors(d: &Design, part: &Part) -> Result<Value> {
             .collect::<Result<Vec<_>>>()?;
         Ok(json!({"axis":plan.axis,"offsets_mm":plan.offsets_mm,"bands_hex":bands}))
     } else if let Some(link) = d.link(&part.id) {
-        Ok(json!({"body_hex":hex(&part.material)?, "inlay_hex":hex(&link.members[1])?}))
+        let mut colors =
+            json!({"body_hex":hex(&part.material)?, "inlay_hex":hex(&link.members[1])?});
+        if let Some(number) = d.number(part) {
+            colors["inlay_number"] = json!(number);
+        }
+        Ok(colors)
     } else {
         Ok(json!({"hex":hex(&part.material)?}))
     }
