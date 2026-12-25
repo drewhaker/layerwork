@@ -245,6 +245,18 @@ impl Bench {
         next.profiles
             .insert(incoming.material.clone(), profile.clone());
         next.links.remove(id);
+        next.colors.remove(id);
+        if let Some(plan) = source.colors.get(id) {
+            for key in &plan.profiles {
+                let profile = source.profiles.get(key).context("Missing band color")?;
+                ensure!(
+                    next.profiles.get(key).is_none_or(|p| p == profile),
+                    "A different material uses this band revision ID"
+                );
+                next.profiles.insert(key.clone(), profile.clone());
+            }
+            next.colors.insert(id.into(), plan.clone());
+        }
         if let Some(link) = source.links.get(id) {
             let inlay = &link.members[1];
             let material = source

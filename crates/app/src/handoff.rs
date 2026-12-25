@@ -249,7 +249,30 @@ impl Design {
             Ok(())
         };
         for p in &self.scene.parts {
-            if let Some(link) = self.links.get(&p.id) {
+            if let Some(plan) = self.colors.get(&p.id) {
+                let meshes = plan.meshes(p, &self.profiles)?;
+                let mut group = Vec::with_capacity(meshes.len());
+                for (i, (mesh, material)) in meshes.into_iter().zip(&plan.profiles).enumerate() {
+                    let number = i + 1;
+                    let id = if i == 0 {
+                        p.id.clone()
+                    } else {
+                        format!("{}-band-{number}", p.id)
+                    };
+                    let name = format!(
+                        "{} · {:?} band {number} · {}",
+                        p.name, plan.axis, self.profiles[material].name
+                    );
+                    push(id.clone(), name, mesh, material)?;
+                    group.push(id);
+                }
+                resolved
+                    .settings
+                    .as_mut()
+                    .context("Missing band settings")?
+                    .groups
+                    .push(group);
+            } else if let Some(link) = self.links.get(&p.id) {
                 let (body, inlay) = p.inlaid_pin().map_err(anyhow::Error::msg)?;
                 let ring_id = format!("{}-inlay", p.id);
                 push(

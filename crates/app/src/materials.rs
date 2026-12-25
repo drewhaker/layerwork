@@ -500,6 +500,7 @@ impl Bench {
             if (test || all || i == selected) && matches!(part.shape, Shape::Pin(_)) {
                 part.inlaid_pin().map_err(anyhow::Error::msg)?;
                 part.material = link.members[0].clone();
+                d.colors.remove(&part.id);
                 d.links.insert(part.id.clone(), link.clone());
                 count += 1;
             }

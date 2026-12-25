@@ -10,7 +10,7 @@ pub enum Axis {
 }
 
 impl Axis {
-    pub(crate) fn index(self) -> usize {
+    pub fn index(self) -> usize {
         match self {
             Self::X => 0,
             Self::Y => 1,

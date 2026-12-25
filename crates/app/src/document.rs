@@ -1,11 +1,11 @@
-//! A revision owns every plate. Only the selected plate is sent to Studio.
+//! A revision owns every plate, its part assignments and their immutable profiles.
 use crate::workbench::Filament;
 use anyhow::{ensure, Context, Result};
 use layerwork_domain::Scene;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const SCHEMA: u32 = 4;
+pub const SCHEMA: u32 = 5;
 pub const MAX_PLATES: usize = 64;
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -43,6 +43,8 @@ pub struct Design {
     pub process: Option<crate::materials::Process>,
     #[serde(default)]
     pub links: BTreeMap<String, crate::materials::Link>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub colors: BTreeMap<String, crate::colors::ColorPlan>,
     pub wall_speed: f64,
     #[serde(default)]
     pub clearance: layerwork_domain::FitOptions,
@@ -65,6 +67,7 @@ impl Design {
             origin_refs: BTreeMap::new(),
             process: None,
             links: BTreeMap::new(),
+            colors: BTreeMap::new(),
             wall_speed: 40.0,
             clearance: Default::default(),
         }
@@ -181,7 +184,18 @@ impl Design {
                     );
                     link.validate(&self.profiles)?;
                 }
-                triangles += part.mesh().map_err(anyhow::Error::msg)?.triangles.len();
+                triangles += if let Some(plan) = self.colors.get(&part.id) {
+                    ensure!(
+                        !self.links.contains_key(&part.id),
+                        "A part cannot have both an inlay and color bands"
+                    );
+                    plan.meshes(part, &self.profiles)?
+                        .iter()
+                        .map(|mesh| mesh.triangles.len())
+                        .sum::<usize>()
+                } else {
+                    part.mesh().map_err(anyhow::Error::msg)?.triangles.len()
+                };
                 ensure!(
                     triangles <= 1_000_000,
                     "The project exceeds one million triangles"
@@ -191,6 +205,10 @@ impl Design {
         ensure!(
             self.links.keys().all(|id| ids.contains(id)),
             "Missing linked pin"
+        );
+        ensure!(
+            self.colors.keys().all(|id| ids.contains(id)),
+            "Color bands reference a missing part"
         );
         Ok(())
     }
@@ -230,8 +248,10 @@ impl Design {
         let template =
             layerwork_domain::Proposal::pin_plate(&source).map_err(anyhow::Error::msg)?;
         let link = self.links.get(id).cloned();
+        let colors = self.colors.get(id).cloned();
         for part in &self.scene.parts {
             self.links.remove(&part.id);
+            self.colors.remove(&part.id);
         }
         let mut after = template.preview().clone();
         for part in &mut after.parts {
@@ -246,6 +266,9 @@ impl Design {
             if let Some(l) = &link {
                 self.links.insert(part.id.clone(), l.clone());
             }
+            if let Some(plan) = &colors {
+                self.colors.insert(part.id.clone(), plan.clone());
+            }
             self.copy_source(id, &part.id);
         }
         self.scene = after;
@@ -258,6 +281,13 @@ impl Design {
             .iter()
             .map(|p| p.material.clone())
             .chain(self.active_links().map(|l| l.members[1].clone()))
+            .chain(
+                self.scene
+                    .parts
+                    .iter()
+                    .filter_map(|p| self.colors.get(&p.id))
+                    .flat_map(|plan| plan.profiles.iter().skip(1).cloned()),
+            )
             .collect()
     }
 
@@ -320,6 +350,20 @@ impl Design {
 
     pub fn apply_edit(&mut self, edit: layerwork_domain::Edit) -> Result<()> {
         use layerwork_domain::{Edit, Proposal};
+        // A modeling split or boolean changes topology and part identity.
+        // Require a deliberate choice before discarding an existing layout.
+        let single = |id: &str| !self.colors.contains_key(id) && !self.links.contains_key(id);
+        match &edit {
+            Edit::Split { id, .. } => ensure!(
+                single(id),
+                "Assign one color before splitting this part into separate objects"
+            ),
+            Edit::Boolean { target, tool, .. } => ensure!(
+                single(target) && single(tool),
+                "Assign one color to each part before combining solids"
+            ),
+            _ => {}
+        }
         let inherit = match &edit {
             Edit::Duplicate { id, new_id, .. } | Edit::Split { id, new_id, .. } => {
                 Some((id.clone(), new_id.clone()))
@@ -346,12 +390,16 @@ impl Design {
         .map_err(anyhow::Error::msg)?;
         if let Some(id) = removed {
             self.links.remove(&id);
+            self.colors.remove(&id);
         }
         if let Some((id, link)) = cloned_link {
             self.links.insert(id, link);
         }
         if let Some((original, copy)) = inherit {
             self.copy_source(&original, &copy);
+            if let Some(plan) = self.colors.get(&original).cloned() {
+                self.colors.insert(copy, plan);
+            }
         }
         Ok(())
     }

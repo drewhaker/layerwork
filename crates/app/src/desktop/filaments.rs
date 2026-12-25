@@ -379,7 +379,7 @@ impl App {
                         let f=f.clone();
                         self.stage(move|b|{
                             let mut d=b.design.clone();
-                            for part in &mut d.scene.parts {part.material=f.id.clone();d.links.remove(&part.id);}
+                            for part in &mut d.scene.parts {part.material=f.id.clone();d.links.remove(&part.id);d.colors.remove(&part.id);}
                             f.compatible(d.scene.printer, d.wall_speed)?;
                             anyhow::ensure!(d.profiles.get(&f.id).is_none_or(|old|old == &f), "A different material uses this revision ID");
                             d.profiles.insert(f.id.clone(),f.clone());

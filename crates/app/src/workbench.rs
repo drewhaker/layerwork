@@ -285,19 +285,19 @@ impl Bench {
     }
     pub fn assign(&mut self, index: usize, id: &str) -> Result<()> {
         let mut design = self.design.clone();
-        let profile = self
-            .available_colors()?
-            .into_iter()
-            .find(|f| f.id == id)
-            .context("Choose an available spool compatible with the printer and process")?;
-        ensure!(
-            design.profiles.get(id).is_none_or(|p| *p == profile),
-            "A different material uses this revision ID"
-        );
-        let part = design.scene.parts.get_mut(index).context("Select a part")?;
-        design.links.remove(&part.id);
-        part.material = id.into();
-        design.profiles.insert(id.into(), profile);
+        let part = self
+            .design
+            .scene
+            .parts
+            .get(index)
+            .context("Select a part")?;
+        self.set_colors(
+            &mut design,
+            &part.id,
+            layerwork_domain::Axis::Z,
+            &[],
+            &[id.to_string()],
+        )?;
         self.draft(design)
     }
     pub fn export(
@@ -368,9 +368,18 @@ impl Bench {
                 "Plate {n} · {}",
                 fit.errors.join(" · ")
             );
+            let colors = d
+                .scene
+                .parts
+                .iter()
+                .filter_map(|p| d.colors.get_key_value(&p.id))
+                .collect::<BTreeMap<_, _>>();
             ensure!(
-                !legacy || (d.active_links().next().is_none() && d.process.is_none()),
-                "Linked materials need the multipart serializer"
+                !legacy
+                    || (d.active_links().next().is_none()
+                        && d.process.is_none()
+                        && colors.is_empty()),
+                "Material regions need the multipart serializer"
             );
             let plate = d
                 .studio_plate(self.project.id(), &revision, &mut resolved)
@@ -383,6 +392,7 @@ impl Bench {
             plate_reviews.push(serde_json::json!({
                 "source_plate": n, "studio_plate": plates.len(), "warnings": local,
                 "link_ids": active.iter().map(|link| &link.id).collect::<Vec<_>>(),
+                "color_bands": colors,
             }));
             links.extend(active.into_iter().cloned());
             warnings.extend(local.into_iter().map(|text| {

@@ -51,6 +51,17 @@ fn objects(design: &Design) -> Result<Vec<Object>> {
         .parts
         .iter()
         .map(|p| {
+            if let Some(plan) = design.colors.get(&p.id) {
+                let mut bands = plan.meshes(p, &design.profiles)?.into_iter();
+                let first = bands.next().context("Missing first color region")?;
+                let mut object = Object::new(p.name.clone(), p.id.clone(), first);
+                let others = bands
+                    .zip(&plan.profiles[1..])
+                    .map(|(mesh, id)| (mesh, design.profiles[id].color.as_str()))
+                    .collect();
+                object.paint_regions(&design.profiles[&p.material].color, others);
+                return Ok(object);
+            }
             let (mesh, ring) = if let Some(link) = design.links.get(&p.id) {
                 let (body, inlay) = p.inlaid_pin().map_err(anyhow::Error::msg)?;
                 (

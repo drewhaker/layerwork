@@ -1,9 +1,49 @@
 //! Manual stock and immutable material assignments are independent. Only
 //! new choices consult the library. Old projects render from their snapshots.
-use crate::workbench::{Bench, Filament};
+use crate::workbench::{Bench, Design, Filament};
 use anyhow::{ensure, Context, Result};
+use layerwork_domain::{Axis, Mesh, Part};
 use layerwork_storage::{FilamentStock, ProfileRecord};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+
+#[cfg(test)]
+mod tests;
+
+/// The editable source remains one part. Store the recipe in the checkpoint
+/// so duplicate, undo, transfer and replay all use the same cut planes.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ColorPlan {
+    pub axis: Axis,
+    pub offsets_mm: Vec<f64>,
+    pub profiles: Vec<String>,
+}
+
+impl ColorPlan {
+    pub fn meshes(&self, part: &Part, profiles: &BTreeMap<String, Filament>) -> Result<Vec<Mesh>> {
+        ensure!(
+            (2..=4).contains(&self.profiles.len())
+                && self.profiles.len() == self.offsets_mm.len() + 1,
+            "Choose one filament for each of two to four bands"
+        );
+        ensure!(
+            self.profiles[0] == part.material,
+            "The first band must match the part material"
+        );
+        ensure!(
+            self.profiles.windows(2).all(|pair| pair[0] != pair[1]),
+            "Choose different spools for neighboring bands"
+        );
+        for id in &self.profiles {
+            let profile = profiles.get(id).context("Missing color revision")?;
+            ensure!(profile.id == *id, "Mismatched band revision");
+            profile.check()?;
+        }
+        part.color_bands(self.axis, &self.offsets_mm)
+            .map_err(|reason| anyhow::anyhow!("{} · {reason}", part.name))
+    }
+}
 
 pub(crate) struct Shelf {
     pub spools: BTreeMap<String, FilamentStock>,
@@ -63,6 +103,69 @@ impl Shelf {
 }
 
 impl Bench {
+    /// Edit a candidate only. Geometry is verified with the whole project
+    /// by Review::new before it can be shown or saved.
+    pub fn set_colors(
+        &self,
+        d: &mut Design,
+        id: &str,
+        axis: Axis,
+        offsets_mm: &[f64],
+        profile_ids: &[String],
+    ) -> Result<()> {
+        ensure!(
+            offsets_mm.len() <= 3 && profile_ids.len() == offsets_mm.len() + 1,
+            "Choose one filament per region, up to four"
+        );
+        let part = d
+            .scene
+            .parts
+            .iter_mut()
+            .find(|part| part.id == id)
+            .context("Select a part on this plate")?;
+        let palette = self.available_colors()?;
+        for key in profile_ids {
+            let f = palette
+                .iter()
+                .find(|f| f.id == *key)
+                .context("Choose an in-stock color compatible with the printer and process")?;
+            f.compatible(d.scene.printer, d.wall_speed)?;
+            ensure!(
+                d.profiles.get(key).is_none_or(|old| old == f),
+                "A different material uses this revision ID"
+            );
+            d.profiles.insert(key.clone(), f.clone());
+        }
+        part.material.clone_from(&profile_ids[0]);
+        d.links.remove(id);
+        if offsets_mm.is_empty() {
+            d.colors.remove(id);
+        } else {
+            d.colors.insert(
+                id.into(),
+                ColorPlan {
+                    axis,
+                    offsets_mm: offsets_mm.to_vec(),
+                    profiles: profile_ids.to_vec(),
+                },
+            );
+            // Use the handoff constraints without reserving or persisting
+            // physical slots. The user still chooses those before export.
+            let used = d.used();
+            ensure!(
+                used.len() <= 4,
+                "These bands would use more than four filaments on one plate"
+            );
+            let proposed = used
+                .into_iter()
+                .enumerate()
+                .map(|(i, id)| (id, Some((i + 1) as u8)))
+                .collect();
+            d.resolve_materials(&proposed)?;
+        }
+        Ok(())
+    }
+
     /// One revision per physical spool, newest first. Preserve duplicate hex
     /// codes since they can have different process limits or materials.
     pub fn available_colors(&self) -> Result<Vec<Filament>> {
