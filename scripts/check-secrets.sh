@@ -10,6 +10,8 @@ case "${1:-staged}" in
     staged)
         # Force renamed paths to produce additions, including an unchanged
         # blob under a new name. Git still honors the calling hook's index.
+        # A caller's git -c settings take precedence over environment pairs.
+        unset GIT_CONFIG_PARAMETERS
         n=${GIT_CONFIG_COUNT:-0}
         export "GIT_CONFIG_KEY_$n=diff.renames" "GIT_CONFIG_VALUE_$n=false"
         export GIT_CONFIG_COUNT=$((n + 1))

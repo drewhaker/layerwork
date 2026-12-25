@@ -9,7 +9,7 @@ fi
 cd "$(git rev-parse --show-toplevel)"
 source scripts/pin-secrets.sh
 
-if ! matches_sha256 "$scanner" "$binary_hash"; then
+if [[ ! -x "$scanner" ]] || ! matches_sha256 "$scanner" "$binary_hash"; then
     mkdir -p "$tool_dir"
     tmp=$(mktemp -d "$tool_dir/install.XXXXXXXX")
     trap 'rm -r -- "$tmp" </dev/null' EXIT
