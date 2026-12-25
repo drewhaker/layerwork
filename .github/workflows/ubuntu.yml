@@ -1,0 +1,34 @@
+name: Ubuntu verification
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Ubuntu dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libocct-data-exchange-dev pkg-config git python3 dpkg-dev ffmpeg util-linux openssl libgl1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libwayland-cursor0
+      - name: Build native helper and cache locked crates
+        run: |
+          rustup show active-toolchain
+          cargo fetch --locked
+          ./crates/import/step/build.sh target/debug
+      - name: Verify source and offline provider fixtures
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+          cargo test -p layerwork-import --locked -- --include-ignored
+          ./scripts/smoke-test.sh
+          ./scripts/check-link.sh
+      - name: Build Ubuntu installer
+        run: ./packaging/build-deb.sh
+
