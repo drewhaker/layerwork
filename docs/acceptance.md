@@ -1,5 +1,25 @@
 # Release verification
 
+## 0.7.0 · Project library, workspace and Studio review
+
+The Ubuntu 24.04 amd64 installer is `dist/layerwork_0.7.0_amd64.deb`. The editable sample is `dist/layerwork_0.7.0_spice-rack.3mf`. [Start with the five-minute test](testing.md#check-the-desktop-in-five-minutes) or [build from source](testing.md#build-from-source).
+
+With Rust 1.92.0, **279 workspace tests passed**. Formatting and Clippy with warnings denied passed. Of the three opt-in checks, the STEP helper and Studio reference generator ran separately. All six earlier reference projects passed the Studio CLI comparison. See 0.4.0 for the earlier signed-in weekly check.
+
+The [upgrade tests](testing.md#joint-test-and-upgrades) preserved projects from 0.1.0 through 0.6.0 and reproduced the original exports byte for byte before and after restoration. In an Ubuntu 24.04.5 container, APT upgraded 0.6.0 offline with the library at schema 6. The desktop entry opened as an ordinary user. Removing the package left the project and library intact. [Ubuntu package checks](testing.md#verify-the-ubuntu-package)
+
+| Scope | How to reproduce and what to expect | Observed result |
+| --- | --- | --- |
+| A01 · History | In the [sample](../README.md#try-the-spice-rack), inspect the earlier five-pin layout, return to the latest and branch. | Checkpoint inspection was read-only. Branches retained all plates and parts. The [paired branch and tag preview](evidence/assistant-history.png) used distinct names. |
+| A02 · Geometry | Run `cargo test --locked -p layerwork-domain --test numbered_pins`. Change a digit to a ring and discard the preview. | All 25 combinations of the five sample sizes and five digits produced closed bodies and matching inlays. The control retained its original digit after discard. |
+| A03, A10 · Desktop | Repeat [desktop and Wayland checks](testing.md#desktop-checks) on the sample. | X11 in Xvfb and headless native Wayland under Sway exercised editing and Studio review. At 1,280 × 800 logical pixels, switching between 100%, 150% and 200% preserved the prompt, part selection, preview, plate choices and manual tray. A 12.1 mm clip draft reopened after restart. A hardware touchscreen and full accessibility audit remain unverified. |
+| A04, A05 · Fit and stock | Run `scripts/check-link.sh`, `scripts/check-plates.sh` and `scripts/check-colors.sh`. Try [linked filaments](modeling.md#number-a-pin-or-add-a-ring). | The sample fit the A1. The two-color demonstration kept existing stock and printer plans intact. Shelf images use example spools. Real tray contents, support clearance, adhesion and calibration need physical checks. |
+| A06 · Studio | Follow the [two-plate Studio check](studio.md#two-plates-from-the-spice-rack-sample). | Studio 02.09.02.65 reopened and saved the 16 meshes on both plates. The CLI produced toolpaths for 5 and 6 objects respectively. The headless slice omitted thumbnails. No print was sent. |
+| A07, A08 · Assistance and media | Review a [color request](chatgpt.md#ask-for-a-color-change) offline and [import a clip](import.md#try-an-example-offline). | Local previews, provider fixtures, request review and a direct example import with Undo passed. Usage images show a simulated 37%. Live Layerwork sign-in and inference, a physical camera and live catalog downloads remain unverified. |
+| A09 · Recovery | Use [Projects](recovery.md#back-up-and-restore-in-layerwork) and run `cargo test --locked -p layerwork desktop::workflow::managed_workspace`. | The app created, renamed and reopened a managed project with the same ID and checkpoint. A backup restored independently. A copy made from an earlier tag had a new ID. |
+
+[Engineering decisions](decisions.md) · [Ubuntu install](../README.md#install-on-ubuntu-2404)
+
 ## 0.6.0 · Inventory, color bands and assistant review
 
 The package is `dist/layerwork_0.6.0_amd64.deb` for Ubuntu 24.04 amd64. With Rust 1.92.0, **191 workspace tests passed**. The default suite leaves three opt-in tests. The STEP adapter and Studio reference generator ran separately. The signed-in weekly lookup is recorded under 0.4.0. Formatting and Clippy with warnings denied passed. [Reproduce the checks](testing.md)
