@@ -73,19 +73,48 @@ impl Defaults {
         self.save_to(previous, &location()?)
     }
     pub(super) fn save_to(&mut self, previous: &Self, file: &Path) -> Result<()> {
-        let mut next = self.clone();
-        let current = self.directory()?;
-        if let Ok(old) = previous.directory() {
-            if old != current {
-                let root = old.canonicalize().unwrap_or(old);
-                if !next.previous_locations.contains(&root) {
-                    next.previous_locations.push(root);
-                }
+        // Lock the containing directory: the settings file itself is replaced
+        // by rename. Avoid waiting on another desktop window on the UI thread.
+        let parent = file.parent().context("No settings folder")?;
+        fs::create_dir_all(parent)?;
+        let lock = fs::File::open(parent)?;
+        lock.try_lock()
+            .context("Could not lock settings. Try again")?;
+
+        // Start with the latest saved defaults and apply only this window's
+        // edits. Keep a damaged file repairable via an explicit Settings save.
+        let mut next = if file.try_exists()? {
+            match Self::read(file) {
+                Ok(saved) => saved,
+                Err(e) if e.is::<serde_json::Error>() => previous.clone(),
+                Err(e) => return Err(e),
+            }
+        } else {
+            previous.clone()
+        };
+        let old = next.directory();
+        if self.directory != previous.directory {
+            next.directory.clone_from(&self.directory);
+        }
+        if self.printer != previous.printer {
+            next.printer = self.printer;
+        }
+        if self.profiles != previous.profiles {
+            next.profiles = self.profiles;
+        }
+        let current = next.directory()?;
+        let active = current.canonicalize().unwrap_or(current);
+        for path in [previous.directory(), old].into_iter().flatten() {
+            let root = path.canonicalize().unwrap_or(path);
+            if root != active && !next.previous_locations.contains(&root) {
+                next.previous_locations.push(root);
             }
         }
-        let active = current.canonicalize().unwrap_or(current);
         next.previous_locations.retain(|p| p != &active);
         next.write(file)?;
+        // Release explicitly: a concurrent Git child may briefly retain a
+        // duplicate descriptor across fork, until it runs exec.
+        let _ = lock.unlock();
         *self = next;
         Ok(())
     }
@@ -140,6 +169,27 @@ mod tests {
         };
         assert!(invalid.write(&config).is_err());
         assert_eq!(defaults, Defaults::read(&config)?);
+        Ok(())
+    }
+
+    #[test]
+    fn concurrent_settings_save_fails_cleanly_and_can_be_retried() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let config = tmp.path().join("settings.json");
+        let defaults = Defaults {
+            directory: tmp.path().join("Projects").display().to_string(),
+            ..Default::default()
+        };
+        defaults.write(&config)?;
+        let mut edit = defaults.clone();
+        edit.profiles = true;
+        let lock = fs::File::open(tmp.path())?;
+        lock.try_lock()?;
+        assert!(edit.save_to(&defaults, &config).is_err());
+        assert_eq!(Defaults::read(&config)?, defaults);
+        lock.unlock()?;
+        edit.save_to(&defaults, &config)?;
+        assert!(Defaults::read(&config)?.profiles);
         Ok(())
     }
 

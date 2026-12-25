@@ -100,6 +100,45 @@ fn discovery_retains_old_projects_and_each_isolated_recovery() -> Result<()> {
 }
 
 #[test]
+fn saving_from_an_older_window_preserves_new_locations_and_recovered_copies() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let data = temp.path().join("data");
+    let config = temp.path().join("config/settings.json");
+    let old = temp.path().join("Old");
+    let new = temp.path().join("New");
+    let last = temp.path().join("Last");
+    let original = managed::create(&old, "Tray", Printer::A1, false, &data)?;
+    let backup = temp.path().join("Backup");
+    original.lib.backup(&original.project, &backup)?;
+    drop(original);
+
+    let initial = Defaults {
+        directory: old.display().to_string(),
+        ..Default::default()
+    };
+    relocate(&initial, &new, &config)?;
+    let recovered = new.join("Recovered");
+    layerwork_storage::restore(&backup, &recovered)?;
+
+    // A second window still shows the old location while changing its printer.
+    let mut edit = initial.clone();
+    edit.printer = Printer::A1Mini;
+    edit.save_to(&initial, &config)?;
+    assert_eq!(edit.directory()?, new);
+    assert_eq!(edit.previous_locations, std::slice::from_ref(&old));
+
+    // A third window explicitly picks a different location.
+    let saved = relocate(&initial, &last, &config)?;
+    assert_eq!(saved.printer, Printer::A1Mini);
+    assert_eq!(saved.directory()?, last);
+    assert_eq!(saved.previous_locations, [old, new]);
+    let listing = recent_in("", &data, Ok(saved))?.recent.unwrap();
+    assert_eq!(listing.restored.len(), 1);
+    assert_eq!(listing.restored[0].folder, recovered);
+    Ok(())
+}
+
+#[test]
 fn incomplete_and_symlinked_recoveries_cannot_take_over_the_main_library() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let data = temp.path().join("data");

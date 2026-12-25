@@ -342,7 +342,9 @@ impl App {
                 if action(&mut controls, "Save changes", "", width, 55., true).clicked() {
                     match self.settings.save(&self.defaults) {
                         Ok(()) => {
-                            let changed = self.defaults.directory != self.settings.directory;
+                            let changed = self.defaults.directory != self.settings.directory
+                                || self.defaults.previous_locations
+                                    != self.settings.previous_locations;
                             self.defaults = self.settings.clone();
                             self.setup.printer = self.defaults.printer;
                             self.assistant.default_profiles(self.defaults.profiles);
