@@ -87,28 +87,15 @@ impl Meter {
         {
             self.start(ui.ctx(), active);
         }
-        let mut scrolled = false;
         ui.horizontal_wrapped(|ui| {
-            ui.strong("Weekly ChatGPT usage");
-            if let Some(r) = &self.report {
-                let color = if r.used_percent >= 90. { Color32::from_rgb(165,75,17) } else { TEAL };
-                ui.add(egui::ProgressBar::new((r.used_percent / 100.) as f32)
-                    .desired_width(125.).desired_height(10.).fill(color));
-                let reading=ui.colored_label(color, RichText::new(percentages(r.used_percent)).strong());
-                scrolled = !ui.clip_rect().contains_rect(reading.rect);
-                if let Some(end) = r.resets_at {
-                    ui.label(format!("Resets in {}", countdown(end - now)));
-                }
-                let until = r.resets_at.map_or(30, |end| (end - now).min(30));
-                ui.ctx().request_repaint_after(Duration::from_secs(until));
-            }
+            ui.heading("Weekly ChatGPT usage");
             if self.check.is_some() {
                 ui.spinner();
                 ui.label("Checking Codex…");
             } else {
                 let button = if self.refresh { "Refresh" } else { "Check via Codex" };
                 if ui.button(button).on_hover_text(
-                    "Read the weekly limit from the installed Codex CLI. Refresh every five minutes while this pane is open. No prompt is sent."
+                    "Read your weekly allowance using the signed-in Codex CLI. Refresh every five minutes while this pane is open. No prompt is sent."
                 ).clicked() {
                     self.start(ui.ctx(), active);
                 }
@@ -120,6 +107,39 @@ impl Meter {
                 usage(ui);
             }
         });
+        let mut scrolled = false;
+        if let Some(r) = &self.report {
+            let color = if r.used_percent >= 90. {
+                Color32::from_rgb(165, 75, 17)
+            } else {
+                TEAL
+            };
+            ui.scope(|ui| {
+                // Keep the text and bar together without giving non-interactive
+                // labels the height of a touch target.
+                ui.spacing_mut().interact_size.y = 20.;
+                ui.horizontal_wrapped(|ui| {
+                    let reading = ui.colored_label(
+                        color,
+                        RichText::new(percentages(r.used_percent))
+                            .size(18.)
+                            .strong(),
+                    );
+                    scrolled = !ui.clip_rect().contains_rect(reading.rect);
+                    if let Some(end) = r.resets_at {
+                        ui.label(format!("Resets in {}", countdown(end - now)));
+                    }
+                });
+                ui.add(
+                    egui::ProgressBar::new((r.used_percent / 100.) as f32)
+                        .desired_width(ui.available_width().min(580.))
+                        .desired_height(8.)
+                        .fill(color),
+                );
+            });
+            let until = r.resets_at.map_or(30, |end| (end - now).min(30));
+            ui.ctx().request_repaint_after(Duration::from_secs(until));
+        }
         if scrolled != self.scrolled {
             self.scrolled = scrolled;
             ui.ctx().request_repaint();
@@ -145,7 +165,10 @@ impl Meter {
                 format!("Weekly usage unavailable. {error}"),
             );
         } else if self.check.is_none() {
-            ui.label("Check the Codex weekly allowance with your local ChatGPT sign-in. No prompt is sent.");
+            ui.label("Sign in to the Codex CLI with ChatGPT to check your weekly Codex allowance.");
+            ui.label(
+                "Checks refresh every five minutes while this pane is open. No prompt is sent.",
+            );
         }
     }
 }

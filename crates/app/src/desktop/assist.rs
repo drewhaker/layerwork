@@ -244,7 +244,7 @@ impl Assistant {
                 ui.strong(format!("ChatGPT · {}",a.label));
             }else{
                 ui.heading("ChatGPT assistant");
-                ui.label("Eligible requests use your ChatGPT plan or credits. Live access is pending verification. You can work offline.");
+                ui.label("Eligible requests use your ChatGPT plan or credits.\nLive access is pending verification. You can work offline.");
             }
             ui.horizontal_wrapped(|ui|{
                 let active=self.current.clone();
@@ -285,6 +285,31 @@ impl Assistant {
                 });
             }
         });
+    }
+    fn account_and_usage(&mut self, ui: &mut egui::Ui) {
+        // Resolve the account first so a switch clears the old reading in
+        // the same frame. Keep the meter beside the account on wide screens.
+        let account = |a: &mut Assistant, ui: &mut egui::Ui| {
+            if a.current.is_some() {
+                ui.heading("AI assistant");
+            }
+            a.account_ui(ui);
+        };
+        if ui.available_width() >= 1040. {
+            filaments::two_cards(ui, |ui, right| {
+                // Reserve the reading's height before the first lookup so
+                // that a refresh does not move the controls being edited.
+                ui.set_min_height(114.);
+                if right {
+                    self.weekly.ui(ui, self.current.as_ref());
+                } else {
+                    account(self, ui);
+                }
+            });
+        } else {
+            account(self, ui);
+            self.weekly.ui(ui, self.current.as_ref());
+        }
     }
     pub(super) fn compact_usage(&self, ui: &mut egui::Ui) {
         if let Some(value) = self.weekly.compact(chat::unix_now()) {
@@ -393,7 +418,7 @@ impl Packet {
 }
 
 impl Assistant {
-    fn compose(&mut self, ui: &mut egui::Ui, v: &View, index: usize) {
+    fn compose(&mut self, ui: &mut egui::Ui, v: &View, index: usize) -> bool {
         let mut intent = self.input.intent;
         ui.horizontal_wrapped(|ui| {
             for (choice, label) in [
@@ -421,13 +446,24 @@ impl Assistant {
             Intent::Export=>"Ask to prepare the local Studio handoff. File creation requires a separate confirmation.",
             Intent::Label=>"Add one or more label photos. Printed claims go to your profile editor for review.",
         });
-        let prompt = ui.add(
-            egui::TextEdit::multiline(&mut i.prompt)
-                .desired_width(ui.available_width())
-                .hint_text("Describe what you want to make or change…")
-                .desired_rows(4)
-                .char_limit(8192),
-        );
+        let wide = ui.available_width() >= 480.;
+        let mut review = false;
+        let prompt = ui
+            .horizontal(|ui| {
+                let space = if wide { 124. } else { 0. };
+                let text = ui.add(
+                    egui::TextEdit::multiline(&mut i.prompt)
+                        .desired_width(ui.available_width() - space)
+                        .hint_text("Describe what you want to make or change…")
+                        .desired_rows(4)
+                        .char_limit(8192),
+                );
+                if wide {
+                    review = primary(ui, "Review request");
+                }
+                text
+            })
+            .inner;
         if std::mem::take(&mut self.focus_prompt) {
             prompt.request_focus();
             prompt.scroll_to_me(None);
@@ -467,14 +503,6 @@ impl Assistant {
             ui.label(
                 "Includes the selected dimensions, printer, fit summary, branch and checkpoint.",
             );
-            ui.checkbox(
-                &mut i.full_plate,
-                "Include all active plate parts for layout or variants",
-            );
-            ui.checkbox(
-                &mut i.profiles,
-                "Include assigned material and process settings",
-            );
             if matches!(intent, Intent::Design | Intent::Reference)
                 && !v.design.scene.parts.is_empty()
             {
@@ -484,24 +512,40 @@ impl Assistant {
                 );
                 if i.include_colors {
                     ui.label("Shares compatible in-stock profile IDs, names and hex colors, plus the selected parts’ colors and band positions. Spool labels and lot numbers stay local.");
+                    let width = ui.available_width();
                     ui.add(
-                        egui::TextEdit::singleline(&mut i.color_filter)
+                        line(&mut i.color_filter, width)
                             .hint_text("Filter by name or hex code (optional)")
-                            .desired_width(ui.available_width())
                             .char_limit(96),
                     );
                     ui.weak("Try “Make the top 3 mm of this part gold.” You can review up to four bands before applying.");
                 }
             }
-            ui.checkbox(&mut i.tests, "Include selected test notes and outcomes");
-            ui.checkbox(
-                &mut i.include_history,
-                "Include recent checkpoints, branches and tags",
-            );
+            let columns = if ui.available_width() >= 560. { 2 } else { 1 };
+            let mut options = [
+                (&mut i.full_plate, "Include all parts on this plate"),
+                (&mut i.profiles, "Include material and process settings"),
+                (&mut i.tests, "Include selected test notes and outcomes"),
+                (
+                    &mut i.include_history,
+                    "Include recent checkpoints, branches and tags",
+                ),
+            ];
+            for row in options.chunks_mut(columns) {
+                ui.columns(columns, |cells| {
+                    for (cell, (flag, text)) in cells.iter_mut().zip(row) {
+                        cell.checkbox(flag, *text);
+                    }
+                });
+            }
             if i.include_history {
                 field(ui, "Compare with a revision (optional)", &mut i.compare);
             }
         }
+        if !wide {
+            review = primary(ui, "Review request");
+        }
+        review
     }
     fn review(&mut self, ui: &mut egui::Ui, v: &View) {
         let Some(packet) = self.packet.clone() else {
@@ -722,14 +766,8 @@ impl App {
 
 impl App {
     pub(super) fn assistant_ui(&mut self, ui: &mut egui::Ui, v: &View) {
-        if self.assistant.current.is_some() {
-            ui.heading("AI assistant");
-        }
         let account_before = self.assistant.current.as_ref().map(|a| a.id.clone());
-        self.assistant.account_ui(ui);
-        self.assistant
-            .weekly
-            .ui(ui, self.assistant.current.as_ref());
+        self.assistant.account_and_usage(ui);
         if self.preview.as_ref().is_some_and(|p| p.assisted)
             && (account_before != self.assistant.current.as_ref().map(|a| a.id.clone())
                 || self
@@ -803,10 +841,7 @@ impl App {
             if right {
                 task = self.assistant.media.ui(ui, &mut pick);
             } else {
-                self.assistant.compose(ui, v, self.selected);
-                if primary(ui, "Review request") {
-                    prepare = true;
-                }
+                prepare = self.assistant.compose(ui, v, self.selected);
             }
         });
         if let Some(k) = pick {
@@ -838,6 +873,73 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weekly_reading_and_review_fit_the_assistant_workspace() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let b = Bench::create(&dir.path().join("pins"), true, dir.path())?;
+        let view = View::read(&b)?;
+        for width in [320., 440., 855., 1080., 1280.] {
+            let ctx = egui::Context::default();
+            let mut a = Assistant::default();
+            let now = chat::unix_now();
+            a.weekly.response(chat::WeeklyUsage {
+                used_percent: 37.,
+                resets_at: Some(now + 170_000),
+                checked_at: now,
+                account_hint: "d…@example.org".into(),
+            });
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 1650.),
+                )),
+                ..Default::default()
+            };
+            let frame = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(9., 8.);
+                    ui.spacing_mut().interact_size = egui::vec2(48., 48.);
+                    ui.spacing_mut().button_padding = egui::vec2(9., 6.);
+                    let available = ui.available_width();
+                    a.account_and_usage(ui);
+                    ui.separator();
+                    filaments::two_cards(ui, |ui, right| {
+                        if !right {
+                            assert!(!a.compose(ui, &view, 0));
+                        }
+                    });
+                    assert!(
+                        ui.min_rect().width() <= available + 1.,
+                        "content at {width} points: {:?}",
+                        ui.min_rect()
+                    );
+                });
+            });
+            for name in [
+                "37% used · 63% left",
+                "Share filament colors for recoloring or color bands",
+                "Review request",
+            ] {
+                let text = frame
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(t) if t.galley.text() == name => Some(t),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("Missing {name} at {width} points"));
+                if width == 1280. {
+                    // 800 minus project navigation, title and status area.
+                    assert!(
+                        text.pos.y + text.galley.size().y <= 520.,
+                        "{name} below the fold"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn color_sharing_requires_opt_in_and_a_current_inventory_on_review() -> Result<()> {
