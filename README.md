@@ -2,9 +2,9 @@
 
 # Layerwork
 
-Design parts, try filament colors you have on hand and open one or more editable build plates in Bambu Studio. Layerwork keeps your designs and their history on your Ubuntu computer. A checkpoint remembers the parts, placements, colors and material settings across all your plates.
+Design 3D parts on Ubuntu, try colors from your filament shelf and open your build plates together in Bambu Studio. Save a checkpoint to keep every plate, part, color and print setting together. You can design, save and export offline.
 
-![A pencil cup with four colored bands and their heights in the Layerwork editor](docs/evidence/color-editor.png)
+![Layerwork showing five numbered spice rack pins and the dimensions of Pin 3](docs/evidence/spice-rack.png)
 
 ## Install on Ubuntu 24.04
 
@@ -29,6 +29,48 @@ If APT previously reported “Download is performed unsandboxed as root,” chec
 
 Install Bambu Studio separately if you want to open plates there. Layerwork can create projects and save 3MF files offline. The tested Studio version is 02.09.02.65. [Studio download and compatibility record](docs/studio.md)
 
+## Try the spice rack
+
+1. Open **Projects** with **Alt+6** and choose **Spice rack sample**. Layerwork creates your own editable copy. You can try it without a printer, a ChatGPT account or Bambu Studio.
+2. On plate 1, click a pin or its thumbnail. Compare the 8.7–9.1 mm shanks. Pin 3 is the 8.9 mm control. Open **Inlay · Honey**, choose **Shoulder ring** and inspect the preview. Choose **Discard** to keep the number.
+3. Switch to **Plate 2** to see six end clips. Press **Alt+S** or choose **Open in Studio**. Check that [both plates are selected](docs/evidence/spice-review.png) and fit the A1. The example assignments use Lagoon in A1 and Honey in A3. They leave your stock and saved trays alone.
+4. Choose **Save 3MF only**. In [Export history](docs/evidence/export-history.png), you can open the editable file in Studio or reproduce it later. Expand **File details** if you need to share the file.
+
+To launch Studio from Layerwork, use **Studio settings → Locate Studio** in the review and select your executable or AppImage. Choose **Remember path**. **Generate and open** makes a new project file and opens it in Studio. Check the real trays, temperatures, supports, purging and prime tower before slicing. Layerwork never starts a print. [See both plates in Studio](docs/studio.md#two-plates-from-the-spice-rack-sample)
+
+## Start a project
+
+Choose **Create new**, give the project a name and choose your printer. [Start with a blank plate, an idea, a reference, a model, a search or a checkpoint](docs/evidence/project-start.png). Layerwork creates the folder for you. Return to **Projects** to reopen your work by name.
+
+The default location is `~/Documents/Layerwork`. To change it once for future projects, edit **Settings → Project storage → Default project location** and choose **Save changes**. Existing projects stay in place. Use **Projects → Project name → Rename** to rename a managed project and its folder together. If a name is taken, the app adds a number.
+
+**Save checkpoint** records a version you can come back to. **Projects** also lets you make an independent copy, archive old work or back up the project and its material library. [Manage projects, backups and recovered copies](docs/recovery.md)
+
+## Work with parts and plates
+
+- **Import a part.** Press **Alt+5** to [try the included examples](docs/import.md#try-an-example-offline), drop in an STL, 3MF or STEP file, or [search MakerWorld or Thingiverse](docs/discovery.md). For an STL in millimeters, use `1` mm per unit. For inches, use `25.4`.
+- **Design a part.** On a blank plate, choose **Create a part**. Start with a pin, clip, box, sphere, cylinder or closed sketch. Open **Parts on plate → … → Part tools** for placement, alignment and cuts. Preview changes and apply the ones you want. [Modeling guide](docs/modeling.md)
+- **Inspect the model.** Drag to orbit, middle-drag to pan and scroll to zoom. Click the view cube for a straight-on view. With the view focused, press **F** to fit the selection or **Home** to reset.
+- **Add a plate.** Choose **+** beside the plate selector. To move a part, return to its plate, select it and choose **Plate → Manage plates → Move selection to plate 2**. [Try three plates](docs/testing.md#try-three-build-plates)
+- **Branch the whole project.** Save a checkpoint, then use **+** beside **Branches**. Each branch begins with every plate and part at that checkpoint. Select an earlier checkpoint to inspect it, then **Back to latest** to resume your work.
+- **Export together.** In **Open in Studio**, toggle individual plates or choose **Select all**. Combine up to 36 populated plates with one printer, compatible settings and up to four filament revisions. A single material can use the external spool.
+
+## Use your own filaments
+
+1. Select **Filaments → Add new**. Enter the spool color and print settings. To work from a packaging photo, choose **Scan** and check each suggested field before saving. [Review photos and video stills](docs/media.md)
+2. Under **Inventory**, mark your spools **In stock** and choose **Save stock**. In **AMS Lite trays**, record the spools loaded for each printer. These are your local notes.
+3. In **Models**, select a part and open its material menu for a single color. For stripes, choose **Parts on plate → … → Split into colors**. Check the preview, choose **Apply preview**, then save a checkpoint.
+
+[See the filament shelf](docs/evidence/filament-shelf.png) · [Link two filaments for a pin](docs/modeling.md#number-a-pin-or-add-a-ring) · [Color a part](docs/modeling.md#color-a-part)
+
+## Use the AI assistant
+
+Select a part, then open **Assistant** or press **Alt+3**. On the sample’s Pin 3, choose **Try two looser and two tighter pins** for a [local preview](docs/evidence/assistant-pin-preview.png). Apply it to your draft or choose **Discard**.
+
+For a ChatGPT request, choose **Connect ChatGPT**, sign in and select an eligible model. Use **Review context** to choose what to share. Inspect the request before approving **Send to ChatGPT**, then review the proposed edit before applying it. Requests can use your plan or credits. Live sign-in and inference still need verification. [Account setup and privacy](docs/chatgpt.md) · [Ask for a color change or split](docs/chatgpt.md#ask-for-a-color-change)
+
+**ChatGPT weekly** above the prompt shows the percentage of your account’s weekly **Codex** allowance used. Choose **Check via Codex** with the [Codex CLI](https://developers.openai.com/codex/cli/) installed and signed in to ChatGPT. Click the reading to see the remaining allowance and reset time or to stop checking. Other ChatGPT limits can differ. [How weekly usage works](docs/chatgpt.md#weekly-usage)
+
 ## Try the four-color pencil cup
 
 After installation, paste this into a terminal to open a sample project. It creates a temporary library with four example spools and its own A1 tray assignments. Your usual inventory stays separate.
@@ -45,69 +87,13 @@ After installation, paste this into a terminal to open a sample project. It crea
 ```
 
 1. In **Models**, rotate the striped cup on plate 1. Switch to plate 2 to see the blue tray, then return to plate 1.
-2. In **Part details → Edit color bands**, choose **2**, **X** and **Equal**. Choose Cobalt and Lagoon. Select **Preview colors** to see [the cup split down the middle](docs/evidence/color-preview.png). Choose **Discard preview** to keep the four stripes.
-3. Choose **Open in Studio → Review checkpoint → All nonempty plates**. Check the four assignments and select **Save 3MF only**. One file contains both plates. [See the result in Bambu Studio](docs/evidence/studio-color-prepare.png)
-
-## Use your own filaments
-
-1. Under **Filaments → Library → Add manually**, enter each spool’s color and settings. In **Inventory**, check **In stock** for the spools you have, add an optional shelf label and choose **Save stock** after making changes.
-2. Under **Inventory → AMS Lite trays**, choose the printer, record the spools you loaded and select **Confirm trays**. These are your local notes. Check the physical trays before printing.
-3. Select a part in **Models**. Pick a swatch below the plate to preview a single color, or choose **Split into colors** in **Part details** for two to four bands. Check the preview, choose **Apply preview**, then commit your changes.
-
-You can also [ask the AI assistant to recolor a part or divide it into bands](docs/chatgpt.md#ask-for-a-color-change). [Color and inventory guide](docs/modeling.md#color-a-part)
-
-## Try the spice rack
-
-1. Open Layerwork, enter a new project folder and select **Create spice rack**. It opens the control pin on the **pivot-pin** branch. **main** holds the imported 220 mm rack and **end-clips** holds six clip samples.
-2. Choose **Preview five-pin plate**. Inspect the 8.7–9.1 mm shanks and the 18 mm heads. **Pin 3** is the control. Select **Apply preview**, enter a checkpoint message, then choose **Commit changes**.
-3. In **Filaments → Add manually**, enter the name, family, color and temperatures from a material you intend to use. Save the profile, select a part and assign the profile. Commit your assignments. The preloaded PLA values are a demonstration.
-4. Select **Open in Studio**. Review the checkpoint, printer and spool assignment. For a test without Studio choose **Save 3MF only**. To open the project, browse to your Studio executable or AppImage and choose **Generate and open**. Confirm physical slots and settings in Studio before you slice.
-5. Close and reopen the project. Under **Open in Studio → Export history**, choose **Reproduce 3MF** to regenerate a plate from its recorded inputs. After trying a physical pin, use **Record physical test** on its checkpoint to save the outcome and an optional photo.
-
-To see a fit error, switch to **main** and review its plate on the **A1 mini**. Its 220 mm width exceeds the nominal bed by 40 mm. Choosing the A1 again restores the valid handoff. [See the five-pin plate](docs/evidence/workbench.png)
-
-## Export several plates together
-
-1. In **Models → Manage plates**, add another plate. Select the original plate, pick a part, then choose **Move selection to plate 2**. Add or arrange more parts as needed.
-2. Save a checkpoint. In **History**, a new branch starts with **every plate and part** from the chosen checkpoint. Commit your draft first if you want those changes on the new branch.
-3. Choose **Open in Studio → Review checkpoint**. Use **All nonempty plates** or check individual plates. To include a draft without committing it, choose **Review draft snapshot**.
-4. Check the fit of each plate. Choose one printer and assign each filament to a different AMS Lite slot. A single filament can use the external spool. Choose **Save 3MF only** or **Generate and open**.
-
-[Preview the handoff](docs/evidence/multi-plate.png) · [Try a ready-made three-plate project](docs/testing.md#try-three-build-plates)
-
-## Test a two-color pin
-
-1. Select an upright pin on **pivot-pin**. In **Filaments**, choose **Try PLA+ and Silk PLA** to add two example profiles. You can also choose **Add manually** to enter your own label and settings.
-2. Under **Body + inlay**, check both nozzle temperatures. The example bed ranges overlap at 55–60 °C. The proposed 55 °C and 40 mm/s outer wall need your review. Confirm the shared settings and save the link.
-3. Choose **One-pin test**, then **Apply preview**. Commit the draft. In **Open in Studio**, review the checkpoint and map the body to A1 and the 0.6 mm shoulder inlay to A3. Use **Save 3MF only** to inspect it without launching Studio.
-4. After a physical test, select the pin and record the result in **Filaments → Tests**. Confirm tray loading and slice settings in Studio. Adhesion needs testing even when the temperature ranges overlap.
-
-**Processes** keeps speed, height, support, brim and prime tower settings separate from filament revisions. **View or revise** preserves the old profile and the tests that used it. Use **Tower test** to keep competing temperature readings until you know which band to confirm.
-
-## Use the AI assistant
-
-Open a project and choose **AI assistant** or press **Alt+3**. Under **Weekly ChatGPT usage**, choose **Check via Codex** with the [Codex CLI](https://developers.openai.com/codex/cli/) installed and signed in to ChatGPT. The meter shows the **weekly Codex allowance** for that account, with the percentage used, percentage left and reset countdown when available. It refreshes every five minutes while this pane is open. Choose **Stop** to clear it. Other ChatGPT limits can differ. [How weekly usage works](docs/chatgpt.md#weekly-usage)
-
-To ask for a design change, select a part and describe the change under **Model**. Use **Review request** to check exactly what you’re sharing. Choose **Continue with ChatGPT**, select an eligible model and approve sending the request. Review the proposed edit before applying it. Eligible requests may use your plan or credits. Live sign-in and model access still need verification. [Account setup and privacy](docs/chatgpt.md)
-
-Use **Scan label** for filament packaging, or **From photo** for a design reference. You can crop photos or select stills from a video locally. Only approved stills travel with a request. Check each label field before saving. [Media guide](docs/media.md)
-
-## Work with your own part
-
-Choose **Create blank project** and open **Import & search**. You can choose a local file or [search MakerWorld or Thingiverse](docs/discovery.md) in your browser and record the creator and terms. For a binary or ASCII STL, enter millimeters per file unit (`1` for millimeters, `25.4` for inches). STEP and 3MF files carry their own units. Choose **Review import** and check dimensions and conversion warnings, then apply or discard the preview. [Import guide](docs/import.md)
-
-You can also choose **Create part** to make a block, sphere, cylinder, pin or clip, or extrude a closed sketch. Edit dimensions, move parts, align or cut them, and preview a new arrangement across plates. **Undo** and **Redo** are available while you edit a draft. [Modeling guide](docs/modeling.md)
-
-Use the part buttons or click geometry to select it. Drag to orbit, middle-drag to pan, and scroll to zoom. **Fit selection** centers the camera on a part. With the view focused, use the arrow keys to orbit, Shift plus arrows to pan, + and − to zoom, Page Up and Page Down to select, F to fit and Home to reset.
-
-Press **Alt+1** through **Alt+6** for Models, Filaments, AI assistant, History, Import & search and Projects. **Alt+S** opens Studio review. **Escape** returns to the previous step. On very small screens, choose a workspace from the menu under the project name.
-
-Under **History**, choose a checkpoint, branch or tag. Compare earlier geometry in blue with the current plate, copy a part, or restore all the plates into a draft. Use **Projects** to rename, duplicate, archive or back up a project. The opening screen lists recent and archived projects.
-
-Projects are ordinary local Git repositories. The material library and managed exports live under `${XDG_DATA_HOME:-~/.local/share}/layerwork`. Use the backup command to include drafts, observations, profiles and export history when moving to another computer. [Backup and recovery](docs/recovery.md)
+2. Select **Part → Edit color bands**, then **2 → X → Equal**. Choose Cobalt and Lagoon. Select **Preview colors** to see [the cup split down the middle](docs/evidence/cup-two-colors.png). Choose **Discard** to keep the four stripes.
+3. Choose **Open in Studio → Select all**. Check the four assignments and select **Save 3MF only**. One file contains both plates. [See the result in Bambu Studio](docs/evidence/studio-color-prepare.png)
 
 ## Check your installation
 
-Run `layerwork --version` and look for `0.6.0`. Try the [pencil cup](#try-the-four-color-pencil-cup) without connecting a printer. If you have the signed-in Codex CLI, check the [weekly meter](docs/evidence/weekly-usage.png) without sending a prompt.
+Run `layerwork --version` and look for `0.6.0`. Try the [spice rack](#try-the-spice-rack), then close and reopen Layerwork. Select the project by name and open **Alt+S → Export history** to find the saved file.
+
+Use **Alt+1** through **Alt+6** for Models, Filaments, Assistant, History, Import part and Projects. **Alt+S** opens Studio review.
 
 [Testing and troubleshooting](docs/testing.md) · [Verified features and known limits](docs/acceptance.md) · [Changelog](CHANGELOG.md)
