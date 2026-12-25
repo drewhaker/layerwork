@@ -1,5 +1,5 @@
-//! Historical requests have their own scope. Entering a checkpoint never
-//! grants access to live geometry, or to attachments from a different view.
+//! A checkpoint starts a fresh conversation about the saved design. Restore
+//! the unsent draft prompt on return without reusing the other view’s chat.
 use super::*;
 use crate::{
     assistant::HistoryPlan,
@@ -20,10 +20,9 @@ impl Assistant {
             }
         }
         if self.checkpoint.is_none() {
-            let mut input = std::mem::take(&mut self.input);
-            input.include_colors = false;
-            self.live_input = Some(input);
+            self.live_input = Some(std::mem::take(&mut self.input));
         }
+        self.forget_history();
         self.checkpoint = next;
         if self.checkpoint.is_some() {
             self.choose_intent(Intent::History);
@@ -242,38 +241,38 @@ impl App {
 mod tests {
     use super::*;
     #[test]
-    fn going_back_never_carries_over_the_live_prompt_or_media_consent() -> Result<()> {
+    fn changing_checkpoint_separates_chat_and_stills_but_keeps_the_draft_prompt() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        let mut b = Bench::create(&tmp.path().join("pins"), true, tmp.path())?;
-        let rev = b.project.head()?;
-        let design = b.design.clone();
-        b.pins()?;
-        let past = workspace::Past::new(rev.clone(), design)?;
+        let b = Bench::create(&tmp.path().join("pins"), true, tmp.path())?;
+        let past = workspace::Past::new(b.project.head()?, b.design.clone())?;
         let mut a = Assistant::default();
         a.input.prompt = "Edit the working draft".into();
-        a.input.include_colors = true;
+        a.turns
+            .push(("Question about the draft".into(), "Reply".into()));
+        let photo = layerwork_media::decode_photo(
+            include_bytes!("../../../../storage/tests/test-photo.png"),
+            &Default::default(),
+        )?;
+        a.media
+            .received(media::Change::Photos(vec![("Draft".into(), photo)]))?;
+        assert_eq!(a.media.count(), 1);
+
         a.checkpoint_changed(Some(&past));
         assert_eq!(a.input.intent, Intent::History);
         assert!(a.input.prompt.is_empty());
+        assert!(a.turns.is_empty());
+        assert_eq!(a.media.count(), 0);
+
         a.input.prompt = "Tag this checkpoint".into();
-        let packet = Packet::prepare(
-            &b,
-            &a.input,
-            0,
-            &[],
-            a.checkpoint.as_ref(),
-            &Default::default(),
-        )?;
-        assert!(packet.summary.contains(&rev[..8]));
-        assert!(packet.summary.contains("Read-only"));
-        assert!(!packet.request.text.contains("Edit the working draft"));
-        assert!(!packet.request.text.contains("available_colors"));
-        a.packet = Some(Arc::new(packet));
-        a.confirmed = true;
+        a.turns
+            .push(("Question about the checkpoint".into(), "Reply".into()));
+        a.checkpoint_changed(Some(&past));
+        assert_eq!(a.input.prompt, "Tag this checkpoint");
+        assert_eq!(a.turns.len(), 1);
+
         a.checkpoint_changed(None);
-        assert!(a.packet.is_none() && !a.confirmed);
         assert_eq!(a.input.prompt, "Edit the working draft");
-        assert!(!a.input.include_colors);
+        assert!(a.turns.is_empty());
         Ok(())
     }
 }
