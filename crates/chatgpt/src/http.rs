@@ -37,10 +37,16 @@ impl Provider {
 
     pub fn request(&self, method: Method, url: &str) -> RequestBuilder {
         #[cfg(test)]
-        if let Some(fixture) = &self.fixture {
+        {
+            let fixture = self
+                .fixture
+                .as_ref()
+                .expect("Tests require a local provider");
+            assert!(fixture.starts_with("http://127.0.0.1:"));
             let path = reqwest::Url::parse(url).unwrap().path().to_owned();
-            return self.http.request(method, format!("{fixture}{path}"));
+            self.http.request(method, format!("{fixture}{path}"))
         }
+        #[cfg(not(test))]
         self.http.request(method, url)
     }
 

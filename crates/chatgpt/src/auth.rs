@@ -320,3 +320,6 @@ async fn revoke(service: &Provider, client: &str, token: &str) -> Result<()> {
     }
     bail!("Remote revocation unconfirmed")
 }
+
+#[cfg(test)]
+mod tests;
