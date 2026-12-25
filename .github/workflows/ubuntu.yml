@@ -31,8 +31,7 @@ jobs:
           ./scripts/check-link.sh
           ./scripts/check-plates.sh
           ./scripts/check-colors.sh
-      - name: Build Ubuntu installer
+      - name: Build Ubuntu installer and verify packaged exports and recovery
         run: |
           ./packaging/build-deb.sh
           ./scripts/check-deb.sh
-

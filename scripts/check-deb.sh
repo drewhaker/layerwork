@@ -55,4 +55,8 @@ PY
 cmp packaging/layerwork.desktop "$root/usr/share/applications/layerwork.desktop"
 cmp packaging/layerwork.png "$root/usr/share/icons/hicolor/256x256/apps/layerwork.png"
 cmp packaging/layerwork.svg "$root/usr/share/icons/hicolor/scalable/apps/layerwork.svg"
+# Validate release-mode mesh generation and replay from the package itself.
+./scripts/check-link.sh "$root/usr/bin/layerwork"
+./scripts/check-plates.sh "$root/usr/bin/layerwork"
+./scripts/check-colors.sh "$root/usr/bin/layerwork"
 echo "Verified Layerwork $version, native launchers, guide, icons and local path remapping."
