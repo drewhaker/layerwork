@@ -54,8 +54,10 @@ fn run() -> Result<()> {
             let [a, c] = materials::example_filaments();
             let body = b.save_profile(a)?;
             let inlay = b.save_profile(c)?;
-            let mut process = materials::Process::default();
-            process.name = "Joint test · 0.16 mm".into();
+            let mut process = materials::Process {
+                name: "Joint test · 0.16 mm".into(),
+                ..Default::default()
+            };
             process.settings.layer_height_mm = 0.16;
             let process = b.save_process(process)?;
             let link = b.save_link(materials::Link {

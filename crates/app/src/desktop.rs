@@ -1,4 +1,5 @@
 //! Native editor. One worker owns the project and serializes disk operations.
+mod filaments;
 mod modeling;
 mod projects;
 mod revisions;
@@ -22,6 +23,7 @@ type Slots = BTreeMap<String, Option<u8>>;
 type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
 #[derive(Default)]
 struct Notice {
+    saved: Option<filaments::Saved>,
     recent: Option<Vec<layerwork_storage::ProjectRecord>>,
     preview: Option<Preview>,
     comparison: Option<Comparison>,
@@ -56,7 +58,7 @@ struct View {
     history: Vec<(String, String)>,
     design: Design,
     objects: Vec<Object>,
-    profiles: Vec<Filament>,
+    stock: filaments::Stock,
     exports: Vec<(String, String, String)>,
     fit: Vec<String>,
 }
@@ -91,12 +93,7 @@ impl View {
             history: b.project.history("HEAD")?,
             design: b.design.clone(),
             objects,
-            profiles: b
-                .lib
-                .profiles()?
-                .into_iter()
-                .map(|(_, bytes)| serde_json::from_slice(&bytes))
-                .collect::<Result<_, _>>()?,
+            stock: filaments::Stock::read(b)?,
             exports: b
                 .lib
                 .exports(b.project.id())?
@@ -119,6 +116,8 @@ enum Panel {
 #[derive(Clone, Copy)]
 enum Pick {
     Photo,
+    Label,
+    MaterialTest,
     Project,
     ModelFile,
     Studio,
@@ -147,7 +146,7 @@ struct App {
     ref_name: String,
     revision: String,
     message: String,
-    profile: Filament,
+    filaments: filaments::Editor,
     exe: String,
     handoff: Option<Handoff>,
     preview: Option<Preview>,
@@ -221,7 +220,7 @@ impl App {
             ref_name: String::new(),
             revision: "HEAD".into(),
             message: String::new(),
-            profile: Filament::default(),
+            filaments: filaments::Editor::default(),
             exe: std::env::var("LAYERWORK_STUDIO").unwrap_or_else(|_| "bambu-studio".into()),
             handoff: None,
             preview: None,
@@ -256,9 +255,9 @@ impl App {
                         "--title=Import model",
                     ]);
                 }
-                Pick::Photo => {
+                Pick::Photo | Pick::Label | Pick::MaterialTest => {
                     cmd.args([
-                        "--title=Select test photo",
+                        "--title=Choose photo",
                         "--file-filter=Photos | *.jpg *.jpeg *.png *.JPG *.JPEG *.PNG",
                     ]);
                 }
@@ -320,6 +319,8 @@ impl App {
                     Pick::Project => self.path = path,
                     Pick::ModelFile => self.model_path = path,
                     Pick::Photo => self.photo = path,
+                    Pick::Label => self.filaments.labels.push(path.into()),
+                    Pick::MaterialTest => self.filaments.photo = path,
                     Pick::Studio => self.exe = path,
                 },
                 Ok((_, None)) => {}
@@ -375,6 +376,9 @@ impl App {
             match result {
                 Ok(n) => {
                     self.error = false;
+                    if let Some(saved) = n.saved {
+                        self.filaments.saved(saved);
+                    }
                     if n.text == "Observation saved" {
                         self.notes.clear();
                         self.photo.clear();
@@ -852,51 +856,6 @@ impl App {
             });
         });
     }
-    fn materials(&mut self, ui: &mut egui::Ui, v: &View) {
-        ui.heading("Filament library");
-        if let Some(part) = v.design.scene.parts.get(self.selected) {
-            ui.label(format!("Assign a saved profile to {}", part.name));
-        }
-        for f in &v.profiles {
-            ui.horizontal_wrapped(|ui| {
-                ui.strong(&f.name);
-                ui.label(format!(
-                    "{} · {} · {} / {} °C",
-                    f.family, f.color, f.nozzle_c, f.bed_c
-                ));
-                if let Some(part) = v.design.scene.parts.get(self.selected) {
-                    if part.material == f.id {
-                        ui.colored_label(TEAL, "Assigned");
-                    } else if ui.button("Assign").clicked() {
-                        let id = f.id.clone();
-                        let i = self.selected;
-                        self.act(move |b| {
-                            b.assign(i, &id)?;
-                            Ok(note("Material assigned in draft"))
-                        });
-                    }
-                }
-            });
-        }
-        ui.separator();
-        ui.heading("Add manually");
-        field(ui, "Profile name", &mut self.profile.name);
-        field(ui, "Material family", &mut self.profile.family);
-        field(ui, "Color (#RRGGBB)", &mut self.profile.color);
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Nozzle");
-            ui.add(egui::DragValue::new(&mut self.profile.nozzle_c).suffix(" °C"));
-            ui.label("Bed");
-            ui.add(egui::DragValue::new(&mut self.profile.bed_c).suffix(" °C"));
-        });
-        if primary(ui, "Save profile") {
-            let f = self.profile.clone();
-            self.act(move |b| {
-                b.save_profile(f)?;
-                Ok(note("Profile saved to the local library"))
-            });
-        }
-    }
     fn prepare(&mut self, draft: bool) {
         let r = self.revision.clone();
         self.act(move |b| {
@@ -927,6 +886,7 @@ impl App {
             Ok(Notice {
                 text: "Review the selected version and material assignments".into(),
                 recent: None,
+                saved: None,
                 preview: None,
                 comparison: None,
                 handoff: Some(Handoff {
