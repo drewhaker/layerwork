@@ -1,5 +1,6 @@
 //! Native account controls, local review of outbound context and explicit
 //! acceptance of typed suggestions. A separate worker never owns the project.
+mod weekly;
 use super::*;
 use crate::assistant::{self, Answer, Input, Intent, Outcome, Pending, Request};
 use layerwork_chatgpt::{self as chat, Account, Image, Model};
@@ -26,7 +27,7 @@ enum ResultData {
     Login(Account),
     Logout(bool),
     Models(Vec<Model>),
-    Answer(String),
+    Answer(String, Option<chat::WeeklyUsage>),
     Media(media::Change),
 }
 struct Flight {
@@ -36,6 +37,7 @@ struct Flight {
 }
 #[derive(Default)]
 pub(super) struct Assistant {
+    weekly: weekly::Meter,
     input: Input,
     pub media: media::Attachments,
     accounts: Vec<Account>,
@@ -119,6 +121,7 @@ impl Assistant {
         self.invalidate();
         self.model = None;
         self.models.clear();
+        self.weekly = Default::default();
         self.welcome = account.welcome;
         let mut saved = account.clone();
         saved.welcome = false;
@@ -180,6 +183,7 @@ impl Assistant {
                 self.models = models;
             }
             Ok(ResultData::Logout(remote)) => {
+                self.weekly = Default::default();
                 if let Some(previous) = self.current.take() {
                     if let Some(a) = self.accounts.iter_mut().find(|a| a.id == previous.id) {
                         a.signed_in = false;
@@ -201,7 +205,10 @@ impl Assistant {
                     self.error = true;
                 }
             }
-            Ok(ResultData::Answer(text)) => {
+            Ok(ResultData::Answer(text, usage)) => {
+                if let Some(r) = usage {
+                    self.weekly.response(r);
+                }
                 self.response = Some(text);
                 self.confirmed = false;
             }
@@ -528,7 +535,7 @@ impl Assistant {
                 let (id, model) = ready.unwrap();
                 self.confirmed = false;
                 self.start(ui.ctx(), "Waiting for ChatGPT", move |flag| {
-                    let text = chat::complete(
+                    let (text, weekly) = chat::complete_with_usage(
                         &id,
                         &model,
                         assistant::INSTRUCTIONS,
@@ -536,7 +543,7 @@ impl Assistant {
                         &packet.images,
                         flag,
                     )?;
-                    Ok(ResultData::Answer(text))
+                    Ok(ResultData::Answer(text, weekly))
                 });
             }
             if ui.button("Back to editing").clicked() {
@@ -630,6 +637,9 @@ impl App {
         }
         let account_before = self.assistant.current.as_ref().map(|a| a.id.clone());
         self.assistant.account_ui(ui);
+        self.assistant
+            .weekly
+            .ui(ui, self.assistant.current.as_ref());
         if self.preview.as_ref().is_some_and(|p| p.assisted)
             && (account_before != self.assistant.current.as_ref().map(|a| a.id.clone())
                 || self
