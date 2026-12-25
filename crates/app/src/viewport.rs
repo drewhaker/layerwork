@@ -475,8 +475,10 @@ impl Camera {
         let home = PITCH + tilt;
         // Fit once at the home angle. Keeping this scale during orbit avoids
         // making the model pulse as the projected dimensions change.
-        let width = (w * YAW.cos() + d * YAW.sin()).max(0.001);
-        let height = ((w * YAW.sin() + d * YAW.cos()) * home.sin() + h * home.cos()).max(0.001);
+        let (s, c) = YAW.sin_cos();
+        let (sp, cp) = home.sin_cos();
+        let width = (w * c + d * s).max(0.001);
+        let height = ((w * s + d * c) * sp + h * cp).max(0.001);
         let (width, height) = match self.axis {
             Some(cube::Axis::X) => (d, h),
             Some(cube::Axis::Y) => (w, h),
@@ -487,18 +489,25 @@ impl Camera {
         let bottom = baseline - (size.y * 0.03).clamp(8., 18.);
         let top = (size.y * 0.15).min(78.);
         let vertical = (size.y * 0.73).min((bottom - top) * 0.95);
-        let scale =
-            (size.x * (0.90 - tilt * 0.88) / width.max(0.001)).min(vertical / height.max(0.001));
-        let bias_y = (size.y * 0.034).min(bottom - height * scale * 0.53 - size.y * 0.5);
-        let [w, d, h] = scene.size();
+        let [sw, sd, sh] = scene.size();
         let perspective = if self.axis.is_none() {
-            0.13 / w.hypot(d).hypot(h).max(0.001)
+            0.13 / sw.hypot(sd).hypot(sh).max(0.001)
         } else {
             0.
         };
+        // The front right corner of a deep, narrow object can be closer
+        // than the target plane. Leave room for its magnified silhouette
+        // and the selection stroke on the short side of the biased view.
+        let bias_x = size.x * 0.025;
+        let right_depth = ((d * c - w * s) * cp + h * sp) * 0.5;
+        let safe_width =
+            (size.x - 2. * (bias_x + bias_x.min(10.))) * (1. - perspective * right_depth);
+        let span = (size.x * (0.90 - tilt * 0.88)).min(safe_width);
+        let scale = (span / width.max(0.001)).min(vertical / height.max(0.001));
+        let bias_y = (size.y * 0.034).min(bottom - height * scale * 0.53 - size.y * 0.5);
         Projection {
             center: bounds.center(),
-            offset: size * 0.5 + self.pan + vec2(size.x * 0.025, bias_y) * self.zoom,
+            offset: size * 0.5 + self.pan + vec2(bias_x, bias_y) * self.zoom,
             scale: scale * self.zoom,
             perspective,
             yaw: self.yaw.sin_cos(),
@@ -785,6 +794,36 @@ mod tests {
         camera.orbit(vec2(10., 10.));
         assert_eq!(camera.axis, None);
         assert!(camera.projection(vec2(814., 732.), &[], 256.).perspective > 0.);
+    }
+
+    #[test]
+    fn fitting_deep_walls_keeps_the_near_edge_inside_portrait_canvases() {
+        let wall = Object::new(
+            "Wall".into(),
+            "wall".into(),
+            Mesh {
+                vertices: vec![[1., 0., 50.], [0., 250., 0.], [0., 250., 50.]],
+                triangles: vec![[0, 1, 2]],
+            },
+        );
+        let mut camera = Camera::default();
+        for size in [vec2(415., 720.), vec2(505., 1250.), vec2(255., 350.)] {
+            let view = camera.projection(size, std::slice::from_ref(&wall), 256.);
+            let inside = Rect::from_min_size(Pos2::ZERO, size).shrink(5.);
+            assert!(wall
+                .mesh
+                .vertices
+                .iter()
+                .all(|&p| inside.contains(view.project(p).0.to_pos2())));
+            camera.orbit(vec2(20., 5.));
+            assert_eq!(
+                camera
+                    .projection(size, std::slice::from_ref(&wall), 256.)
+                    .scale,
+                view.scale
+            );
+            camera.fit(None);
+        }
     }
 
     #[test]
