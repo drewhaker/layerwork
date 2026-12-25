@@ -1,0 +1,55 @@
+//! Estimate local ridges and recesses from the visible depth map. Opposite
+//! slopes cancel on a plane, so a triangle edge by itself cannot cast a shadow.
+use super::{Color32, Raster, EMPTY};
+
+impl Raster {
+    pub(super) fn relief(&mut self, density: f32, scale: f32) {
+        let (w, h) = (self.width, self.height);
+        let distances = [0.55, 1.5, 3., 5., 7.5, 10.].map(|r| {
+            let step = (density * r).round().max(1.) as usize;
+            (step, step as f32 / (density * scale))
+        });
+        for y in 0..h {
+            for x in 0..w {
+                let i = y * w + x;
+                let sample = self.samples[i];
+                if sample.owner == EMPTY {
+                    continue;
+                }
+                let mut shade = 1.;
+                let mut glint = 0.;
+                for ((step, mm), weight) in distances
+                    .into_iter()
+                    .zip([0.29, 0.24, 0.18, 0.13, 0.10, 0.06])
+                {
+                    let slope = |x: usize, y: usize| {
+                        if x >= w || y >= h {
+                            return 0.;
+                        }
+                        let near = self.samples[y * w + x];
+                        if near.owner == EMPTY {
+                            return -1.;
+                        }
+                        let rise = near.depth - sample.depth;
+                        rise / (mm + rise.abs())
+                    };
+                    let left = slope(x.wrapping_sub(step), y);
+                    let right = slope(x + step, y);
+                    let top = slope(x, y.wrapping_sub(step));
+                    let bottom = slope(x, y + step);
+                    let cross = left + right;
+                    let vertical = top + bottom;
+                    let recess = cross.max(0.) + vertical.max(0.);
+                    shade -= weight * (0.5 * recess + 0.11 * (-bottom).max(0.));
+                    if step <= (2. * density) as usize {
+                        let ridge = (-cross).max(0.) + (-vertical).max(0.);
+                        glint += weight * ridge * (68. + 22. * (bottom - top));
+                    }
+                }
+                let [r, g, b] = [sample.color.r(), sample.color.g(), sample.color.b()]
+                    .map(|c| (c as f32 * shade.max(0.34) + glint) as u8);
+                self.samples[i].color = Color32::from_rgb(r, g, b);
+            }
+        }
+    }
+}

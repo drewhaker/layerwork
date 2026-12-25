@@ -1,5 +1,6 @@
 //! Orthographic solid rendering. Each of four subpixels keeps its own depth
 //! and part index. The bed stays visible through the transparent background.
+mod relief;
 use super::{egui, pos2, vec2, Color32, Object, Pos2, Projection, Rect, Vec2};
 use egui::{ColorImage, Painter, TextureHandle, TextureOptions};
 
@@ -7,7 +8,7 @@ use egui::{ColorImage, Painter, TextureHandle, TextureOptions};
 // 1.5 million output pixels * 4 samples * 12 bytes = 72 MiB per camera.
 const MAX_PIXELS: usize = 1536 * 1024;
 const EMPTY: u32 = u32::MAX;
-const SELECTED: Color32 = Color32::from_rgb(16, 78, 94);
+const SELECTED: Color32 = crate::skin::AMBER;
 const INVALID: Color32 = Color32::from_rgb(185, 46, 28);
 
 fn resolution(size: Vec2, ppp: f32, max_side: usize) -> [usize; 2] {
@@ -26,12 +27,18 @@ struct Vertex {
     x: f32,
     y: f32,
     z: f32,
+    light: Vec2,
 }
 
 impl Vertex {
-    fn at_y(self, end: Self, y: f32) -> (f32, f32) {
+    fn at_y(self, end: Self, y: f32) -> Self {
         let t = (y - self.y) / (end.y - self.y);
-        (self.x + (end.x - self.x) * t, self.z + (end.z - self.z) * t)
+        Self {
+            x: self.x + (end.x - self.x) * t,
+            y,
+            z: self.z + (end.z - self.z) * t,
+            light: self.light + (end.light - self.light) * t,
+        }
     }
 }
 
@@ -93,21 +100,31 @@ impl Raster {
             } else {
                 b.at_y(c, cy)
             };
-            if left.0 > right.0 {
+            if left.x > right.x {
                 std::mem::swap(&mut left, &mut right);
             }
-            let lo = first(left.0, self.width);
-            let hi = first(right.0, self.width);
+            let lo = first(left.x, self.width);
+            let hi = first(right.x, self.width);
             if lo >= hi {
                 continue;
             }
             // Orthographic projection makes depth affine across the span.
-            let slope = (right.1 - left.1) / (right.0 - left.0);
-            let start = lo as f32 + 0.5 - left.0;
+            let inverse = 1. / (right.x - left.x);
+            let slope = (right.z - left.z) * inverse;
+            let lights = (right.light - left.light) * inverse;
+            let start = lo as f32 + 0.5 - left.x;
             let row = y * self.width;
             for (offset, sample) in self.samples[row + lo..row + hi].iter_mut().enumerate() {
-                let depth = left.1 + (start + offset as f32) * slope;
+                let step = start + offset as f32;
+                let depth = left.z + step * slope;
                 if depth > sample.depth {
+                    let light = left.light + lights * step;
+                    let channel = |v: u8| (v as f32 * light.x + light.y) as u8;
+                    let color = Color32::from_rgb(
+                        channel(color.r()),
+                        channel(color.g()),
+                        channel(color.b()),
+                    );
                     *sample = Sample {
                         depth,
                         owner,
@@ -139,7 +156,6 @@ impl Raster {
             return;
         }
         let outer = (density * 3. + 0.5).min(24.);
-        let inner = density * 1.75 + 0.5;
         let radius = outer.ceil() as isize;
         let w = self.width;
         for y in 0..self.height {
@@ -179,11 +195,7 @@ impl Raster {
                         if sample.owner != EMPTY || sample.color == INVALID {
                             continue;
                         }
-                        if distance <= inner * inner {
-                            sample.color = color;
-                        } else if sample.color == Color32::TRANSPARENT {
-                            sample.color = Color32::WHITE;
-                        }
+                        sample.color = color;
                     }
                 }
             }
@@ -274,6 +286,7 @@ impl Frame {
         let mut vertices = Vec::new();
         for wire in [false, true] {
             if wire {
+                raster.relief(density, self.projection.scale);
                 raster.outline(objects, self.selected, density);
             }
             for (index, object) in objects
@@ -288,8 +301,10 @@ impl Frame {
                         x: p.x * scale.x,
                         y: p.y * scale.y,
                         z,
+                        light: Vec2::ZERO,
                     }
                 }));
+                let light = object.normals.illuminate(self.projection);
                 for (face, tri) in object.mesh.triangles.iter().enumerate() {
                     let [a, b, c] = tri.map(|i| vertices[i as usize]);
                     if wire {
@@ -297,7 +312,16 @@ impl Frame {
                         raster.wire(b, c, density);
                         raster.wire(c, a, density);
                     } else {
-                        raster.triangle([a, b, c], index as u32, object.shaded[face]);
+                        let mut corners = [a, b, c];
+                        for (vertex, normal) in corners.iter_mut().zip(object.normals.corners[face])
+                        {
+                            vertex.light = light[normal as usize];
+                        }
+                        raster.triangle(
+                            corners,
+                            index as u32,
+                            super::lighting::diffuse(object.color(face)),
+                        );
                     }
                 }
             }

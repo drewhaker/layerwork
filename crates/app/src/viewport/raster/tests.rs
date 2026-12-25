@@ -2,7 +2,12 @@ use super::*;
 use layerwork_domain::Mesh;
 
 fn v(x: f32, y: f32, z: f32) -> Vertex {
-    Vertex { x, y, z }
+    Vertex {
+        x,
+        y,
+        z,
+        light: vec2(1., 0.),
+    }
 }
 
 #[test]

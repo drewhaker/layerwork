@@ -1,3 +1,4 @@
+mod lighting;
 mod raster;
 
 use eframe::egui::{self, pos2, vec2, Color32, Pos2, Rect, Sense, Stroke, TouchPhase, Vec2};
@@ -23,7 +24,7 @@ pub struct Object {
     pub id: String,
     // Geometry, shading and the cache identity change together in paint_regions.
     mesh: Mesh,
-    shaded: Vec<Color32>,
+    normals: lighting::Normals,
     revision: u64,
     pub bounds: [[f64; 3]; 2],
     body_vertices: usize,
@@ -42,7 +43,7 @@ impl Object {
             body_vertices: mesh.vertices.len(),
             body_faces: mesh.triangles.len(),
             palette: Vec::new(),
-            shaded: Vec::new(),
+            normals: Default::default(),
             revision: 0,
             mesh,
             bounds: [[0.; 3]; 2],
@@ -82,16 +83,7 @@ impl Object {
         // key the viewport by ID, allocation address or triangle count alone.
         static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
         self.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
-        self.shaded = self
-            .mesh
-            .triangles
-            .iter()
-            .enumerate()
-            .map(|(face, tri)| {
-                let vertices = tri.map(|i| self.mesh.vertices[i as usize]);
-                shade(vertices, self.color(face))
-            })
-            .collect();
+        self.normals = lighting::Normals::new(&self.mesh);
         self.bounds = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
         for point in &self.mesh.vertices {
             for (i, &value) in point.iter().enumerate() {
@@ -105,22 +97,6 @@ impl Object {
         let region = self.palette.partition_point(|&(end, _)| end <= face);
         self.palette[region].1
     }
-}
-
-// Lighting is fixed in model space, so compute it once when the mesh changes.
-fn shade([p, q, r]: [[f64; 3]; 3], base: Color32) -> Color32 {
-    let u: [f64; 3] = std::array::from_fn(|i| q[i] - p[i]);
-    let v: [f64; 3] = std::array::from_fn(|i| r[i] - p[i]);
-    let [nx, ny, nz] = [
-        u[1] * v[2] - u[2] * v[1],
-        u[2] * v[0] - u[0] * v[2],
-        u[0] * v[1] - u[1] * v[0],
-    ];
-    let light = (-0.36 * nx - 0.48 * ny + 0.8 * nz) / nx.hypot(ny).hypot(nz).max(f64::EPSILON);
-    let shade = 0.68 + 0.32 * light as f32;
-    let [red, green, blue, _] = base.to_array();
-    let [red, green, blue] = [red, green, blue].map(|v| (v as f32 * shade) as u8);
-    Color32::from_rgb(red, green, blue)
 }
 
 #[derive(Clone, Copy, PartialEq)]
