@@ -1,5 +1,6 @@
 //! Generate a single editable plate and request a local Studio launch.
 use anyhow::{bail, ensure, Context, Result};
+use rustix::fs::{renameat_with, RenameFlags, CWD};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -16,7 +17,9 @@ use uuid::Uuid;
 use zip::{write::FileOptions, CompressionMethod, ZipWriter};
 
 mod package;
+mod settings;
 mod verify;
+pub use settings::{ExportSettings, FilamentSettings, ProcessSettings};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Plate {
@@ -172,14 +175,39 @@ fn checksum(path: &Path) -> Result<String> {
 }
 
 pub fn write_project(dir: &Path, plate: &Plate) -> Result<Artifact> {
+    write_project_tracked(dir, plate, None, |_| Ok(()))
+}
+
+pub fn write_project_with(
+    dir: &Path,
+    plate: &Plate,
+    settings: &ExportSettings,
+) -> Result<Artifact> {
+    write_project_tracked(dir, plate, Some(settings), |_| Ok(()))
+}
+
+/// The callback receives a checked artifact with its final path and digest
+/// immediately before the staged directory is published. A callback error
+/// discards the staging directory, allowing the caller to cancel or journal.
+pub fn write_project_tracked(
+    dir: &Path,
+    plate: &Plate,
+    settings: Option<&ExportSettings>,
+    before_publish: impl FnOnce(&Artifact) -> Result<()>,
+) -> Result<Artifact> {
     check(plate)?;
+    if let Some(s) = settings {
+        s.check(plate)?;
+    }
+    let groups = settings.map_or(&[][..], |s| s.groups.as_slice());
+    let objects = settings::objects(plate, groups)?;
     fs::create_dir_all(dir)?;
     let temp = tempfile::tempdir_in(dir)?;
     let id = Uuid::new_v4().to_string();
     let name = format!("plate-{id}.3mf");
     let staging = temp.path().join(&name);
     let mut zip = ZipWriter::new(File::create(&staging)?);
-    for (name, data) in package::files(plate) {
+    for (name, data) in package::files(plate, settings, &objects) {
         zip.start_file(
             name,
             FileOptions::default().compression_method(CompressionMethod::Deflated),
@@ -187,27 +215,49 @@ pub fn write_project(dir: &Path, plate: &Plate) -> Result<Artifact> {
         zip.write_all(data.as_bytes())?;
     }
     zip.finish()?.sync_all()?;
-    verify::read_back(&staging, plate)?;
+    verify::read_back(&staging, plate, settings, &objects)?;
     let sha256 = checksum(&staging)?;
-    let assignments: Vec<_> = plate
-        .parts
-        .iter()
-        .enumerate()
-        .map(|(i, p)| json!({"part":p.id,"object_id":i+1,"material_index":p.material+1}))
-        .collect();
-    let manifest = json!({"export_id":id,"exporter_version":env!("CARGO_PKG_VERSION"),"serializer":"layerwork-single-plate-v1","file":name,"sha256":sha256,"project_id":plate.project_id,"revision":plate.revision,"plate":1,"printer":plate.printer,"nozzle_mm":0.4,"surface":"Textured PEI Plate","materials":plate.materials,"outer_wall_mm_s":plate.outer_wall_mm_s,"assignments":assignments,"advisory":"Confirm physical slot assignments and slicer-dependent clearances in Studio."});
+    let mut assignments = Vec::new();
+    for object in &objects {
+        for &index in &object.members {
+            let p = &plate.parts[index];
+            let mut entry =
+                json!({"part":p.id,"object_id":object.id,"material_index":p.material+1});
+            if settings.is_some() {
+                entry["mesh_id"] = json!(index + 1);
+            }
+            assignments.push(entry);
+        }
+    }
+    let serializer = if settings.is_some() {
+        "layerwork-multipart-v2"
+    } else {
+        "layerwork-single-plate-v1"
+    };
+    let mut manifest = json!({
+        "export_id":id, "exporter_version":env!("CARGO_PKG_VERSION"), "serializer":serializer,
+        "file":name, "sha256":sha256, "project_id":plate.project_id, "revision":plate.revision,
+        "plate":1, "printer":plate.printer, "nozzle_mm":0.4, "surface":"Textured PEI Plate",
+        "materials":plate.materials, "outer_wall_mm_s":plate.outer_wall_mm_s,
+        "assignments":assignments, "advisory":"Confirm physical slot assignments and slicer-dependent clearances in Studio."
+    });
+    if let Some(s) = settings {
+        manifest["settings"] = serde_json::to_value(s)?;
+    }
     let mut f = File::create(temp.path().join("manifest.json"))?;
     serde_json::to_writer_pretty(&mut f, &manifest)?;
     f.sync_all()?;
     File::open(temp.path())?.sync_all()?;
     let dest = dir.join(&id);
-    fs::rename(temp.path(), &dest)?;
-    File::open(dir)?.sync_all()?;
-    Ok(Artifact {
-        path: dest.join(name),
+    let artifact = Artifact {
+        path: dest.join(&name),
         sha256,
         manifest,
-    })
+    };
+    before_publish(&artifact)?;
+    renameat_with(CWD, temp.path(), CWD, &dest, RenameFlags::NOREPLACE)?;
+    File::open(dir)?.sync_all()?;
+    Ok(artifact)
 }
 
 pub fn launch(executable: &Path, project: &Path, expected_sha256: &str) -> Result<()> {

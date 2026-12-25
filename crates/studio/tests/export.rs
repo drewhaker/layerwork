@@ -1,4 +1,7 @@
-use layerwork_studio::{launch, write_project, Material, Part, Plate};
+use layerwork_studio::{
+    launch, write_project, write_project_tracked, write_project_with, ExportSettings,
+    FilamentSettings, Material, Part, Plate, ProcessSettings,
+};
 use std::path::Path;
 use std::{fs, os::unix::fs::PermissionsExt};
 
@@ -60,6 +63,13 @@ fn equivalent_snapshots_generate_identical_packages_at_fresh_paths() {
         let b = write_project(temp.path(), &p).unwrap();
         assert_ne!(a.path, b.path);
         assert_eq!(a.sha256, b.sha256);
+        // Actual legacy bytes from the tagged standalone and dual fixtures.
+        let expected = if dual {
+            "495ce96c99cea54f2e48876d77f8e3ce863ccc278349cc2757f0cf18f53cc8b5"
+        } else {
+            "2ebcb8368bdfc3e234677a9d1da88b45c0ec1b1bda16a49c566b5eb7426863cd"
+        };
+        assert_eq!(a.sha256, expected);
         assert_eq!(
             a.manifest["materials"][0]["slot"],
             if dual {
@@ -70,6 +80,131 @@ fn equivalent_snapshots_generate_identical_packages_at_fresh_paths() {
         );
         assert!(a.path.parent().unwrap().join("manifest.json").is_file());
     }
+}
+
+#[test]
+fn aborting_a_tracked_export_keeps_the_destination_clean() {
+    let temp = tempfile::tempdir().unwrap();
+    let failed = write_project_tracked(temp.path(), &sample(false), None, |artifact| {
+        assert!(!artifact.path.exists());
+        assert_eq!(artifact.sha256, artifact.manifest["sha256"]);
+        assert_eq!(
+            artifact.path.file_name().unwrap().to_str().unwrap(),
+            artifact.manifest["file"]
+        );
+        anyhow::bail!("journal unavailable")
+    });
+    assert_eq!(failed.unwrap_err().to_string(), "journal unavailable");
+    assert_eq!(temp.path().read_dir().unwrap().count(), 0);
+    let raced = write_project_tracked(temp.path(), &sample(false), None, |artifact| {
+        fs::create_dir(artifact.path.parent().unwrap())?;
+        Ok(())
+    });
+    assert!(raced.is_err());
+}
+
+fn grouped_settings() -> ExportSettings {
+    ExportSettings {
+        filaments: vec![
+            FilamentSettings {
+                first_nozzle_c: 207,
+                first_bed_c: 58,
+                flow_ratio: 0.98,
+                cooling_percent: 80,
+                max_volumetric_mm3_s: 14.5,
+                measured_k: None,
+            },
+            FilamentSettings {
+                first_nozzle_c: 225,
+                first_bed_c: 58,
+                flow_ratio: 1.02,
+                cooling_percent: 65,
+                max_volumetric_mm3_s: 9.2,
+                measured_k: None,
+            },
+        ],
+        process: ProcessSettings {
+            layer_height_mm: 0.16,
+            inner_wall_mm_s: 72.,
+            first_layer_mm_s: 22.,
+            brim_mm: 2.5,
+            support: true,
+            prime_tower: true,
+        },
+        groups: vec![vec!["p1".into(), "p2".into()]],
+    }
+}
+
+#[test]
+fn reject_conflicting_settings_and_broken_component_membership() {
+    let temp = tempfile::tempdir().unwrap();
+    let plate = sample(true);
+    for case in 0..10 {
+        let mut s = grouped_settings();
+        match case {
+            0 => s.filaments[1].first_bed_c = 60,
+            1 => s.filaments[0].flow_ratio = f64::NAN,
+            2 => s.filaments[1].measured_k = Some(0.021),
+            3 => s.process.layer_height_mm = 0.52,
+            4 => s.filaments[0].cooling_percent = 120,
+            5 => s.filaments[0].max_volumetric_mm3_s = 0.,
+            6 => s.groups[0][1] = "lost".into(),
+            7 => s.groups[0][1] = "p1".into(),
+            8 => s.groups.push(s.groups[0].clone()),
+            _ => s.filaments.clear(),
+        }
+        assert!(
+            write_project_with(temp.path(), &plate, &s).is_err(),
+            "case {case}"
+        );
+    }
+    assert_eq!(temp.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn grouped_parts_share_a_single_build_item_and_keep_distinct_extruders() {
+    use std::io::Read;
+    let temp = tempfile::tempdir().unwrap();
+    let mut plate = sample(true);
+    let mut standalone = plate.parts[0].clone();
+    standalone.id = "p3".into();
+    standalone.name = "Spacer".into();
+    for v in &mut standalone.vertices {
+        v[1] += 40.;
+    }
+    plate.parts.insert(1, standalone);
+    let settings = grouped_settings();
+    let artifact = write_project_with(temp.path(), &plate, &settings).unwrap();
+    let assignments = artifact.manifest["assignments"].as_array().unwrap();
+    assert_eq!(assignments[0]["object_id"], 4);
+    assert_eq!(assignments[1]["object_id"], 4);
+    assert_eq!(assignments[1]["mesh_id"], 3);
+    assert_eq!(assignments[1]["material_index"], 2);
+    assert_eq!(assignments[2]["object_id"], 2);
+    assert_eq!(artifact.manifest["materials"][1]["slot"], 3);
+    let mut zip = zip::ZipArchive::new(fs::File::open(&artifact.path).unwrap()).unwrap();
+    let mut read = |name: &str| {
+        let mut text = String::new();
+        zip.by_name(name)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    };
+    let model = read("3D/3dmodel.model");
+    assert!(model.contains(
+        r#"<components><component objectid="1"/><component objectid="3"/></components>"#
+    ));
+    assert!(model.contains(r#"<build><item objectid="4"/><item objectid="2"/></build>"#));
+    let config: serde_json::Value =
+        serde_json::from_str(&read("Metadata/project_settings.config")).unwrap();
+    assert_eq!(config["fan_min_speed"], serde_json::json!(["80", "65"]));
+    assert_eq!(
+        config["filament_flow_ratio"],
+        serde_json::json!(["0.98", "1.02"])
+    );
+    assert_eq!(config["layer_height"], "0.16");
+    assert_eq!(config["enable_support"], "1");
 }
 
 #[test]
