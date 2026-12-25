@@ -21,7 +21,8 @@ pub struct Object {
     pub bounds: [[f64; 3]; 2],
     body_vertices: usize,
     body_faces: usize,
-    palette: [Color32; 2],
+    /// Exclusive end of each region's contiguous face range and its color.
+    palette: Vec<(usize, Color32)>,
 }
 impl Object {
     pub fn new(name: String, id: String, mesh: Mesh) -> Self {
@@ -33,7 +34,7 @@ impl Object {
             id,
             body_vertices: mesh.vertices.len(),
             body_faces: mesh.triangles.len(),
-            palette: [Color32::GRAY; 2],
+            palette: Vec::new(),
             mesh,
             bounds: [[0.; 3]; 2],
         };
@@ -44,16 +45,29 @@ impl Object {
     /// Display placed volumes as one selectable object. Repainting replaces
     /// the previous inlay without changing the original body's triangles.
     pub fn paint(&mut self, body: &str, inlay: Option<(Mesh, &str)>) {
+        self.paint_regions(body, inlay.into_iter().collect());
+    }
+
+    /// Paint a body and any number of already positioned regions. Each
+    /// region has its own mesh indices, even when two use the same spool.
+    pub fn paint_regions(&mut self, body: &str, others: Vec<(Mesh, &str)>) {
         self.mesh.vertices.truncate(self.body_vertices);
         self.mesh.triangles.truncate(self.body_faces);
-        self.palette[0] = filament_color(body).unwrap_or(Color32::GRAY);
-        if let Some((extra, color)) = inlay {
-            self.palette[1] = filament_color(color).unwrap_or(Color32::GRAY);
-            let offset = self.body_vertices as u32;
+        self.palette.clear();
+        self.palette.push((
+            self.body_faces,
+            filament_color(body).unwrap_or(Color32::GRAY),
+        ));
+        for (extra, color) in others {
+            let offset = self.mesh.vertices.len() as u32;
             self.mesh.vertices.extend(extra.vertices);
             self.mesh
                 .triangles
                 .extend(extra.triangles.into_iter().map(|t| t.map(|i| i + offset)));
+            self.palette.push((
+                self.mesh.triangles.len(),
+                filament_color(color).unwrap_or(Color32::GRAY),
+            ));
         }
         self.bounds = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
         for point in &self.mesh.vertices {
@@ -65,7 +79,8 @@ impl Object {
     }
 
     fn color(&self, face: usize) -> Color32 {
-        self.palette[usize::from(face >= self.body_faces)]
+        let region = self.palette.partition_point(|&(end, _)| end <= face);
+        self.palette[region].1
     }
 }
 
@@ -535,6 +550,47 @@ mod tests {
         assert_eq!(object.mesh, body);
         assert_eq!(object.color(0), Color32::BLACK);
         assert!(filament_color("#héllo").is_none());
+    }
+    #[test]
+    fn four_regions_use_local_indices_and_repainting_restores_bounds() {
+        let part = layerwork_domain::Scene::pins().parts.remove(0);
+        let mesh = part.placed_mesh().unwrap();
+        let n = mesh.triangles.len();
+        let mut object = Object::new(part.name, part.id, mesh.clone());
+        let original_bounds = object.bounds;
+        let shifted = |z: f64| {
+            let mut m = mesh.clone();
+            for v in &mut m.vertices {
+                v[2] += z;
+            }
+            m
+        };
+        object.paint_regions(
+            "#FF0000",
+            vec![
+                (shifted(16.), "#00ff00"),
+                (shifted(32.), "#0000FF"),
+                (shifted(48.), "#FF0000"),
+            ],
+        );
+        object.mesh.validate().unwrap();
+        assert_eq!(object.mesh.triangles.len(), 4 * n);
+        for (i, expected) in [Color32::RED, Color32::GREEN, Color32::BLUE, Color32::RED]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(object.color(i * n), expected);
+            assert_eq!(object.color((i + 1) * n - 1), expected);
+            let vertex = object.mesh.triangles[i * n][0] as usize;
+            assert_eq!(
+                vertex,
+                i * mesh.vertices.len() + mesh.triangles[0][0] as usize
+            );
+        }
+        assert_eq!(object.bounds[1][2], original_bounds[1][2] + 48.);
+        object.paint("#111111", None);
+        assert_eq!(object.mesh, mesh);
+        assert_eq!(object.bounds, original_bounds);
     }
     #[test]
     fn touch_rebases_and_zooms_about_the_centroid() {
