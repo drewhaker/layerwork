@@ -7,7 +7,13 @@ fn swatch_color(f: &Filament) -> Color32 {
 }
 
 impl Handoff {
-    pub(super) fn assignments(&mut self, ui: &mut Ui, v: &View, exe: &str, scale: f32) -> bool {
+    pub(super) fn assignments(
+        &mut self,
+        ui: &mut Ui,
+        v: &View,
+        exe: &str,
+        scale: f32,
+    ) -> Result<()> {
         let ids = self.ordered_revisions();
         let example = ids.iter().any(|id| sample::slot(id).is_some());
         let compact = ids.len() > 2;
@@ -29,14 +35,16 @@ impl Handoff {
         );
         if self.selected.is_empty() {
             ui.label("Choose a nonempty build plate.");
-            return false;
+            return Err(anyhow!("Choose a nonempty build plate."));
         }
         if self.selected.len() > 36 || ids.len() > 4 {
             ui.colored_label(
                 ui.visuals().error_fg_color,
                 "Select up to 36 plates using at most four filament revisions in total.",
             );
-            return false;
+            return Err(anyhow!(
+                "Select up to 36 plates using at most four filament revisions in total."
+            ));
         }
         self.trays(ui, &ids, scale, compact);
         let gap = if compact { 14. } else { 22. } * scale;
@@ -131,7 +139,8 @@ impl Handoff {
             INK,
         );
         ui.add_space(8.);
-        fits && resolved.is_ok()
+        anyhow::ensure!(fits, "Some parts do not fit the selected printer.");
+        resolved.map(|_| ())
     }
 
     fn trays(&mut self, ui: &mut Ui, ids: &[String], scale: f32, compact: bool) {

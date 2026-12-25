@@ -155,6 +155,8 @@ impl Recalled {
 }
 
 pub(super) struct Handoff {
+    // Repaint often, but report validation only when a control changed.
+    check_action: Option<&'static str>,
     rev: String,
     draft: Option<crate::review::Base>,
     previews: Vec<Vec<Object>>,
@@ -248,6 +250,7 @@ impl Handoff {
             saved.each_ref().map(|s| s.slots.clone())
         };
         let mut h = Self {
+            check_action: Some("Check export settings"),
             selected,
             previews,
             dialog: None,
@@ -281,6 +284,7 @@ impl Handoff {
             self.plans[previous].extend(self.slots.clone());
             self.printer = printer;
             self.restore_slots();
+            self.check_action = Some("Change export printer");
         }
     }
 
@@ -308,6 +312,7 @@ impl Handoff {
         if self.selected != plates {
             self.selected = plates;
             self.restore_slots();
+            self.check_action = Some("Select plates for export");
         }
     }
 
@@ -327,6 +332,7 @@ impl Handoff {
         }
         self.plans[index].insert(id.to_owned(), slot);
         self.restore_slots();
+        self.check_action = Some("Assign export filament slot");
     }
 
     fn ordered_revisions(&self) -> Vec<String> {
@@ -436,7 +442,7 @@ impl App {
             self.studio_setup(ui, v);
             return;
         };
-        if let Some(launch) = h.review(ui, v, &self.exe) {
+        if let Some(launch) = h.review(ui, v, &self.exe, &self.log) {
             let (rev, draft, numbers, printer, slots) = (
                 h.rev.clone(),
                 h.draft.clone(),

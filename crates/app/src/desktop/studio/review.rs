@@ -64,7 +64,13 @@ pub(super) fn menu(ui: &Ui, response: &Response, menu: impl FnOnce(&mut Ui)) {
 }
 
 impl Handoff {
-    pub(super) fn review(&mut self, ui: &mut Ui, v: &View, exe: &str) -> Option<bool> {
+    pub(super) fn review(
+        &mut self,
+        ui: &mut Ui,
+        v: &View,
+        exe: &str,
+        log: &diagnostics::Log,
+    ) -> Option<bool> {
         let bounds = ui.available_rect_before_wrap();
         let w = bounds.width();
         let h = bounds.height();
@@ -83,7 +89,7 @@ impl Handoff {
             bounds.min + vec2(margin, 0.),
             pos2(bounds.right() - margin, foot - 14. * scale),
         );
-        let valid = if wide {
+        let check = if wide {
             let top = body.top() + 148. * scale;
             self.title(&canvas, body.with_max_y(top), v, scale);
             let split = bounds.left() + w * 0.551;
@@ -126,7 +132,14 @@ impl Handoff {
                 })
                 .inner
         };
-        self.footer(&mut canvas, footer, scale, valid, exe)
+        if let Some(action) = self.check_action.take() {
+            let trace = log.start(action);
+            match &check {
+                Ok(()) => trace.succeed("Ready to export"),
+                Err(error) => trace.failed(error),
+            }
+        }
+        self.footer(&mut canvas, footer, scale, check.is_ok(), exe)
     }
 
     fn title(&mut self, ui: &Ui, rect: Rect, v: &View, scale: f32) {
