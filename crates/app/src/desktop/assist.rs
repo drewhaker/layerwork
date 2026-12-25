@@ -96,6 +96,7 @@ impl Assistant {
     pub(super) fn invalidate(&mut self) {
         self.packet = None;
         self.confirmed = false;
+        self.input.include_colors = false;
         self.approval = None;
         self.answer.clear();
         self.response = None;
@@ -305,6 +306,15 @@ fn usage(ui: &mut egui::Ui) {
 }
 
 impl Packet {
+    fn is_current(&self, view: &View) -> bool {
+        self.request.matches(&view.base)
+            && self
+                .request
+                .shared_colors()
+                .iter()
+                .all(|c| view.stock.is_available(&c.profile_id))
+    }
+
     fn prepare(
         b: &Bench,
         input: &Input,
@@ -333,6 +343,10 @@ impl Packet {
             };
             let fields = [
                 (input.profiles, "material settings"),
+                (
+                    !request.shared_colors().is_empty(),
+                    "available filaments and current part colors",
+                ),
                 (input.include_history, "history"),
                 (input.tests, "test notes"),
             ]
@@ -447,6 +461,24 @@ impl Assistant {
                 &mut i.profiles,
                 "Include assigned material and process settings",
             );
+            if matches!(intent, Intent::Design | Intent::Reference)
+                && !v.design.scene.parts.is_empty()
+            {
+                ui.checkbox(
+                    &mut i.include_colors,
+                    "Share filament colors for recoloring or color bands",
+                );
+                if i.include_colors {
+                    ui.label("Shares compatible in-stock profile IDs, names and hex colors, plus the selected parts’ colors and band positions. Spool labels and lot numbers stay local.");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut i.color_filter)
+                            .hint_text("Filter by name or hex code (optional)")
+                            .desired_width(ui.available_width())
+                            .char_limit(96),
+                    );
+                    ui.weak("Try “Make the top 3 mm of this part gold.” You can review up to four bands before applying.");
+                }
+            }
             ui.checkbox(&mut i.tests, "Include selected test notes and outcomes");
             ui.checkbox(
                 &mut i.include_history,
@@ -467,6 +499,34 @@ impl Assistant {
             ui.strong(&packet.prompt);
             ui.label(&packet.summary);
         });
+        let colors = packet.request.shared_colors();
+        if !colors.is_empty() {
+            ui.strong(format!("Shared filament colors · {}", colors.len()));
+            egui::ScrollArea::vertical()
+                .id_salt("shared-colors")
+                .max_height(148.)
+                .show(ui, |ui| {
+                    for c in colors {
+                        ui.horizontal_wrapped(|ui| {
+                            let color = Color32::from_hex(&c.hex).unwrap_or(Color32::GRAY);
+                            let (rect, _) =
+                                ui.allocate_exact_size(egui::vec2(20., 20.), egui::Sense::hover());
+                            ui.painter().circle_filled(rect.center(), 9., color);
+                            ui.painter().circle_stroke(
+                                rect.center(),
+                                9.,
+                                egui::Stroke::new(1., Color32::from_black_alpha(70)),
+                            );
+                            ui.label(&c.name);
+                            ui.monospace(format!(
+                                "{} · {}",
+                                c.hex,
+                                filaments::short(&c.profile_id)
+                            ));
+                        });
+                    }
+                });
+        }
         ui.collapsing("Exact text and context", |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("context")
@@ -517,11 +577,11 @@ impl Assistant {
         if ready.is_none() {
             ui.label("Sign in and select an eligible model to send. You can review locally without an account.");
         }
-        let fresh = packet.request.matches(&v.base);
+        let fresh = packet.is_current(v);
         if !fresh {
             ui.colored_label(
                 Color32::DARK_RED,
-                "Project changed. Prepare a fresh request.",
+                "The project or shared colors changed. Prepare a fresh request.",
             );
         }
         ui.checkbox(
@@ -757,5 +817,35 @@ impl App {
                 })
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn color_sharing_requires_opt_in_and_a_current_inventory_on_review() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let b = Bench::create(&dir.path().join("pins"), true, dir.path())?;
+        let id = b.save_profile(crate::materials::example_filaments()[0].clone())?;
+        let mut assistant = Assistant::default();
+        assistant.input.prompt = "Recolor the pin".into();
+        let cancel = AtomicBool::new(false);
+        let plain = Packet::prepare(&b, &assistant.input, 0, &[], &cancel)?;
+        assert!(plain.request.shared_colors().is_empty());
+        assert!(!plain.summary.contains("available filaments"));
+        assistant.input.include_colors = true;
+        let shared = Packet::prepare(&b, &assistant.input, 0, &[], &cancel)?;
+        assert!(shared.summary.contains("available filaments"));
+        assert!(shared.is_current(&View::read(&b)?));
+        b.lib.set_profile_archived(&id, true)?;
+        let view = View::read(&b)?;
+        assert!(!shared.is_current(&view));
+        assert!(plain.is_current(&view));
+        assistant.invalidate();
+        assert!(!assistant.input.include_colors);
+        assert_eq!(assistant.input.prompt, "Recolor the pin");
+        Ok(())
     }
 }
