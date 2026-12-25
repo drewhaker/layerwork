@@ -7,11 +7,23 @@ use windows_sys::Win32::Storage::FileSystem::{
     FileIdInfo, GetFileInformationByHandleEx, MoveFileExW, FILE_ID_INFO, MOVEFILE_WRITE_THROUGH,
 };
 
-fn wide(path: &Path) -> io::Result<Vec<u16>> {
+pub(super) fn validate_local_name(path: &Path) -> io::Result<()> {
+    if let Some(Component::Prefix(prefix)) = path.components().next() {
+        if matches!(prefix.kind(), Prefix::DeviceNS(_) | Prefix::Verbatim(_)) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+    }
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
-    if name.to_str().is_some_and(|s| !valid_windows_filename(s)) {
+    // Inspect ASCII delimiters even for unpaired UTF-16. The original native
+    // path, never this validation string, is passed to the operating system.
+    if !valid_windows_filename(&name.to_string_lossy()) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+    Ok(())
+}
+
+fn wide(path: &Path) -> io::Result<Vec<u16>> {
+    validate_local_name(path)?;
     let absolute = std::path::absolute(path)?;
     let mut path: Vec<u16> = absolute.as_os_str().encode_wide().collect();
     if path.contains(&0) {
@@ -93,6 +105,25 @@ pub(super) fn command_path(path: &Path) -> Cow<'_, Path> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reject_device_names_and_alternate_streams_before_inspecting_them() {
+        for invalid in [
+            r"\\.\pipe\name",
+            r"\\?\GLOBALROOT\Device\file",
+            r"C:\Users\me\NUL.txt",
+            r"C:\Users\me\photo.jpg:stream",
+        ] {
+            let path = Path::new(invalid);
+            assert_eq!(
+                validate_local_name(path).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+        for valid in [r"\\?\C:\My files\模型.stl", r"\\host\share\name"] {
+            validate_local_name(Path::new(valid)).unwrap();
+        }
+    }
 
     #[test]
     fn external_program_paths_preserve_shares_and_unusual_verbatim_names() {

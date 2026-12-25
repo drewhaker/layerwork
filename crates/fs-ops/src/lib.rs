@@ -103,11 +103,17 @@ pub fn is_plain_dir(path: &Path) -> bool {
 }
 
 pub fn is_plain_file(path: &Path) -> bool {
+    #[cfg(windows)]
+    if windows::validate_local_name(path).is_err() {
+        return false;
+    }
     path.symlink_metadata()
         .is_ok_and(|m| m.is_file() && plain(&m))
 }
 
 fn checked_open(path: &Path, create_lock: bool) -> io::Result<File> {
+    #[cfg(windows)]
+    windows::validate_local_name(path)?;
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "Expected a regular local file");
     match path.symlink_metadata() {
         Ok(m) if m.is_file() && plain(&m) => {}
