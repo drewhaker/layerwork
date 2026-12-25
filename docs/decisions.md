@@ -36,6 +36,8 @@ Design schema 6 adds an optional digit to each linked pin. Schema 5 pinned each 
 
 The [ChatGPT adapter](chatgpt.md) uses browser authorization, an ephemeral local callback with PKCE and the desktop Secret Service. It does not require an API key. Selecting the optional weekly meter starts a read-only Codex CLI session. The application never uses the CLI to submit design requests. Local answer fixtures and an actual weekly lookup cover different integration paths.
 
+The send action binds one request to the selected account, model, project and historical view. Layerwork includes the current conversation and a bounded snapshot of all plates. Historical requests use the selected revision. The active selection takes priority if a project is large. Only compatible colors and transmitted active parts can be used in proposed edits. Editing and approval still check the request identity, revision and live stock. A network failure or cancellation leaves the draft message available without a retry on repaint.
+
 [Reviewed media](media.md) uses locally decoded crops and timestamped FFmpeg stills. [Catalog adapters](discovery.md) use the browser and explicit local file selection because Layerwork has no approved automated download integration. A model cannot invoke a shell, download a file or start Studio.
 
 ## Distribution and compatibility

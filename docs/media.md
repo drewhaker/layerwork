@@ -1,6 +1,8 @@
 # Reviewing photos and video stills
 
-Open **Assistant → Review context → From photo** for a design reference or **Filaments → Scan** for filament packaging. Choose **Photos and video** to select the source. Check the approved stills in [Review request](chatgpt.md#explore-the-assistant-offline) before sending. Check each value from a label against the original before saving a profile.
+Open **Assistant → From photo** for a design reference or **Filaments → Scan** for filament packaging. Use the paperclip in the Assistant to add photos or frames. **Browse photo** attaches your selection. To choose video stills, select timestamps, then **Attach selected frames**. Adjust the yellow crop or remove any still you do not want to send.
+
+**Send to ChatGPT** includes every attached still using its visible crop. For project chat, the arrow and Enter send the same way, with [project details](chatgpt.md#what-leaves-the-computer). **Filaments → Scan** sends a separate label request with its own photos. Check the printed values before saving a profile.
 
 Layerwork prepares media locally. Opening a file, listing cameras or selecting
 a frame makes no network request. Before sharing a still, check the preview

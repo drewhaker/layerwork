@@ -6,7 +6,9 @@ Layerwork uses [OpenAI’s sign-in flow for locally hosted and open-source apps]
 
 ## Explore the Assistant offline
 
-Press **Alt+3** in an open project. Select **Review context** to choose which parts, photos and material settings to include. Use the arrow beside the prompt or **Review request** to inspect the outgoing message. Only **Send to ChatGPT** sends it after you approve the request.
+Press **Alt+3** in an open project. The [prompt area](evidence/assistant-direct.png) tells you what goes with your message. **Expand** opens [message details](evidence/assistant-message.png), optional revision comparison and any required measurements. The paperclip opens local photos and video frames. **Enter** in the single-line prompt, the send arrow and **Send to ChatGPT** each send the message immediately. There is no second confirmation. If the account or model is unavailable, connect it and send again.
+
+To try the interface without sending a message, leave the prompt empty and use the local example below. Choose **Clear conversation** to forget the chat in memory. Opening a different project, branch or historical checkpoint starts a separate conversation.
 
 For an offline edit, open **Projects → Spice rack sample**, select Pin 3 and choose **Try two looser and two tighter pins** in the Assistant. Inspect the proposed shank diameters, then choose **Discard** to leave your project unchanged. To try history tools, select a past checkpoint and open the Assistant in **History** mode. You can [review a proposed branch and tag](evidence/assistant-history.png) before creating them. Use distinct names for the two. Select **Back to latest** to resume work.
 
@@ -20,7 +22,7 @@ sudo apt install ca-certificates libglib2.0-bin libsecret-tools gnome-keyring
 
 1. Choose **Settings → Manage account** or **Assistant → Connect ChatGPT**, then **Continue with ChatGPT**. Check the browser is on `auth.openai.com`. Choose the account and workspace you want to register with Layerwork. Review the permissions before accepting. You can cancel or decline.
 2. Return to Layerwork. Identity-only permission leaves plan usage disabled. To enable it later, select the same saved account and continue again. Choose a new registration for another account or workspace.
-3. Choose a model from the selected account. Use [Manage usage](https://chatgpt.com/settings/usage) to check your limits. For an optional live test, start a disposable project and ask for a simple cube. Review the text and included context before sending. Skip sensitive projects.
+3. Choose a model from the selected account. Use [Manage usage](https://chatgpt.com/settings/usage) to check your limits. For an optional live test, start a disposable project and ask for a simple cube. Check for sensitive information in your project, history and attachments before sending.
 4. Inspect the proposed changes. Reject the first proposal and verify that the design is unchanged. A second request may consume more usage. Apply only a result you have reviewed and compare the new draft with its starting revision.
 5. Sign out and reopen Layerwork. The account label should remain available for later sign-in. If remote revocation could not be confirmed, disconnect the app in ChatGPT settings as well. [Sessions and revocation](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 
@@ -33,23 +35,25 @@ Choose **Assistant → Check via Codex** above the prompt, or **Settings → Wee
 - **Refresh** updates the reading. While enabled, Layerwork checks every five minutes while the assistant pane is open. **Stop**, changing accounts and closing the application clear the reading and end automatic checks. A reset, an hour-old reading or an unsuccessful check clears the previous percentage. A completed ChatGPT response can also populate the meter if it supplies weekly limit metadata.
 - Only an explicit seven-day window for the default Codex limit qualifies. Short or model-specific windows, token counts and missing data never become an estimated percentage. The reading and masked account hint stay out of saved projects and backups.
 
-The [Assistant](evidence/assistant-history.png) and [account review](evidence/assistant-approval.png) screenshots use a simulated reading of 37% used. An independent read-only check using the installed Codex CLI 0.180.0 returned a current seven-day window. To repeat it with your own signed-in CLI, run `cargo test --locked -p layerwork-chatgpt live_weekly_usage -- --ignored --nocapture`. This opt-in check prints neither your account nor your percentage.
+The [earlier Assistant example](evidence/assistant-history.png) uses a simulated reading of 37% used. To check an installed, signed-in Codex CLI, run `cargo test --locked -p layerwork-chatgpt live_weekly_usage -- --ignored --nocapture`. This opt-in check prints neither your account nor your percentage.
 
 ## Ask for a color change
 
 1. In **Filaments → Inventory**, mark the spools on hand as in stock. In **Models**, select an existing part.
-2. In **Assistant → Review context → Model**, enable **Share filament colors for recoloring or color bands**. You can filter by profile name or hex value to limit the choices. This option is also available under **From photo**.
+2. Open **Assistant → Model**. Layerwork includes your available colors and current assignments automatically.
 3. Ask for one color, or give a direction, distance and color for each band. On the sample pencil cup, try “Make the top 22 mm Honey and the rest Cobalt.” Ask for any other edits to this part separately.
-4. Choose **Review request**. Verify the selected parts and shared swatches. The request includes the available profile names, revision IDs, hex colors and current color arrangement. Spool labels and lot fields stay local. Avoid personal information in profile names and inspect **Exact text and context** before sending.
+4. Press **Enter**. The message includes available profile names, revision IDs, hex colors and the current color arrangement. Spool labels and lot fields stay local. Avoid personal information in profile names.
 5. After a reply, check the proposed colors in the 3D preview. The proposal replaces the existing colors or inlay. Use **Apply preview** to save it to the draft or **Discard** to leave the part as it was. Save a checkpoint to keep this version.
 
-Color sharing starts off. A reply can use only the offered revisions on approved parts. A spool must still be available when you apply the change. A part can have two to four bands along a printer axis. Offsets are measured from the part’s lowest coordinate along that axis. A cut through a flat ledge or a mesh with gaps can fail. Move the cut or try another axis.
+A proposed edit can use only the compatible revisions and active-plate parts in the request. A spool must still be available when you apply the change. A part can have two to four bands along a printer axis. Offsets are measured from the part’s lowest coordinate along that axis. A cut through a flat ledge or a mesh with gaps can fail. Move the cut or try another axis.
 
-[Choose the shared context](evidence/assistant-context.png) · [Review four shared colors and the outgoing request](evidence/assistant-approval.png)
+[Review the included project details](#what-leaves-the-computer)
 
 ## What leaves the computer
 
-The provider sends system instructions, the reviewed prompt and context, and approved stills for that request. The adapter accepts up to 128 KiB of combined text and up to eight JPEG, PNG or WebP images totaling at most 16 MiB. Choose a model that accepts image input. For video, select and review individual frames. The provider receives no video, audio, file paths, secret store access or executable tools. [OpenAI’s current input and tool limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+Each project request includes your prompt, recent completed chat turns, the displayed design across all plates, part names, dimensions and positions, selected part, fit, print and material settings, color assignments, branch and checkpoint history, relevant test results and notes, and every attached still. The current project also includes available filaments and confirmed trays. A historical view uses the selected saved design and its ancestry, keeping newer work out of the request. The standalone scanner under **Filaments** sends just its label prompt, images and request identifiers.
+
+The adapter accepts up to 128 KiB of combined instructions and text and up to eight images totaling at most 16 MiB. Large projects can have shorter lists and fewer previous messages. The active selection takes priority, and suggested edits are restricted to the parts and compatible colors provided. Choose a model that accepts images. Only selected frames and visible crops are attached. Layerwork excludes source files, raw video, audio, credentials, spool labels and lot numbers. Check names and notes for private information before sending. [Provider input limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 
 The adapter lists models for the active account, checks the selection again before sending, and uses the [Responses API](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) with `store: false` and `stream: true`. It accepts text only after `response.completed`. Interruptions, incomplete output and quota failures discard partial text. Canceling stops local processing. Any usage already incurred may still count. The adapter never automatically resends an inference request.
 
@@ -68,6 +72,6 @@ With Rust and `openssl` installed and the locked dependencies cached, run this f
 cargo test --locked --offline -p layerwork-chatgpt
 ```
 
-The tests use an in-memory account store, temporary signing keys and a loopback HTTP server. They cover callback validation, changes in issuer metadata, identity and scope checks, saved-account reuse, token rotation, sign-out, model visibility, approved image requests, cancellation, broken streams and quota loss. They do not open a browser or read your desktop keyring.
+The tests use an in-memory account store, temporary signing keys and a loopback HTTP server. They cover callback validation, changes in issuer metadata, identity and scope checks, saved-account reuse, token rotation, sign-out, model visibility, attached image requests, cancellation, broken streams and quota loss. They do not open a browser or read your desktop keyring.
 
 An additional isolated Ubuntu 24.04 check ran an empty lookup, read a synthetic signed-in profile, signed it out and reopened the retained registration using GNOME Keyring and `secret-tool`.
