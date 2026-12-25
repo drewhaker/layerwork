@@ -569,9 +569,7 @@ impl App {
             anyhow::ensure!(!rev.is_empty(), "Enter a checkpoint or HEAD");
         }
         if matches!(choice, Start::File | Start::Search) {
-            self.catalog = Default::default();
-            self.catalog.site =
-                (choice == Start::Search).then_some(crate::discovery::Catalog::MakerWorld);
+            self.catalog = catalog::Search::new_file(choice == Start::Search);
         }
         self.submit(Box::new(move |b| {
             let data = data_dir()?;

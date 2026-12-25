@@ -285,7 +285,8 @@ impl Bench {
         let [w, d, h] = std::array::from_fn(|i| max[i] - min[i]);
         let count = design.scene.parts.len() - first;
         ensure!(count > 0, "This file contains no printable objects");
-        let title = format!("Import {file_name} · {count} parts · {w:.2} × {d:.2} × {h:.2} mm");
+        let parts = if count == 1 { "part" } else { "parts" };
+        let title = format!("Import {file_name} · {count} {parts} · {w:.2} × {d:.2} × {h:.2} mm");
         let mut review = crate::review::Review::new(self, title, design)?;
         review.assets.push(input.bytes);
         review.warnings = warnings;

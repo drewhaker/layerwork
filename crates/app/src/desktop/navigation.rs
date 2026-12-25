@@ -91,6 +91,11 @@ fn header_button(ui: &Ui, bounds: Rect, symbol: &str, label: &str, framed: bool)
 
 impl App {
     pub(super) fn open_studio(&mut self) {
+        if self.preview.is_some() {
+            self.status = "Apply or discard the preview before opening Studio".into();
+            self.error = false;
+            return;
+        }
         if self.panel != Panel::Studio && !self.busy && self.view.is_some() {
             self.return_panel = self.panel;
             self.panel = Panel::Studio;
@@ -112,6 +117,11 @@ impl App {
     }
 
     fn navigate(&mut self, panel: Panel) {
+        if panel == Panel::Catalog && self.preview.is_some() {
+            self.status = "Apply or discard the preview before importing".into();
+            self.error = false;
+            return;
+        }
         if self.panel == Panel::Studio {
             self.handoff = None;
         }
@@ -494,7 +504,7 @@ impl App {
                 vec2(bounds.width() - 2. * margin, h),
             );
             let selected = self.panel == p
-                || p == Panel::Model && self.panel == Panel::Assistant
+                || p == Panel::Model && matches!(self.panel, Panel::Assistant | Panel::Catalog)
                 || p == Panel::Create && self.view.is_none() && self.panel == Panel::Model;
             let r = hit(ui, p, tile, label);
             if selected || r.hovered() || r.has_focus() {
@@ -594,9 +604,16 @@ impl App {
             return;
         }
         if let Some(v) = &v {
-            if !v.readonly && matches!(self.panel, Panel::Model | Panel::Assistant | Panel::History)
+            if !v.readonly
+                && matches!(
+                    self.panel,
+                    Panel::Model | Panel::Assistant | Panel::History | Panel::Catalog
+                )
             {
                 self.model_workspace(&mut page, v);
+                if self.panel == Panel::Catalog {
+                    self.catalog_ui(ui.ctx(), v);
+                }
                 return;
             }
             if !v.readonly && self.panel == Panel::Materials {
@@ -628,9 +645,7 @@ impl App {
                     ui.strong(format!("Plate {} · {}", n+1,printer_name(&scene.printer)));
                     for p in &scene.parts { ui.label(&p.name); }
                 }
-                return;
             }
-            if self.panel==Panel::Catalog {self.catalog_ui(ui);}
         });
     }
 

@@ -160,8 +160,6 @@ struct App {
     model_state: workspace::State,
     camera: Camera,
     selected: usize,
-    model_path: String,
-    scale: f64,
     ref_name: String,
     revision: String,
     message: String,
@@ -242,8 +240,6 @@ impl App {
             model_state: Default::default(),
             camera: Camera::default(),
             selected: 0,
-            model_path: String::new(),
-            scale: 1.,
             ref_name: String::new(),
             revision: "HEAD".into(),
             message: String::new(),
@@ -351,7 +347,7 @@ impl App {
                 Ok((kind, Some(path))) => match kind {
                     Pick::AiVideo => self.assistant.media.clip_path = path,
                     Pick::AiPhoto => self.assistant.media.path = path,
-                    Pick::ModelFile => self.model_path = path,
+                    Pick::ModelFile => self.catalog.choose(path),
                     Pick::Photo => self.photo = path,
                     Pick::Label => self.filaments.labels.push(path.into()),
                     Pick::MaterialTest => self.filaments.photo = path,
@@ -401,7 +397,9 @@ impl App {
                         self.handoff = None;
                         self.filaments = Default::default();
                         self.color_edit = None;
-                        self.model_path.clear();
+                        if !matches!(&result, Ok(n) if n.destination==Some(Panel::Catalog)) {
+                            self.catalog = Default::default();
+                        }
                         self.model_state = Default::default();
                         self.selected = v
                             .as_deref()
@@ -493,6 +491,7 @@ impl App {
                         self.color_edit = None;
                     }
                     if let Some(preview) = &self.preview {
+                        self.catalog.plate = None;
                         self.panel = if preview.assisted {
                             Panel::Assistant
                         } else {
@@ -692,30 +691,6 @@ impl App {
                 }
             }
         });
-        egui::CollapsingHeader::new("Import model")
-            .default_open(v.objects.is_empty())
-            .show(ui, |ui| {
-                field(ui, "STL, 3MF or STEP file", &mut self.model_path);
-                if ui.button("Browse…").clicked() {
-                    self.pick(ui.ctx(), Pick::ModelFile);
-                }
-                if self
-                    .model_path
-                    .trim()
-                    .to_ascii_lowercase()
-                    .ends_with(".stl")
-                {
-                    ui.label("STL · millimeters per file unit");
-                    ui.add(egui::DragValue::new(&mut self.scale).speed(0.1));
-                }
-                if ui.button("Review import").clicked() {
-                    let p = PathBuf::from(self.model_path.trim());
-                    let s = self.scale;
-                    self.stage_cancellable(move |b, cancel| {
-                        b.import_preview(&p, s, Default::default(), cancel)
-                    });
-                }
-            });
         if let Some(part) = v.design.scene.parts.get(self.selected) {
             if let Some(src) = v.design.source(&part.id) {
                 ui.collapsing("Source and conversion", |ui| {
@@ -861,6 +836,7 @@ impl eframe::App for App {
         self.collect();
         self.collect_assistant(ctx);
         self.keys(ctx);
+        self.dropped_model(ctx);
         navigation::adapt(ctx);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(Color32::WHITE))
