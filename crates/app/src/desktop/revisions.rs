@@ -7,6 +7,11 @@ pub(super) struct Preview {
     pub errors: Vec<String>,
     changes: Vec<String>,
 }
+impl Preview {
+    pub(super) fn design(&self) -> &Design {
+        &self.review.next
+    }
+}
 pub(super) struct Comparison {
     rev: String,
     changes: Vec<String>,

@@ -109,7 +109,29 @@ fn dimensions(ui: &mut egui::Ui, shape: &mut Shape) {
             }
             distance(ui, "Extrude", height_mm);
         }
-        _ => {}
+        Shape::Oriented { source, .. } => dimensions(ui, source),
+        Shape::Boolean {
+            base,
+            tool,
+            tool_placement,
+            ..
+        } => {
+            ui.collapsing("Base dimensions", |ui| dimensions(ui, base));
+            ui.collapsing("Tool dimensions", |ui| {
+                dimensions(ui, tool);
+                ui.label("Tool position relative to base");
+                xyz(ui, &mut tool_placement.xyz);
+            });
+        }
+        Shape::Section {
+            source, offset_mm, ..
+        } => {
+            distance(ui, "Section offset", offset_mm);
+            ui.collapsing("Original dimensions", |ui| dimensions(ui, source));
+        }
+        Shape::Mesh(_) => {
+            ui.label("Imported mesh · original dimensions retained");
+        }
     }
 }
 
@@ -203,12 +225,8 @@ impl Tools {
         if self.editing.as_ref() != Some(id) {
             self.editing = Some(id.clone());
             self.dimensions = match &part.shape {
-                Shape::Box { .. }
-                | Shape::Cylinder { .. }
-                | Shape::Sphere { .. }
-                | Shape::Extrude { .. }
-                | Shape::Clip { .. } => Some(part.shape.clone()),
-                _ => None,
+                Shape::Mesh(_) | Shape::Pin(_) => None,
+                _ => Some(part.shape.clone()),
             };
             self.transform = part.placement;
             self.split = (view.objects[index].bounds[1][0] - view.objects[index].bounds[0][0]) / 2.;

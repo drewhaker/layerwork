@@ -423,36 +423,47 @@ impl App {
         self.restore_ui(ui);
     }
     fn model(&mut self, ui: &mut egui::Ui, v: &View) {
-        ui.horizontal_wrapped(|ui| {
-            ui.heading("Build plate");
-            let mut number = v.design.plate();
-            plate_picker(ui, &mut number, v.design.count());
-            if number != v.design.plate() {
-                self.act(move |b| {
-                    b.design.select(number)?;
-                    Ok(note(format!("Plate {number}")))
-                });
-            }
-            ui.separator();
-            let mut p = v.design.scene.printer;
-            printer_picker(ui, &mut p);
-            if p != v.design.scene.printer {
-                self.act(move |b| {
-                    let mut d = b.design.clone();
-                    d.scene.printer = p;
-                    b.draft(d)?;
-                    Ok(note("Printer updated in draft"))
-                });
-            }
-        });
+        let display = self.preview.as_ref().map_or(&v.design, |p| p.design());
+        let bed = display.scene.printer.limit_mm();
+        if self.preview.is_some() {
+            ui.heading(format!(
+                "Preview · plate {} · {}",
+                display.plate(),
+                printer_name(&display.scene.printer)
+            ));
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.heading("Build plate");
+                let mut number = v.design.plate();
+                plate_picker(ui, &mut number, v.design.count());
+                if number != v.design.plate() {
+                    self.act(move |b| {
+                        b.design.select(number)?;
+                        Ok(note(format!("Plate {number}")))
+                    });
+                }
+                ui.separator();
+                let mut p = v.design.scene.printer;
+                printer_picker(ui, &mut p);
+                if p != v.design.scene.printer {
+                    self.act(move |b| {
+                        let mut d = b.design.clone();
+                        d.scene.printer = p;
+                        b.draft(d)?;
+                        Ok(note("Printer updated in draft"))
+                    });
+                }
+            });
+        }
         let errors = self.preview.as_ref().map_or(&v.fit, |p| &p.errors);
-        if errors.is_empty()
-            && !self
-                .preview
-                .as_ref()
-                .map_or(&v.objects, |p| &p.objects)
-                .is_empty()
+        if self
+            .preview
+            .as_ref()
+            .map_or(&v.objects, |p| &p.objects)
+            .is_empty()
         {
+            ui.label("Create a part or import a model to start this plate.");
+        } else if errors.is_empty() {
             ui.colored_label(TEAL, "Within nominal build volume");
         } else {
             for e in errors {
@@ -469,7 +480,7 @@ impl App {
             ui,
             objs,
             &mut self.selected,
-            v.design.scene.printer.limit_mm(),
+            bed,
             (ui.available_width() * 0.42).clamp(180., 380.),
         );
         ui.horizontal_wrapped(|ui| {
