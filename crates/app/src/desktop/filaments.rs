@@ -303,6 +303,8 @@ impl Editor {
                 };
             }
             Saved::Link(link) => {
+                self.tab = Tab::Library;
+                self.browser.open_link(&link);
                 self.test_link = Some(link.id.clone());
                 self.link = link;
                 self.link.confirmed = false;

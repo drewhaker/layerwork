@@ -1,5 +1,6 @@
 //! Current stock is a shelf of physical spools. Revision history and recorded
 //! evidence remain accessible independently of what is available today.
+mod links;
 mod shelf;
 use super::*;
 use crate::skin;
@@ -19,6 +20,7 @@ pub(super) struct Browser {
     query: String,
     order: Sort,
     linked: bool,
+    links: links::State,
 }
 
 impl Browser {
@@ -316,7 +318,7 @@ impl App {
             .collect();
         tabs(ui, &mut b.linked, links.len());
         if b.linked {
-            self.link_ui(ui, v);
+            self.linked_cards(ui, v, f, &links);
         } else {
             self.details(ui, v, f);
         }
