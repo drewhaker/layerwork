@@ -9,7 +9,10 @@ type Normal = [f32; 3];
 pub(super) fn diffuse(base: Color32) -> Color32 {
     let rgb = [base.r(), base.g(), base.b()];
     let peak = rgb.into_iter().max().unwrap().max(1) as f32;
-    let [r, g, b] = rgb.map(|v| (v as f32 * (0.55 + 0.45 * (v as f32 / peak))) as u8);
+    // Stretch channels by the same factor about the peak. This keeps
+    // hue ratios intact even for saturated orange and blue spools.
+    let scatter = 0.92 * rgb.into_iter().min().unwrap() as f32 / peak;
+    let [r, g, b] = rgb.map(|v| (v as f32 - scatter * (peak - v as f32)).round() as u8);
     Color32::from_rgb(r, g, b)
 }
 
@@ -79,7 +82,7 @@ impl Normals {
                         *head = Some(index);
                         break index;
                     };
-                    if dot(normal, groups[index].0) >= 0.87 {
+                    if dot(normal, groups[index].0) >= 0.82 {
                         break index;
                     }
                     current = groups[index].1;
@@ -113,13 +116,19 @@ impl Normals {
                 let right = x * c - y * s;
                 let front = -x * s - y * c;
                 let toward_eye = front * cp + up * sp;
-                let key = (right * 0.59 + front * 0.29 + up * 0.75).max(0.);
-                let diffuse = 0.5 + 0.17 * up + 0.48 * key + 0.17 * toward_eye.abs();
+                let angle = right * 0.59 + front * 0.29 + up * 0.75;
+                let key = 0.5 * (angle + (angle * angle + 0.09).sqrt());
                 // Two broad studio lights and a narrow grazing highlight.
-                let soft = (0.68 * right + 0.73 * front + 0.07 * up).max(0.).powi(10);
-                let rim = (-0.92 * right + 0.38 * front + 0.07 * up).max(0.).powi(26);
+                let soft = (0.68 * right + 0.73 * front + 0.07 * up).max(0.).powi(7);
+                let rim = (-0.92 * right + 0.38 * front + 0.07 * up).max(0.).powi(17);
                 let grazing = (1. - toward_eye.abs()).max(0.).powi(5);
-                let reflection = soft * 16. + rim * 31. + grazing * 13. + up.max(0.) * 4.;
+                let diffuse = 0.46
+                    + 0.18 * up
+                    + 0.47 * key
+                    + 0.15 * toward_eye.abs()
+                    + 0.13 * soft
+                    + 0.07 * rim;
+                let reflection = soft * 10. + rim * 23. + grazing * 19. + up.max(0.) * 4.;
                 vec2(diffuse, reflection)
             })
             .collect()
@@ -169,5 +178,23 @@ mod tests {
         mesh.validate().unwrap();
         let normals = Normals::new(&mesh);
         assert!(normals.directions.iter().all(|n| n[2] > 0.9999));
+    }
+
+    #[test]
+    fn studio_light_preserves_neutral_stock_and_hue_order() {
+        for gray in [0, 8, 79, 128, 255] {
+            let base = Color32::from_gray(gray);
+            assert_eq!(diffuse(base), base);
+        }
+        for rgb in [[56, 139, 133], [246, 171, 40], [45, 88, 201], [15, 177, 88]] {
+            let base = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+            let lit = diffuse(base);
+            let mut order = [0, 1, 2];
+            order.sort_by_key(|&i| rgb[i]);
+            let [lo, mid, hi] = order;
+            assert_eq!(lit[hi], rgb[hi]);
+            let hue = |c: Color32| (c[mid] - c[lo]) as f32 / (c[hi] - c[lo]) as f32;
+            assert!((hue(lit) - hue(base)).abs() < 0.01);
+        }
     }
 }

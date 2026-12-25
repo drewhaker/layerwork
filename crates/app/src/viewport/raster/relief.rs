@@ -44,10 +44,9 @@ impl Raster {
                     let vertical = top + bottom;
                     let recess = cross.max(0.) + vertical.max(0.);
                     shade -= weight * (0.5 * recess + 0.11 * (-bottom).max(0.));
-                    if step <= (2. * density) as usize {
-                        let ridge = (-cross).max(0.) + (-vertical).max(0.);
-                        glint += weight * ridge * (68. + 22. * (bottom - top));
-                    }
+                    let ridge = (-cross).max(0.) + (-vertical).max(0.);
+                    let polish = (1. - step as f32 / (5. * density)).max(0.);
+                    glint += weight * polish * ridge * (91. + 32. * (bottom - top));
                 }
                 let [r, g, b] = [sample.color.r(), sample.color.g(), sample.color.b()]
                     .map(|c| (c as f32 * shade.max(0.34) + glint) as u8);
