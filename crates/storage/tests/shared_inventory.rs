@@ -102,3 +102,180 @@ fn recovered_project_backs_up_its_own_receipts_and_current_shared_filaments() ->
     assert_eq!(local.inventory()?, old);
     Ok(())
 }
+
+#[test]
+fn explicit_import_recovers_missing_spools_and_only_their_dependencies() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let source = Library::open(&root.join("archive.db"))?;
+    let test_photo = seed_materials(&source)?;
+    let label = source.save_reviewed_label(b"\xff\xd8\xffblue-label\xff\xd9")?;
+    let orphan = source.save_reviewed_label(b"\xff\xd8\xffunused\xff\xd9")?;
+    let before = source.inventory()?;
+    let mut tower = source.material_tests()?.remove(0).test;
+    tower.link_id = None;
+    tower.profile_id = Some("blue-1".into());
+    tower.notes = "On the first revision".into();
+    source.record_material_test(&tower, None)?;
+    let imported_tests = source.material_tests()?;
+    // An observation on a known spool and its unrelated process stay behind.
+    source.save_process("other", b"{}")?;
+    tower.profile_id = Some("body".into());
+    tower.process_id = "other".into();
+    source.record_material_test(&tower, None)?;
+
+    let live = Library::open(&root.join("live.db"))?;
+    live.save_profile("body", &source.profile("body")?)?;
+    live.save_profile_revision(
+        "body-latest",
+        "body",
+        Some("body"),
+        br##"{"color":"#123456"}"##,
+    )?;
+    live.set_profile_archived("body", true)?;
+    live.save_stock(&FilamentStock {
+        spool_label: "Today’s label".into(),
+        ..live.stock("body")?
+    })?;
+    live.save_process("slow", &source.process("slow")?)?;
+    tower.profile_id = Some("body-latest".into());
+    tower.process_id = "slow".into();
+    live.record_material_test(&tower, None)?;
+    live.confirm_slots(
+        &PrinterRevision::nominal("A1")?.revision_id,
+        &[SlotAssignment {
+            slot: Some(1),
+            profile_revision_id: "body-latest".into(),
+            color: "#123456".into(),
+        }],
+    )?;
+    live.save_slot_plan("legacy", br#"["body-latest"]"#)?;
+    let stock = live.stock("body")?;
+    let tray = live.slot_confirmation("A1")?;
+    let legacy = live.slot_plan("legacy")?;
+    let tests = live.material_tests()?;
+    let profiles = live.profile_records()?;
+
+    let count = live.import_missing_materials(&source, |archive, missing| {
+        assert_eq!(archive.inventory()?, before);
+        assert_eq!(missing, &["blue-1".into(), "blue-2".into()].into());
+        Ok([label.clone()].into())
+    })?;
+    assert_eq!(count, 1);
+    assert_eq!(live.inventory()?.len(), 2);
+    assert_eq!(live.stock("body")?, stock);
+    assert_eq!(
+        live.stock("blue")?,
+        FilamentStock {
+            available: false,
+            ..source.stock("blue")?
+        }
+    );
+    let after = live.profile_records()?;
+    assert_eq!(after[..2], source.profile_records()?[..2]);
+    assert_eq!(after[2..], profiles);
+    assert_eq!(live.links()?, source.links()?);
+    assert!(live.process("other").is_err());
+    assert_eq!(live.material_tests()?, [imported_tests, tests].concat());
+    assert_eq!(
+        live.material_photo(&test_photo)?,
+        source.material_photo(&test_photo)?
+    );
+    assert_eq!(live.material_photo(&label)?, source.material_photo(&label)?);
+    assert!(live.material_photo(&orphan).is_err());
+    assert_eq!(live.slot_confirmation("A1")?, tray);
+    assert_eq!(live.slot_plan("legacy")?, legacy);
+    assert_eq!(source.inventory()?, before);
+
+    // A later restock, rename or tray confirmation must never be rolled back.
+    live.save_stock(&FilamentStock {
+        available: true,
+        spool_label: "Replaced blue".into(),
+        ..live.stock("blue")?
+    })?;
+    let updated = live.inventory()?;
+    assert_eq!(
+        live.import_missing_materials(&source, |_, _| unreachable!())?,
+        0
+    );
+    assert_eq!(live.inventory()?, updated);
+    assert_eq!(live.profile_records()?, after);
+    assert_eq!(live.material_tests()?.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn imported_checkpoint_revisions_do_not_duplicate_physical_spools() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let source = Library::open(&tmp.path().join("archive.db"))?;
+    seed_materials(&source)?;
+    let live = Library::open(&tmp.path().join("live.db"))?;
+    live.import_profile_snapshots(&[
+        ("body", source.profile("body")?),
+        ("blue-2", source.profile("blue-2")?),
+    ])?;
+    let before = live.inventory()?;
+    assert_eq!(
+        live.import_missing_materials(&source, |_, _| unreachable!())?,
+        0
+    );
+    assert_eq!(live.inventory()?, before);
+    assert_eq!(live.profile_records()?.len(), 2);
+    assert!(live.links()?.is_empty());
+    assert!(live.material_tests()?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn conflicts_or_invalid_evidence_roll_back_the_whole_import() -> Result<()> {
+    for failure in [
+        "payload",
+        "path",
+        "checksum",
+        "process",
+        "absent process",
+        "revision",
+        "member",
+        "observation",
+    ] {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("archive.db");
+        let source = Library::open(&path)?;
+        let test_photo = seed_materials(&source)?;
+        let live = Library::open(&tmp.path().join("live.db"))?;
+        let edit = rusqlite::Connection::open(&path)?;
+        match failure {
+            "checksum" => {
+                edit.execute("UPDATE material_media SET content=?", [b"tampered"])?;
+            }
+            "observation" => {
+                edit.execute("UPDATE test_result SET notes=?", ["x".repeat(17000)])?;
+            }
+            "absent process" => {
+                live.save_process("slow", &source.process("slow")?)?;
+                edit.execute_batch("PRAGMA foreign_keys=OFF; DELETE FROM process_revision")?;
+            }
+            "revision" => live.save_profile("blue-2", b"{}")?,
+            "member" => live.save_profile_revision("different", "body", None, b"{}")?,
+            "process" => live.save_process("slow", b"{}")?,
+            _ => {}
+        }
+        let inventory = live.inventory()?;
+        let profiles = live.profile_records()?;
+        let processes = live.processes()?;
+        let result = live.import_missing_materials(&source, |_, _| match failure {
+            "payload" => anyhow::bail!("Unsupported profile settings"),
+            "path" => Ok(["../../untrusted".into()].into()),
+            _ => Ok(Default::default()),
+        });
+        assert!(result.is_err(), "accepted {failure}");
+        assert_eq!(live.inventory()?, inventory);
+        assert_eq!(live.profile_records()?, profiles);
+        assert_eq!(live.processes()?, processes);
+        assert!(live.links()?.is_empty());
+        assert!(live.material_tests()?.is_empty());
+        assert!(live.material_photo(&test_photo).is_err());
+        assert!(live.slot_plan("A1")?.is_none());
+    }
+    Ok(())
+}

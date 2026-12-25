@@ -27,6 +27,11 @@ pub(super) fn read_photo(path: &Path) -> Result<Vec<u8>> {
     ensure!(file.metadata()?.is_file(), "Choose a local photo file");
     let mut bytes = Vec::new();
     file.take(PHOTO_LIMIT + 1).read_to_end(&mut bytes)?;
+    validate_photo(&bytes)?;
+    Ok(bytes)
+}
+
+pub(super) fn validate_photo(bytes: &[u8]) -> Result<()> {
     ensure!(
         bytes.len() as u64 <= PHOTO_LIMIT,
         "Choose a photo up to 16 MiB"
@@ -37,7 +42,7 @@ pub(super) fn read_photo(path: &Path) -> Result<Vec<u8>> {
             || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")),
         "Choose a JPEG, PNG or WebP photo"
     );
-    Ok(bytes)
+    Ok(())
 }
 impl Project {
     pub fn record_test(

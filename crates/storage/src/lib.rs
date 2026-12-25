@@ -909,6 +909,7 @@ pub use evidence::TestObservation;
 mod managed;
 mod management;
 
+mod material_import;
 mod materials;
 pub use materials::{LinkedRecord, ProfileRecord};
 
