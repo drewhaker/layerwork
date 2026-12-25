@@ -1,5 +1,13 @@
 # Release verification
 
+## 0.7.1 · Shared filament inventory
+
+[Try the shared shelf](testing.md#check-the-shared-filament-library) in `dist/layerwork_0.7.1_amd64.deb`. The 291 standard workspace tests passed. The desktop walkthrough saves a named color without a project, restarts, changes the project location, restores an older backup and checks both copies. It opens the scanner without contacting an account. Separate storage tests cover recovery of profiles, observations, photos, stock and current tray assignments.
+
+Formatting, Clippy with warnings denied, STEP import, Studio reference generation and the offline model, link, plate and color checks passed. Upgrade tests reproduced both exports after migrating projects from every release from 0.1.0 through 0.7.0.
+
+A native X11 session in a temporary home saved [Ocean blue](evidence/shared-filament-shelf.png), reopened it after restart and displayed the shelf at widths of 1,586, 680 and 360 pixels. The tests use local fixtures. No physical printer, camera or live ChatGPT account was required.
+
 ## 0.7.0 · Project library, workspace and Studio review
 
 The Ubuntu 24.04 amd64 installer is `dist/layerwork_0.7.0_amd64.deb`. The editable sample is `dist/layerwork_0.7.0_spice-rack.3mf`. [Start with the five-minute test](testing.md#check-the-desktop-in-five-minutes) or [build from source](testing.md#build-from-source).

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1 · 2026-12-25
+
+- Open [Filaments](docs/evidence/shared-filament-shelf.png) with **Alt+2** before starting a project. Add, scan or revise profiles, set stock, record print tests and plan AMS Lite trays.
+- Use the same inventory across desktop projects, branches, recovered copies and restarts. Projects keep their assigned colors and export history. Changing the default project location leaves your shelf in place.
+- [Import missing filaments](docs/recovery.md#back-up-and-restore-in-layerwork) from a recovered copy without replacing current spools or tray plans. Imported spools start out of stock. [Test the shared library](docs/testing.md#check-the-shared-filament-library)
+
 ## 0.7.0 · 2026-12-25
 
 - Create, open, rename, duplicate and recover projects by name. [Set the default project location once](docs/recovery.md#manage-projects-by-name). Layerwork manages folders and avoids overwriting an existing name.

@@ -17,7 +17,7 @@ These commands give Ubuntu’s package installer a temporary copy it can read wh
   set -e
   layerwork_deb=$(mktemp /tmp/layerwork.XXXXXXXXXX.deb)
   trap 'rm -f -- "$layerwork_deb"' EXIT
-  cp ./layerwork_0.7.0_amd64.deb "$layerwork_deb"
+  cp ./layerwork_0.7.1_amd64.deb "$layerwork_deb"
   chmod 0644 "$layerwork_deb"
   sudo apt install "$layerwork_deb"
 )
@@ -25,7 +25,7 @@ These commands give Ubuntu’s package installer a temporary copy it can read wh
 
 Press **Super**, search for **Layerwork**, and click the stacked-plate icon. Right-click its dock icon and choose **Pin to Dash** to keep it there. You can also launch it by typing `layerwork` in a terminal. The offline guide is in `/usr/share/doc/layerwork/README.md`. To uninstall, run `sudo apt remove layerwork`.
 
-If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.7.0`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
+If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.7.1`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
 
 Install Bambu Studio separately if you want to open plates there. Layerwork can create projects and save 3MF files offline. The tested Studio version is 02.09.02.65. [Studio download and compatibility record](docs/studio.md)
 
@@ -44,7 +44,7 @@ Choose **Create new**, give the project a name and choose your printer. [Start w
 
 The default location is `~/Documents/Layerwork`. To change it once for future projects, edit **Settings → Project storage → Default project location** and choose **Save changes**. Existing projects stay in place. Use **Projects → Project name → Rename** to rename a managed project and its folder together. If a name is taken, the app adds a number.
 
-**Save checkpoint** records a version you can come back to. **Projects** also lets you make an independent copy, archive old work or back up the project and its material library. [Manage projects, backups and recovered copies](docs/recovery.md)
+**Save checkpoint** records a version you can come back to. **Projects** also lets you make an independent copy, archive old work or back up the project together with your shared filament library. [Manage projects, backups and recovered copies](docs/recovery.md)
 
 ## Work with parts and plates
 
@@ -57,9 +57,13 @@ The default location is `~/Documents/Layerwork`. To change it once for future pr
 
 ## Use your own filaments
 
-1. Select **Filaments → Add new**. Enter the spool color and print settings. To work from a packaging photo, choose **Scan** and check each suggested field before saving. [Review photos and video stills](docs/media.md)
+Press [**Alt+2**](docs/evidence/shared-filament-shelf.png) on the start screen or in any project. Your spools, labels, print tests and AMS Lite tray plans are shared across projects for your Ubuntu user. Changing the project location, switching branches or opening a recovery keeps the same shelf. Saved designs keep their original colors.
+
+1. Select **Filaments → Add new**. Enter a name, color and print settings, then choose **Save reviewed profile**. To work from a packaging photo, choose **Scan** and check each suggested field before saving. [Review photos and video stills](docs/media.md)
 2. Under **Inventory**, mark your spools **In stock** and choose **Save stock**. In **AMS Lite trays**, record the spools loaded for each printer. These are your local notes.
 3. In **Models**, select a part and open its material menu for a single color. For stripes, choose **Parts on plate → … → Split into colors**. Check the preview, choose **Apply preview**, then save a checkpoint.
+
+If a spool is missing from the shelf, check **Inventory** for out-of-stock and archived spools. You can also [recover missing filaments from a backup](docs/recovery.md#back-up-and-restore-in-layerwork).
 
 [See the filament shelf](docs/evidence/filament-shelf.png) · [Link two filaments for a pin](docs/modeling.md#number-a-pin-or-add-a-ring) · [Color a part](docs/modeling.md#color-a-part)
 
@@ -92,7 +96,7 @@ After installation, paste this into a terminal to open a sample project. It crea
 
 ## Check your installation
 
-Run `layerwork --version` and look for `0.7.0`. Try the [spice rack](#try-the-spice-rack), then close and reopen Layerwork. Select the project by name and open **Alt+S → Export history** to find the saved file.
+Run `layerwork --version` and look for `0.7.1`. Try the [spice rack](#try-the-spice-rack), then close and reopen Layerwork. Select the project by name and open **Alt+S → Export history** to find the saved file.
 
 Use **Alt+1** through **Alt+6** for Models, Filaments, Assistant, History, Import part and Projects. **Alt+S** opens Studio review.
 

@@ -21,6 +21,15 @@ start_layerwork_demo
 
 From a source checkout, `cargo test --locked -p layerwork desktop::workflow::managed_workspace` exercises the desktop widgets with a private home. The [project guide](recovery.md#manage-projects-by-name) explains location changes and which names follow folder changes.
 
+## Check the shared filament library
+
+1. Start Layerwork with the temporary home above. Before opening a project, press **Alt+2**. Choose **Add new**, enter a name and color, then scroll down to **Save reviewed profile**.
+2. Close the app and run `start_layerwork_demo` again in the same terminal. Check the profile under **Filaments → Inventory**. Add a spool label, mark it in stock and save.
+3. Create a project and choose **Projects → Back up project and library**. Change the label in Inventory, set the spool out of stock and save. Restore the older backup. Inventory should show the newer label and availability. A color already assigned to a part stays on that part.
+4. Add another spool from the recovered copy. Reopen the original, then a different project. Both should show the new spool. Change your project location in Settings and check again.
+
+The desktop test `cargo test --locked -p layerwork desktop::workflow::shared_filaments` uses an isolated home and a simulated display. It also opens and dismisses the photo scanner without sending a request.
+
 ## Build from source
 
 The packaged application runs on x86-64 Ubuntu 24.04. Building from source requires Git, a linker, Python 3, and Rust 1.92.0. Install the system tools and use rustup so the repository’s toolchain file takes effect.
@@ -99,7 +108,7 @@ In a source checkout, `./scripts/check-colors.sh` checks each mesh, common bound
 
 ## Verify the Ubuntu package
 
-With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.7.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu, removal and retention of your project files. It does not modify the host installation.
+With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.7.1_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu, removal and retention of your project files. It does not modify the host installation.
 
 ## Assistant and media checks
 
