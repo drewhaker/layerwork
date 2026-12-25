@@ -7,7 +7,7 @@ use layerwork_storage::FilamentStock;
 
 type Choice<'a> = (&'a Filament, &'a FilamentStock);
 
-fn choices(v: &View) -> impl Iterator<Item = Choice<'_>> {
+pub(super) fn choices(v: &View) -> impl Iterator<Item = Choice<'_>> {
     v.stock.palette().filter(|(f, _)| {
         f.compatible(v.design.scene.printer, v.design.wall_speed)
             .is_ok()
@@ -22,7 +22,7 @@ pub(super) struct Editor {
 }
 
 impl Editor {
-    fn new(v: &View, part: &Part, obj: &Object) -> Self {
+    pub(super) fn new(v: &View, part: &Part, obj: &Object) -> Self {
         let size = std::array::from_fn(|i| obj.bounds[1][i] - obj.bounds[0][i]);
         let plan = v.design.colors.get(&part.id).cloned().unwrap_or_else(|| {
             let palette = choices(v).collect::<Vec<_>>();
@@ -72,7 +72,7 @@ fn resize(plan: &mut ColorPlan, count: usize, size: [f64; 3], palette: &[Choice<
         .collect();
 }
 
-fn choice_name(f: &Filament, spool: &FilamentStock) -> String {
+pub(super) fn choice_name(f: &Filament, spool: &FilamentStock) -> String {
     if spool.spool_label.trim().is_empty() {
         f.name.clone()
     } else {
@@ -80,7 +80,7 @@ fn choice_name(f: &Filament, spool: &FilamentStock) -> String {
     }
 }
 
-fn details(f: &Filament, spool: &FilamentStock) -> String {
+pub(super) fn details(f: &Filament, spool: &FilamentStock) -> String {
     let mut text = format!(
         "{} · {}\n{} · {}",
         f.name,
@@ -131,7 +131,7 @@ fn display_colors(ui: &mut egui::Ui, design: &Design, part: &Part, object: &Obje
 }
 
 impl App {
-    fn open_inventory(&mut self) {
+    pub(super) fn open_inventory(&mut self) {
         self.filaments.show_inventory();
         self.panel = Panel::Materials;
     }

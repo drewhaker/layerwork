@@ -7,6 +7,8 @@ use crate::skin::{
 use egui::{vec2, Align, Rect, Sense, Stroke, StrokeKind, Ui};
 
 mod canvas;
+mod dimensions;
+mod inspector;
 mod timeline;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -33,6 +35,7 @@ pub(super) struct State {
     pub dialog: Option<Dialog>,
     pub expanded: bool,
     focus_name: bool,
+    size: Option<dimensions::EditSize>,
 }
 
 fn name(raw: &str) -> &str {
@@ -202,33 +205,20 @@ impl App {
             bounds.height() - 107.,
         );
         let mut page = zone(ui, "details", details);
-        egui::ScrollArea::vertical()
-            .id_salt((assistant, self.preview.is_some()))
-            .show(&mut page, |ui| {
-                if self.model_state.past.is_some() {
-                    self.past_info(ui, v);
-                } else if assistant {
-                    self.assistant.compact_usage(ui);
-                    self.assistant_ui(ui, v);
-                } else {
-                    if action(ui, "Import part", "box", ui.available_width(), 51., true).clicked() {
-                        self.panel = Panel::Catalog;
+        if self.model_state.past.is_some() || assistant {
+            egui::ScrollArea::vertical()
+                .id_salt((assistant, self.preview.is_some()))
+                .show(&mut page, |ui| {
+                    if self.model_state.past.is_some() {
+                        self.past_info(ui, v);
+                    } else {
+                        self.assistant.compact_usage(ui);
+                        self.assistant_ui(ui, v);
                     }
-                    self.inspector(ui, v);
-                    if action(
-                        ui,
-                        "Save checkpoint",
-                        "bookmark",
-                        ui.available_width(),
-                        54.,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        self.open_editor(Dialog::Checkpoint);
-                    }
-                }
-            });
+                });
+        } else {
+            self.parts(&mut page, v);
+        }
     }
 
     pub(super) fn open_editor(&mut self, d: Dialog) {

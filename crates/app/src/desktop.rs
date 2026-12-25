@@ -604,16 +604,7 @@ impl App {
                         });
                     }
                     if ui.button("Preview five-pin plate").clicked() {
-                        let id = part.id.clone();
-                        self.stage(move |b| {
-                            let mut d = b.design.clone();
-                            d.pin_variants(&id)?;
-                            let mut review = Review::new(b, "Arrange five shank diameters", d)?;
-                            review
-                                .warnings
-                                .push("This replaces the active plate with five pins.".into());
-                            Ok(review)
-                        });
+                        self.five_pin_preview(&part.id);
                     }
                 });
             }
