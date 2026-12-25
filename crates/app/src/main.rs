@@ -17,6 +17,7 @@ layerwork [gui [PROJECT]]
 layerwork new PROJECT
 layerwork demo PROJECT
 layerwork joint-demo NEW_PROJECT OUTPUT_DIR
+layerwork plates-demo NEW_PROJECT OUTPUT_DIR
 layerwork import PROJECT FILE MM_PER_STL_UNIT [--apply]
 layerwork commit PROJECT MESSAGE
 layerwork inspect PROJECT
@@ -29,13 +30,58 @@ layerwork tests PROJECT REVISION
 layerwork record-test PROJECT REVISION PART_ID OUTCOME NOTE [PHOTO]
 layerwork five-pins PROJECT
 layerwork export PROJECT REVISION OUTPUT_DIR [PLATE]
+layerwork export-plates PROJECT REVISION OUTPUT_DIR all|1,3,...
 layerwork reproduce PROJECT EXPORT_ID OUTPUT_DIR
 layerwork backup PROJECT DEST
 layerwork restore BACKUP DEST
 layerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE
 
-CLI export uses a single external spool. The joint demo saves a sample A1/A3 plan.
-Use the desktop handoff to review your own AMS assignments.";
+export uses one external spool. export-plates preserves your plate order and
+uses the last confirmed slot plan for that printer. With one material and
+no saved slot it uses the external spool. Both color demos save a sample
+A1/A3 plan. Review your own AMS assignments in the desktop handoff.";
+
+fn export_selection(
+    b: &Bench,
+    rev: &str,
+    out: &Path,
+    selection: &str,
+) -> Result<workbench::Exported> {
+    // Look up the plan against the same immutable revision we will publish.
+    let rev = b.project.resolve(rev)?;
+    let mut d = workbench::Design::read(&b.project.scene(&rev)?)?;
+    let numbers: Vec<usize> = if selection == "all" {
+        (1..=d.count()).collect()
+    } else {
+        selection
+            .split(',')
+            .map(|s| {
+                s.trim()
+                    .parse()
+                    .context("Choose all or a comma-separated list of plate numbers such as 1,3")
+            })
+            .collect::<Result<_>>()?
+    };
+    let used = d.selected_materials(&numbers)?;
+    d.select(numbers[0])?;
+    let printer = workbench::printer_name(&d.scene.printer);
+    let previous: BTreeMap<String, Option<u8>> = b
+        .lib
+        .slot_plan(printer)?
+        .map(|bytes| serde_json::from_slice(&bytes))
+        .transpose()?
+        .unwrap_or_default();
+    let mut slots = BTreeMap::new();
+    for id in &used {
+        let slot = previous.get(id).copied().flatten();
+        anyhow::ensure!(used.len() == 1 || slot.is_some(),
+            "Confirm a slot for each material on {printer} in the desktop handoff before exporting multiple materials");
+        slots.insert(id.clone(), slot);
+    }
+    drop(d);
+    b.export_plates(&rev, &numbers, None, &slots, out)
+}
+
 fn run() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let s: Vec<_> = args.iter().map(String::as_str).collect();
@@ -51,7 +97,7 @@ fn run() -> Result<()> {
             Ok(())
         }
         ["restore", backup, dest] => layerwork_storage::restore(Path::new(backup), Path::new(dest)),
-        ["joint-demo", p, out] => {
+        [mode @ ("joint-demo" | "plates-demo"), p, out] => {
             let mut b = Bench::create(Path::new(p), true, &data_dir()?)?;
             let [a, c] = materials::example_filaments();
             let body = b.save_profile(a)?;
@@ -69,10 +115,27 @@ fn run() -> Result<()> {
                 confirmed: true,
                 ..Default::default()
             })?;
+            let multi = *mode == "plates-demo";
+            if multi {
+                b.assign(0, &body)?;
+            }
             b.accept(b.link_preview(&link.id, 0, true, false)?)?;
-            let rev = b.commit("Test body and inlay on plate 2")?;
+            let (message, numbers): (&str, &[usize]) = if multi {
+                let mut next = b.design.clone();
+                next.add_plate()?;
+                b.draft(next)?;
+                b.accept(b.transfer_preview("end-clips", "clip-1", false)?)?;
+                b.assign(0, &inlay)?;
+                (
+                    "Prepare a solid pin, a linked joint and a clip on three plates",
+                    &[1, 2, 3],
+                )
+            } else {
+                ("Test body and inlay on plate 2", &[2])
+            };
+            let rev = b.commit(message)?;
             let slots = BTreeMap::from([(body, Some(1)), (inlay, Some(3))]);
-            let a = b.export(&rev, 2, None, &slots, Path::new(out))?;
+            let a = b.export_plates(&rev, numbers, None, &slots, Path::new(out))?;
             println!("{}  {}  {}", a.id, a.digest, a.path.display());
             Ok(())
         }
@@ -213,6 +276,10 @@ fn run() -> Result<()> {
                         .map(|id| (id, None))
                         .collect::<BTreeMap<_, _>>();
                     let a = b.export(rev, d.plate(), None, &plan, Path::new(out))?;
+                    println!("{}  {}  {}", a.id, a.digest, a.path.display());
+                }
+                ("export-plates", [rev, out, selection]) => {
+                    let a = export_selection(&b, rev, Path::new(out), selection)?;
                     println!("{}  {}  {}", a.id, a.digest, a.path.display());
                 }
                 ("reproduce", [id, out]) => {
