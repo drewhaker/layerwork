@@ -593,15 +593,15 @@ impl Bench {
     }
     pub fn link_preview(&self, id: &str, selected: usize, test: bool, all: bool) -> Result<Review> {
         let mut d = self.design.clone();
-        let row = self
-            .lib
+        let lib = self.materials().lib;
+        let row = lib
             .links()?
             .into_iter()
             .find(|l| l.id == id)
             .context("Choose a saved material link")?;
         let link: Link = serde_json::from_slice(&row.body)?;
         for id in &link.members {
-            let profile = serde_json::from_slice(&self.lib.profile(id)?)?;
+            let profile = serde_json::from_slice(&lib.profile(id)?)?;
             ensure!(
                 d.profiles.get(id).is_none_or(|p| *p == profile),
                 "A different material uses this revision ID"

@@ -202,8 +202,9 @@ impl Bench {
     /// One revision per physical spool, newest first. Preserve duplicate hex
     /// codes since they can have different process limits or materials.
     pub fn available_colors(&self) -> Result<Vec<Filament>> {
-        let rows = self.lib.profile_records()?;
-        let shelf = Shelf::read(self, &rows)?;
+        let lib = self.materials().lib;
+        let rows = lib.profile_records()?;
+        let shelf = Shelf::from_library(lib, &rows)?;
         let mut colors = Vec::new();
         for row in rows {
             if !shelf.eligible.contains(&row.id) {
@@ -232,8 +233,9 @@ impl Bench {
         if required.is_empty() {
             return Ok(());
         }
-        let rows = self.lib.profile_records()?;
-        let shelf = Shelf::read(self, &rows)?;
+        let lib = self.materials().lib;
+        let rows = lib.profile_records()?;
+        let shelf = Shelf::from_library(lib, &rows)?;
         for id in required {
             let pinned = profiles.get(id).context("Missing color profile")?;
             ensure!(
@@ -243,7 +245,7 @@ impl Bench {
             );
             ensure!(
                 pinned.id == *id
-                    && *pinned == serde_json::from_slice::<Filament>(&self.lib.profile(id)?)?,
+                    && *pinned == serde_json::from_slice::<Filament>(&lib.profile(id)?)?,
                 "The saved color differs from the library. Check the revision before continuing."
             );
         }

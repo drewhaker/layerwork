@@ -92,7 +92,9 @@ pub struct Bench {
     pub recovery: Vec<String>,
     pub edits: crate::review::EditHistory,
     pub project: Project,
+    /// Project index and export receipts, local to a recovered copy.
     pub lib: Library,
+    shared_materials: Option<Library>,
     pub design: Design,
     pub data: PathBuf,
 }
@@ -183,17 +185,35 @@ impl Bench {
             edits: Default::default(),
             project,
             lib,
+            shared_materials: None,
             design,
             data: data.into(),
         })
     }
+
+    /// A recovered desktop project keeps its own receipts but always uses
+    /// the current user's live inventory. Opening an archive from the CLI
+    /// can still inspect it in isolation.
+    pub(crate) fn use_shared_materials(&mut self, data: &Path) -> Result<()> {
+        self.shared_materials = if self.data == data {
+            None
+        } else {
+            Some(open_library(data)?)
+        };
+        Ok(())
+    }
+
     pub(crate) fn materials(&self) -> MaterialStore<'_> {
-        MaterialStore { lib: &self.lib }
+        MaterialStore {
+            lib: self.shared_materials.as_ref().unwrap_or(&self.lib),
+        }
     }
     pub fn writable(&self) -> Result<()> {
         self.design.supported()?;
         ensure!(
-            !self.project.is_read_only() && !self.lib.is_read_only(),
+            !self.project.is_read_only()
+                && !self.lib.is_read_only()
+                && !self.materials().lib.is_read_only(),
             "The project or library needs a newer version of Layerwork"
         );
         Ok(())

@@ -21,6 +21,49 @@ fn proposal(b: &Bench, ids: &[String]) -> Result<Review> {
 }
 
 #[test]
+fn recovery_uses_live_stock_and_links_but_keeps_the_pinned_color() -> Result<()> {
+    use crate::materials::{Link, Process};
+
+    let dir = tempfile::tempdir()?;
+    let data = dir.path().join("data");
+    let backup = dir.path().join("backup");
+    let restored = dir.path().join("recovered");
+    let (mut original, [body, older]) = sample(&data)?;
+    original.assign(0, &older)?;
+    original.commit("Pin the original spool settings")?;
+    let pinned = original.design.bytes()?;
+    original.lib.backup(&original.project, &backup)?;
+    let mut silk = original.design.profiles[&older].clone();
+    silk.color = "#FF4466".into();
+    let inlay = original.save_revision(silk, Some(&older), &[])?;
+    layerwork_storage::restore(&backup, &restored)?;
+    let mut copy = Bench::open(&restored.join("project"), &data)?;
+    copy.use_shared_materials(&data)?;
+    assert!(copy.lib.profile(&inlay).is_err());
+    assert!(copy.assign(0, &older).is_err());
+    assert_eq!(copy.design.bytes()?, pinned);
+    let link = copy.save_link(Link {
+        members: [body, inlay.clone()],
+        process: copy.save_process(Process::default())?,
+        rationale: "Keep the assigned pin shape".into(),
+        confirmed: true,
+        ..Link::default()
+    })?;
+    assert_eq!(original.lib.links()?[0].id, link.id);
+    assert!(copy.lib.links()?.is_empty());
+    let preview = copy.link_preview(&link.id, 0, false, false)?;
+    original.lib.set_profile_archived(&inlay, true)?;
+    assert!(copy.accept(preview).is_err());
+    assert_eq!(copy.design.bytes()?, pinned);
+    original.lib.set_profile_archived(&inlay, false)?;
+    copy.accept(copy.link_preview(&link.id, 0, false, false)?)?;
+    assert_eq!(copy.design.profiles[&inlay].color, "#FF4466");
+    assert_eq!(copy.project.scene("HEAD")?, original.project.scene("HEAD")?);
+    assert_eq!(original.design.bytes()?, pinned);
+    Ok(())
+}
+
+#[test]
 fn availability_matters_for_new_edits_but_never_changes_history() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (mut b, ids) = sample(dir.path())?;

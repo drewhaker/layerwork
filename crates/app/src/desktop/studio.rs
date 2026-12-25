@@ -105,13 +105,16 @@ pub(super) struct Published {
 impl Recalled {
     fn read(b: &Bench, printer: Printer) -> Result<Self> {
         let name = printer_name(&printer);
-        let (bindings, confirmed, legacy) = match b.lib.slot_confirmation(name)? {
+        let materials = b.materials();
+        let (bindings, confirmed, legacy) = match materials.lib.slot_confirmation(name)? {
             Some(plan) => (
                 plan.slots,
                 Some((plan.confirmed_at, plan.printer_revision_id)),
                 false,
             ),
-            None if b.lib.slot_plan(name)?.is_some() => (b.legacy_assignments(name)?, None, true),
+            None if materials.lib.slot_plan(name)?.is_some() => {
+                (materials.legacy_assignments(name)?, None, true)
+            }
             _ => return Ok(Self::default()),
         };
         Ok(Self {
@@ -561,6 +564,39 @@ mod tests {
             });
             assert!(entry.label.ends_with(expected), "{}", entry.label);
         }
+    }
+
+    #[test]
+    fn recovery_recalls_and_confirms_live_trays_without_mixing_receipts() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let data = dir.path().join("data");
+        let backup = dir.path().join("backup");
+        let restored = dir.path().join("recovered");
+        let original = Bench::create(&dir.path().join("Pin"), true, &data)?;
+        let revision = Filament::default().id;
+        let plan = |slot| Slots::from([(revision.clone(), Some(slot))]);
+        let old = original.export("HEAD", 1, None, &plan(2), dir.path())?;
+        original.lib.backup(&original.project, &backup)?;
+        original
+            .lib
+            .save_slot_plan("A1", &serde_json::to_vec(&plan(3))?)?;
+        layerwork_storage::restore(&backup, &restored)?;
+        let mut copy = Bench::open(&restored.join("project"), &data)?;
+        copy.use_shared_materials(&data)?;
+        let recalled = Recalled::read(&copy, Printer::A1)?;
+        assert!(recalled.legacy);
+        assert_eq!(recalled.slots, plan(3));
+        copy.export("HEAD", 1, None, &plan(4), dir.path())?;
+        assert_eq!(Recalled::read(&original, Printer::A1)?.slots, plan(4));
+        assert_eq!(copy.reproduce(&old.id, dir.path())?.digest, old.digest);
+        assert_eq!(Recalled::read(&copy, Printer::A1)?.slots, plan(4));
+        assert_eq!(
+            copy.lib.slot_confirmation("A1")?.unwrap().slots[0].slot,
+            Some(2)
+        );
+        assert_eq!(copy.lib.exports(copy.project.id())?.len(), 3);
+        assert_eq!(original.lib.exports(original.project.id())?.len(), 1);
+        Ok(())
     }
 
     #[test]

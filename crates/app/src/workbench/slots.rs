@@ -13,6 +13,7 @@ impl Bench {
         profiles: &BTreeMap<String, Filament>,
         slots: &BTreeMap<String, Option<u8>>,
     ) -> Result<()> {
+        let materials = self.materials();
         let mut snapshots = Vec::with_capacity(slots.len());
         let mut plan = Vec::new();
         for (id, &slot) in slots {
@@ -30,9 +31,9 @@ impl Bench {
         // The external spool replaces the AMS configuration. In AMS mode,
         // release moved materials and displace only the newly occupied trays.
         if slots.values().all(Option::is_some) {
-            let previous = match self.lib.slot_confirmation(&printer.printer_id)? {
+            let previous = match materials.lib.slot_confirmation(&printer.printer_id)? {
                 Some(saved) => saved.slots,
-                None => self.legacy_assignments(&printer.printer_id)?,
+                None => materials.legacy_assignments(&printer.printer_id)?,
             };
             plan.extend(previous.into_iter().filter(|old| {
                 old.slot.is_some()
@@ -40,8 +41,8 @@ impl Bench {
                     && !slots.values().any(|s| *s == old.slot)
             }));
         }
-        self.lib.import_profile_snapshots(&snapshots)?;
-        self.lib.confirm_slots(&printer.revision_id, &plan)?;
+        materials.lib.import_profile_snapshots(&snapshots)?;
+        materials.lib.confirm_slots(&printer.revision_id, &plan)?;
         Ok(())
     }
 
