@@ -1,4 +1,4 @@
-use super::Scene;
+use super::{mesh::cross, Scene};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -19,9 +19,6 @@ pub struct FitOptions {
     pub reserved: Vec<([f64; 2], [f64; 2])>,
 }
 type XY = [f64; 2];
-fn cross(a: XY, b: XY, c: XY) -> f64 {
-    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-}
 fn hull(mut points: Vec<XY>) -> Vec<XY> {
     points.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
     points.dedup();

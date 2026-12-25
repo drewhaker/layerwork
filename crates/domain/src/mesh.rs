@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
+mod primitives;
+pub(crate) use primitives::*;
+
 pub const MAX_TRIANGLES: usize = 250_000;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Mesh {

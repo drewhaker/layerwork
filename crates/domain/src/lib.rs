@@ -51,8 +51,24 @@ pub struct Part {
 pub enum Shape {
     Mesh(Mesh),
     Pin(PinRecipe),
-    Box { size: [f64; 3] },
-    Clip { tongue_mm: f64, peg_mm: f64 },
+    Box {
+        size: [f64; 3],
+    },
+    Cylinder {
+        diameter_mm: f64,
+        height_mm: f64,
+    },
+    Sphere {
+        diameter_mm: f64,
+    },
+    Extrude {
+        outline: Vec<[f64; 2]>,
+        height_mm: f64,
+    },
+    Clip {
+        tongue_mm: f64,
+        peg_mm: f64,
+    },
 }
 impl Part {
     pub fn mesh(&self) -> Result<Mesh, String> {
@@ -63,6 +79,12 @@ impl Part {
             }
             Shape::Pin(p) => pin(*p)?,
             Shape::Box { size } => cuboid(*size)?,
+            Shape::Cylinder {
+                diameter_mm,
+                height_mm,
+            } => cylinder(*diameter_mm, *height_mm)?,
+            Shape::Sphere { diameter_mm } => sphere(*diameter_mm)?,
+            Shape::Extrude { outline, height_mm } => extrude(outline, *height_mm)?,
             Shape::Clip { tongue_mm, peg_mm } => clip(*tongue_mm, *peg_mm)?,
         };
         Ok(mesh)

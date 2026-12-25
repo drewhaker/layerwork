@@ -32,6 +32,53 @@ fn sample_meshes_are_closed_and_fit_in_their_original_orientation() {
     }
 }
 #[test]
+fn curved_primitives_and_concave_sketches_close_each_edge_in_both_directions() {
+    let mut part = Scene::rack().parts.remove(0);
+    let outline = vec![[0., 0.], [10., 0.], [10., 2.], [4., 2.], [4., 8.], [0., 8.]];
+    for shape in [
+        Shape::Cylinder {
+            diameter_mm: 18.,
+            height_mm: 8.,
+        },
+        Shape::Sphere { diameter_mm: 20. },
+        Shape::Extrude {
+            outline: outline.clone(),
+            height_mm: 4.,
+        },
+        Shape::Extrude {
+            outline: outline.into_iter().rev().collect(),
+            height_mm: 4.,
+        },
+    ] {
+        part.shape = shape;
+        assert_closed(part.placed_mesh().unwrap());
+    }
+}
+#[test]
+fn reject_ambiguous_sketches_and_invalid_dimensions() {
+    let mut part = Scene::rack().parts.remove(0);
+    for outline in [
+        vec![[0., 0.], [1., 0.], [0., 0.]],
+        vec![[0., 0.], [1., 1.], [0., 1.], [1., 0.]],
+        vec![[0., 0.], [1., 0.], [2., 0.], [2., 1.]],
+        vec![[0., 0.], [1., 0.], [0., f64::NAN]],
+        vec![[0., 0.]; 1025],
+    ] {
+        part.shape = Shape::Extrude {
+            outline,
+            height_mm: 1.,
+        };
+        assert!(part.mesh().is_err());
+    }
+    part.shape = Shape::Sphere { diameter_mm: -3. };
+    assert!(part.mesh().is_err());
+    part.shape = Shape::Cylinder {
+        diameter_mm: 1.,
+        height_mm: f64::INFINITY,
+    };
+    assert!(part.mesh().is_err());
+}
+#[test]
 fn rack_uses_real_transformed_extents() {
     let mut s = Scene::rack();
     s.printer = Printer::A1Mini;
