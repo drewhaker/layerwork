@@ -1,5 +1,13 @@
 # Release verification
 
+## 0.9.0 · Native packages and GitHub releases
+
+A Homebrew build in an isolated Ubuntu 24.04 environment installed the GUI and STEP helper, reopened a two-part STEP checkpoint and produced a bottle. Its hash and source revision matched the Homebrew metadata. A second, offline Ubuntu container opened the installed application in a 1440 × 900 Xvfb display. The package tests cover an isolated profile and keep personal data out of screenshots.
+
+The Ubuntu workspace passed 358 standard tests. Separate checks passed for a large registration and a truncated 0.7.1 keyring record in an isolated GNOME Keyring, account restoration, a mobile Chromium photo over loopback, STEP, Studio fixtures and project upgrades from every local package through 0.8.1. The [spice rack](evidence/spice-rack.png), [Assistant](evidence/assistant-direct.png) and [Settings](evidence/project-settings.png) were captured from the running 0.9.0 application.
+
+The Rust workspace passed Clippy for Windows x64 (GNU) and Apple Silicon targets from Ubuntu. The Windows application cross-linked as a 64-bit GUI executable and the NSIS packaging check produced a setup program. The packaging tests exercise dependency selection, macOS archive handling and release checks. [Native CI and hands-on checks](releases.md) have different purposes. **Only Ubuntu 24.04 has been tested on a desktop.** A physical phone trial, live ChatGPT sign-in and inference, Windows and macOS desktop trials, trusted signing and notarization are outstanding.
+
 ## 0.8.1 · Upgrade persistence
 
 The 326 standard tests passed. The desktop upgrade test reopened old settings in a disposable home and preserved the printer, Studio path and previous project locations when the default folder changed. The keyring error and label scan controls fit the 1,586 × 992 desktop walkthrough.

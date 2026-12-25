@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 · 2026-12-25
+
+- [Install Layerwork on Ubuntu or try the experimental desktop builds](README.md). The repository now includes a user guide with app screenshots, the supplied design previews, an Apache 2.0 license and an under-construction notice. Only Ubuntu 24.04 x64 has been tested on a desktop.
+- Add a per-user Windows x64 setup program, an Apple Silicon app bundle and [Homebrew installation for Linux and macOS](docs/homebrew.md). New native adapters cover settings, file pickers, opening Studio, STEP and protected ChatGPT storage. On Windows and macOS use saved photos or the phone camera for image input.
+- [Check changes for secrets](docs/secrets.md) with a staged pre-commit hook and a full-history CI scan. Exclude local CodeGraph data, worktrees, build products and credential files from version control.
+- [Build, test and package releases with GitHub Actions](docs/releases.md). Matching annotated tags prepare a draft using the verified main build and include SHA-256 checksums.
+
 ## 0.8.1 · 2026-12-25
 
 - [Keep project locations, the default printer and the Studio path across upgrades](docs/recovery.md#upgrading-an-existing-library). Saving preferences preserves newer fields and makes a local backup before repairing unreadable settings.
