@@ -652,23 +652,7 @@ impl App {
                     .max_height((size.y - 172.).max(120.))
                     .show(ui, |ui| match dialog {
                         Dialog::Attachments => {
-                            let mut pick = None;
-                            self.assistant.progress(ui);
-                            let task = ui
-                                .add_enabled_ui(self.assistant.flight.is_none(), |ui| {
-                                    self.assistant.media.ui(ui, &mut pick)
-                                })
-                                .inner;
-                            if let Some(k) = pick {
-                                self.pick(ctx, k);
-                            }
-                            if let Some(task) = task {
-                                self.assistant.start(
-                                    ctx,
-                                    "Preparing media locally",
-                                    move |cancel| Ok(ResultData::Media(task(cancel)?)),
-                                );
-                            }
+                            self.attachment_controls(ui);
                             if action(
                                 ui,
                                 "Review context",

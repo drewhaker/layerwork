@@ -9,6 +9,10 @@ use conversation::Dialog;
 use layerwork_chatgpt::{self as chat, Account, Image, Model};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+const LABEL_PROMPT: &str = "Read the printed label. Keep missing or uncertain values unknown.";
+const LABEL_SUMMARY: &str =
+    "Label scan · Only your prompt, approved pictures and request identifiers";
+
 pub(super) struct Packet {
     request: Request,
     images: Vec<Image>,
@@ -77,6 +81,10 @@ impl Drop for Assistant {
 }
 
 impl Assistant {
+    pub(in crate::desktop) fn attachments(&mut self) -> &mut media::Attachments {
+        &mut self.media
+    }
+
     pub(super) fn connected(&self) -> bool {
         self.current
             .as_ref()
@@ -158,8 +166,7 @@ impl Assistant {
             ..Default::default()
         };
         if intent == Intent::Label {
-            self.input.prompt =
-                "Read the printed label. Keep missing or uncertain values unknown.".into();
+            self.input.prompt = LABEL_PROMPT.into();
         }
     }
     fn select(&mut self, ctx: &egui::Context, account: Account) {
@@ -245,7 +252,7 @@ impl Assistant {
                 };
             }
             Ok(ResultData::Media(change)) => {
-                if let Err(e) = self.media.received(change) {
+                if let Err(e) = self.attachments().received(change) {
                     self.status = e.to_string();
                     self.error = true;
                 }
@@ -363,6 +370,13 @@ impl Packet {
                 .all(|c| view.stock.is_available(&c.profile_id))
     }
 
+    fn thumbnails(images: &[Image], cancel: &AtomicBool) -> Result<Vec<layerwork_media::Preview>> {
+        images
+            .iter()
+            .map(|image| Ok(layerwork_media::decode_photo(&image.bytes, cancel)?.thumbnail(512)))
+            .collect()
+    }
+
     fn prepare(
         b: &Bench,
         input: &Input,
@@ -378,12 +392,9 @@ impl Packet {
             Request::capture(b, input, selected, &labels)?
         };
         let images = media::encode(photos)?;
-        let mut thumbnails = Vec::new();
-        for image in &images {
-            thumbnails.push(layerwork_media::decode_photo(&image.bytes, cancel)?.thumbnail(512));
-        }
+        let thumbnails = Self::thumbnails(&images, cancel)?;
         let summary = if input.intent == Intent::Label {
-            "Label scan · Only your prompt, approved pictures and request identifiers".to_owned()
+            LABEL_SUMMARY.to_owned()
         } else {
             let mut saved;
             let d = if let Some((rev, plate)) = checkpoint {
@@ -595,6 +606,17 @@ impl Assistant {
         let Some(packet) = self.packet.clone() else {
             return;
         };
+        let fresh = packet.is_current(v);
+        if self.review_packet(ui, packet, fresh) {
+            self.focus_prompt = true;
+            self.question.clear();
+            self.packet = None;
+        }
+    }
+
+    /// Review and send exactly this packet. Returning true takes the caller
+    /// back to its own editor without touching any other draft.
+    fn review_packet(&mut self, ui: &mut egui::Ui, packet: Arc<Packet>, fresh: bool) -> bool {
         ui.heading("Review before sharing");
         ui.label("Check the included details and each photo for private information.");
         card(ui, ui.available_width(), |ui| {
@@ -680,7 +702,6 @@ impl Assistant {
         if ready.is_none() {
             ui.label("Sign in and select an eligible model to send. You can review locally without an account.");
         }
-        let fresh = packet.is_current(v);
         if !fresh {
             ui.colored_label(
                 Color32::DARK_RED,
@@ -724,17 +745,37 @@ impl Assistant {
                         keys.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
                     }))
             {
-                self.focus_prompt = true;
-                self.question.clear();
-                self.packet = None;
                 self.confirmed = false;
                 self.previews.clear();
+                return true;
             }
-        });
+            false
+        })
+        .inner
     }
 }
 
 impl App {
+    fn attachment_controls(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let mut pick = None;
+        self.assistant.progress(ui);
+        let task = ui
+            .add_enabled_ui(self.assistant.flight.is_none(), |ui| {
+                self.assistant.attachments().ui(ui, &mut pick)
+            })
+            .inner;
+        if let Some(k) = pick {
+            self.pick(&ctx, k);
+        }
+        if let Some(task) = task {
+            self.assistant
+                .start(&ctx, "Preparing media locally", move |cancel| {
+                    Ok(ResultData::Media(task(cancel)?))
+                });
+        }
+    }
+
     pub(super) fn assistant_update(&mut self, update: Update) {
         let a = &mut self.assistant;
         match update {
@@ -805,7 +846,6 @@ impl App {
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
         self.act(move |b| {
-            packet.request.current(b)?;
             let answer = packet.request.interpret(b, &response)?;
             anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
             let mut result = Notice {
