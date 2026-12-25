@@ -2,6 +2,7 @@
 //! evidence remain accessible independently of what is available today.
 mod links;
 mod shelf;
+mod tests_log;
 use super::*;
 use crate::skin;
 use egui::{pos2, vec2, Align, Align2, Layout, Rect, Sense, Stroke, Ui};
@@ -21,6 +22,8 @@ pub(super) struct Browser {
     order: Sort,
     linked: bool,
     links: links::State,
+    open_test: Option<String>,
+    evidence_visible: bool,
 }
 
 impl Browser {
@@ -112,68 +115,68 @@ impl App {
     pub(in crate::desktop) fn materials(&mut self, ui: &mut Ui, v: &View) {
         let tab = self.filaments.tab;
         let margin = ((ui.available_width() * 0.02) as i8).clamp(10, 28);
-        egui::ScrollArea::vertical()
+        let mut scroll = egui::ScrollArea::vertical()
             .id_salt(("filament-workspace", tab))
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                egui::Frame::new()
-                    .inner_margin(egui::Margin {
-                        left: margin,
-                        right: margin,
-                        top: 20,
-                        bottom: 8,
-                    })
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        if tab != Tab::Library
-                            && !(tab == Tab::Pair && ui.available_width() >= 1060.)
-                        {
-                            ui.horizontal_wrapped(|ui| {
-                                if skin::action(ui, "Filaments", "arrow-left", 0., 44., false)
-                                    .clicked()
-                                {
-                                    self.filaments.tab = Tab::Library;
-                                }
-                                let heading = match tab {
-                                    Tab::Revisions => "Profile revisions",
-                                    Tab::Inventory => "Inventory",
-                                    Tab::Profile if self.filaments.parent.is_some() => {
-                                        "Edit filament"
-                                    }
-                                    Tab::Profile => "Add filament",
-                                    Tab::Process => "Processes",
-                                    Tab::Pair => "Linked profiles",
-                                    Tab::Tests => "Print tests",
-                                    Tab::Library => unreachable!(),
-                                };
-                                ui.label(skin::strong(heading, 30.));
-                                if tab == Tab::Profile
-                                    && skin::action(ui, "Scan box photo", "camera", 0., 44., false)
-                                        .clicked()
-                                {
-                                    self.scan_label();
-                                }
-                                self.tools_menu(ui);
-                            });
-                            ui.separator();
-                        }
-                        if let Some(evidence) = &mut self.assistant.media.evidence {
-                            evidence.show(ui);
-                            if ui.button("Close photo").clicked() {
-                                self.assistant.media.evidence = None;
+            .auto_shrink([false, false]);
+        let evidence_visible = self.assistant.media.evidence.is_some();
+        if evidence_visible && !self.filaments.browser.evidence_visible {
+            scroll = scroll.vertical_scroll_offset(0.);
+        }
+        self.filaments.browser.evidence_visible = evidence_visible;
+        scroll.show(ui, |ui| {
+            egui::Frame::new()
+                .inner_margin(egui::Margin {
+                    left: margin,
+                    right: margin,
+                    top: 20,
+                    bottom: 8,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if tab != Tab::Library && !(tab == Tab::Pair && ui.available_width() >= 1060.) {
+                        ui.horizontal_wrapped(|ui| {
+                            if skin::action(ui, "Filaments", "arrow-left", 0., 44., false).clicked()
+                            {
+                                self.filaments.tab = Tab::Library;
                             }
+                            let heading = match tab {
+                                Tab::Revisions => "Profile revisions",
+                                Tab::Inventory => "Inventory",
+                                Tab::Profile if self.filaments.parent.is_some() => "Edit filament",
+                                Tab::Profile => "Add filament",
+                                Tab::Process => "Processes",
+                                Tab::Pair => "Linked profiles",
+                                Tab::Tests => "Print tests",
+                                Tab::Library => unreachable!(),
+                            };
+                            ui.label(skin::strong(heading, 30.));
+                            if tab == Tab::Profile
+                                && skin::action(ui, "Scan box photo", "camera", 0., 44., false)
+                                    .clicked()
+                            {
+                                self.scan_label();
+                            }
+                            self.tools_menu(ui);
+                        });
+                        ui.separator();
+                    }
+                    if let Some(evidence) = &mut self.assistant.media.evidence {
+                        evidence.show(ui);
+                        if ui.button("Close photo").clicked() {
+                            self.assistant.media.evidence = None;
                         }
-                        match tab {
-                            Tab::Library => self.library_ui(ui, v),
-                            Tab::Revisions => self.revisions_ui(ui, v),
-                            Tab::Inventory => self.inventory_ui(ui, v),
-                            Tab::Profile => self.profile_ui(ui, v),
-                            Tab::Process => self.process_ui(ui, v),
-                            Tab::Pair => self.link_ui(ui, v),
-                            Tab::Tests => self.observation_ui(ui, v),
-                        }
-                    });
-            });
+                    }
+                    match tab {
+                        Tab::Library => self.library_ui(ui, v),
+                        Tab::Revisions => self.revisions_ui(ui, v),
+                        Tab::Inventory => self.inventory_ui(ui, v),
+                        Tab::Profile => self.profile_ui(ui, v),
+                        Tab::Process => self.process_ui(ui, v),
+                        Tab::Pair => self.link_ui(ui, v),
+                        Tab::Tests => self.observation_ui(ui, v),
+                    }
+                });
+        });
     }
 
     fn scan_label(&mut self) {
@@ -466,43 +469,7 @@ impl App {
                 }
             });
         });
-        let mut any = false;
-        for row in v
-            .stock
-            .tests
-            .iter()
-            .filter(|r| r.test.profile_id.as_ref() == Some(&f.id))
-        {
-            any = true;
-            let t = &row.test;
-            let frame = egui::Frame::new()
-                .stroke(Stroke::new(1.25, skin::LINE))
-                .corner_radius(11.)
-                .inner_margin(12);
-            frame.show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
-                    swatch(ui, f);
-                    ui.label(skin::strong("Temperature tower", 22.));
-                    ui.separator();
-                    ui.label(skin::icon("printer", 24.));
-                    ui.label(format!("{} · {} mm", t.printer, t.nozzle_mm));
-                    ui.separator();
-                    ui.label(&t.outcome);
-                    if ui
-                        .button(format!("View result  {}", skin::glyph("chevron-right")))
-                        .clicked()
-                    {
-                        self.filaments.tab = Tab::Tests;
-                        self.filaments.test_profile.clone_from(&f.id);
-                        self.filaments.test_link = None;
-                    }
-                });
-            });
-        }
-        if !any {
-            ui.label(RichText::new("No tests recorded for this revision.").color(skin::MUTED));
-        }
+        self.tower_results(ui, v, f);
     }
 }
 

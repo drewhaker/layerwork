@@ -243,6 +243,26 @@ pub(super) fn two_cards(ui: &mut egui::Ui, mut draw: impl FnMut(&mut egui::Ui, b
 }
 
 impl Editor {
+    fn follow_up(&mut self, stock: &Stock, row: &MaterialObservation, details: Observation) {
+        let t = &row.test;
+        self.tab = Tab::Tests;
+        self.photo.clear();
+        self.outcome.clear();
+        self.candidates = details
+            .candidates_c
+            .iter()
+            .map(u16::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.test_link = None;
+        self.test_profile = t.profile_id.clone().unwrap_or_default();
+        self.observation = details;
+        self.notes = format!("Follow-up to {} · {}", short(&row.id), t.notes);
+        if let Some(p) = stock.processes.iter().find(|p| p.id == t.process_id) {
+            self.test_process = p.clone();
+        }
+    }
+
     pub(super) fn start_link(&mut self, id: &str, design: &Design) {
         self.tab = Tab::Pair;
         self.link_target = usize::from(!id.is_empty());
@@ -519,7 +539,7 @@ impl App {
                 swatch(ui, f);
                 ui.label("Studio color · #RRGGBB");
             });
-            ui.text_edit_singleline(&mut f.color);
+            ui.add(line(&mut f.color, 220.));
             ui.label("0.4 mm nozzle · 1.75 mm filament · Textured PEI");
             egui::ComboBox::from_id_salt("hardware-scope")
                 .selected_text(
@@ -768,21 +788,7 @@ impl App {
                                 && !details.candidates_c.is_empty()
                                 && ui.button("Review these candidates").clicked()
                             {
-                                e.candidates = details
-                                    .candidates_c
-                                    .iter()
-                                    .map(u16::to_string)
-                                    .collect::<Vec<_>>()
-                                    .join(", ");
-                                e.test_link = None;
-                                e.test_profile = t.profile_id.clone().unwrap_or_default();
-                                e.observation = details;
-                                e.notes = format!("Follow-up to {} · {}", short(&row.id), t.notes);
-                                if let Some(p) =
-                                    stock.processes.iter().find(|p| p.id == t.process_id)
-                                {
-                                    e.test_process = p.clone();
-                                }
+                                e.follow_up(stock, row, details);
                             }
                         }
                     }
@@ -858,7 +864,7 @@ impl App {
                     &mut e.observation.speed_strip,
                 );
                 ui.label("Candidate temperatures in °C");
-                if ui.text_edit_singleline(&mut e.candidates).changed() {
+                if ui.add(line(&mut e.candidates, 282.)).changed() {
                     e.observation.confirmed_c = None;
                 }
                 let Ok(values) = parse_candidates(&e.candidates) else {
