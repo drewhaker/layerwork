@@ -20,7 +20,7 @@ pub fn data_dir() -> Result<PathBuf> {
     Ok(base.join("layerwork"))
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Filament {
     pub id: String,
     pub name: String,
@@ -28,6 +28,8 @@ pub struct Filament {
     pub color: String,
     pub nozzle_c: u16,
     pub bed_c: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<crate::materials::Properties>,
 }
 impl Default for Filament {
     fn default() -> Self {
@@ -38,6 +40,7 @@ impl Default for Filament {
             color: "#388B85".into(),
             nozzle_c: 210,
             bed_c: 55,
+            settings: None,
         }
     }
 }
@@ -57,7 +60,7 @@ impl Filament {
             (1..=300).contains(&self.nozzle_c) && (1..=100).contains(&self.bed_c),
             "Check the nozzle (1–300 °C) and bed (1–100 °C) settings"
         );
-        Ok(())
+        self.validate_settings()
     }
 }
 
@@ -145,6 +148,8 @@ impl Bench {
         let lib = Library::open(&data.join("library.sqlite3"))?;
         if !lib.is_read_only() {
             lib.index_project(&project)?;
+            let process = crate::materials::Process::default();
+            lib.save_process(&process.id, &serde_json::to_vec(&process)?)?;
             lib.save_profile(
                 &Filament::default().id,
                 &serde_json::to_vec(&Filament::default())?,
@@ -269,21 +274,15 @@ impl Bench {
             .map_err(anyhow::Error::msg)?;
         self.draft(design)
     }
-    pub fn save_profile(&self, mut f: Filament) -> Result<String> {
-        f.check()?;
-        f.id = Uuid::new_v4().to_string();
-        self.lib.save_profile(&f.id, &serde_json::to_vec(&f)?)?;
-        Ok(f.id)
+    pub fn save_profile(&self, f: Filament) -> Result<String> {
+        self.save_revision(f, None, &[])
     }
     pub fn assign(&mut self, index: usize, id: &str) -> Result<()> {
         let mut design = self.design.clone();
         let profile: Filament = serde_json::from_slice(&self.lib.profile(id)?)?;
-        design
-            .scene
-            .parts
-            .get_mut(index)
-            .context("Select a part")?
-            .material = id.into();
+        let part = design.scene.parts.get_mut(index).context("Select a part")?;
+        design.links.remove(&part.id);
+        part.material = id.into();
         design.profiles.insert(id.into(), profile);
         self.draft(design)
     }

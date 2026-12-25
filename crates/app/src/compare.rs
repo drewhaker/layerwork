@@ -21,6 +21,25 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
         }
         changes.extend(plate_changes);
     }
+    if a.process != b.process {
+        changes.push(format!(
+            "Process changed to {}",
+            b.process
+                .as_ref()
+                .map_or("legacy settings", |p| p.name.as_str())
+        ));
+    }
+    for (id, link) in &b.links {
+        if a.links.get(id) != Some(link) {
+            changes.push(format!(
+                "{id} · shoulder inlay · {} °C bed · {}",
+                link.bed, link.rationale
+            ));
+        }
+    }
+    for id in a.links.keys().filter(|id| !b.links.contains_key(*id)) {
+        changes.push(format!("{id} · removed inlay"));
+    }
     if a.clearance != b.clearance {
         changes.push("Brim or reserved areas changed".into());
     }

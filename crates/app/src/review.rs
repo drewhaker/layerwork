@@ -239,6 +239,23 @@ impl Bench {
         }
         next.profiles
             .insert(incoming.material.clone(), profile.clone());
+        next.links.remove(id);
+        if let Some(link) = source.links.get(id) {
+            let inlay = &link.members[1];
+            let material = source
+                .profiles
+                .get(inlay)
+                .context("Missing inlay revision")?;
+            ensure!(
+                next.profiles.get(inlay).is_none_or(|p| p == material),
+                "Inlay material ID conflict"
+            );
+            next.profiles.insert(inlay.clone(), material.clone());
+            next.links.insert(id.into(), link.clone());
+            if next.process.is_none() {
+                next.use_process(link.process.clone())?;
+            }
+        }
         let mut assets = vec![];
         if let Some(hash) = source.sources.get(id) {
             assets.push(self.project.asset(&rev, hash)?);

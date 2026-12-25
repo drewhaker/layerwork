@@ -1,0 +1,614 @@
+//! Immutable material settings travel with the design. The library owns identity,
+//! ancestry and evidence. A confirmed link only overrides shared print settings.
+use crate::{
+    review::Review,
+    workbench::{printer_name, Bench, Design, Filament},
+};
+use anyhow::{ensure, Context, Result};
+use layerwork_domain::{
+    outer_wall_limit, resolve_bed, BedDecision, Part, PinRecipe, Printer, Range, Shape,
+};
+use layerwork_studio::{FilamentSettings, ProcessSettings};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, path::PathBuf};
+use uuid::Uuid;
+
+pub const SURFACE: &str = "Textured PEI Plate";
+pub const EXAMPLE_PROCESS: &str = "example-04-pei-v1";
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Claims {
+    pub manufacturer: String,
+    pub line: String,
+    pub product: String,
+    pub material: String,
+    pub color: String,
+    pub lot: String,
+    pub diameter_mm: Option<f64>,
+    pub first_nozzle: Option<Range>,
+    pub nozzle: Option<Range>,
+    pub first_bed: Option<Range>,
+    pub bed: Option<Range>,
+    pub speed: Option<Range>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Properties {
+    pub claims: Claims,
+    pub labels: Vec<String>,
+    pub printer: Option<Printer>,
+    pub surface: String,
+    pub nozzle_mm: f64,
+    pub diameter_mm: f64,
+    pub wall_limit_mm_s: Option<f64>,
+    pub tuning: FilamentSettings,
+}
+impl Default for Properties {
+    fn default() -> Self {
+        Self {
+            claims: Claims::default(),
+            labels: vec![],
+            printer: None,
+            surface: SURFACE.into(),
+            nozzle_mm: 0.4,
+            diameter_mm: 1.75,
+            wall_limit_mm_s: None,
+            tuning: FilamentSettings {
+                first_nozzle_c: 210,
+                first_bed_c: 55,
+                flow_ratio: 1.,
+                cooling_percent: 100,
+                max_volumetric_mm3_s: 12.,
+                measured_k: None,
+            },
+        }
+    }
+}
+
+impl Claims {
+    pub fn validate(&self) -> Result<()> {
+        for (label, range) in [
+            ("First nozzle", self.first_nozzle),
+            ("Nozzle", self.nozzle),
+            ("First bed", self.first_bed),
+            ("Bed", self.bed),
+            ("Speed", self.speed),
+        ] {
+            if let Some(r) = range {
+                ensure!(
+                    r.min.is_finite() && r.min >= 0. && r.min <= r.max && r.max <= 5000.,
+                    "{label} range is invalid"
+                );
+            }
+        }
+        if let Some(d) = self.diameter_mm {
+            ensure!(
+                (0.1..=10.).contains(&d),
+                "Check the printed filament diameter"
+            );
+        }
+        for text in [
+            &self.manufacturer,
+            &self.line,
+            &self.product,
+            &self.material,
+            &self.color,
+            &self.lot,
+        ] {
+            ensure!(
+                text.len() <= 256 && !text.chars().any(char::is_control),
+                "Use a short single line for each label field"
+            );
+        }
+        Ok(())
+    }
+}
+
+impl Filament {
+    pub fn properties(&self) -> Properties {
+        self.settings.clone().unwrap_or_else(|| {
+            let mut x = Properties::default();
+            x.tuning.first_nozzle_c = self.nozzle_c;
+            x.tuning.first_bed_c = self.bed_c;
+            x
+        })
+    }
+    pub fn validate_settings(&self) -> Result<()> {
+        let x = self.properties();
+        x.claims.validate()?;
+        ensure!(
+            x.labels.len() <= 8
+                && x.labels
+                    .iter()
+                    .all(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())),
+            "Use up to eight label photos"
+        );
+        ensure!(
+            x.surface == SURFACE && x.nozzle_mm == 0.4 && x.diameter_mm == 1.75,
+            "This preset needs a 0.4 mm nozzle, Textured PEI and 1.75 mm filament"
+        );
+        ensure!(
+            x.claims.diameter_mm.is_none_or(|d| d == x.diameter_mm),
+            "Printed diameter differs from 1.75 mm"
+        );
+        let t = x.tuning;
+        for (stage, actual, range, limit) in [
+            ("First nozzle", t.first_nozzle_c, x.claims.first_nozzle, 300),
+            ("Nozzle", self.nozzle_c, x.claims.nozzle, 300),
+            ("First bed", t.first_bed_c, x.claims.first_bed, 100),
+            ("Bed", self.bed_c, x.claims.bed, 100),
+        ] {
+            ensure!(
+                (1..=limit).contains(&actual),
+                "{stage} temperature is outside the supported limits"
+            );
+            ensure!(
+                range.is_none_or(|r| (r.min..=r.max).contains(&f64::from(actual))),
+                "{stage} temperature is outside the printed range"
+            );
+        }
+        ensure!(
+            t.flow_ratio > 0.
+                && t.flow_ratio <= 2.
+                && t.cooling_percent <= 100
+                && t.max_volumetric_mm3_s > 0.
+                && t.max_volumetric_mm3_s <= 200.,
+            "Check flow ratio, cooling and maximum volumetric flow"
+        );
+        ensure!(
+            t.measured_k.is_none_or(|k| (0.0..=1.0).contains(&k)),
+            "Check the measured K value"
+        );
+        outer_wall_limit(&[x.wall_limit_mm_s]).map_err(anyhow::Error::msg)?;
+        Ok(())
+    }
+    pub fn compatible(&self, printer: Printer, speed: f64) -> Result<()> {
+        self.check()?;
+        let x = self.properties();
+        ensure!(
+            x.printer.is_none_or(|p| p == printer),
+            "{} needs a different printer profile",
+            self.name
+        );
+        ensure!(
+            x.wall_limit_mm_s.is_none_or(|limit| speed <= limit),
+            "{} exceeds the outer-wall limit. Choose a slower process.",
+            self.name
+        );
+        ensure!(
+            x.claims
+                .speed
+                .is_none_or(|range| (range.min..=range.max).contains(&speed)),
+            "{} outer wall is outside the printed speed range",
+            self.name
+        );
+        ensure!(
+            matches!(
+                self.family.as_str(),
+                "PLA" | "PETG" | "TPU" | "PVA" | "ABS" | "ASA" | "PA" | "PC"
+            ),
+            "{} needs a supported Studio family. Keep the printed product name separately.",
+            self.name
+        );
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Process {
+    pub id: String,
+    pub name: String,
+    pub outer_mm_s: f64,
+    pub settings: ProcessSettings,
+    pub surface: String,
+}
+impl Default for Process {
+    fn default() -> Self {
+        Self {
+            id: EXAMPLE_PROCESS.into(),
+            name: "Standard · 0.20 mm".into(),
+            outer_mm_s: 40.,
+            surface: SURFACE.into(),
+            settings: ProcessSettings {
+                layer_height_mm: 0.2,
+                inner_wall_mm_s: 80.,
+                first_layer_mm_s: 20.,
+                brim_mm: 0.,
+                support: false,
+                prime_tower: false,
+            },
+        }
+    }
+}
+impl Process {
+    pub fn validate(&self) -> Result<()> {
+        let p = &self.settings;
+        ensure!(
+            !self.name.trim().is_empty() && !self.id.is_empty() && self.surface == SURFACE,
+            "Name the process and select Textured PEI"
+        );
+        ensure!(
+            (0.08..=0.28).contains(&p.layer_height_mm) && (0.0..=100.).contains(&p.brim_mm),
+            "Use 0.08–0.28 mm layers and 0–100 mm brim"
+        );
+        ensure!(
+            [self.outer_mm_s, p.inner_wall_mm_s, p.first_layer_mm_s]
+                .iter()
+                .all(|s| *s > 0. && *s <= 500.),
+            "Process speeds must be positive and at most 500 mm/s"
+        );
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Link {
+    pub id: String,
+    pub members: [String; 2],
+    pub process: Process,
+    pub printer: Printer,
+    pub first_bed: u16,
+    pub bed: u16,
+    pub rationale: String,
+    pub confirmed: bool,
+}
+impl Default for Link {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            members: Default::default(),
+            process: Process::default(),
+            printer: Printer::A1,
+            first_bed: 55,
+            bed: 55,
+            rationale: String::new(),
+            confirmed: false,
+        }
+    }
+}
+impl Link {
+    pub fn sources<'a>(
+        &self,
+        profiles: &'a BTreeMap<String, Filament>,
+    ) -> Result<[&'a Filament; 2]> {
+        ensure!(
+            self.members[0] != self.members[1],
+            "Choose distinct body and inlay revisions"
+        );
+        let lookup = |i: usize| {
+            profiles
+                .get(&self.members[i])
+                .context("Choose both body and inlay profiles")
+        };
+        Ok([lookup(0)?, lookup(1)?])
+    }
+    pub fn ranges(
+        &self,
+        profiles: &BTreeMap<String, Filament>,
+        first: bool,
+        choice: Option<u16>,
+    ) -> Result<BedDecision> {
+        let ranges = self.sources(profiles)?.map(|f| {
+            let c = f.properties().claims;
+            if first {
+                c.first_bed
+            } else {
+                c.bed
+            }
+        });
+        resolve_bed(&ranges, choice.map(f64::from)).map_err(anyhow::Error::msg)
+    }
+    pub fn limit(&self, profiles: &BTreeMap<String, Filament>) -> Result<Option<f64>> {
+        outer_wall_limit(&self.sources(profiles)?.map(|f| {
+            let x = f.properties();
+            x.wall_limit_mm_s
+                .into_iter()
+                .chain(x.claims.speed.map(|r| r.max))
+                .reduce(f64::min)
+        }))
+        .map_err(anyhow::Error::msg)
+    }
+    pub fn validate(&self, profiles: &BTreeMap<String, Filament>) -> Result<bool> {
+        self.process.validate()?;
+        ensure!(
+            self.confirmed && !self.rationale.trim().is_empty(),
+            "Review both nozzles and shared settings, then confirm and add a reason"
+        );
+        ensure!(
+            (1..=100).contains(&self.first_bed) && (1..=100).contains(&self.bed),
+            "Shared bed settings must be 1–100 °C"
+        );
+        for profile in self.sources(profiles)? {
+            profile.compatible(self.printer, self.process.outer_mm_s)?;
+        }
+        let mut unknown = false;
+        for (first, value) in [(true, self.first_bed), (false, self.bed)] {
+            unknown |= matches!(
+                self.ranges(profiles, first, Some(value))?,
+                BedDecision::Unknown { .. }
+            );
+        }
+        Ok(unknown)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Joint {
+    pub pin: PinRecipe,
+    pub rotation_deg: f64,
+    pub order: String,
+}
+impl Joint {
+    pub fn from_part(part: &Part) -> Result<Self> {
+        let Shape::Pin(pin) = part.shape else {
+            anyhow::bail!("Select an upright pin")
+        };
+        Ok(Self {
+            pin,
+            rotation_deg: part.placement.rotation_deg,
+            order: "Body then 0.6 mm shoulder inlay".into(),
+        })
+    }
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Observation {
+    pub author: String,
+    pub band_map: String,
+    pub speed_strip: String,
+    pub candidates_c: Vec<u16>,
+    pub confirmed_c: Option<u16>,
+    pub joint: Option<Joint>,
+}
+impl Observation {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(!self.author.trim().is_empty(), "Enter the observer's name");
+        ensure!(
+            self.candidates_c.len() <= 64
+                && self.candidates_c.iter().all(|v| (1..=300).contains(v)),
+            "Use up to 64 nozzle candidates between 1 and 300 °C"
+        );
+        ensure!(
+            self.confirmed_c
+                .is_none_or(|v| self.candidates_c.contains(&v)),
+            "Select a candidate or keep the temperature unresolved"
+        );
+        Ok(())
+    }
+}
+
+impl Design {
+    pub fn use_process(&mut self, process: Process) -> Result<()> {
+        process.validate()?;
+        self.wall_speed = process.outer_mm_s;
+        self.clearance.brim_mm = process.settings.brim_mm;
+        self.process = Some(process);
+        Ok(())
+    }
+    pub fn active_links(&self) -> impl Iterator<Item = &Link> {
+        self.scene
+            .parts
+            .iter()
+            .filter_map(|p| self.links.get(&p.id))
+    }
+}
+
+impl Bench {
+    pub fn save_revision(
+        &self,
+        mut f: Filament,
+        parent: Option<&str>,
+        labels: &[PathBuf],
+    ) -> Result<String> {
+        f.check()?;
+        let identity = if let Some(id) = parent {
+            self.lib
+                .profile_records()?
+                .into_iter()
+                .find(|p| p.id == id)
+                .context("The source revision no longer exists")?
+                .filament_id
+        } else {
+            Uuid::new_v4().to_string()
+        };
+        if !labels.is_empty() {
+            let mut x = f.properties();
+            ensure!(
+                labels.len() + x.labels.len() <= 8,
+                "Use up to eight label photos"
+            );
+            for path in labels {
+                let hash = self.lib.save_label_photo(path)?;
+                if !x.labels.contains(&hash) {
+                    x.labels.push(hash);
+                }
+            }
+            f.settings = Some(x);
+        }
+        if let Some(x) = &f.settings {
+            for hash in &x.labels {
+                self.lib.material_photo(hash)?;
+            }
+        }
+        f.id = Uuid::new_v4().to_string();
+        self.lib
+            .save_profile_revision(&f.id, &identity, parent, &serde_json::to_vec(&f)?)?;
+        Ok(f.id)
+    }
+    pub fn save_process(&self, mut process: Process) -> Result<Process> {
+        process.id = Uuid::new_v4().to_string();
+        process.validate()?;
+        self.lib
+            .save_process(&process.id, &serde_json::to_vec(&process)?)?;
+        Ok(process)
+    }
+    pub fn save_link(&self, mut link: Link) -> Result<Link> {
+        let mut profiles = BTreeMap::new();
+        for id in &link.members {
+            profiles.insert(id.clone(), serde_json::from_slice(&self.lib.profile(id)?)?);
+        }
+        link.validate(&profiles)?;
+        ensure!(
+            serde_json::from_slice::<Process>(&self.lib.process(&link.process.id)?)?
+                == link.process,
+            "Save this process revision before linking"
+        );
+        link.id = Uuid::new_v4().to_string();
+        self.lib.save_link(
+            &link.id,
+            &link.members,
+            &link.process.id,
+            &serde_json::to_vec(&link)?,
+        )?;
+        Ok(link)
+    }
+    pub fn link_preview(&self, id: &str, selected: usize, test: bool, all: bool) -> Result<Review> {
+        let mut d = self.design.clone();
+        let row = self
+            .lib
+            .links()?
+            .into_iter()
+            .find(|l| l.id == id)
+            .context("Choose a saved material link")?;
+        let link: Link = serde_json::from_slice(&row.body)?;
+        for id in &link.members {
+            d.profiles
+                .insert(id.clone(), serde_json::from_slice(&self.lib.profile(id)?)?);
+        }
+        let unknown = link.validate(&d.profiles)?;
+        ensure!(
+            link.printer == d.scene.printer,
+            "Switch the plate to {} first",
+            printer_name(&link.printer)
+        );
+        if test {
+            let mut pin = d.scene.parts.get(selected).context("Select a pin")?.clone();
+            let original = pin.id.clone();
+            pin.id = Uuid::new_v4().to_string();
+            if let Some(hash) = d.sources.get(&original).cloned() {
+                d.sources.insert(pin.id.clone(), hash);
+            }
+            d.add_plate()?;
+            d.scene.parts.push(pin);
+        }
+        let mut count = 0;
+        for (i, part) in d.scene.parts.iter_mut().enumerate() {
+            if (test || all || i == selected) && matches!(part.shape, Shape::Pin(_)) {
+                part.inlaid_pin().map_err(anyhow::Error::msg)?;
+                part.material = link.members[0].clone();
+                d.links.insert(part.id.clone(), link.clone());
+                count += 1;
+            }
+        }
+        ensure!(count > 0, "Choose an upright pin from the model");
+        d.use_process(link.process.clone())?;
+        let mut review = Review::new(
+            self,
+            format!(
+                "{} · {count} pin(s) · {} °C bed · {} mm/s",
+                if test { "New test plate" } else { "Add inlay" },
+                link.bed,
+                link.process.outer_mm_s
+            ),
+            d,
+        )?;
+        review.warnings.push(format!("{} becomes the project process. Check all plates. Physical adhesion requires a joint test.",link.process.name));
+        if unknown {
+            review
+                .warnings
+                .push("Missing printed bed ranges. Compatibility remains unknown.".into());
+        }
+        Ok(review)
+    }
+}
+
+pub fn example_filaments() -> [Filament; 2] {
+    [
+        ("PLA+ · Lagoon", "#388B85", 205, 50., 80.),
+        ("Silk PLA · Honey", "#F2B950", 220, 55., 40.),
+    ]
+    .map(|(name, color, nozzle_c, low, limit)| {
+        let bed = Some(Range {
+            min: low,
+            max: low + 10.,
+        });
+        let mut x = Properties {
+            claims: Claims {
+                product: name.into(),
+                material: "PLA".into(),
+                diameter_mm: Some(1.75),
+                first_bed: bed,
+                bed,
+                ..Default::default()
+            },
+            wall_limit_mm_s: Some(limit),
+            ..Default::default()
+        };
+        x.tuning.first_nozzle_c = nozzle_c;
+        Filament {
+            name: name.into(),
+            color: color.into(),
+            nozzle_c,
+            settings: Some(x),
+            ..Default::default()
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn printed_claims_user_settings_and_observations_stay_separate() -> Result<()> {
+        let mut obs = Observation {
+            author: "Maker".into(),
+            candidates_c: vec![205, 210],
+            ..Default::default()
+        };
+        obs.validate()?;
+        assert_eq!(obs.confirmed_c, None);
+        obs.confirmed_c = Some(215);
+        assert!(obs.validate().is_err());
+        obs.confirmed_c = Some(205);
+        obs.validate()?;
+        let mut f = example_filaments()[0].clone();
+        f.check()?;
+        assert_eq!(f.properties().claims.nozzle, None);
+        f.bed_c = 61;
+        assert!(f.check().is_err());
+        Ok(())
+    }
+    #[test]
+    fn both_stages_require_confirmation_and_real_overlap() -> Result<()> {
+        let [a, b] = example_filaments();
+        let mut profiles = BTreeMap::from([("a".into(), a), ("b".into(), b)]);
+        let mut link = Link {
+            members: ["a".into(), "b".into()],
+            rationale: "Lowest joint bed".into(),
+            ..Link::default()
+        };
+        assert!(link.validate(&profiles).is_err());
+        assert_eq!(link.limit(&profiles)?, Some(40.));
+        assert_eq!(
+            link.ranges(&profiles, true, None)?,
+            BedDecision::Propose {
+                overlap: Range { min: 55., max: 60. },
+                celsius: 55.
+            }
+        );
+        link.confirmed = true;
+        assert!(!link.validate(&profiles)?);
+        link.bed = 61;
+        assert!(link.validate(&profiles).is_err());
+        link.bed = 55;
+        let b = profiles.get_mut("b").unwrap();
+        b.settings.as_mut().unwrap().claims.first_bed = None;
+        assert!(link.validate(&profiles)?);
+        let b = profiles.get_mut("b").unwrap();
+        b.settings.as_mut().unwrap().claims.bed = Some(Range { min: 65., max: 70. });
+        b.bed_c = 67;
+        assert!(link.validate(&profiles).is_err());
+        Ok(())
+    }
+}

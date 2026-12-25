@@ -5,7 +5,7 @@ use layerwork_domain::Scene;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const SCHEMA: u32 = 2;
+pub const SCHEMA: u32 = 3;
 pub const MAX_PLATES: usize = 64;
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -33,6 +33,10 @@ pub struct Design {
     pub sources: BTreeMap<String, String>,
     #[serde(default)]
     pub origins: BTreeMap<String, Source>,
+    #[serde(default)]
+    pub process: Option<crate::materials::Process>,
+    #[serde(default)]
+    pub links: BTreeMap<String, crate::materials::Link>,
     pub wall_speed: f64,
     #[serde(default)]
     pub clearance: layerwork_domain::FitOptions,
@@ -52,6 +56,8 @@ impl Design {
             profiles: BTreeMap::from([(filament.id.clone(), filament)]),
             sources: BTreeMap::new(),
             origins: BTreeMap::new(),
+            process: None,
+            links: BTreeMap::new(),
             wall_speed: 40.0,
             clearance: Default::default(),
         }
@@ -61,7 +67,7 @@ impl Design {
         let mut design: Self = serde_json::from_slice(bytes)?;
         ensure!(design.schema > 0, "Invalid design schema");
         // Upgrading the in-memory representation never rewrites the checkpoint.
-        if design.schema == 1 {
+        if design.schema < SCHEMA {
             design.schema = SCHEMA;
         }
         design.validate()?;
@@ -73,6 +79,9 @@ impl Design {
             self.active < self.count() && self.count() <= MAX_PLATES,
             "Invalid plate index"
         );
+        if let Some(process) = &self.process {
+            process.validate()?;
+        }
         let mut ids = BTreeSet::new();
         let mut triangles = 0usize;
         for scene in self.plates() {
@@ -88,6 +97,14 @@ impl Design {
                     "Missing material for {}",
                     part.name
                 );
+                if let Some(link) = self.links.get(&part.id) {
+                    ensure!(
+                        matches!(part.shape, layerwork_domain::Shape::Pin(_))
+                            && part.material == link.members[0],
+                        "Assign a single material before changing the pin into another shape"
+                    );
+                    link.validate(&self.profiles)?;
+                }
                 triangles += part.mesh().map_err(anyhow::Error::msg)?.triangles.len();
                 ensure!(
                     triangles <= 1_000_000,
@@ -95,6 +112,10 @@ impl Design {
                 );
             }
         }
+        ensure!(
+            self.links.keys().all(|id| ids.contains(id)),
+            "Missing linked pin"
+        );
         Ok(())
     }
 
@@ -111,6 +132,7 @@ impl Design {
             .parts
             .iter()
             .map(|p| p.material.clone())
+            .chain(self.active_links().map(|l| l.members[1].clone()))
             .collect()
     }
 
@@ -181,10 +203,26 @@ impl Design {
                 .map(|hash| (new_id.clone(), hash)),
             _ => None,
         };
+        let cloned_link = match &edit {
+            Edit::Duplicate { id, new_id, .. } => {
+                self.links.get(id).cloned().map(|l| (new_id.clone(), l))
+            }
+            _ => None,
+        };
+        let removed = match &edit {
+            Edit::Assign { id, .. } | Edit::Remove { id } => Some(id.clone()),
+            _ => None,
+        };
         Proposal::edit_with(&self.scene, edit, &self.clearance)
             .map_err(anyhow::Error::msg)?
             .apply(&mut self.scene)
             .map_err(anyhow::Error::msg)?;
+        if let Some(id) = removed {
+            self.links.remove(&id);
+        }
+        if let Some((id, link)) = cloned_link {
+            self.links.insert(id, link);
+        }
         if let Some((id, hash)) = inherit {
             self.sources.insert(id, hash);
         }
