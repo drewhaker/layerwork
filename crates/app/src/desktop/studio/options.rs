@@ -231,11 +231,17 @@ impl App {
             label,
         } in &v.exports
         {
+            ui.add_space(8.);
             ui.label(skin::strong(label, 19.));
-            ui.add(egui::Label::new(path).wrap().selectable(true));
+            let status = match state.as_str() {
+                "validated" => "Saved",
+                "launch_requested" => "Studio launch requested",
+                "launch_failed" => "Saved · Launch failed",
+                value => value,
+            };
+            ui.label(format!("{status} · 3MF {}", filaments::short(id)));
             ui.horizontal_wrapped(|ui| {
-                ui.label(state);
-                if ui.button("Retry launch").clicked() {
+                if skin::action(ui, "Open in Studio", "arrow-up-right", 0., 44., true).clicked() {
                     let exe = self.exe.clone();
                     let id = id.clone();
                     self.act(move |b| {
@@ -243,34 +249,48 @@ impl App {
                         Ok(keep_review("Launch requested"))
                     });
                 }
-                if ui.button("Show file").clicked() {
-                    let path = PathBuf::from(path);
-                    self.act(move |_| {
-                        let folder = path
-                            .canonicalize()?
-                            .parent()
-                            .context("Missing export directory")?
-                            .to_owned();
-                        anyhow::ensure!(
-                            Command::new("gio")
-                                .arg("open")
-                                .arg(folder)
-                                .status()?
-                                .success(),
-                            "Could not open the export folder"
-                        );
-                        Ok(keep_review("Opened the export folder"))
-                    });
-                }
-                if ui.button("Reproduce 3MF").clicked() {
+                if skin::action(ui, "Reproduce 3MF", "copy", 0., 44., false).clicked() {
                     let id = id.clone();
                     self.act(move |b| {
-                        Ok(keep_review(format!(
-                            "Saved {}",
-                            b.reproduce(&id, &b.data.join("exports"))?.path.display()
-                        )))
+                        b.reproduce(&id, &b.data.join("exports"))?;
+                        Ok(keep_review("Verified copy saved to export history"))
                     });
                 }
+            });
+            ui.push_id(id, |ui| {
+                ui.collapsing("File details", |ui| {
+                    ui.add(
+                        egui::Label::new(path.display().to_string())
+                            .wrap()
+                            .selectable(true),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(location) = path.to_str() {
+                            if ui.button("Copy path").clicked() {
+                                ui.ctx().copy_text(location.into());
+                            }
+                        }
+                        if ui.button("Show file").clicked() {
+                            let path = path.clone();
+                            self.act(move |_| {
+                                let folder = path
+                                    .canonicalize()?
+                                    .parent()
+                                    .context("Missing export directory")?
+                                    .to_owned();
+                                anyhow::ensure!(
+                                    Command::new("gio")
+                                        .arg("open")
+                                        .arg(folder)
+                                        .status()?
+                                        .success(),
+                                    "Could not open the export folder"
+                                );
+                                Ok(keep_review("Opened the export folder"))
+                            });
+                        }
+                    });
+                });
             });
             ui.separator();
         }

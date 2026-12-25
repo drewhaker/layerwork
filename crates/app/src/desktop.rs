@@ -43,6 +43,7 @@ struct Notice {
     selection: Option<String>,
     show_studio: bool,
     preserve_handoff: bool,
+    exported: Option<studio::Published>,
     saved: Option<filaments::Saved>,
     copy_source: Option<projects::checkpoint::Source>,
     recent: Option<projects::Listing>,
@@ -501,6 +502,9 @@ impl App {
                     self.status = n.text;
                     if !n.preserve_handoff {
                         self.handoff = n.handoff;
+                    }
+                    if let (Some(h), Some(receipt)) = (&mut self.handoff, n.exported) {
+                        h.published(receipt);
                     }
                     self.recipe = None;
                     self.preview = n.preview;

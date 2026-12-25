@@ -46,7 +46,7 @@ fn save_preference(value: &str) -> Result<()> {
 
 pub(super) struct Entry {
     id: String,
-    path: String,
+    path: PathBuf,
     state: String,
     label: String,
 }
@@ -82,7 +82,7 @@ impl From<layerwork_storage::ExportRecord> for Entry {
         }
         Self {
             id: r.id,
-            path: r.path.display().to_string(),
+            path: r.path,
             state: r.state,
             label,
         }
@@ -94,6 +94,12 @@ struct Recalled {
     slots: Slots,
     confirmed: Option<(String, String)>,
     legacy: bool,
+}
+
+pub(super) struct Published {
+    printer: Printer,
+    recalled: Recalled,
+    show_history: bool,
 }
 
 impl Recalled {
@@ -268,6 +274,13 @@ impl Handoff {
     }
     pub(super) fn printer(&self) -> Printer {
         self.printer
+    }
+
+    pub(super) fn published(&mut self, receipt: Published) {
+        self.saved[usize::from(receipt.printer == Printer::A1Mini)] = receipt.recalled;
+        if receipt.show_history {
+            self.dialog = Some(Dialog::History);
+        }
     }
 
     pub(super) fn set_printer(&mut self, printer: Printer) {
@@ -448,7 +461,20 @@ impl App {
                 if launch {
                     b.launch(&e.id, Path::new(&exe))?;
                 }
-                Ok(note(format!("Saved {}", e.path.display())))
+                Ok(Notice {
+                    preserve_handoff: true,
+                    exported: Some(Published {
+                        printer,
+                        recalled: Recalled::read(b, printer)
+                            .context("3MF saved. Reopen Studio review to refresh the tray plan.")?,
+                        show_history: !launch,
+                    }),
+                    ..note(if launch {
+                        "3MF saved · Studio launch requested"
+                    } else {
+                        "3MF saved to export history"
+                    })
+                })
             });
             return;
         }

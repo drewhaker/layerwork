@@ -196,6 +196,14 @@ fn managed_workspace() -> Result<()> {
     assert_eq!(d.view().design.links["pin-3"].number, Some(3));
     d.click("Discard");
     assert!(!d.view().dirty);
+    d.alt(Key::S);
+    d.click("Save 3MF only");
+    assert_eq!(d.view().exports.len(), 1);
+    assert!(d.targets.contains_key("Export history"));
+    assert!(!d.targets.keys().any(|text| text.contains("/exports/")));
+    assert!(d.targets.keys().any(|s| s.contains("Plates 1, 2")));
+    d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
+    assert!(d.app.handoff.is_some());
     let original = d.view().project_id.clone();
     d.alt(Key::Num6);
     d.click("Duplicate a checkpoint");
