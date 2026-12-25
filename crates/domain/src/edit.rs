@@ -1,4 +1,5 @@
 use crate::{BooleanOp, FitOptions, Part, Placement, Proposal, Scene, Shape};
+use glam::{DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -38,6 +39,11 @@ pub enum Edit {
     Transform {
         id: String,
         placement: Placement,
+    },
+    Rotate {
+        id: String,
+        axis: Axis,
+        degrees: f64,
     },
     Duplicate {
         id: String,
@@ -80,6 +86,46 @@ fn check_text(field: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+impl Part {
+    fn rotate(&mut self, axis: Axis, degrees: f64) -> Result<(), String> {
+        if !degrees.is_finite() {
+            return Err("Enter a finite rotation in degrees".into());
+        }
+        let bounds = self.bounds()?;
+        let center = (DVec3::from_array(bounds.min) + DVec3::from_array(bounds.max)) / 2.;
+        let angle = (degrees % 360.).to_radians();
+        let turn = match axis {
+            Axis::X => DQuat::from_rotation_x(angle),
+            Axis::Y => DQuat::from_rotation_y(angle),
+            Axis::Z => DQuat::from_rotation_z(angle),
+        };
+        let offset = DVec3::from_array(self.placement.xyz) - center;
+        self.placement.xyz = (center + turn * offset).to_array();
+        if axis == Axis::Z {
+            self.placement.rotation_deg = (self.placement.rotation_deg + degrees) % 360.;
+        } else {
+            // Compose the world turn with plate yaw and the current tilt in a
+            // single orientation, regardless of how often the user rotates.
+            let (source, tilt) = match &self.shape {
+                Shape::Oriented { source, xyzw } => (source.as_ref(), DQuat::from_array(*xyzw)),
+                source => (source, DQuat::IDENTITY),
+            };
+            let yaw = DQuat::from_rotation_z(self.placement.rotation_deg.to_radians());
+            let combined = (turn * yaw * tilt).normalize();
+            self.shape = if combined.xyz().length() < 1e-14 {
+                source.clone()
+            } else {
+                Shape::Oriented {
+                    source: Box::new(source.clone()),
+                    xyzw: combined.to_array(),
+                }
+            };
+            self.placement.rotation_deg = 0.;
+        }
+        self.placement.xyz[2] -= self.bounds()?.min[2];
+        Ok(())
+    }
+}
 impl Scene {
     pub(crate) fn part_index(&self, id: &str) -> Result<usize, String> {
         self.parts
@@ -123,6 +169,7 @@ impl Scene {
             Edit::Add(part) => self.parts.push(part),
             Edit::Reshape { id, shape } => self.part_mut(&id)?.shape = shape,
             Edit::Transform { id, placement } => self.part_mut(&id)?.placement = placement,
+            Edit::Rotate { id, axis, degrees } => self.part_mut(&id)?.rotate(axis, degrees)?,
             Edit::Duplicate {
                 id,
                 new_id,

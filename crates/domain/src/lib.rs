@@ -90,6 +90,10 @@ pub enum Shape {
         offset_mm: f64,
         upper: bool,
     },
+    Oriented {
+        source: Box<Shape>,
+        xyzw: [f64; 4],
+    },
 }
 impl Shape {
     fn tessellate(&self, depth: usize) -> Result<Mesh, String> {
@@ -110,6 +114,18 @@ impl Shape {
             Shape::Sphere { diameter_mm } => sphere(*diameter_mm)?,
             Shape::Extrude { outline, height_mm } => extrude(outline, *height_mm)?,
             Shape::Clip { tongue_mm, peg_mm } => clip(*tongue_mm, *peg_mm)?,
+            Shape::Oriented { source, xyzw } => {
+                let rotation = glam::DQuat::from_array(*xyzw);
+                if !rotation.is_finite() || (rotation.length_squared() - 1.).abs() > 1e-10 {
+                    return Err("Part orientation must be a unit quaternion".into());
+                }
+                let mut mesh = source.tessellate(depth + 1)?;
+                for vertex in &mut mesh.vertices {
+                    *vertex = (rotation * glam::DVec3::from_array(*vertex)).to_array();
+                }
+                mesh.validate()?;
+                mesh
+            }
             Shape::Boolean {
                 base,
                 tool,

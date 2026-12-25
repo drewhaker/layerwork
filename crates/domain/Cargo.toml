@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 earcutr = "0.5"
+glam = "0.32"
 golf_boolmesh = "0.3"
 serde = { version = "1", features = ["derive"] }
 

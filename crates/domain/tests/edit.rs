@@ -6,6 +6,48 @@ fn edit(scene: &mut Scene, edit: Edit) {
 }
 
 #[test]
+fn turn_a_tall_part_onto_its_side_keep_its_center_and_ground_it() {
+    let mut scene = Scene::rack();
+    scene.printer = Printer::A1Mini;
+    scene.parts[0].shape = Shape::Box {
+        size: [10., 12., 150.],
+    };
+    scene.parts[0].placement = Placement {
+        xyz: [96., 85., 40.],
+        rotation_deg: 90.,
+    };
+    let original = scene.parts[0].bounds().unwrap();
+    assert!(!scene.fit().errors.is_empty());
+    let rotate = Edit::Rotate {
+        id: "rack".into(),
+        axis: Axis::X,
+        degrees: 90.,
+    };
+    edit(&mut scene, rotate.clone());
+    let turned = scene.parts[0].bounds().unwrap();
+    assert!(scene.fit().errors.is_empty());
+    assert!((turned.size()[1] - 150.).abs() < 1e-9);
+    assert!((turned.size()[2] - 10.).abs() < 1e-9);
+    assert!(turned.min[2].abs() < 1e-9);
+    for i in 0..2 {
+        let old = original.min[i] + original.max[i];
+        let new = turned.min[i] + turned.max[i];
+        assert!((old - new).abs() < 1e-9);
+    }
+    for _ in 0..15 {
+        edit(&mut scene, rotate.clone());
+    }
+    let after = scene.parts[0].bounds().unwrap();
+    for i in 0..3 {
+        assert!((after.size()[i] - original.size()[i]).abs() < 1e-9);
+    }
+    let Shape::Oriented { source, .. } = &scene.parts[0].shape else {
+        panic!()
+    };
+    assert!(matches!(**source, Shape::Box { .. }));
+}
+
+#[test]
 fn edit_uses_placed_bounds_and_preserves_material_and_identity() {
     let mut scene = Scene::rack();
     let placement = Placement {
