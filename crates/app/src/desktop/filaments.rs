@@ -1,4 +1,5 @@
 mod inventory;
+mod library;
 pub(super) mod spool;
 mod trays;
 use super::*;
@@ -128,10 +129,11 @@ pub(super) enum Saved {
     Link(Link),
     Observation,
 }
-#[derive(Default, PartialEq, Clone, Copy)]
+#[derive(Default, PartialEq, Clone, Copy, Hash)]
 enum Tab {
     #[default]
     Library,
+    Revisions,
     Inventory,
     Profile,
     Process,
@@ -140,6 +142,7 @@ enum Tab {
 }
 #[derive(Default)]
 pub(super) struct Editor {
+    browser: library::Browser,
     inventory: inventory::State,
     trays: trays::State,
     tab: Tab,
@@ -257,6 +260,7 @@ impl Editor {
             }
             Saved::Trays(printer) => self.trays.saved(printer),
             Saved::Profile(id) => {
+                self.browser.select(&id);
                 self.tab = Tab::Library;
                 self.parent = Some(id.clone());
                 self.test_profile = id;
@@ -303,36 +307,54 @@ impl Editor {
 }
 
 impl App {
-    pub(super) fn materials(&mut self, ui: &mut egui::Ui, v: &View) {
-        ui.horizontal_wrapped(|ui| {
-            for (t, label) in [
-                (Tab::Library, "Library"),
-                (Tab::Inventory, "Inventory"),
-                (Tab::Profile, "Profile editor"),
-                (Tab::Process, "Processes"),
-                (Tab::Pair, "Body + inlay"),
-                (Tab::Tests, "Tests"),
-            ] {
-                ui.selectable_value(&mut self.filaments.tab, t, label);
-            }
+    fn example_pair(&mut self) {
+        self.act(|b| {
+            let [a, c] = example_filaments();
+            let pair = [b.save_profile(a)?, b.save_profile(c)?];
+            Ok(Notice {
+                saved: Some(Saved::Pair(pair)),
+                ..note("Saved two example revisions. Review them before linking.")
+            })
         });
-        ui.add_space(4.);
-        if let Some(evidence) = &mut self.assistant.media.evidence {
-            evidence.show(ui);
-            if ui.button("Close photo").clicked() {
-                self.assistant.media.evidence = None;
-            }
+    }
+    fn assign_actions(&mut self, ui: &mut egui::Ui, f: &Filament) {
+        if ui.button("Assign selection").clicked() {
+            let id = f.id.clone();
+            let i = self.selected;
+            self.act(move |b| {
+                b.assign(i, &id)?;
+                Ok(note("Material assigned to selection"))
+            });
         }
-        match self.filaments.tab {
-            Tab::Library => self.library(ui, v),
-            Tab::Inventory => self.inventory_ui(ui, v),
-            Tab::Profile => self.profile_ui(ui, v),
-            Tab::Process => self.process_ui(ui, v),
-            Tab::Pair => self.link_ui(ui, v),
-            Tab::Tests => self.observation_ui(ui, v),
+        if ui.button("Assign plate").clicked() {
+            let f = f.clone();
+            self.stage(move |b| {
+                let mut d = b.design.clone();
+                for part in &mut d.scene.parts {
+                    part.material = f.id.clone();
+                    d.links.remove(&part.id);
+                    d.colors.remove(&part.id);
+                }
+                f.compatible(d.scene.printer, d.wall_speed)?;
+                anyhow::ensure!(
+                    d.profiles.get(&f.id).is_none_or(|old| old == &f),
+                    "A different material uses this revision ID"
+                );
+                d.profiles.insert(f.id.clone(), f.clone());
+                let mut review = Review::new(
+                    b,
+                    format!(
+                        "Assign {} to the whole plate and remove existing color regions",
+                        f.name
+                    ),
+                    d,
+                )?;
+                review.require_stock([f.id]);
+                Ok(review)
+            });
         }
     }
-    fn library(&mut self, ui: &mut egui::Ui, v: &View) {
+    fn revisions_ui(&mut self, ui: &mut egui::Ui, v: &View) {
         let stock = &v.stock;
         let part = v.design.scene.parts.get(self.selected);
         ui.horizontal_wrapped(|ui| {
@@ -352,14 +374,7 @@ impl App {
                 self.panel = Panel::Assistant;
             }
             if ui.button("Try PLA+ and Silk PLA").clicked() {
-                self.act(|b| {
-                    let [a, c] = example_filaments();
-                    let pair = [b.save_profile(a)?, b.save_profile(c)?];
-                    Ok(Notice {
-                        saved: Some(Saved::Pair(pair)),
-                        ..note("Saved two example revisions. Review them before linking.")
-                    })
-                });
+                self.example_pair();
             }
             ui.checkbox(&mut self.filaments.archived, "Show archived revisions");
         });
@@ -392,23 +407,7 @@ impl App {
                 let x=f.properties();
                 ui.weak(format!("{}  ·  {}  ·  {}  ·  {} label photos",short(&row.id),row.parent.as_deref().map(|p|format!("from {}",short(p))).unwrap_or_else(||"First revision".into()),row.created_at,x.labels.len()));
                 ui.horizontal_wrapped(|ui|{
-                    if can_assign && ui.button("Assign selection").clicked(){
-                        let id=row.id.clone();let i=self.selected;
-                        self.act(move|b|{b.assign(i,&id)?;Ok(note("Material assigned to selection"))});
-                    }
-                    if can_assign && ui.button("Assign plate").clicked(){
-                        let f=f.clone();
-                        self.stage(move|b|{
-                            let mut d=b.design.clone();
-                            for part in &mut d.scene.parts {part.material=f.id.clone();d.links.remove(&part.id);d.colors.remove(&part.id);}
-                            f.compatible(d.scene.printer, d.wall_speed)?;
-                            anyhow::ensure!(d.profiles.get(&f.id).is_none_or(|old|old == &f), "A different material uses this revision ID");
-                            d.profiles.insert(f.id.clone(),f.clone());
-                            let mut review = Review::new(b,format!("Assign {} to the whole plate and remove existing color regions",f.name),d)?;
-                            review.require_stock([f.id]);
-                            Ok(review)
-                        });
-                    }
+                    if can_assign { self.assign_actions(ui, f); }
                     if ui.button("View or revise").clicked(){self.filaments.edit(f.clone(),Some(row.id.clone()));}
                     if ui.button("Tower test").clicked(){
                         self.filaments.tab=Tab::Tests;self.filaments.test_link=None;self.filaments.test_profile=row.id.clone();
