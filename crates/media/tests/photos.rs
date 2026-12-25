@@ -1,7 +1,7 @@
 use anyhow::Result;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use layerwork_media::{decode_photo, load_photo, Crop};
-use std::{fs, io::Cursor, path::Path, sync::atomic::AtomicBool};
+use std::{fs, io::Cursor, sync::atomic::AtomicBool};
 
 static RUN: AtomicBool = AtomicBool::new(false);
 
@@ -116,16 +116,25 @@ fn rejects_special_files_oversized_invalid_and_canceled_photos() -> Result<()> {
     let file = tempfile::NamedTempFile::new()?;
     file.as_file().set_len(16 * 1024 * 1024 + 1)?;
     assert!(load_photo(file.path(), &RUN).is_err());
-    assert!(load_photo(Path::new("/dev/null"), &RUN).is_err());
+    #[cfg(unix)]
+    assert!(load_photo(std::path::Path::new("/dev/null"), &RUN).is_err());
     assert!(decode_photo(b"GIF89a", &RUN).is_err());
     assert!(decode_photo(b"\xff\xd8\xff", &RUN).is_err());
     assert!(decode_photo(&fixture(ImageFormat::Png, 8193, 1)?, &RUN).is_err());
     let bytes = fixture(ImageFormat::Png, 32, 16)?;
     assert!(decode_photo(&bytes, &AtomicBool::new(true)).is_err());
     let dir = tempfile::tempdir()?;
+    assert!(load_photo(dir.path(), &RUN).is_err());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_to_a_valid_photo_is_rejected() -> Result<()> {
+    let dir = tempfile::tempdir()?;
     let source = dir.path().join("original.png");
     let link = dir.path().join("link.png");
-    fs::write(&source, bytes)?;
+    fs::write(&source, fixture(ImageFormat::Png, 32, 16)?)?;
     std::os::unix::fs::symlink(&source, &link)?;
     assert!(load_photo(&link, &RUN).is_err());
     Ok(())
