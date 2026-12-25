@@ -573,7 +573,11 @@ impl App {
             objs,
             &mut self.selected,
             bed,
-            (ui.available_width() * 0.42).clamp(180., 380.),
+            // Keep the whole camera reachable on a scaled display. The wheel
+            // inside the viewport zooms instead of scrolling the editor.
+            (ui.available_width() * 0.42)
+                .clamp(180., 380.)
+                .min((ui.clip_rect().height() - 116.).max(135.)),
         );
         ui.horizontal_wrapped(|ui| {
             if ui.button("Reset view").clicked() {

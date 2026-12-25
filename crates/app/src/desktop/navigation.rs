@@ -90,7 +90,8 @@ impl App {
     }
 
     fn tabs(&mut self, ui: &mut egui::Ui, v: &View) {
-        let compact = ui.available_width() < 420. || ui.available_height() < 450.;
+        let compact = ui.available_width() < 420.
+            || (ui.available_height() < 450. && ui.available_width() < 620.);
         ui.horizontal_wrapped(|ui| {
             let title = if compact { 19. } else { 26. };
             let width = (ui.available_width() * 0.55).max(90.);
