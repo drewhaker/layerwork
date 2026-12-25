@@ -425,7 +425,7 @@ impl App {
                 let active = self.view.is_some();
                 if action(
                     &mut cancel,
-                    if active { "Cancel" } else { "Open…" },
+                    if active { "Cancel" } else { "Projects" },
                     "",
                     secondary,
                     48.,
