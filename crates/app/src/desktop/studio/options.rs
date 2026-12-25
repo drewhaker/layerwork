@@ -119,21 +119,14 @@ impl App {
             .show_ui(ui, |ui| {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 for row in self.projects.recent.iter().filter(|r| !r.archived) {
-                    if ui.selectable_label(row.root == v.root, &row.name).clicked()
-                        && row.root != v.root
-                    {
-                        choice = Some(row.root.clone());
+                    let active = row.root == v.root && row.id == v.project_id;
+                    if ui.selectable_label(active, &row.name).clicked() && !active {
+                        choice = Some(row.clone());
                     }
                 }
             });
-        if let Some(path) = choice {
-            self.submit(Box::new(move |b| {
-                *b = Some(Bench::open(&path, &data_dir()?)?);
-                Ok(Notice {
-                    show_studio: true,
-                    ..projects::recent("Project opened")?
-                })
-            }));
+        if let Some(row) = choice {
+            self.open_listed(row, true);
         }
         ui.label("Branch, tag or checkpoint");
         egui::ComboBox::from_id_salt("handoff-rev")

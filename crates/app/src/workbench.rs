@@ -150,7 +150,9 @@ impl Bench {
         Self::load(project, data)
     }
     pub fn open(path: &Path, data: &Path) -> Result<Self> {
-        let project = Project::open(path)?;
+        Self::from_project(Project::open(path)?, data)
+    }
+    pub(crate) fn from_project(project: Project, data: &Path) -> Result<Self> {
         let restored = project
             .root()
             .parent()

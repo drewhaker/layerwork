@@ -587,7 +587,7 @@ impl App {
             let mut bench = if choice == Start::Copy {
                 let old;
                 let src = if let Some(p) = source {
-                    old = Source::open(&p)?;
+                    old = layerwork_storage::Project::open_listed(&p)?;
                     &old
                 } else {
                     &b.as_ref().context("Choose a source project")?.project

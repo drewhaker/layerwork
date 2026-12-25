@@ -347,6 +347,19 @@ impl App {
             projects::recent("")
         }));
     }
+    /// A managed folder may have moved since the user last saw the list.
+    /// Verify its identity while holding the project lock and before indexing
+    /// anything. A failed selection leaves the current editor untouched.
+    fn open_listed(&mut self, row: layerwork_storage::ProjectRecord, show_studio: bool) {
+        self.submit(Box::new(move |b| {
+            let project = layerwork_storage::Project::open_listed(&row)?;
+            *b = Some(Bench::from_project(project, &data_dir()?)?);
+            Ok(Notice {
+                show_studio,
+                ..projects::recent("Project opened")?
+            })
+        }));
+    }
     fn collect(&mut self) {
         if let Some(result) = self.picker.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.picker = None;

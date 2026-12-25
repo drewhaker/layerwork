@@ -201,7 +201,6 @@ impl App {
         {
             self.navigate(Panel::Model);
         }
-        let current = self.view.as_ref().map(|v| &v.root);
         let mut chosen = None;
         for (i, row) in self
             .projects
@@ -215,21 +214,24 @@ impl App {
                 ui.separator();
                 ui.weak("Recent projects");
             }
-            let active = Some(&row.root) == current;
+            let active = self
+                .view
+                .as_ref()
+                .is_some_and(|v| v.root == row.root && v.project_id == row.id);
             if item(
                 ui,
                 if active { "check" } else { "folder" },
                 &row.name,
                 active,
             ) {
-                chosen = Some(row.root.clone());
+                chosen = Some((row.clone(), active));
             }
         }
-        if let Some(path) = chosen {
-            if current == Some(&path) {
+        if let Some((row, active)) = chosen {
+            if active {
                 self.navigate(Panel::Model);
             } else {
-                self.open(path);
+                self.open_listed(row, false);
             }
         }
         if self.view.is_some() {

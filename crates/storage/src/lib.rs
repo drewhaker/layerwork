@@ -178,6 +178,15 @@ impl Project {
         Ok(())
     }
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_expected(path, None)
+    }
+    /// A path from the project picker can go stale. Check the identity before
+    /// taking ownership of an editor lock or recovering any pending writes.
+    pub fn open_listed(entry: &ProjectRecord) -> Result<Self> {
+        Self::open_expected(&entry.root, Some(&entry.id))
+            .context("Cannot open the selected project. Refresh Projects and choose it again.")
+    }
+    fn open_expected(path: &Path, expected: Option<&str>) -> Result<Self> {
         let root = path.canonicalize()?;
         ensure!(
             root.join(".git").is_dir(),
@@ -186,6 +195,10 @@ impl Project {
         let meta: Metadata = serde_json::from_slice(&fs::read(root.join("project.json"))?)?;
         ensure!(meta.schema_version > 0, "invalid project schema version");
         Uuid::parse_str(&meta.project_id)?;
+        ensure!(
+            expected.is_none_or(|id| id == meta.project_id),
+            "Another project now occupies that folder"
+        );
         // A newer project's journal and draft layout may be incompatible.
         // Leave even its private Git directory untouched while inspecting it.
         let editor_lock = if meta.schema_version == 1 {
@@ -199,6 +212,14 @@ impl Project {
                 .open(dir.join("editor.lock"))?;
             lock.try_lock_exclusive()
                 .context("project is open in another editor")?;
+            if expected.is_some() {
+                let current: Metadata =
+                    serde_json::from_slice(&fs::read(root.join("project.json"))?)?;
+                ensure!(
+                    current.project_id == meta.project_id,
+                    "Project moved while opening"
+                );
+            }
             Some(lock)
         } else {
             None

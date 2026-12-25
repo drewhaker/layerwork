@@ -13,16 +13,8 @@ pub(in crate::desktop) struct Source {
 }
 
 impl Source {
-    pub(in crate::desktop) fn open(row: &ProjectRecord) -> Result<Project> {
-        let project = Project::open(&row.root)?;
-        anyhow::ensure!(
-            project.id() == row.id,
-            "Project changed. Refresh Projects and choose the source again."
-        );
-        Ok(project)
-    }
     pub(in crate::desktop) fn read(row: ProjectRecord) -> Result<Self> {
-        let project = Self::open(&row)?;
+        let project = Project::open_listed(&row)?;
         Ok(Self {
             row,
             branches: project.branches()?,
@@ -175,6 +167,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn opening_a_reused_folder_does_not_touch_the_replacement() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let dest = t.path().join("Projects");
+        let data = t.path().join("data");
+        let original = managed::create(&dest, "Tea", Printer::A1, false, &data)?;
+        let row = original.lib.recent_projects()?.remove(0);
+        drop(original);
+        std::fs::rename(&row.root, dest.join("Moved"))?;
+        let replacement = managed::create(&dest, "Tea", Printer::A1, false, &data)?;
+        assert_ne!(replacement.project.id(), row.id);
+        drop(replacement);
+        let lock = row.root.join(".git/layerwork/editor.lock");
+        std::fs::remove_file(&lock)?;
+        assert!(Project::open_listed(&row).is_err());
+        assert!(!lock.exists());
+        Ok(())
+    }
+
+    #[test]
     fn listing_a_copy_source_releases_its_lock_and_checks_its_identity() -> Result<()> {
         let t = tempfile::tempdir()?;
         let dest = t.path().join("Projects");
@@ -187,7 +198,7 @@ mod tests {
         assert!(source.branches.iter().any(|b| b == "pivot-pin"));
         assert!(source.tags.iter().any(|t| t == "v2-baseline"));
         assert_eq!(source.history[0].id, head);
-        let original = Source::open(&row)?;
+        let original = Project::open_listed(&row)?;
         let chosen = &source.history[1];
         let choice = Choice::Saved {
             title: chosen.title.clone(),
@@ -198,7 +209,7 @@ mod tests {
         assert_eq!(original.head()?, head);
         drop(original);
         row.id = uuid::Uuid::new_v4().to_string();
-        assert!(Source::open(&row).is_err());
+        assert!(Project::open_listed(&row).is_err());
         Ok(())
     }
 }
