@@ -1,9 +1,11 @@
+mod inventory;
 use super::*;
 use crate::materials::{example_filaments, Joint, Link, Observation, Process, Properties, SURFACE};
 use layerwork_domain::{BedDecision, Range};
 use layerwork_storage::{MaterialObservation, MaterialTest, ProfileRecord};
 
 pub(super) struct Stock {
+    shelf: inventory::Shelf,
     profiles: BTreeMap<String, Filament>,
     revisions: Vec<ProfileRecord>,
     processes: Vec<Process>,
@@ -30,6 +32,7 @@ impl Stock {
             .map(|l| serde_json::from_slice(&l.body))
             .collect::<Result<_, _>>()?;
         Ok(Self {
+            shelf: inventory::Shelf::read(b, &revisions)?,
             profiles,
             revisions,
             processes,
@@ -43,15 +46,48 @@ impl Stock {
             .map(|f| format!("{} · {}", f.name, short(id)))
             .unwrap_or_else(|| "Choose revision".into())
     }
-    fn choose(&self, ui: &mut egui::Ui, label: &str, id: &mut String) {
+    fn choose(&self, ui: &mut egui::Ui, label: &str, id: &mut String, palette_only: bool) {
         ui.label(label);
         egui::ComboBox::from_id_salt(label)
+            .width(ui.available_width().min(330.))
+            .wrap()
             .selected_text(self.name(id))
             .show_ui(ui, |ui| {
-                for row in self.revisions.iter().filter(|r| !r.archived) {
-                    ui.selectable_value(id, row.id.clone(), self.name(&row.id));
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                if palette_only && self.palette().next().is_none() {
+                    ui.label("Mark a spool in stock in Inventory first.");
+                }
+                for row in self
+                    .revisions
+                    .iter()
+                    .filter(|r| !r.archived && (!palette_only || self.is_available(&r.id)))
+                {
+                    ui.horizontal(|ui| {
+                        let f = &self.profiles[&row.id];
+                        swatch(ui, f);
+                        let label = &self.shelf.spools[&row.filament_id].spool_label;
+                        let detail = if label.trim().is_empty() {
+                            &f.color
+                        } else {
+                            label
+                        };
+                        ui.selectable_value(
+                            id,
+                            row.id.clone(),
+                            format!(
+                                "{} · {detail}
+{} · {}",
+                                f.name,
+                                short(&row.id),
+                                self.shelf.status(row)
+                            ),
+                        );
+                    });
                 }
             });
+        if palette_only && !id.is_empty() && !self.is_available(id) {
+            ui.label("Choose a current revision from an available spool.");
+        }
     }
     fn choose_process(&self, ui: &mut egui::Ui, process: &mut Process) {
         ui.label("Process revision");
@@ -70,6 +106,7 @@ impl Stock {
 }
 
 pub(super) enum Saved {
+    Stock(String),
     Profile(String),
     Process(Process),
     Pair([String; 2]),
@@ -80,6 +117,7 @@ pub(super) enum Saved {
 enum Tab {
     #[default]
     Library,
+    Inventory,
     Profile,
     Process,
     Pair,
@@ -87,6 +125,7 @@ enum Tab {
 }
 #[derive(Default)]
 pub(super) struct Editor {
+    inventory: inventory::State,
     tab: Tab,
     archived: bool,
     profile: Filament,
@@ -193,6 +232,9 @@ impl Editor {
 
     pub(super) fn saved(&mut self, saved: Saved) {
         match saved {
+            Saved::Stock(id) => {
+                self.inventory.drafts.remove(&id);
+            }
             Saved::Profile(id) => {
                 self.tab = Tab::Library;
                 self.parent = Some(id.clone());
@@ -244,6 +286,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             for (t, label) in [
                 (Tab::Library, "Library"),
+                (Tab::Inventory, "Inventory"),
                 (Tab::Profile, "Profile editor"),
                 (Tab::Process, "Processes"),
                 (Tab::Pair, "Body + inlay"),
@@ -261,6 +304,7 @@ impl App {
         }
         match self.filaments.tab {
             Tab::Library => self.library(ui, v),
+            Tab::Inventory => self.inventory_ui(ui, v),
             Tab::Profile => self.profile_ui(ui, v),
             Tab::Process => self.process_ui(ui, v),
             Tab::Pair => self.link_ui(ui, v),
@@ -296,36 +340,42 @@ impl App {
                     })
                 });
             }
-            ui.checkbox(&mut self.filaments.archived, "Show archived");
+            ui.checkbox(&mut self.filaments.archived, "Show archived revisions");
         });
-        if let Some(p) = part {
+        if let Some(p) = part.filter(|_| !v.readonly) {
             ui.label(format!(
-                "Assign to {} on plate {}. A single profile replaces any inlay.",
+                "Assign to {} on plate {}. A single profile replaces all color regions.",
                 p.name,
                 v.design.plate()
             ));
         }
+        ui.label("Manage spool availability and labels in Inventory. Assign colors from the latest active revisions.");
         for row in &stock.revisions {
             if row.archived && !self.filaments.archived {
                 continue;
             }
             let f = &stock.profiles[&row.id];
+            let can_assign = !v.readonly && stock.is_available(&row.id) && part.is_some();
             ui.push_id(&row.id,|ui|card(ui,ui.available_width(),|ui|{
                 ui.horizontal_wrapped(|ui|{
                     swatch(ui,f);
                     ui.strong(&f.name);
                     ui.label(format!("{} · {} · {} °C nozzle · {} °C bed",f.family,f.color,f.nozzle_c,f.bed_c));
                     if part.is_some_and(|p|p.material==row.id){ui.colored_label(TEAL,"Assigned");}
-                    if row.archived {ui.weak("Archived");}
+                    let spool = &stock.shelf.spools[&row.filament_id];
+                    ui.add(egui::Label::new(stock.shelf.status(row)).extend());
+                    if !spool.spool_label.trim().is_empty() {
+                        ui.weak(&spool.spool_label);
+                    }
                 });
                 let x=f.properties();
                 ui.weak(format!("{}  ·  {}  ·  {}  ·  {} label photos",short(&row.id),row.parent.as_deref().map(|p|format!("from {}",short(p))).unwrap_or_else(||"First revision".into()),row.created_at,x.labels.len()));
                 ui.horizontal_wrapped(|ui|{
-                    if !row.archived && part.is_some() && ui.button("Assign selection").clicked(){
+                    if can_assign && ui.button("Assign selection").clicked(){
                         let id=row.id.clone();let i=self.selected;
                         self.act(move|b|{b.assign(i,&id)?;Ok(note("Material assigned to selection"))});
                     }
-                    if !row.archived && part.is_some() && ui.button("Assign plate").clicked(){
+                    if can_assign && ui.button("Assign plate").clicked(){
                         let f=f.clone();
                         self.stage(move|b|{
                             let mut d=b.design.clone();
@@ -339,7 +389,7 @@ impl App {
                         self.filaments.tab=Tab::Tests;self.filaments.test_link=None;self.filaments.test_profile=row.id.clone();
                         self.filaments.test_process=v.design.process.clone().unwrap_or_default();
                     }
-                    if ui.button(if row.archived {"Unarchive"}else{"Archive"}).clicked() {
+                    if ui.button(if row.archived {"Unarchive revision"}else{"Archive revision"}).clicked() {
                         let id=row.id.clone();let archive=!row.archived;
                         self.act(move|b|{b.lib.set_profile_archived(&id,archive)?;Ok(note("Updated the library. Existing checkpoints keep their profiles."))});
                     }
@@ -618,6 +668,10 @@ impl App {
                         link.bed,
                         link.process.outer_mm_s
                     ));
+                    let available = link.members.iter().all(|id| stock.is_available(id));
+                    if !available {
+                        ui.label("This link uses a revision outside your palette. Restock its spool in Inventory or revise the link before using it again.");
+                    }
                     ui.label(&link.rationale);
                     let joint = pin.and_then(|p| Joint::from_part(p).ok());
                     let outcome = stock.tests.iter().find(|r| {
@@ -645,7 +699,10 @@ impl App {
                             ("Apply to selected", false, false),
                             ("Apply to all pins", false, true),
                         ] {
-                            if ui.button(label).clicked() {
+                            if ui
+                                .add_enabled(available && !v.readonly, egui::Button::new(label))
+                                .clicked()
+                            {
                                 let id = link.id.clone();
                                 self.stage(move |b| b.link_preview(&id, selected, test, all));
                             }
@@ -665,8 +722,8 @@ impl App {
             ui.heading("Pin body and inlay");
             let l = &mut self.filaments.link;
             let before = l.clone();
-            stock.choose(ui, "Body", &mut l.members[0]);
-            stock.choose(ui, "Inlay", &mut l.members[1]);
+            stock.choose(ui, "Body", &mut l.members[0], true);
+            stock.choose(ui, "Inlay", &mut l.members[1], true);
             stock.choose_process(ui, &mut l.process);
             printer_picker(ui, &mut l.printer);
             let profiles = &stock.profiles;
@@ -736,7 +793,11 @@ impl App {
                     ui.colored_label(Color32::DARK_RED, err.to_string());
                 }
             }
-            if primary(ui, "Save reviewed link") {
+            let available = l.members.iter().all(|id| stock.is_available(id));
+            if ui
+                .add_enabled_ui(available, |ui| primary(ui, "Save reviewed link"))
+                .inner
+            {
                 let link = l.clone();
                 self.act(move |b| {
                     Ok(Notice {
@@ -892,7 +953,7 @@ impl App {
                 };
                 (None, Some(id.clone()), link.process.id.clone())
             } else {
-                stock.choose(ui, "Tested profile", &mut e.test_profile);
+                stock.choose(ui, "Tested profile", &mut e.test_profile, false);
                 stock.choose_process(ui, &mut e.test_process);
                 if ui.button("Load Insignia example").clicked() {
                     e.observation.band_map = "205 °C band, 210 °C crossbar".into();
