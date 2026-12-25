@@ -242,6 +242,9 @@ impl App {
         ui.separator();
         let a = &mut self.assistant;
         let ready = a.connected() && a.model.is_some();
+        if a.log.is_enabled() {
+            ui.label(strong(CHAT_LOG_NOTICE, 16.));
+        }
         let Some(scan) = &mut a.scan else { return };
         if scan.media.phone_active() {
             return;

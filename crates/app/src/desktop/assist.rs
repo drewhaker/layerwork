@@ -15,6 +15,7 @@ use layerwork_chatgpt::{self as chat, Account, Image, Model};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const LABEL_PROMPT: &str = "Read the printed label. Keep missing or uncertain values unknown.";
+const CHAT_LOG_NOTICE: &str = "Debug logs include chat text";
 pub(super) struct Packet {
     // Keep the initial opt-in and action ID across the project and network
     // workers. Enabling logging later must never expose a previous request.
@@ -524,6 +525,9 @@ impl Assistant {
             Intent::Export=>"Ask to prepare the local Studio handoff. File creation requires a separate confirmation.",
             Intent::Label=>"Add one or more label photos. Printed claims go to your profile editor for review.",
         });
+        if self.log.is_enabled() {
+            ui.label(crate::skin::strong(CHAT_LOG_NOTICE, 16.));
+        }
         let wide = ui.available_width() >= 480.;
         let mut send = false;
         let prompt = ui
