@@ -91,7 +91,7 @@ To launch Studio from Layerwork, use **Studio settings → Locate Studio** in th
 
 Choose **Create new**, give the project a name and choose your printer. [Start with a blank plate, an idea, a reference, a model, a search or a checkpoint](docs/evidence/project-start.png). Layerwork creates the folder for you. Return to **Projects** to reopen your work by name.
 
-The default location is `~/Documents/Layerwork`. To change it once for future projects, edit **Settings → Project storage → Default project location** and choose **Save changes**. Existing projects stay in place. Use **Projects → Project name → Rename** to rename a managed project and its folder together. If a name is taken, the app adds a number.
+The default location is `~/Documents/Layerwork`. To change it once for future projects, edit [**Settings → Project storage → Default project location**](docs/evidence/project-settings.png) and choose **Save changes**. Existing projects stay in place. Use **Projects → Project name → Rename** to rename a managed project and its folder together. If a name is taken, the app adds a number.
 
 **Save checkpoint** records a version you can come back to. **Projects** also lets you make an independent copy, archive old work or back up the project together with your shared filament library. [Manage projects, backups and recovered copies](docs/recovery.md)
 
