@@ -100,8 +100,9 @@ enum Pick {
     Stl,
     Studio,
 }
+type PickerReply = Result<(Pick, Option<String>)>;
 struct App {
-    picker: Option<mpsc::Receiver<Result<(Pick, Option<String>)>>>,
+    picker: Option<mpsc::Receiver<PickerReply>>,
     tx: mpsc::SyncSender<Job>,
     rx: mpsc::Receiver<Reply>,
     busy: bool,
