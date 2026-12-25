@@ -61,6 +61,14 @@ A proposed edit can use only the compatible revisions and active-plate parts in 
 
 [Review the included project details](#what-leaves-the-computer)
 
+## If a message did not change the design
+
+Layerwork keeps the conversation in the open Assistant session. The project library, saved checkpoints and backups do not contain a transcript. Before closing the app, changing projects or switching checkpoints, select the relevant text in the chat bubbles and copy it. On Ubuntu use **Ctrl+C**. If you want help, share only the request, the reply or error, and what you expected to change. A cropped screenshot also works. Remove identifying details, sign-in links and private project data first.
+
+**Send** submits a request immediately. A reply can be an explanation, a question or a proposed edit. In the last case, check the preview before choosing **Apply preview**. For a suggestion with **Review changes**, open it and check the action before accepting. Save a checkpoint to keep an applied edit in the project history.
+
+For a part change, return to the latest draft, open the plate containing the part, select it and use **Model**. Ask for a specific change with dimensions in millimeters or a color from your in-stock filaments. The Assistant can use the other plates as context, but it can edit only parts on the active plate. **Ask** is read-only.
+
 ## What leaves the computer
 
 Each project request includes your prompt, recent completed chat turns, the displayed design across all plates, part names, dimensions and positions, selected part, fit, print and material settings, color assignments, branch and checkpoint history, relevant test results and notes, and every attached still. The current project also includes available filaments and confirmed trays. A historical view uses the selected saved design and its ancestry, keeping newer work out of the request. The standalone scanner under **Filaments** sends just its label prompt, images and request identifiers.

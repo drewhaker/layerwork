@@ -128,7 +128,7 @@ Select a part, then open [**Assistant**](docs/evidence/assistant-direct.png) or 
 
 Choose **Connect ChatGPT**, sign in and select a model. **Enter and the send arrow send immediately.** Each message includes the conversation, the project across plates, materials, print settings, history, test notes and the photos or frames you attach. Use **Expand** for a longer message or reference measurement. Skip sensitive projects.
 
-Review proposed edits before applying them. Requests can use your plan or credits. Live sign-in and inference still need verification. [Account setup and privacy](docs/chatgpt.md) · [Ask for a color change or split](docs/chatgpt.md#ask-for-a-color-change)
+Review proposed edits before applying them. Requests can use your plan or credits. Live sign-in and inference still need verification. [Account setup and privacy](docs/chatgpt.md) · [Ask for a color change or split](docs/chatgpt.md#ask-for-a-color-change) · [If your design did not change](docs/chatgpt.md#if-a-message-did-not-change-the-design)
 
 **ChatGPT weekly** above the prompt shows the percentage of your account’s weekly **Codex** allowance used. Choose **Check via Codex** with the [Codex CLI](https://developers.openai.com/codex/cli/) installed and signed in to ChatGPT. Click the reading to see the remaining allowance and reset time or to stop checking. Other ChatGPT limits can differ. [How weekly usage works](docs/chatgpt.md#weekly-usage)
 
