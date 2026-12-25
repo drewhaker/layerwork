@@ -216,6 +216,10 @@ pub(super) fn two_cards(ui: &mut egui::Ui, mut draw: impl FnMut(&mut egui::Ui, b
 }
 
 impl Editor {
+    pub(super) fn show_inventory(&mut self) {
+        self.tab = Tab::Inventory;
+    }
+
     pub(super) fn load_scan(&mut self, claims: crate::materials::Claims, images: Vec<Vec<u8>>) {
         let name = claims.product.clone();
         self.edit(

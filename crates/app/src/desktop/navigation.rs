@@ -67,6 +67,13 @@ impl App {
             if self.panel == Panel::Studio && keys.consume_key(Modifiers::NONE, Key::Escape) {
                 self.dismiss_studio();
             }
+            if self.panel == Panel::Model
+                && self.color_edit.is_some()
+                && self.preview.is_none()
+                && keys.consume_key(Modifiers::NONE, Key::Escape)
+            {
+                self.color_edit = None;
+            }
         });
     }
 

@@ -1,6 +1,7 @@
 //! Native editor. One worker owns the project and serializes disk operations.
 mod assist;
 mod catalog;
+mod colors;
 mod filaments;
 mod media;
 mod modeling;
@@ -150,6 +151,7 @@ struct App {
     revision: String,
     message: String,
     filaments: filaments::Editor,
+    color_edit: Option<colors::Editor>,
     exe: String,
     handoff: Option<Handoff>,
     export_gate: Option<Arc<crate::workbench::ExportGate>>,
@@ -237,6 +239,7 @@ impl App {
             revision: "HEAD".into(),
             message: String::new(),
             filaments: filaments::Editor::default(),
+            color_edit: None,
             exe: studio::preferred_executable(),
             handoff: None,
             export_gate: None,
@@ -388,6 +391,7 @@ impl App {
                         self.comparison = None;
                         self.handoff = None;
                         self.filaments = Default::default();
+                        self.color_edit = None;
                         self.model_path.clear();
                         self.selected = 0;
                         self.revision = "HEAD".into();
@@ -603,13 +607,17 @@ impl App {
                 }
             }
         });
+        self.color_strip(ui, v);
     }
     fn inspector(&mut self, ui: &mut egui::Ui, v: &View) {
-        ui.heading("Part details");
         if self.preview.is_some() {
             self.review_ui(ui);
             return;
         }
+        if self.edit_colors(ui, v) {
+            return;
+        }
+        ui.heading("Part details");
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(v.can_undo, egui::Button::new("Undo"))
@@ -634,6 +642,7 @@ impl App {
             if let Some(obj) = v.objects.get(self.selected) {
                 let [x, y, z] = std::array::from_fn(|i| obj.bounds[1][i] - obj.bounds[0][i]);
                 ui.label(format!("{}   ·   {x:.1} × {y:.1} × {z:.1} mm", part.name));
+                self.color_summary(ui, v, part);
             }
             if let Shape::Pin(original) = part.shape {
                 if self.recipe.as_ref().is_none_or(|(id, _)| id != &part.id) {
@@ -943,6 +952,9 @@ impl App {
             card(ui, middle, |ui| self.model(ui, v));
             card(ui, right, |ui| {
                 self.inspector(ui, v);
+                if self.preview.is_some() || self.color_edit.is_some() {
+                    return;
+                }
                 ui.separator();
                 ui.heading("Checkpoint");
                 if v.dirty {

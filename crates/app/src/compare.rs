@@ -33,7 +33,7 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
                 || a.links.get(&part.id) != b.links.get(&part.id)
             {
                 changes.push(format!(
-                    "{} · {} → {}",
+                    "{}\nBefore · {}\nAfter · {}",
                     part.name,
                     paint(a, old),
                     paint(b, part)
@@ -82,7 +82,12 @@ fn paint(design: &Design, part: &Part) -> String {
         let cuts = plan
             .offsets_mm
             .iter()
-            .map(ToString::to_string)
+            .map(|n| {
+                format!("{n:.4}")
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .to_owned()
+            })
             .collect::<Vec<_>>()
             .join(", ");
         let colors = plan
@@ -90,9 +95,9 @@ fn paint(design: &Design, part: &Part) -> String {
             .iter()
             .map(name)
             .collect::<Vec<_>>()
-            .join(" / ");
+            .join("\n  ");
         return format!(
-            "{:?} bands · cuts at {cuts} mm from minimum · {colors}",
+            "{:?} bands · cuts at {cuts} mm from minimum\n  {colors}",
             plan.axis
         );
     }
