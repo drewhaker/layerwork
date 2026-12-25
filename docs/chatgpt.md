@@ -17,7 +17,7 @@ For an offline edit, open **Projects → Spice rack sample**, select Pin 3 and c
 Use a graphical session with a default browser and an unlocked Secret Service keyring. For a source build on a standard GNOME desktop, install the integration dependencies with the following command.
 
 ```sh
-sudo apt install ca-certificates libglib2.0-bin libsecret-tools gnome-keyring
+sudo apt install ca-certificates libglib2.0-bin gnome-keyring
 ```
 
 1. Choose **Settings → Manage account** or **Assistant → Connect ChatGPT**, then **Continue with ChatGPT**. Check the browser is on `auth.openai.com`. Choose the account and workspace you want to register with Layerwork. Review the permissions before accepting. You can cancel or decline.
@@ -25,6 +25,12 @@ sudo apt install ca-certificates libglib2.0-bin libsecret-tools gnome-keyring
 3. Choose a model from the selected account. Use [Manage usage](https://chatgpt.com/settings/usage) to check your limits. For an optional live test, start a disposable project and ask for a simple cube. Check for sensitive information in your project, history and attachments before sending.
 4. Inspect the proposed changes. Reject the first proposal and verify that the design is unchanged. A second request may consume more usage. Apply only a result you have reviewed and compare the new draft with its starting revision.
 5. Sign out and reopen Layerwork. The account label should remain available for later sign-in. If remote revocation could not be confirmed, disconnect the app in ChatGPT settings as well. [Sessions and revocation](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
+
+### Reconnect after a keyring error
+
+If 0.7.1 displayed “The Layerwork keyring record is unreadable”, close that version and install 0.7.2 or later. Choose **Settings → Manage account → Continue with ChatGPT** and complete sign-in once. Repeat for any other affected accounts. Leave the old entry in place.
+
+Ubuntu’s previous command-line writer could truncate a long record at 8,192 bytes. Layerwork now saves directly through Secret Service and verifies the full record. Intact registrations keep their existing entry. If the original is damaged, the new login uses **Layerwork ChatGPT accounts (reconnected)**. The missing parts cannot be restored. Never paste a keyring entry or browser callback into a support message.
 
 ## Weekly usage
 
@@ -74,4 +80,4 @@ cargo test --locked --offline -p layerwork-chatgpt
 
 The tests use an in-memory account store, temporary signing keys and a loopback HTTP server. They cover callback validation, changes in issuer metadata, identity and scope checks, saved-account reuse, token rotation, sign-out, model visibility, attached image requests, cancellation, broken streams and quota loss. They do not open a browser or read your desktop keyring.
 
-An additional isolated Ubuntu 24.04 check ran an empty lookup, read a synthetic signed-in profile, signed it out and reopened the retained registration using GNOME Keyring and `secret-tool`.
+On Ubuntu 24.04, install `dbus-daemon`, `gnome-keyring` and `libsecret-tools`, then run `./scripts/check-keyring.sh`. It creates a disposable home and D-Bus session. It reads a legacy entry, writes and reopens a synthetic session larger than 24 KiB, signs out and retries with a deliberately truncated entry. The check verifies the original stays intact after reconnection.
