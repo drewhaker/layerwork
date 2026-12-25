@@ -6,6 +6,8 @@ use egui::{vec2, Ui};
 use layerwork_storage::{Library, ProjectRecord};
 use std::fs;
 pub(super) mod managed;
+#[cfg(test)]
+mod tests;
 
 #[derive(Default)]
 pub(super) struct Projects {
@@ -51,31 +53,83 @@ fn children(root: &Path, marker: &str) -> Vec<PathBuf> {
 }
 
 pub(super) fn recent(status: &str) -> Result<Notice> {
-    let data = data_dir()?;
+    recent_in(status, &data_dir()?, preferences::Defaults::load())
+}
+
+fn recent_in(status: &str, data: &Path, defaults: Result<preferences::Defaults>) -> Result<Notice> {
     let lib = Library::open(&data.join("library.sqlite3"))?;
-    // An inaccessible default (e.g. an unplugged drive) shouldn't prevent
-    // users from opening previously indexed projects or fixing Settings.
-    let base = preferences::Defaults::load().and_then(|d| d.directory());
     let mut reply = note(status);
-    let (rows, restored) = match base.and_then(|base| Ok((lib.projects_in(&base)?, base))) {
-        Ok((rows, root)) => {
-            let restored = children(&root, "data-home/layerwork/library.sqlite3")
-                .into_iter()
-                .filter(|p| p.join("project/project.json").is_file())
-                .collect();
-            (rows, restored)
+    let mut rows = lib.recent_projects()?;
+    let mut restored = Vec::new();
+    let mut visited = std::collections::HashSet::new();
+    let mut discover = |base: &Path| -> Result<()> {
+        if !base.is_absolute() || !base.try_exists()? {
+            return Ok(());
         }
-        Err(e) => {
-            reply.text = format!("Check the project location in Settings. {e}");
-            (lib.recent_projects()?, vec![])
+        let root = base.canonicalize()?;
+        if visited.insert(root.clone()) {
+            managed::outside_projects(&root)?;
+            Library::discover_projects(&root, &mut rows)?;
+            restored.extend(
+                children(&root, "data-home/layerwork/library.sqlite3")
+                    .into_iter()
+                    .filter(|p| is_recovery(p)),
+            );
         }
+        Ok(())
     };
+    // An inaccessible location (e.g. an unplugged drive) must not hide
+    // projects in the index or recovered bundles at other locations.
+    let active = defaults.and_then(|d| {
+        let result = d.directory().and_then(|base| discover(&base));
+        for previous in &d.previous_locations {
+            let _ = discover(previous);
+        }
+        result
+    });
+    if let Err(e) = active {
+        reply.text = format!("Check the project location in Settings. {e}");
+    }
     reply.recent = Some(Listing {
         rows,
         backups: children(&data.join("backups"), "backup.json"),
         restored,
     });
     Ok(reply)
+}
+
+fn is_recovery(folder: &Path) -> bool {
+    let directory = |path: &Path| path.symlink_metadata().is_ok_and(|m| m.is_dir());
+    directory(folder)
+        && [
+            "project",
+            "project/.git",
+            "data-home",
+            "data-home/layerwork",
+        ]
+        .iter()
+        .all(|child| directory(&folder.join(child)))
+        && [
+            "project/project.json",
+            "data-home/layerwork/library.sqlite3",
+        ]
+        .iter()
+        .all(|child| {
+            folder
+                .join(child)
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file())
+        })
+}
+
+fn open_recovery(folder: &Path) -> Result<Bench> {
+    // Never fall back to the main library if a recovered project or its
+    // database disappears between discovery and the user's click.
+    anyhow::ensure!(
+        is_recovery(folder),
+        "This recovered copy is incomplete. Restore it again from its backup."
+    );
+    Bench::open(&folder.join("project"), &folder.join("data-home/layerwork"))
 }
 
 fn label(p: &Path) -> String {
@@ -232,21 +286,28 @@ impl App {
             self.submit(Box::new(move |b| {
                 let to = managed::target(&base?, &format!("{} recovered", label(&path)), None)?;
                 layerwork_storage::restore(&path, &to.path)?;
-                *b = Some(Bench::open(&to.path.join("project"), &data_dir()?)?);
+                *b = Some(open_recovery(&to.path)?);
                 recent("Recovered a separate copy with its own library")
             }));
         }
         let mut chosen = None;
         for folder in &self.projects.restored {
             if action(ui, &label(folder), "folder-open", 0., 45., false).clicked() {
-                chosen = Some(folder.join("project"));
+                chosen = Some(folder.clone());
             }
         }
-        if let Some(path) = chosen {
-            if self.view.as_ref().is_some_and(|v| v.root == path) {
+        if let Some(folder) = chosen {
+            if self
+                .view
+                .as_ref()
+                .is_some_and(|v| v.root == folder.join("project"))
+            {
                 self.panel = Panel::Model;
             } else {
-                self.open(path);
+                self.submit(Box::new(move |b| {
+                    *b = Some(open_recovery(&folder)?);
+                    recent("")
+                }));
             }
         }
     }

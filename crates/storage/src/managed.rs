@@ -76,6 +76,13 @@ impl Library {
     /// follows a symlink. Only opening a chosen project updates its index.
     pub fn projects_in(&self, base: &Path) -> Result<Vec<ProjectRecord>> {
         let mut rows = self.recent_projects()?;
+        Self::discover_projects(base, &mut rows)?;
+        Ok(rows)
+    }
+
+    /// Extend an existing listing from another project location. This never
+    /// indexes a project or changes the ordering of previously opened ones.
+    pub fn discover_projects(base: &Path, rows: &mut Vec<ProjectRecord>) -> Result<()> {
         let mut ids: HashMap<_, _> = rows
             .iter()
             .enumerate()
@@ -83,7 +90,7 @@ impl Library {
             .collect();
         let entries = match fs::read_dir(base) {
             Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(rows),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e.into()),
         };
         let original = rows.len();
@@ -135,7 +142,7 @@ impl Library {
             }
         }
         rows[original..].sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(rows)
+        Ok(())
     }
 }
 

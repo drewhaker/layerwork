@@ -339,7 +339,7 @@ impl App {
                     field(w - width, y + 22., width, 58.),
                 );
                 if action(&mut controls, "Save changes", "", width, 55., true).clicked() {
-                    match self.settings.save() {
+                    match self.settings.save(&self.defaults) {
                         Ok(()) => {
                             let changed = self.defaults.directory != self.settings.directory;
                             self.defaults = self.settings.clone();

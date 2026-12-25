@@ -28,6 +28,17 @@ fn location(base: &Path) -> Result<PathBuf> {
             .all(|c| matches!(c, std::path::Component::Normal(_))),
         "Choose a direct path without .. after a missing folder"
     );
+    outside_projects(&parent)?;
+    let root = parent.join(rest);
+    fs::create_dir_all(&root)?;
+    ensure!(
+        root.canonicalize()? == root,
+        "Project location changed. Try again."
+    );
+    Ok(root)
+}
+
+pub(super) fn outside_projects(parent: &Path) -> Result<()> {
     for dir in parent.ancestors() {
         let project = dir.join("project.json").is_file() && dir.join(".git").is_dir();
         let backup = dir.join("project.bundle").is_file() && dir.join("backup.json").is_file();
@@ -38,13 +49,7 @@ fn location(base: &Path) -> Result<PathBuf> {
             "Choose a location outside existing projects, backups and restored copies"
         );
     }
-    let root = parent.join(rest);
-    fs::create_dir_all(&root)?;
-    ensure!(
-        root.canonicalize()? == root,
-        "Project location changed. Try again."
-    );
-    Ok(root)
+    Ok(())
 }
 
 /// Save settings only when this directory supports discovery and creation.
@@ -143,9 +148,11 @@ pub(super) fn rename(b: &mut Bench, base: &Path, title: &str) -> Result<()> {
     b.writable()?;
     let src = b.project.root();
     let parent = src.parent().context("Missing project location")?;
-    let managed = base.canonicalize().is_ok_and(|p| p == parent)
-        || fs::read_to_string(src.join(".git/layerwork/desktop-project"))
-            .is_ok_and(|id| id == b.project.id());
+    let recovered = src.ends_with("project") && b.data == parent.join("data-home/layerwork");
+    let managed = !recovered
+        && (base.canonicalize().is_ok_and(|p| p == parent)
+            || fs::read_to_string(src.join(".git/layerwork/desktop-project"))
+                .is_ok_and(|id| id == b.project.id()));
     if managed {
         let to = target(parent, title, Some(src))?;
         let folder = to

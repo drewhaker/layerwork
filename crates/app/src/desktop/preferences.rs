@@ -8,6 +8,10 @@ use std::{env, fs, io::Write};
 #[serde(default)]
 pub(super) struct Defaults {
     pub directory: String,
+    // Recovered bundles have independent libraries, so the main project
+    // index cannot identify them. Keep former roots for discovery only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub previous_locations: Vec<PathBuf>,
     pub printer: Printer,
     pub profiles: bool,
 }
@@ -16,6 +20,7 @@ impl Default for Defaults {
     fn default() -> Self {
         Self {
             directory: "~/Documents/Layerwork".into(),
+            previous_locations: Vec::new(),
             printer: Printer::A1,
             profiles: false,
         }
@@ -64,8 +69,25 @@ impl Defaults {
             Err(e) => Err(e.into()),
         }
     }
-    pub(super) fn save(&self) -> Result<()> {
-        self.write(&location()?)
+    pub(super) fn save(&mut self, previous: &Self) -> Result<()> {
+        self.save_to(previous, &location()?)
+    }
+    pub(super) fn save_to(&mut self, previous: &Self, file: &Path) -> Result<()> {
+        let mut next = self.clone();
+        let current = self.directory()?;
+        if let Ok(old) = previous.directory() {
+            if old != current {
+                let root = old.canonicalize().unwrap_or(old);
+                if !next.previous_locations.contains(&root) {
+                    next.previous_locations.push(root);
+                }
+            }
+        }
+        let active = current.canonicalize().unwrap_or(current);
+        next.previous_locations.retain(|p| p != &active);
+        next.write(file)?;
+        *self = next;
+        Ok(())
     }
     fn write(&self, file: &Path) -> Result<()> {
         projects::managed::check_location(&self.directory()?)?;
