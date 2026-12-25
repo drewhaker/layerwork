@@ -19,7 +19,7 @@ class DraftTests(unittest.TestCase):
         for file, contents in {
             "crates/app/Cargo.toml": '[package]\nversion = "0.9.0"',
             "Formula/layerwork.rb": f'url "{prepare.REPO}.git", tag: "0.9.0"',
-            "CHANGELOG.md": "# Changelog\n## 0.9.0 · 2026-12-25\n- [Guide](docs/testing.md)\n## 0.8.1 · 2026-12-25\n- Older",
+            "CHANGELOG.md": "# Changelog\n## 0.9.0 · 2026-12-25\n- [Guide](docs/testing.md) [Start](README.md)\n## 0.8.1 · 2026-12-25\n- Older",
             "artifacts/ubuntu/layerwork_0.9.0_amd64.deb": "Linux",
             "artifacts/macos/Layerwork-0.9.0-macos-arm64.tar.gz": "Mac",
             "artifacts/macos/Layerwork-0.9.0-macos-arm64.dmg": "Mac",
@@ -62,6 +62,7 @@ class DraftTests(unittest.TestCase):
         notes = (self.out / "notes.md").read_text()
         self.assertIn("Under construction", notes)
         self.assertIn("/blob/0.9.0/docs/testing.md", notes)
+        self.assertIn("[Start](https://github.com/mahaker1219/layerwork/blob/0.9.0/README.md)", notes)
         self.assertNotIn("Older", notes)
         with self.assertRaises(FileExistsError):
             self.stage()

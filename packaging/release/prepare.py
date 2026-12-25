@@ -40,7 +40,7 @@ def release_notes(root, version):
     heading, _, notes = section.partition("\n")
     require(re.fullmatch(re.escape(version) + r" · \d{4}-\d{2}-\d{2}", heading)
             and notes.strip(), "Add this release at the top of the changelog")
-    notes = notes.replace("](docs/", f"]({REPO}/blob/{version}/docs/").strip()
+    notes = re.sub(r"\]\((?=docs/|README\.md\b)", f"]({REPO}/blob/{version}/", notes).strip()
     return (
         "**Under construction.** Only Ubuntu 24.04 x64 has been tested on a desktop. "
         "Windows and macOS builds are experimental. The Windows installer is unsigned. "
