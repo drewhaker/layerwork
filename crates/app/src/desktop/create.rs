@@ -626,8 +626,7 @@ impl App {
                 true,
                 &data_dir()?,
             )?;
-            bench.pins()?;
-            bench.commit("Five pin sizes")?;
+            bench.finish_spice_sample()?;
             *b = Some(bench);
             projects::recent("")
         }));

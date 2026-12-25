@@ -186,6 +186,7 @@ fn managed_workspace() -> Result<()> {
     d.alt(Key::Num6);
     d.click("Spice rack sample");
     assert_eq!(d.view().objects.len(), 5);
+    assert_eq!(d.view().design.nonempty_plates(), [1, 2]);
     assert_eq!(d.view().root, projects.join("Spice rack"));
     let original = d.view().project_id.clone();
     d.alt(Key::Num6);
