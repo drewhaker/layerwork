@@ -24,9 +24,9 @@ The first build downloads dependencies. Once cached, use `cargo test --workspace
 
 ```sh
 ./packaging/build-deb.sh
-sudo apt install ./dist/layerwork_0.1.0_amd64.deb
-gtk-launch layerwork
 ```
+
+The build puts the Debian package in `dist/`. Follow the [Ubuntu installation steps](../README.md#install-on-ubuntu-2404), then run `gtk-launch layerwork` to test the desktop entry.
 
 For a personal source install, run `./packaging/install.sh` instead. It installs the executable in `~/.local/bin` and a launcher and logo in your XDG applications and icons directories.
 
@@ -36,6 +36,7 @@ Follow the spice-rack walkthrough in the README. On a narrow window, switch betw
 
 ## Troubleshooting
 
+- **APT reports “Download is performed unsandboxed as root.”** The `_apt` account could not read the local package through a private folder, so APT used root to read the file. Run `dpkg-query -W -f='${Status} ${Version}\n' layerwork`. If you see `install ok installed 0.1.0`, the installation succeeded. Keep your home folder permissions as they are. The temporary copy in the installation steps avoids this notice.
 - **Project is open in another editor.** Close the other Layerwork window before opening the same folder or running a project CLI command.
 - **No 3MF appeared.** Check the fit errors and material assignments. Each used material needs its own AMS slot, or use one material on the external spool.
 - **Studio did not launch.** The export history shows the saved file. Browse to the Studio executable or executable AppImage and retry. The same file can also be opened from Studio’s File menu.

@@ -8,15 +8,24 @@ Explore a part design, keep the variants worth testing, and open an editable pla
 
 ## Install on Ubuntu 24.04
 
-Use the **amd64** package for an Intel or AMD 64-bit computer. From the folder containing the downloaded package, run:
+Use the **amd64** package for an Intel or AMD 64-bit computer. Open a terminal in the folder containing the downloaded package. If you built it from this repository, run `cd dist` first. [Build instructions](docs/testing.md)
+
+These commands give Ubuntu’s package installer a temporary copy it can read while keeping your home folder private.
 
 ```sh
-sudo apt install ./layerwork_0.1.0_amd64.deb
+(
+  set -e
+  layerwork_deb=$(mktemp /tmp/layerwork.XXXXXXXXXX.deb)
+  trap 'rm -f -- "$layerwork_deb"' EXIT
+  cp ./layerwork_0.1.0_amd64.deb "$layerwork_deb"
+  chmod 0644 "$layerwork_deb"
+  sudo apt install "$layerwork_deb"
+)
 ```
 
 Press **Super**, search for **Layerwork**, and click the stacked-plate icon. Right-click its dock icon and choose **Pin to Dash** to keep it there. You can also launch it by typing `layerwork` in a terminal. To uninstall, run `sudo apt remove layerwork`.
 
-In this release workspace the package is in [dist](dist/layerwork_0.1.0_amd64.deb). From the repository root, install it with `sudo apt install ./dist/layerwork_0.1.0_amd64.deb`. A fresh source checkout can produce the same package using the [build instructions](docs/testing.md).
+If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.1.0`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
 
 Install Bambu Studio separately if you want to open plates there. Layerwork can create projects and save 3MF files offline. The tested Studio version is 02.09.02.65. [Studio download and compatibility record](docs/studio.md)
 
