@@ -46,7 +46,7 @@ impl Bench {
 
     // Earlier plans were unvalidated JSON and could refer to missing profiles.
     // Preserve a tray only when there is one unambiguous, known occupant.
-    fn legacy_assignments(&self, printer: &str) -> Result<Vec<SlotAssignment>> {
+    pub(crate) fn legacy_assignments(&self, printer: &str) -> Result<Vec<SlotAssignment>> {
         let mut saved = Vec::new();
         let Some(bytes) = self.lib.slot_plan(printer)? else {
             return Ok(saved);
