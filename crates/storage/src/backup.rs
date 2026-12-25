@@ -74,7 +74,10 @@ fn store_file(store: &Path, file: &Path) -> Result<String> {
     blob(store, &key)?;
     Ok(key)
 }
-fn build_new(destination: &Path, build: impl FnOnce(&Path, &Path) -> Result<()>) -> Result<()> {
+pub(crate) fn build_new(
+    destination: &Path,
+    build: impl FnOnce(&Path, &Path) -> Result<()>,
+) -> Result<()> {
     let parent = destination
         .parent()
         .filter(|p| !p.as_os_str().is_empty())

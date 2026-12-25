@@ -1,6 +1,6 @@
 //! Physical observations are append-only Git objects parented to the tested
 //! checkpoint. Their private refs travel with the backup's repository bundle.
-use crate::{digest, git, git_index, line, write_atomic, Project};
+use crate::{digest, git, line, Project};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{fs::File, io::Read, path::Path};
@@ -68,50 +68,11 @@ impl Project {
             recorded_at: String::new(),
             photo_sha256: photo.as_ref().map(|p| digest(p)),
         };
-        let temp = tempfile::tempdir_in(self.root().join(".git/layerwork"))?;
-        let index = temp.path().join("index");
         let mut files = vec![("observation.json", serde_json::to_vec(&record)?)];
         if let Some(bytes) = photo {
             files.push(("photo", bytes));
         }
-        for (name, bytes) in files {
-            let path = temp.path().join(name);
-            write_atomic(&path, &bytes)?;
-            let object = line(
-                self.root(),
-                &[
-                    "hash-object",
-                    "-w",
-                    "--no-filters",
-                    "--",
-                    path.to_str().context("Unsupported path encoding")?,
-                ],
-            )?;
-            git_index(
-                self.root(),
-                &[
-                    "update-index",
-                    "--add",
-                    "--cacheinfo",
-                    "100644",
-                    &object,
-                    name,
-                ],
-                Some(&index),
-            )?;
-        }
-        let tree = String::from_utf8(git_index(self.root(), &["write-tree"], Some(&index))?)?;
-        let commit = line(
-            self.root(),
-            &[
-                "commit-tree",
-                tree.trim(),
-                "-p",
-                &revision,
-                "-m",
-                "Record physical test",
-            ],
-        )?;
+        let commit = self.prepare_record(files, Some(&revision), "Record physical test")?;
         git(
             self.root(),
             &[

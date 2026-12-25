@@ -99,6 +99,7 @@ struct PendingCommit {
 }
 
 pub struct Project {
+    metadata_commit: Option<String>,
     root: PathBuf,
     meta: Metadata,
     editor_lock: Option<File>,
@@ -118,8 +119,17 @@ impl Drop for Project {
 
 impl Project {
     pub fn create(path: &Path, name: &str, scene: &[u8]) -> Result<Self> {
+        Self::initialize(path, name, scene, std::iter::empty())?;
+        Self::open(path)
+    }
+    fn initialize(
+        path: &Path,
+        name: &str,
+        scene: &[u8],
+        assets: impl Iterator<Item = Result<(String, Vec<u8>)>>,
+    ) -> Result<()> {
         let bytes = canonical(scene)?;
-        ensure!(!name.trim().is_empty(), "enter a project name");
+        let name = management::valid_name(name)?;
         fs::create_dir_all(path)?;
         ensure!(
             fs::read_dir(path)?.next().is_none(),
@@ -139,9 +149,18 @@ impl Project {
         )?;
         write_atomic(&path.join("models/scene.json"), &bytes)?;
         fs::create_dir_all(path.join("assets"))?;
-        git(path, &["add", "--", "project.json", "models/scene.json"])?;
+        let mut files = vec!["add", "--force", "--", "project.json", "models/scene.json"];
+        let mut assets = assets.peekable();
+        if assets.peek().is_some() {
+            files.push("assets");
+        }
+        for asset in assets {
+            let (hash, bytes) = asset?;
+            write_atomic(&path.join("assets").join(hash), &bytes)?;
+        }
+        git(path, &files)?;
         git(path, &["commit", "-m", "Create project"])?;
-        Self::open(path)
+        Ok(())
     }
     pub fn open(path: &Path) -> Result<Self> {
         let root = path.canonicalize()?;
@@ -171,7 +190,8 @@ impl Project {
         };
         let head = line(&root, &["rev-parse", "--verify", "HEAD"])?;
         let branch = current_branch(&root)?;
-        let project = Self {
+        let mut project = Self {
+            metadata_commit: None,
             root,
             meta,
             editor_lock,
@@ -180,6 +200,7 @@ impl Project {
         };
         if !project.is_read_only() {
             project.recover_pending()?;
+            project.load_metadata()?;
         }
         Ok(project)
     }
@@ -490,6 +511,48 @@ impl Project {
         )?;
         Ok(commit)
     }
+    // Private metadata and evidence records live outside the design history.
+    fn prepare_record(
+        &self,
+        files: Vec<(&str, Vec<u8>)>,
+        parent: Option<&str>,
+        message: &str,
+    ) -> Result<String> {
+        let temp = tempfile::tempdir_in(self.root().join(".git/layerwork"))?;
+        let index = temp.path().join("index");
+        for (name, bytes) in files {
+            let path = temp.path().join(name);
+            write_atomic(&path, &bytes)?;
+            let object = line(
+                self.root(),
+                &[
+                    "hash-object",
+                    "-w",
+                    "--no-filters",
+                    "--",
+                    path.to_str().context("Unsupported path encoding")?,
+                ],
+            )?;
+            git_index(
+                self.root(),
+                &[
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    "100644",
+                    &object,
+                    name,
+                ],
+                Some(&index),
+            )?;
+        }
+        let tree = String::from_utf8(git_index(self.root(), &["write-tree"], Some(&index))?)?;
+        let mut args = vec!["commit-tree", tree.trim(), "-m", message];
+        if let Some(parent) = parent {
+            args.extend(["-p", parent]);
+        }
+        line(self.root(), &args)
+    }
     /// Pin the exact source commit before recording the generated artifact.
     pub fn pin_export(&self, id: &str, revision: &str) -> Result<()> {
         self.check_writable()?;
@@ -650,3 +713,5 @@ pub use backup::restore;
 
 mod evidence;
 pub use evidence::TestObservation;
+
+mod management;
