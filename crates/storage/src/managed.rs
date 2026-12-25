@@ -2,6 +2,7 @@
 //! inode, so another editor cannot intervene between the move and reindex.
 use crate::{management::valid_name, Library, Metadata, Project, ProjectRecord};
 use anyhow::{ensure, Context, Result};
+use rusqlite::{Connection, OpenFlags};
 use rustix::fs::{renameat_with, RenameFlags, CWD};
 use std::{
     collections::HashMap,
@@ -22,7 +23,57 @@ fn child(folder: &str) -> Result<()> {
     Ok(())
 }
 
+fn inspect(root: &Path) -> Option<Metadata> {
+    let file = root.join("project.json");
+    if !file
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024)
+        || !root
+            .join(".git")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_dir())
+    {
+        return None;
+    }
+    let meta: Metadata = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
+    uuid::Uuid::parse_str(&meta.project_id).ok()?;
+    valid_name(&meta.display_name).ok()?;
+    (meta.schema_version > 0).then_some(meta)
+}
+
 impl Library {
+    /// A restored bundle retains its original project ID. Inspect its own
+    /// index without opening an editor, migrating it, or creating a database.
+    pub fn recovered_name(folder: &Path) -> Result<String> {
+        ensure!(
+            folder.symlink_metadata()?.is_dir(),
+            "Invalid recovered folder"
+        );
+        for child in ["project", "data-home", "data-home/layerwork"] {
+            ensure!(
+                folder.join(child).symlink_metadata()?.is_dir(),
+                "Invalid recovered folder"
+            );
+        }
+        let meta = inspect(&folder.join("project")).context("Missing recovered project")?;
+        let database = folder.join("data-home/layerwork/library.sqlite3");
+        ensure!(
+            database.symlink_metadata()?.is_file(),
+            "Missing recovered library"
+        );
+        let db = Connection::open_with_flags(
+            database,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        let display: Option<String> = db.query_row(
+            "SELECT display_name FROM project_index WHERE project_id = ?1",
+            [meta.project_id],
+            |row| row.get(0),
+        )?;
+        Ok(valid_name(display.as_deref().unwrap_or(&meta.display_name))?.to_owned())
+    }
+
     /// Unlike changing a display label, this operation is for folders that
     /// Layerwork manages. Never replace an existing file, link or directory.
     pub fn rename_managed(&self, project: &mut Project, name: &str, folder: &str) -> Result<()> {
@@ -99,29 +150,9 @@ impl Library {
                 continue;
             }
             let root = entry.path();
-            let file = root.join("project.json");
-            if !file
-                .symlink_metadata()
-                .is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024)
-                || !root
-                    .join(".git")
-                    .symlink_metadata()
-                    .is_ok_and(|m| m.is_dir())
-            {
-                continue;
-            }
-            let Some(meta) = fs::read(&file)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<Metadata>(&bytes).ok())
-            else {
+            let Some(meta) = inspect(&root) else {
                 continue;
             };
-            if uuid::Uuid::parse_str(&meta.project_id).is_err()
-                || valid_name(&meta.display_name).is_err()
-                || meta.schema_version == 0
-            {
-                continue;
-            }
             let Ok(root) = root.canonicalize() else {
                 continue;
             };

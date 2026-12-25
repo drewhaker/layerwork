@@ -59,7 +59,10 @@ fn discovery_retains_old_projects_and_each_isolated_recovery() -> Result<()> {
     layerwork_storage::restore(&backup.path, &second)?;
     drop((copy, original, independent));
     let list = recent_in("", &data, Ok(settings.clone()))?.recent.unwrap();
-    assert_eq!(list.restored, [second.clone(), recovered.clone()]);
+    assert_eq!(list.restored.len(), 2);
+    assert_eq!(list.restored[0].folder, second);
+    assert_eq!(list.restored[1].folder, recovered);
+    assert!(list.restored[1].name.starts_with("Repaired tray"));
     assert_eq!(list.backups, [backup.path]);
     assert_eq!(list.rows.len(), 3);
     assert!(list.rows.iter().any(|r| r.root == external));
@@ -110,23 +113,16 @@ fn incomplete_and_symlinked_recoveries_cannot_take_over_the_main_library() -> Re
         previous_locations: vec![root.clone()],
         ..Default::default()
     };
-    assert_eq!(
-        recent_in("", &data, Ok(defaults.clone()))?
-            .recent
-            .unwrap()
-            .restored,
-        std::slice::from_ref(&recovered)
-    );
+    let listing = recent_in("", &data, Ok(defaults.clone()))?.recent.unwrap();
+    assert_eq!(listing.restored.len(), 1);
+    assert_eq!(listing.restored[0].folder, recovered);
     // A bad new default should not make the previous location disappear.
     let blocked = temp.path().join("unavailable");
     fs::write(&blocked, "occupied")?;
     defaults.directory = blocked.display().to_string();
     let listing = recent_in("", &data, Ok(defaults.clone()))?;
     assert!(listing.text.contains("Settings"));
-    assert_eq!(
-        listing.recent.unwrap().restored,
-        std::slice::from_ref(&recovered)
-    );
+    assert_eq!(listing.recent.unwrap().restored[0].folder, recovered);
     let local = recovered.join("data-home");
     fs::rename(&local, temp.path().join("missing"))?;
     assert!(open_recovery(&recovered).is_err());
@@ -138,6 +134,12 @@ fn incomplete_and_symlinked_recoveries_cannot_take_over_the_main_library() -> Re
         .unwrap()
         .restored
         .is_empty());
+    // Even a real database must belong to this recovery.
+    fs::remove_file(&local)?;
+    let other_data = local.join("layerwork");
+    let other = Bench::create(&temp.path().join("Other"), false, &other_data)?;
+    assert!(open_recovery(&recovered).is_err());
+    assert_eq!(other.lib.recent_projects()?.len(), 1);
     let indexed = original.lib.recent_projects()?;
     assert_eq!(indexed.len(), 1);
     assert_eq!(indexed[0].root, original.project.root());

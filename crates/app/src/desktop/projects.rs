@@ -17,15 +17,34 @@ pub(super) struct Projects {
     name: String,
     copy_name: String,
     backups: Vec<PathBuf>,
-    restored: Vec<PathBuf>,
+    restored: Vec<Recovery>,
     pub switch: Option<String>,
 }
 
 pub(super) struct Listing {
     rows: Vec<ProjectRecord>,
     backups: Vec<PathBuf>,
-    restored: Vec<PathBuf>,
+    restored: Vec<Recovery>,
 }
+
+struct Recovery {
+    folder: PathBuf,
+    name: String,
+}
+
+impl Recovery {
+    fn read(folder: PathBuf) -> Option<Self> {
+        let title = Library::recovered_name(&folder).ok()?;
+        let source = label(&folder);
+        let name = if source.starts_with(&title) {
+            source
+        } else {
+            format!("{title} · {source}")
+        };
+        Some(Self { folder, name })
+    }
+}
+
 impl Projects {
     pub(super) fn reset(&mut self, name: &str) {
         self.name = name.into();
@@ -73,7 +92,7 @@ fn recent_in(status: &str, data: &Path, defaults: Result<preferences::Defaults>)
             restored.extend(
                 children(&root, "data-home/layerwork/library.sqlite3")
                     .into_iter()
-                    .filter(|p| is_recovery(p)),
+                    .filter_map(Recovery::read),
             );
         }
         Ok(())
@@ -98,37 +117,12 @@ fn recent_in(status: &str, data: &Path, defaults: Result<preferences::Defaults>)
     Ok(reply)
 }
 
-fn is_recovery(folder: &Path) -> bool {
-    let directory = |path: &Path| path.symlink_metadata().is_ok_and(|m| m.is_dir());
-    directory(folder)
-        && [
-            "project",
-            "project/.git",
-            "data-home",
-            "data-home/layerwork",
-        ]
-        .iter()
-        .all(|child| directory(&folder.join(child)))
-        && [
-            "project/project.json",
-            "data-home/layerwork/library.sqlite3",
-        ]
-        .iter()
-        .all(|child| {
-            folder
-                .join(child)
-                .symlink_metadata()
-                .is_ok_and(|m| m.is_file())
-        })
-}
-
 fn open_recovery(folder: &Path) -> Result<Bench> {
     // Never fall back to the main library if a recovered project or its
     // database disappears between discovery and the user's click.
-    anyhow::ensure!(
-        is_recovery(folder),
-        "This recovered copy is incomplete. Restore it again from its backup."
-    );
+    Library::recovered_name(folder).context(
+        "Cannot verify this recovered copy. Check its library or restore the backup again.",
+    )?;
     Bench::open(&folder.join("project"), &folder.join("data-home/layerwork"))
 }
 
@@ -291,9 +285,12 @@ impl App {
             }));
         }
         let mut chosen = None;
-        for folder in &self.projects.restored {
-            if action(ui, &label(folder), "folder-open", 0., 45., false).clicked() {
-                chosen = Some(folder.clone());
+        for recovery in &self.projects.restored {
+            if action(ui, &recovery.name, "folder-open", 0., 45., false)
+                .on_hover_text(&recovery.name)
+                .clicked()
+            {
+                chosen = Some(recovery.folder.clone());
             }
         }
         if let Some(folder) = chosen {
