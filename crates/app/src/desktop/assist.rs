@@ -2,6 +2,7 @@
 //! acceptance of typed suggestions. A separate worker never owns the project.
 mod conversation;
 mod history;
+mod library;
 mod weekly;
 use super::*;
 use crate::assistant::{self, Answer, Input, Intent, Outcome, Pending, Request};
@@ -38,6 +39,7 @@ enum ResultData {
     Models(Vec<Model>),
     Answer(String, Option<chat::WeeklyUsage>),
     Media(media::Change),
+    LabelPacket(Arc<Packet>),
 }
 struct Flight {
     label: &'static str,
@@ -56,6 +58,7 @@ pub(super) struct Assistant {
     default_profiles: bool,
     input: Input,
     pub media: media::Attachments,
+    scan: Option<library::Scan>,
     accounts: Vec<Account>,
     current: Option<Account>,
     models: Vec<Model>,
@@ -82,7 +85,7 @@ impl Drop for Assistant {
 
 impl Assistant {
     pub(in crate::desktop) fn attachments(&mut self) -> &mut media::Attachments {
-        &mut self.media
+        self.scan.as_mut().map_or(&mut self.media, |s| &mut s.media)
     }
 
     pub(super) fn connected(&self) -> bool {
@@ -133,6 +136,9 @@ impl Assistant {
         });
     }
     pub(super) fn invalidate(&mut self) {
+        if let Some(scan) = &mut self.scan {
+            scan.reset();
+        }
         self.packet = None;
         self.dialog = None;
         self.local = false;
@@ -146,6 +152,7 @@ impl Assistant {
         self.previews.clear();
     }
     pub(super) fn reset_project(&mut self) {
+        self.scan = None;
         self.invalidate();
         self.input = Input {
             profiles: self.default_profiles,
@@ -257,12 +264,25 @@ impl Assistant {
                     self.error = true;
                 }
             }
+            Ok(ResultData::LabelPacket(packet)) => {
+                if let Some(scan) = &mut self.scan {
+                    scan.review(packet);
+                }
+            }
             Ok(ResultData::Answer(text, usage)) => {
                 if let Some(r) = usage {
                     self.weekly.response(r);
                 }
-                self.response = Some(text);
                 self.confirmed = false;
+                if let Some(scan) = &mut self.scan {
+                    self.previews.clear();
+                    if let Err(err) = scan.read(&text) {
+                        self.status = format!("{err:#}");
+                        self.error = true;
+                    }
+                } else {
+                    self.response = Some(text);
+                }
             }
         }
     }

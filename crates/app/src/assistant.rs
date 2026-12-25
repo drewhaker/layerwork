@@ -100,8 +100,18 @@ impl Checkpoint {
     }
 }
 
+enum Source {
+    Project(Base),
+    Label(String),
+}
+
+pub struct LabelReading {
+    pub description: String,
+    pub fields: Option<Box<Claims>>,
+}
+
 pub struct Request {
-    base: Base,
+    source: Source,
     pinned: Option<Checkpoint>,
     id: String,
     pub text: String,
@@ -221,6 +231,35 @@ fn current_colors(d: &Design, part: &Part) -> Result<Value> {
 }
 
 impl Request {
+    /// A shelf scan is bound to the approved stills, independent of any
+    /// project, account, default printer or current selection.
+    pub fn capture_label(prompt: &str, media: &[String], image_hashes: &[String]) -> Result<Self> {
+        bounded(prompt, 8192)?;
+        ensure!(
+            (1..=8).contains(&media.len()) && image_hashes.len() == media.len(),
+            "Choose and approve one to eight label photos first"
+        );
+        let id = Uuid::new_v4().to_string();
+        // Include the request nonce so two scans do not share a persistent
+        // fingerprint of the same box photo.
+        let hash = digest(&serde_json::to_vec(&(&id, image_hashes))?);
+        let text = serde_json::to_string_pretty(&json!({
+            "request_id": id, "source_sha256": hash, "request": prompt,
+            "intent": Intent::Label, "stills": media
+        }))?;
+        bounded(&text, 72 * 1024)?;
+        Ok(Self {
+            source: Source::Label(hash),
+            pinned: None,
+            id,
+            text,
+            intent: Intent::Label,
+            available_colors: Vec::new(),
+            targets: BTreeSet::new(),
+            full_plate: false,
+        })
+    }
+
     pub fn capture(b: &Bench, input: &Input, selected: usize, media: &[String]) -> Result<Self> {
         Self::capture_design(b, input, selected, media, &b.design, None)
     }
@@ -406,7 +445,7 @@ impl Request {
         bounded(&text, 72 * 1024)
             .context("Reduce the context, filter colors or omit sensitive history or tests")?;
         Ok(Self {
-            base,
+            source: Source::Project(base),
             pinned,
             id,
             text,
@@ -417,25 +456,32 @@ impl Request {
         })
     }
     fn source_sha256(&self) -> &str {
-        self.pinned
-            .as_ref()
-            .map_or(&self.base.hash, |p| &p.source_sha256)
+        match &self.source {
+            Source::Project(base) => self
+                .pinned
+                .as_ref()
+                .map_or(&base.hash, |p| &p.source_sha256),
+            Source::Label(hash) => hash,
+        }
     }
     pub fn shared_colors(&self) -> &[SharedColor] {
         &self.available_colors
     }
     pub fn matches(&self, base: &Base) -> bool {
-        &self.base == base
+        matches!(&self.source, Source::Project(original) if original == base)
     }
-    pub fn current(&self, b: &Bench) -> Result<()> {
+    pub fn current(&self, b: &Bench) -> Result<&Base> {
+        let Source::Project(base) = &self.source else {
+            bail!("A label scan cannot act on a project");
+        };
         ensure!(
-            self.base == b.base()?,
+            *base == b.base()?,
             "The project changed. Review a fresh request."
         );
         if let Some(pinned) = &self.pinned {
             pinned.verify(b)?;
         }
-        Ok(())
+        Ok(base)
     }
 }
 
@@ -717,8 +763,7 @@ pub struct Pending {
 }
 
 impl Request {
-    pub fn interpret(&self, b: &Bench, text: &str) -> Result<Answer> {
-        self.current(b)?;
+    fn checked(&self, text: &str) -> Result<(String, Vec<Operation>)> {
         ensure!(
             text.len() <= 128 * 1024,
             "Response was too long. Ask for a smaller change."
@@ -753,9 +798,6 @@ impl Request {
                 && r.affected_ids.into_iter().collect::<BTreeSet<_>>() == targets,
             "The response targets parts outside the approved selection or its stated change list"
         );
-        if r.operations.is_empty() {
-            return Ok(Answer::Explanation(explain));
-        }
         let kind = if self.intent == Intent::Reference {
             Intent::Design
         } else {
@@ -806,6 +848,7 @@ impl Request {
                 }
                 Operation::PrepareExport {} => "Prepare Studio handoff".into(),
                 Operation::Label { fields } => {
+                    fields.validate()?;
                     let mut lines = Vec::new();
                     for (key, value) in serde_json::to_value(fields)?
                         .as_object()
@@ -827,10 +870,40 @@ impl Request {
             };
             explain.push_str(&format!("\n{detail}"));
         }
-        if kind == Intent::Design {
+        ensure!(
+            kind == Intent::Design || r.operations.len() <= 1,
+            "Approve one history, test, label or export operation at a time"
+        );
+        Ok((explain, r.operations))
+    }
+
+    pub fn read_label(&self, text: &str) -> Result<LabelReading> {
+        ensure!(
+            matches!(self.source, Source::Label(_)),
+            "Open the shelf scanner first"
+        );
+        let (description, mut operations) = self.checked(text)?;
+        let fields = match operations.pop() {
+            Some(Operation::Label { fields }) => Some(fields),
+            None => None,
+            _ => bail!("Only printed label fields are allowed"),
+        };
+        Ok(LabelReading {
+            description,
+            fields,
+        })
+    }
+
+    pub fn interpret(&self, b: &Bench, text: &str) -> Result<Answer> {
+        let base = self.current(b)?;
+        let (mut explain, operations) = self.checked(text)?;
+        if operations.is_empty() {
+            return Ok(Answer::Explanation(explain));
+        }
+        if matches!(self.intent, Intent::Design | Intent::Reference) {
             let mut d = b.design.clone();
             let mut required = BTreeSet::new();
-            for op in r.operations {
+            for op in operations {
                 let (id, axis, offsets, profiles) = match op {
                     Operation::Recolor { id, profile_id } => {
                         (id, Axis::Z, vec![], vec![profile_id])
@@ -868,15 +941,8 @@ impl Request {
             review.warnings.push(explain);
             return Ok(Answer::Draft(Box::new(review)));
         }
-        ensure!(
-            r.operations.len() == 1,
-            "Approve one history, test, label or export operation at a time"
-        );
-        let op = r.operations.into_iter().next().context("No operation")?;
-        let checkpoint = self
-            .pinned
-            .as_ref()
-            .map_or(&self.base.head, |p| &p.revision);
+        let op = operations.into_iter().next().context("No operation")?;
+        let checkpoint = self.pinned.as_ref().map_or(&base.head, |p| &p.revision);
         match &op {
             Operation::Tag { .. } | Operation::Branch { .. } | Operation::BranchAndTag { .. } => {
                 let plan = op
@@ -901,8 +967,7 @@ impl Request {
                 bounded(message, 256)?;
                 explain.push_str("\nCommits all plates in the current draft.");
             }
-            Operation::Label { fields } => {
-                fields.validate()?;
+            Operation::Label { .. } => {
                 explain.push_str("\nOpens the profile editor. Check the printed claims and your own settings before saving.");
             }
             Operation::RecordTest { outcome, notes, .. } => {
@@ -917,7 +982,7 @@ impl Request {
                 bounded(notes, 2048)?;
                 explain.push_str(&format!(
                     "\nRecords an observation on {}. Confirm this matches your physical test.",
-                    self.base.head
+                    base.head
                 ));
             }
             Operation::PrepareExport {} => explain.push_str(
@@ -926,7 +991,7 @@ impl Request {
             _ => bail!("Unrecognized operation"),
         }
         Ok(Answer::Approval(Box::new(Pending {
-            base: self.base.clone(),
+            base: base.clone(),
             pinned: self.pinned.clone(),
             description: explain,
             op,
@@ -1103,6 +1168,56 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn shelf_scan_uses_only_approved_stills_and_accepts_one_printed_label() -> Result<()> {
+        let photos = &["Photo".to_owned()];
+        let hashes = &[digest(b"approved JPEG")];
+        let prompt = "Read the label";
+        assert!(Request::capture_label(prompt, &[], &[]).is_err());
+        assert!(Request::capture_label(prompt, photos, &[]).is_err());
+        assert!(Request::capture_label("/home/private", photos, hashes).is_err());
+        let scan = Request::capture_label(prompt, photos, hashes)?;
+        let body: Value = serde_json::from_str(&scan.text)?;
+        assert_eq!(
+            body,
+            json!({
+                "request_id": scan.id, "source_sha256": scan.source_sha256(),
+                "request": prompt, "intent": "label", "stills": photos,
+            })
+        );
+        assert!(scan.shared_colors().is_empty());
+        assert!(!scan.text.contains(&hashes[0]));
+        let op = json!({"tool":"label","fields":{"product":"Matte PLA","color":"Red"}});
+        let reply_text = reply(&scan, json!([op]), &[]);
+        let reading = scan.read_label(&reply_text)?;
+        assert!(reading.description.contains("color · Red"));
+        let fields = reading.fields.unwrap();
+        assert_eq!(fields.product, "Matte PLA");
+        assert_eq!(fields.nozzle, None);
+        assert!(scan
+            .read_label(&reply(&scan, json!([]), &[]))?
+            .fields
+            .is_none());
+        for ops in [
+            json!([op, op]),
+            json!([{"tool":"label","fields":{"diameter_mm":-1}}]),
+            json!([{"tool":"prepare_export"}]),
+            json!([{"tool":"tag","name":"unexpected"}]),
+        ] {
+            assert!(scan.read_label(&reply(&scan, ops, &[])).is_err());
+        }
+        assert!(scan
+            .read_label(&reply(&scan, json!([op]), &["pin-1"]))
+            .is_err());
+        let next = Request::capture_label(prompt, photos, hashes)?;
+        assert_ne!(scan.source_sha256(), next.source_sha256());
+        assert!(next.read_label(&reply_text).is_err());
+        let mut forged: Value = serde_json::from_str(&reply_text)?;
+        forged["source_sha256"] = json!(next.source_sha256());
+        assert!(scan.read_label(&forged.to_string()).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn scan_has_no_project_fields_preserves_missing_claims_and_requires_review() -> Result<()> {
         let t = tempfile::tempdir()?;
         let mut b = Bench::create(&t.path().join("pins"), true, t.path())?;
@@ -1114,6 +1229,10 @@ mod tests {
             json!([{"tool":"label","fields":{"manufacturer":"Example","product":"Silk PLA","bed":{"min":55,"max":65}}}]),
             &[],
         );
+        assert!(r.read_label(&raw).is_err());
+        let shelf = Request::capture_label("Read box", &["Photo".into()], &[digest(b"jpeg")])?;
+        assert!(!shelf.matches(&b.base()?));
+        assert!(shelf.interpret(&b, &reply(&shelf, json!([]), &[])).is_err());
         let Answer::Approval(action) = r.interpret(&b, &raw)? else {
             panic!()
         };
