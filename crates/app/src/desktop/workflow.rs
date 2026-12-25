@@ -485,6 +485,11 @@ fn send_chat_once() -> Result<()> {
 fn chat_steps(_home: PathBuf) -> Result<()> {
     use serde_json::{json, Value};
     let mut d = Desktop::new();
+    d.click("Settings");
+    d.click("Debug logs");
+    d.click("Start logging");
+    d.click("Done");
+    d.click("Create new");
     d.replace("Drawer organizer", "Design chat");
     d.click("Create project");
     d.alt(Key::Num3);
@@ -551,6 +556,42 @@ fn chat_steps(_home: PathBuf) -> Result<()> {
     assert!(d.app.preview.is_none());
     assert!(!d.view().dirty);
     assert!(rx.try_recv().is_err());
+    let raw = d.app.log.read()?;
+    for private in [
+        "Design chat",
+        "test-account",
+        "source_sha256",
+        "request_id",
+        "Test block",
+        "add_box",
+    ] {
+        assert!(!raw.contains(private));
+    }
+    let rows = raw
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?;
+    let turns: Vec<_> = rows
+        .iter()
+        .filter_map(|row| row.chat.as_ref().map(|m| (&row.id, m)))
+        .collect();
+    assert_eq!(turns.len(), 6);
+    for (pair, prompt) in
+        turns
+            .chunks_exact(2)
+            .zip(["Describe this plate", "Which materials?", "Make one"])
+    {
+        assert_eq!(pair[0].0, pair[1].0);
+        assert_eq!(pair[0].1.role, "user");
+        assert_eq!(pair[0].1.text, prompt);
+        assert_eq!(pair[1].1.role, "assistant");
+        assert_eq!(pair[1].1.text, "A sample reply");
+    }
+    assert_ne!(turns[0].0, turns[2].0);
+    assert_ne!(turns[2].0, turns[4].0);
+    assert!(rows
+        .iter()
+        .any(|r| r.id == *turns[4].0 && r.action == "Discard preview" && r.status == "succeeded"));
     Ok(())
 }
 

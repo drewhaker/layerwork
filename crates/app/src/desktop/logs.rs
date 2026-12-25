@@ -366,8 +366,13 @@ impl App {
         }
     }
 
-    pub(super) fn refresh_log_status(&mut self) {
-        if self.log_check.elapsed().as_secs() >= 2 {
+    pub(super) fn refresh_log_status(&mut self, ctx: &egui::Context) {
+        let focused = ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::WindowFocused(true)))
+        });
+        if focused || self.log_check.elapsed().as_secs() >= 2 {
             self.log_check = Instant::now();
             self.log.refresh();
         }

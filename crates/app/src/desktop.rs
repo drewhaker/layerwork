@@ -277,6 +277,7 @@ impl App {
             cancel: None,
             recipe: None,
         };
+        app.assistant.log = app.log.clone();
         if let Some(warning) = warning {
             app.log
                 .start("Load settings")
@@ -857,7 +858,7 @@ impl eframe::App for App {
 }
 impl App {
     fn frame(&mut self, ctx: &egui::Context) {
-        self.refresh_log_status();
+        self.refresh_log_status(ctx);
         let identity = self.assistant.identity().map(str::to_owned);
         let remote = !self.assistant.local;
         self.collect(ctx);
