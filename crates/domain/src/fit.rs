@@ -1,4 +1,5 @@
 use super::Scene;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 // Tolerance in mm for nominal boundaries and spacing checks.
@@ -10,7 +11,7 @@ pub struct Fit {
     pub errors: Vec<String>,
     pub warnings: Vec<String>,
 }
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, Serialize, Deserialize, PartialEq)]
 pub struct FitOptions {
     /// Added around every footprint, including at bed edges.
     pub brim_mm: f64,
