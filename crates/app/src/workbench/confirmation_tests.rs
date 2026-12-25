@@ -75,3 +75,141 @@ fn receipts_before_the_printer_registry_replay_with_the_original_bytes() -> Resu
     }
     Ok(())
 }
+
+#[test]
+fn legacy_plans_keep_known_trays_without_guessing_conflicting_or_stale_colors() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let b = Bench::create(&dir.path().join("pins"), true, dir.path())?;
+    let [a, honey] = crate::materials::example_filaments();
+    let parent = b.save_profile(a)?;
+    let child = b.save_revision(honey.clone(), Some(&parent), &[])?;
+    let duplicate = b.save_profile(honey.clone())?;
+    let stale = json!({
+        child.clone(): 4, parent: 2, duplicate: 2, "missing": 3, "old": "x", "invalid": 6
+    });
+    b.lib.save_slot_plan("A1", &serde_json::to_vec(&stale)?)?;
+    assert!(b.lib.slot_confirmation("A1")?.is_none());
+
+    let default = Filament::default();
+    let plan = BTreeMap::from([(default.id.clone(), Some(1))]);
+    b.export("HEAD", 1, None, &plan, dir.path())?;
+    let confirmed = b.lib.slot_confirmation("A1")?.unwrap();
+    assert_eq!(
+        confirmed.printer_revision_id,
+        PrinterRevision::nominal("A1")?.revision_id
+    );
+    assert!(confirmed.confirmed_at.ends_with('Z'));
+    assert_eq!(confirmed.slots.len(), 2);
+    assert_eq!(confirmed.slots[0].profile_revision_id, default.id);
+    assert_eq!(confirmed.slots[0].slot, Some(1));
+    assert_eq!(confirmed.slots[1].profile_revision_id, child);
+    assert_eq!(confirmed.slots[1].slot, Some(4));
+    assert_eq!(confirmed.slots[1].color, honey.color);
+
+    let external = BTreeMap::from([(default.id, None)]);
+    b.export("HEAD", 1, Some(Printer::A1Mini), &external, dir.path())?;
+    assert_eq!(b.lib.slot_confirmation("A1")?.unwrap(), confirmed);
+    assert_eq!(
+        b.lib.slot_confirmation("A1 mini")?.unwrap().slots[0].slot,
+        None
+    );
+    b.export("HEAD", 1, None, &external, dir.path())?;
+    let spool = b.lib.slot_confirmation("A1")?.unwrap().slots;
+    assert_eq!(spool.len(), 1);
+    assert_eq!(spool[0].slot, None);
+    Ok(())
+}
+
+#[test]
+fn transferred_profile_retains_the_saved_color_and_tuning_without_claiming_stock() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("pins");
+    let mut origin = Bench::create(&path, true, &dir.path().join("origin"))?;
+    origin.pins()?;
+    let [_, mut honey] = crate::materials::example_filaments();
+    honey.settings.as_mut().unwrap().claims.lot = "Local batch 1".into();
+    let id = origin.save_profile(honey)?;
+    origin.assign(0, &id)?;
+    let revision = origin.commit("Two colors")?;
+    let saved = origin.design.profiles[&id].clone();
+    drop(origin);
+
+    let data = dir.path().join("destination");
+    let mut b = Bench::open(&path, &data)?;
+    assert!(b.lib.profile(&id).is_err());
+    let default = Filament::default();
+    b.assign(0, &default.id)?;
+    let plan = BTreeMap::from([(default.id.clone(), Some(4)), (id.clone(), Some(1))]);
+    let file = b.export(&revision, 1, None, &plan, dir.path())?;
+    assert_eq!(
+        serde_json::from_slice::<Filament>(&b.lib.profile(&id)?)?,
+        saved
+    );
+    let confirmed = b.lib.slot_confirmation("A1")?.unwrap();
+    assert_eq!(confirmed.slots[0].profile_revision_id, id);
+    assert_eq!(confirmed.slots[0].color, saved.color);
+    assert_eq!(confirmed.slots[1].color, default.color);
+    let profile = b
+        .lib
+        .profile_records()?
+        .into_iter()
+        .find(|p| p.id == id)
+        .unwrap();
+    let mut stock = b.lib.stock(&profile.filament_id)?;
+    assert!(!stock.is_available());
+    stock.available = true;
+    stock.spool_label = "My second reel".into();
+    b.lib.save_stock(&stock)?;
+
+    let swapped = BTreeMap::from([(default.id, Some(1)), (id, Some(4))]);
+    b.export(&revision, 1, None, &swapped, dir.path())?;
+    assert_eq!(b.lib.stock(&profile.filament_id)?, stock);
+    let current = b.lib.slot_confirmation("A1")?.unwrap();
+    assert_eq!(current.slots[1].color, saved.color);
+    drop(b);
+    let b = Bench::open(&path, &data)?;
+    assert_eq!(b.reproduce(&file.id, dir.path())?.digest, file.digest);
+    assert_eq!(b.lib.slot_confirmation("A1")?.unwrap(), current);
+    assert_eq!(b.lib.stock(&profile.filament_id)?, stock);
+    Ok(())
+}
+
+#[test]
+fn conflicting_local_revision_retains_the_saved_artifact_and_previous_plan() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("pins");
+    let b = Bench::create(&path, true, dir.path())?;
+    let original = Filament::default();
+    let external = BTreeMap::from([(original.id.clone(), None)]);
+    b.export("HEAD", 1, None, &external, dir.path())?;
+    let before = b.lib.slot_confirmation("A1")?;
+    let library = b.lib.profile_records()?;
+
+    // Even if the local color matches, another setting may conflict. Don't
+    // overwrite the local profile or falsely confirm its revision was used.
+    let mut transferred = b.design.clone();
+    transferred.profiles.get_mut(&original.id).unwrap().nozzle_c += 1;
+    let rev = b
+        .project
+        .commit(&transferred.bytes()?, "Different settings")?;
+    let plan = BTreeMap::from([(original.id, Some(3))]);
+    let error = b
+        .export(&rev, 1, None, &plan, dir.path())
+        .err()
+        .context("Expected a conflict")?;
+    assert!(error.to_string().contains("3MF is saved"));
+    let artifact = b.lib.exports(b.project.id())?.remove(0);
+    assert_eq!(artifact.revision, rev);
+    artifact.verify()?;
+    assert!(error
+        .to_string()
+        .contains(&artifact.path.display().to_string()));
+    assert_eq!(b.lib.profile_records()?, library);
+    assert_eq!(b.lib.slot_confirmation("A1")?, before);
+    assert_eq!(
+        b.reproduce(&artifact.id, dir.path())?.digest,
+        artifact.digest
+    );
+    assert_eq!(b.lib.slot_confirmation("A1")?, before);
+    Ok(())
+}

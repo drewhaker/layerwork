@@ -12,6 +12,8 @@ use std::{
 };
 use uuid::Uuid;
 
+mod slots;
+
 pub fn data_dir() -> Result<PathBuf> {
     let base = env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -429,33 +431,19 @@ impl Bench {
             )
             .context("The 3MF is saved. Reopen the project to recover its export record.")?;
         if remember_slots {
-            self.remember_slots(d.scene.printer, slots)
-                .context("The 3MF is saved. The printer assignments could not be remembered.")?;
+            self.remember_slots(&printer, &d.profiles, slots)
+                .with_context(|| {
+                    format!(
+                        "The 3MF is saved at {}. The printer assignments could not be remembered.",
+                        a.path.display()
+                    )
+                })?;
         }
         Ok(Exported {
             id,
             path: a.path,
             digest: a.sha256,
         })
-    }
-    fn remember_slots(&self, machine: Printer, slots: &BTreeMap<String, Option<u8>>) -> Result<()> {
-        let printer = printer_name(&machine);
-        let mut plan = slots.clone();
-        // Confirming an AMS subset leaves other trays untouched. Moving a
-        // filament releases its previous tray and displaces the old occupant.
-        // The external spool is a separate, mutually exclusive configuration.
-        if slots.values().all(Option::is_some) {
-            if let Some(saved) = self.lib.slot_plan(printer)? {
-                let prior: BTreeMap<String, Option<u8>> = serde_json::from_slice(&saved)?;
-                for (id, slot) in prior {
-                    if matches!(slot, Some(1..=4)) && !plan.values().any(|v| v == &slot) {
-                        plan.entry(id).or_insert(slot);
-                    }
-                }
-            }
-        }
-        self.lib
-            .save_slot_plan(printer, &serde_json::to_vec(&plan)?)
     }
 
     pub fn launch(&self, id: &str, exe: &Path) -> Result<()> {
