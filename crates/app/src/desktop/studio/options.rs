@@ -157,7 +157,12 @@ impl App {
                         );
                     }
                 }
-                for (rev, label) in &v.history {
+                for layerwork_storage::Checkpoint {
+                    id: rev,
+                    title: label,
+                    ..
+                } in &v.history
+                {
                     ui.selectable_value(
                         &mut self.studio_revision,
                         rev.clone(),

@@ -102,6 +102,13 @@ struct PendingCommit {
     paths: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checkpoint {
+    pub id: String,
+    pub title: String,
+    pub committed_at: u64,
+}
+
 pub struct Project {
     metadata_commit: Option<String>,
     root: PathBuf,
@@ -493,14 +500,27 @@ impl Project {
         Ok(paths)
     }
     pub fn history(&self, revision: &str) -> Result<Vec<(String, String)>> {
+        Ok(self
+            .timeline(revision)?
+            .into_iter()
+            .map(|c| (c.id, c.title))
+            .collect())
+    }
+    /// Keep the persisted commit time alongside its immutable hash. Selecting
+    /// an older version or reopening a project never resets its displayed age.
+    pub fn timeline(&self, revision: &str) -> Result<Vec<Checkpoint>> {
         let revision = self.resolve(revision)?;
-        let output = line(&self.root, &["log", "--format=%H%x09%s", &revision])?;
+        let output = line(&self.root, &["log", "--format=%H%x09%ct%x09%s", &revision])?;
         output
             .lines()
             .map(|row| {
-                row.split_once('\t')
-                    .map(|(id, title)| (id.to_owned(), title.to_owned()))
-                    .context("invalid git log")
+                let (id, rest) = row.split_once('\t').context("invalid git log")?;
+                let (when, title) = rest.split_once('\t').unwrap_or((rest, ""));
+                Ok(Checkpoint {
+                    id: id.into(),
+                    title: title.into(),
+                    committed_at: when.parse()?,
+                })
             })
             .collect()
     }

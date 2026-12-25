@@ -66,7 +66,7 @@ struct View {
     dirty: bool,
     branches: Vec<String>,
     tags: Vec<String>,
-    history: Vec<(String, String)>,
+    history: Vec<layerwork_storage::Checkpoint>,
     design: Design,
     objects: Vec<Object>,
     stock: filaments::Stock,
@@ -91,7 +91,7 @@ impl View {
             dirty: b.project.draft()?.is_some(),
             branches: b.project.branches()?,
             tags: b.project.tags()?,
-            history: b.project.history("HEAD")?,
+            history: b.project.timeline("HEAD")?,
             design: b.design.clone(),
             objects,
             stock: filaments::Stock::read(b)?,
@@ -863,7 +863,10 @@ impl App {
         if !v.tags.is_empty() {
             ui.label(format!("Tags   {}", v.tags.join(", ")));
         }
-        for (id, name) in &v.history {
+        for layerwork_storage::Checkpoint {
+            id, title: name, ..
+        } in &v.history
+        {
             if ui
                 .selectable_label(self.revision == *id, format!("{}   {}", &id[..8], name))
                 .clicked()
@@ -905,7 +908,8 @@ impl App {
                 self.branch_list(ui, v);
                 ui.separator();
                 ui.heading("Checkpoints");
-                for (rev, title) in v.history.iter().take(4) {
+                for layerwork_storage::Checkpoint { id: rev, title, .. } in v.history.iter().take(4)
+                {
                     ui.label(title);
                     ui.weak(&rev[..8]);
                 }
