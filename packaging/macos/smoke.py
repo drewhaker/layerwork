@@ -134,7 +134,7 @@ def verify_app(app, version):
     run("codesign", "--verify", "--deep", "--strict", app)
     verify_links(contents)
     licenses = resources / "Licenses"
-    for name in ("LICENSE", "dependency-licenses.csv", "FreeType-FTL.txt", "Third-Party.txt"):
+    for name in ("LICENSE", "NOTICE", "dependency-licenses.csv", "FreeType-FTL.txt", "Third-Party.txt"):
         require((licenses / name).stat().st_size > 0, f"Empty distribution notice {name}")
     manifest = (licenses / "step-dylibs.txt").read_text(encoding="utf-8").splitlines()
     libraries = {p.name for p in (contents / "Frameworks").glob("*.dylib")}

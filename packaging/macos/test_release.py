@@ -46,6 +46,16 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "new STEP dependency"):
             build.notices(licenses, self.root, "Cellar/new/1.0/lib/new.dylib\n")
 
+    def test_bundle_carries_the_project_license_and_notice(self):
+        binary = self.root / "test-executable"
+        binary.write_bytes(b"test")
+        with patch.object(build, "make_icon"), patch.object(build, "run"), \
+                patch.object(build.bundle_macos, "bundle"):
+            app = build.stage(self.root, binary, binary, self.root, smoke.crate_version())
+        for name in ("LICENSE", "NOTICE"):
+            installed = app / "Contents/Resources/Licenses" / name
+            self.assertEqual(installed.read_bytes(), (smoke.ROOT / name).read_bytes())
+
     def test_archive_retains_executable_bits_and_omits_builder_ownership(self):
         app = self.root / "Layerwork.app"
         main = app / "Contents/MacOS/layerwork"

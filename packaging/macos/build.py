@@ -109,7 +109,8 @@ def stage(work, binary, helper, prefix, version):
         build_step(work, macos, prefix)
     licenses = resources / "Licenses"
     shutil.copytree(ROOT / "docs/licenses", licenses)
-    shutil.copyfile(ROOT / "LICENSE", licenses / "LICENSE")
+    for name in ("LICENSE", "NOTICE"):
+        shutil.copyfile(ROOT / name, licenses / name)
     shutil.copyfile(ROOT / "docs/dependency-licenses.csv", licenses / "dependency-licenses.csv")
     manifest = work / "manifest"
     with manifest.open("w", encoding="utf-8") as output, redirect_stdout(output):
