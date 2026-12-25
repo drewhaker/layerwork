@@ -2,9 +2,9 @@
 
 # Layerwork
 
-Explore part designs, keep the variants worth testing, and open one or more editable build plates in Bambu Studio. Layerwork stores your project and its history on your Ubuntu computer. A checkpoint remembers the parts, placements and material settings across all your plates.
+Design parts, try filament colors you have on hand and open one or more editable build plates in Bambu Studio. Layerwork keeps your designs and their history on your Ubuntu computer. A checkpoint remembers the parts, placements, colors and material settings across all your plates.
 
-![Five variants of a spice-rack pivot pin on the Layerwork build plate](docs/evidence/workbench.png)
+![A pencil cup with four colored bands and their heights in the Layerwork editor](docs/evidence/color-editor.png)
 
 ## Install on Ubuntu 24.04
 
@@ -17,7 +17,7 @@ These commands give Ubuntu’s package installer a temporary copy it can read wh
   set -e
   layerwork_deb=$(mktemp /tmp/layerwork.XXXXXXXXXX.deb)
   trap 'rm -f -- "$layerwork_deb"' EXIT
-  cp ./layerwork_0.5.0_amd64.deb "$layerwork_deb"
+  cp ./layerwork_0.6.0_amd64.deb "$layerwork_deb"
   chmod 0644 "$layerwork_deb"
   sudo apt install "$layerwork_deb"
 )
@@ -25,9 +25,36 @@ These commands give Ubuntu’s package installer a temporary copy it can read wh
 
 Press **Super**, search for **Layerwork**, and click the stacked-plate icon. Right-click its dock icon and choose **Pin to Dash** to keep it there. You can also launch it by typing `layerwork` in a terminal. The offline guide is in `/usr/share/doc/layerwork/README.md`. To uninstall, run `sudo apt remove layerwork`.
 
-If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.5.0`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
+If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.6.0`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
 
 Install Bambu Studio separately if you want to open plates there. Layerwork can create projects and save 3MF files offline. The tested Studio version is 02.09.02.65. [Studio download and compatibility record](docs/studio.md)
+
+## Try the four-color pencil cup
+
+After installation, paste this into a terminal to open a sample project. It creates a temporary library with four example spools and its own A1 tray assignments. Your usual inventory stays separate.
+
+```sh
+(
+  set -e
+  demo=$(mktemp -d)
+  export XDG_DATA_HOME="$demo/data"
+  echo "Demo folder is $demo"
+  layerwork color-demo "$demo/Pencil cup" "$demo/output"
+  layerwork gui "$demo/Pencil cup"
+)
+```
+
+1. In **Models**, rotate the striped cup on plate 1. Switch to plate 2 to see the blue tray, then return to plate 1.
+2. In **Part details → Edit color bands**, choose **2**, **X** and **Equal**. Choose Cobalt and Lagoon. Select **Preview colors** to see [the cup split down the middle](docs/evidence/color-preview.png). Choose **Discard preview** to keep the four stripes.
+3. Choose **Open in Studio → Review checkpoint → All nonempty plates**. Check the four assignments and select **Save 3MF only**. One file contains both plates. [See the result in Bambu Studio](docs/evidence/studio-color-prepare.png)
+
+## Use your own filaments
+
+1. Under **Filaments → Library → Add manually**, enter each spool’s color and settings. In **Inventory**, check **In stock** for the spools you have, add an optional shelf label and choose **Save stock** after making changes.
+2. Under **Inventory → AMS Lite trays**, choose the printer, record the spools you loaded and select **Confirm trays**. These are your local notes. Check the physical trays before printing.
+3. Select a part in **Models**. Pick a swatch below the plate to preview a single color, or choose **Split into colors** in **Part details** for two to four bands. Check the preview, choose **Apply preview**, then commit your changes.
+
+You can also [ask the AI assistant to recolor a part or divide it into bands](docs/chatgpt.md#ask-for-a-color-change). [Color and inventory guide](docs/modeling.md#color-a-part)
 
 ## Try the spice rack
 
@@ -37,7 +64,7 @@ Install Bambu Studio separately if you want to open plates there. Layerwork can 
 4. Select **Open in Studio**. Review the checkpoint, printer and spool assignment. For a test without Studio choose **Save 3MF only**. To open the project, browse to your Studio executable or AppImage and choose **Generate and open**. Confirm physical slots and settings in Studio before you slice.
 5. Close and reopen the project. Under **Open in Studio → Export history**, choose **Reproduce 3MF** to regenerate a plate from its recorded inputs. After trying a physical pin, use **Record physical test** on its checkpoint to save the outcome and an optional photo.
 
-To see a fit error, switch to **main** and review its plate on the **A1 mini**. Its 220 mm width exceeds the nominal bed by 40 mm. Choosing the A1 again restores the valid handoff.
+To see a fit error, switch to **main** and review its plate on the **A1 mini**. Its 220 mm width exceeds the nominal bed by 40 mm. Choosing the A1 again restores the valid handoff. [See the five-pin plate](docs/evidence/workbench.png)
 
 ## Export several plates together
 
@@ -59,7 +86,7 @@ To see a fit error, switch to **main** and review its plate on the **A1 mini**. 
 
 ## Use the AI assistant
 
-Open **AI assistant**. To check your ChatGPT plan’s Codex weekly allowance, select **Check via Codex** with the [Codex CLI](https://developers.openai.com/codex/cli/) installed and signed in. You'll see the percentage used, the amount left and the reset countdown when available. **Stop** ends automatic refresh. [How weekly usage works](docs/chatgpt.md#weekly-usage)
+Open a project and choose **AI assistant** or press **Alt+3**. Under **Weekly ChatGPT usage**, choose **Check via Codex** with the [Codex CLI](https://developers.openai.com/codex/cli/) installed and signed in to ChatGPT. The meter shows the **weekly Codex allowance** for that account, with the percentage used, percentage left and reset countdown when available. It refreshes every five minutes while this pane is open. Choose **Stop** to clear it. Other ChatGPT limits can differ. [How weekly usage works](docs/chatgpt.md#weekly-usage)
 
 To ask for a design change, select a part and describe the change under **Model**. Use **Review request** to check exactly what you’re sharing. Choose **Continue with ChatGPT**, select an eligible model and approve sending the request. Review the proposed edit before applying it. Eligible requests may use your plan or credits. Live sign-in and model access still need verification. [Account setup and privacy](docs/chatgpt.md)
 
@@ -79,15 +106,8 @@ Under **History**, choose a checkpoint, branch or tag. Compare earlier geometry 
 
 Projects are ordinary local Git repositories. The material library and managed exports live under `${XDG_DATA_HOME:-~/.local/share}/layerwork`. Use the backup command to include drafts, observations, profiles and export history when moving to another computer. [Backup and recovery](docs/recovery.md)
 
-## Test this release
+## Check your installation
 
-Run these checks from a source checkout with the pinned Rust toolchain installed.
+Run `layerwork --version` and look for `0.6.0`. Try the [pencil cup](#try-the-four-color-pencil-cup) without connecting a printer. If you have the signed-in Codex CLI, check the [weekly meter](docs/evidence/weekly-usage.png) without sending a prompt.
 
-```sh
-cargo test --workspace --locked
-./scripts/smoke-test.sh
-./scripts/check-link.sh
-./scripts/check-plates.sh
-```
-
-The smoke test creates a project, commits five pins, exports, backs up, restores and compares the reproduced 3MF byte for byte. It uses a temporary directory. For desktop checks, troubleshooting and known limits, see the [testing guide](docs/testing.md), [acceptance matrix](docs/acceptance.md) and [changelog](CHANGELOG.md).
+[Testing and troubleshooting](docs/testing.md) · [Verified features and known limits](docs/acceptance.md) · [Changelog](CHANGELOG.md)

@@ -35,6 +35,21 @@ Combine nonempty plates from one snapshot with the same printer, process, outer-
 
 Studio supports [up to 36 plates](https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/src/slic3r/GUI/PartPlate.hpp#L36-L48). Unit tests cover the full grid. The desktop check covered three beds. Build item translations preserve each bed’s local coordinates, using Studio’s [grid layout](https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/src/slic3r/GUI/PartPlate.cpp#L4910-L4921) and [spacing](https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/src/slic3r/GUI/PartPlate.cpp#L5799-L5813) of 307.2 mm on the A1 or 216 mm on the A1 mini.
 
+## One object with four colors
+
+On December 25, 2026, the [pencil cup example](../README.md#try-the-four-color-pencil-cup) opened in the same Studio build. **Prepare → Objects** showed four individually assigned parts in a single cup on plate 1. The Cobalt tray stayed on plate 2. The command-line round trip and a desktop **Save Project as** kept all 1,016 triangles. The largest observed vertex shift was 0.000010 mm.
+
+| Studio filament | Profile color | Cup height above base | Cup triangles |
+| --- | --- | --- | --- |
+| 1 | Cobalt · `#315AC5` | 0–22 mm | 188 |
+| 2 | Lagoon · `#388B85` | 22–44 mm | 256 |
+| 3 | Honey · `#F2B950` | 44–66 mm | 256 |
+| 4 | Coral · `#F16A5D` | 66–88 mm | 192 |
+
+The tray used filament 1 and had 124 triangles. A second example divided the cup along X at 40 mm. The CLI retained both 80-triangle halves with a maximum shift of 0.000006 mm. [Review in Layerwork](evidence/color-handoff.png) · [Inspect the saved layout in Studio](evidence/studio-color-prepare.png)
+
+Studio recommended enabling a prime tower for the multicolor project. The verification left the preset unchanged. Review the tower, purge volumes, assigned trays and clearances before slicing. These checks did not involve a printer.
+
 ## Repeat the checks
 
 From the repository root, run the unit tests and the Python 3 round trip. Substitute your absolute Studio executable path. The script creates six fixtures and temporary Studio preferences. On headless Ubuntu, prefix the Python command with `xvfb-run -a`.

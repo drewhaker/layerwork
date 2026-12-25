@@ -12,6 +12,7 @@ Install rustup using its official installer if you do not have it, then start a 
 ```sh
 rustup show active-toolchain
 ./crates/import/step/build.sh "${CARGO_TARGET_DIR:-target}/debug"
+cargo build --locked
 cargo test --workspace --locked
 cargo test -p layerwork-import --locked -- --include-ignored
 cargo fmt --all -- --check
@@ -19,6 +20,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 ./scripts/smoke-test.sh
 ./scripts/check-link.sh
 ./scripts/check-plates.sh
+./scripts/check-colors.sh
 cargo run --locked
 ```
 
@@ -61,6 +63,17 @@ In **History**, create a new branch from HEAD and inspect plates 1–3 in **Mode
 
 The desktop selects plates in project order. For a different order use `export-plates PROJECT REVISION OUTPUT_DIR 3,1`. The CLI accepts `all` when every plate is populated. An explicitly selected empty plate, duplicate number or invalid plate blocks the entire export. One file supports 1–36 plates with a shared printer, process, both bed temperatures and up to four filament revisions. With a single preloaded material, the external spool is also available. The regression check in `scripts/check-plates.sh` inspects the resulting archive and reproduces each file byte for byte after backup and restore.
 
+## Try inventory and multicolor parts
+
+Start the [isolated pencil cup example](../README.md#try-the-four-color-pencil-cup) and keep the temporary data directory active for the whole test. Running `color-demo` directly in your everyday library would add four example profiles and save new A1 assignments.
+
+1. Open **Filaments → Inventory → AMS Lite trays**. The A1 plan should show Cobalt, Lagoon, Honey and Coral. Give the A1 mini a single Honey spool in tray 1 and select **Confirm trays**. Switch back to the A1 and verify its four entries. Return to A1 mini and choose **Empty all trays → Clear saved plan**.
+2. In **Models**, select the cup, choose a single swatch and discard its preview. The cup should still have four stripes. In **Edit color bands**, try a two-color X split at 40 mm. Apply it and undo it. The [blue tray and four stripes](evidence/studio-color-prepare.png) should still be on their original plates.
+3. In **AI assistant → Model**, enable color sharing and ask for a Honey rim 22 mm high with a Cobalt base. Choose **Review request**. Inspect the four offered swatches and the selected part. Press **Escape** to keep editing. This check needs no account or sent message. [Using ChatGPT](chatgpt.md#ask-for-a-color-change)
+4. Mark Coral out of stock and select **Save stock**. It should disappear from new choices. The old checkpoint should still show a Coral rim. Under **Open in Studio → Export history**, reproduce the original export.
+
+In a source checkout, `./scripts/check-colors.sh` checks each mesh, common boundaries, the open center of the cup, material positions and both plates. It changes stock, restores a backup and compares the new 3MF byte for byte. Pass the path to an installed binary to test it, for example `./scripts/check-colors.sh /usr/bin/layerwork`.
+
 ## Verify the Ubuntu package
 
 With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.6.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu, removal and retention of your project files. It does not modify the host installation.
@@ -68,6 +81,8 @@ With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./s
 ## Assistant and media checks
 
 Run `cargo test -p layerwork-chatgpt -p layerwork-media --locked` for offline provider and local image and video fixtures. Use `cargo test -p layerwork --locked assistant` for proposal scope, stale edits and explicit approval. See [ChatGPT setup and usage](chatgpt.md) for optional account checks. You can inspect [the outgoing request](evidence/assistant-review.png) before connecting an account.
+
+To check the weekly display, open **AI assistant → Check via Codex** with a signed-in Codex CLI. Look for a percentage used and left, plus reset information when supplied. Scroll down until the reading leaves the pane. The header should show the percentage used if there is room. Return to the top and choose **Stop**. Both readings should disappear. Without a seven-day limit the app should explain why the reading is unavailable. [Weekly usage examples](chatgpt.md#weekly-usage)
 
 ## Desktop checks
 
