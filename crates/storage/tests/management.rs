@@ -95,7 +95,10 @@ fn archive_is_reversible_and_does_not_move_or_edit_the_repository() -> Result<()
     let original = restored.recent_projects()?;
     assert!(original[0].archived);
     assert_eq!(original[0].name, a.name());
-    assert_eq!(original[0].root, root.join("restored/project"));
+    assert_eq!(
+        original[0].root,
+        root.join("restored/project").canonicalize()?
+    );
     db.set_archived(a.id(), false)?;
     assert!(!db.recent_projects()?[0].archived);
     Ok(())

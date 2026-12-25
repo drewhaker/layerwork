@@ -1,4 +1,4 @@
-use crate::{backup::file_hash, canonical, migration, Metadata, Project};
+use crate::{backup::file_hash, canonical, managed::inspect, migration, Project};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::{
@@ -25,19 +25,8 @@ pub struct ProjectRecord {
 /// Version 1 stored only the path and ID. Avoid acquiring the project editor
 /// lock merely to list the name, including when another project is open.
 fn legacy_name(root: &Path, id: &str) -> String {
-    let path = root.join("project.json");
-    if path
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024)
-    {
-        if let Some(meta) = fs::read(path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Metadata>(&bytes).ok())
-        {
-            if meta.project_id == id {
-                return meta.display_name;
-            }
-        }
+    if let Some(meta) = inspect(root).filter(|m| m.project_id == id) {
+        return meta.display_name;
     }
     root.file_name()
         .unwrap_or_default()

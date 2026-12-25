@@ -1,17 +1,21 @@
 //! Move only the open project's own directory. Its editor lock follows the
-//! inode, so another editor cannot intervene between the move and reindex.
+//! file identity, so another editor cannot intervene during the move and reindex.
 use crate::{management::valid_name, Library, Metadata, Project, ProjectRecord};
 use anyhow::{ensure, Context, Result};
+use layerwork_fs::{is_plain_dir, is_plain_file, open_regular, rename_noreplace, sync_directory};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
-use rustix::fs::{renameat_with, RenameFlags, CWD};
 use std::{
     collections::HashMap,
     fs,
-    os::unix::fs::MetadataExt,
     path::{Component, Path},
 };
 
 fn child(folder: &str) -> Result<()> {
+    #[cfg(windows)]
+    ensure!(
+        layerwork_fs::valid_windows_filename(folder),
+        "Invalid Windows project folder name"
+    );
     let mut parts = Path::new(folder).components();
     ensure!(
         matches!(parts.next(),Some(Component::Normal(n)) if n==folder)
@@ -23,19 +27,15 @@ fn child(folder: &str) -> Result<()> {
     Ok(())
 }
 
-fn inspect(root: &Path) -> Option<Metadata> {
-    let file = root.join("project.json");
-    if !file
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024)
-        || !root
-            .join(".git")
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_dir())
-    {
+pub(super) fn inspect(root: &Path) -> Option<Metadata> {
+    if !is_plain_dir(root) || !is_plain_dir(&root.join(".git")) {
         return None;
     }
-    let meta: Metadata = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
+    let file = open_regular(&root.join("project.json")).ok()?;
+    if file.metadata().ok()?.len() > 1024 * 1024 {
+        return None;
+    }
+    let meta: Metadata = serde_json::from_reader(std::io::BufReader::new(file)).ok()?;
     uuid::Uuid::parse_str(&meta.project_id).ok()?;
     valid_name(&meta.display_name).ok()?;
     (meta.schema_version > 0).then_some(meta)
@@ -43,7 +43,8 @@ fn inspect(root: &Path) -> Option<Metadata> {
 
 impl ProjectRecord {
     fn location_match_at(&self, root: &Path) -> Option<bool> {
-        if !root.symlink_metadata().ok()?.is_dir() {
+        root.symlink_metadata().ok()?;
+        if !is_plain_dir(root) {
             return Some(false);
         }
         inspect(root).map(|meta| meta.project_id == self.id)
@@ -95,7 +96,7 @@ impl Library {
             row.head.is_empty() && archived,
             "Project changed. Refresh Projects."
         );
-        ensure!(row.root.symlink_metadata()?.is_dir(), "Project unavailable");
+        ensure!(is_plain_dir(&row.root), "Project unavailable");
         let meta = inspect(&row.root).context("Could not read project information")?;
         ensure!(
             meta.project_id == row.id,
@@ -114,22 +115,16 @@ impl Library {
     /// A restored bundle retains its original project ID. Inspect its own
     /// index without opening an editor, migrating it, or creating a database.
     pub fn recovered_name(folder: &Path) -> Result<String> {
-        ensure!(
-            folder.symlink_metadata()?.is_dir(),
-            "Invalid recovered folder"
-        );
+        ensure!(is_plain_dir(folder), "Invalid recovered folder");
         for child in ["project", "data-home", "data-home/layerwork"] {
             ensure!(
-                folder.join(child).symlink_metadata()?.is_dir(),
+                is_plain_dir(&folder.join(child)),
                 "Invalid recovered folder"
             );
         }
         let meta = inspect(&folder.join("project")).context("Missing recovered project")?;
         let database = folder.join("data-home/layerwork/library.sqlite3");
-        ensure!(
-            database.symlink_metadata()?.is_file(),
-            "Missing recovered library"
-        );
+        ensure!(is_plain_file(&database), "Missing recovered library");
         let db = Connection::open_with_flags(
             database,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
@@ -155,19 +150,17 @@ impl Library {
             .parent()
             .context("The project has no enclosing folder")?;
         let new = parent.join(folder);
-        let locked = project
-            .editor_lock
-            .as_ref()
-            .context("Read-only project")?
-            .metadata()?;
-        let current = old.join(".git/layerwork/editor.lock").symlink_metadata()?;
+        let locked = project.editor_lock.as_ref().context("Read-only project")?;
         ensure!(
-            (locked.dev(), locked.ino()) == (current.dev(), current.ino()),
+            is_plain_dir(&old)
+                && is_plain_dir(&old.join(".git"))
+                && is_plain_dir(&old.join(".git/layerwork"))
+                && locked.matches(&old.join(".git/layerwork/editor.lock"))?,
             "This project moved. Reopen it before renaming."
         );
         let relocate = |from: &Path, to: &Path| -> Result<()> {
             if from != to {
-                renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)
+                rename_noreplace(from, to)
                     .context("Could not move the project. No existing folder was replaced.")?;
             }
             Ok(())
@@ -187,7 +180,7 @@ impl Library {
             label?;
             return Err(error);
         }
-        fs::File::open(parent)?.sync_all()?;
+        sync_directory(parent)?;
         Ok(())
     }
 
@@ -255,7 +248,7 @@ mod tests {
     #[test]
     fn archive_a_discovered_project_without_opening_it_or_saving_a_picker_suffix() -> Result<()> {
         let t = tempfile::tempdir()?;
-        let root = t.path().join("Projects");
+        let root = t.path().canonicalize()?.join("Projects");
         let project = Project::create(&root.join("Tray"), "Tray", SCENE)?;
         let library = Library::open(&t.path().join("library.sqlite3"))?;
         let mut row = library.projects_in(&root)?.remove(0);
@@ -280,7 +273,7 @@ mod tests {
     #[test]
     fn managed_rename_moves_drafts_and_keeps_the_project_locked() -> Result<()> {
         let t = tempfile::tempdir()?;
-        let root = t.path().join("Projects");
+        let root = t.path().canonicalize()?.join("Projects");
         let mut project = Project::create(&root.join("Tray"), "Tray", SCENE)?;
         let library = Library::open(&t.path().join("library.sqlite3"))?;
         assert!(library.recent_projects()?.is_empty());
@@ -312,10 +305,31 @@ mod tests {
         let mut p = Project::create(&t.path().join("Dish"), "Dish", SCENE)?;
         let library = Library::open(&t.path().join("library.sqlite3"))?;
         fs::create_dir(t.path().join("Shelf"))?;
+        #[cfg(unix)]
         std::os::unix::fs::symlink(p.root(), t.path().join("Alias"))?;
+        #[cfg(unix)]
         std::os::unix::fs::symlink(t.path().join("Absent"), t.path().join("Missing"))?;
         for candidate in [
-            "Shelf", "Missing", "Alias", "/", "..", "../test", ".git", "A/", "a/b", "",
+            "Shelf",
+            "/",
+            "..",
+            "../test",
+            ".git",
+            "A/",
+            "a/b",
+            "",
+            #[cfg(unix)]
+            "Missing",
+            #[cfg(unix)]
+            "Alias",
+            #[cfg(windows)]
+            "LPT1.txt",
+            #[cfg(windows)]
+            "NUL",
+            #[cfg(windows)]
+            "Data:stream",
+            #[cfg(windows)]
+            "Trailing.",
         ] {
             assert!(
                 library.rename_managed(&mut p, "Other", candidate).is_err(),
@@ -333,7 +347,7 @@ mod tests {
     #[test]
     fn a_reused_folder_cannot_open_the_replacement_as_the_original() -> Result<()> {
         let t = tempfile::tempdir()?;
-        let root = t.path().join("Projects");
+        let root = t.path().canonicalize()?.join("Projects");
         let old = root.join("Tray");
         let moved = root.join("Old tray");
         let library = Library::open(&t.path().join("db"))?;
@@ -364,7 +378,7 @@ mod tests {
     #[test]
     fn archiving_a_discovered_project_after_a_move_updates_its_index() -> Result<()> {
         let t = tempfile::tempdir()?;
-        let root = t.path().join("Projects");
+        let root = t.path().canonicalize()?.join("Projects");
         let old = root.join("Tray");
         let moved = root.join("Renamed");
         drop(Project::create(&old, "Tray", SCENE)?);
@@ -396,9 +410,60 @@ mod tests {
     }
 
     #[test]
+    fn replacing_the_editor_lock_does_not_transfer_permission_to_rename() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path().join("Rack");
+        let mut project = Project::create(&dir, "Rack", SCENE)?;
+        let db = Library::open(&tmp.path().join("library.sqlite3"))?;
+        let lock = dir.join(".git/layerwork/editor.lock");
+        fs::rename(&lock, tmp.path().join("old lock"))?;
+        fs::write(&lock, b"changed")?;
+        assert!(db.rename_managed(&mut project, "Dish", "Dish").is_err());
+        assert!(!tmp.path().join("Dish").exists());
+        assert_eq!(fs::read(lock)?, b"changed");
+        assert_eq!(project.name(), "Rack");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn listing_and_opening_reject_redirected_project_data() -> Result<()> {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path().join("Rack");
+        let db = Library::open(&tmp.path().join("library.sqlite3"))?;
+        let project = Project::create(&dir, "Rack", SCENE)?;
+        db.index_project(&project)?;
+        let row = db.recent_projects()?.remove(0);
+        drop(project);
+        let actual = tmp.path().join("Moved");
+        fs::rename(&dir, &actual)?;
+        symlink(&actual, &dir)?;
+        assert!(Project::open_listed(&row).is_err());
+        assert!(row.location_replaced());
+        fs::remove_file(&dir)?;
+        fs::rename(&actual, &dir)?;
+        for name in [
+            "project.json",
+            ".git",
+            ".git/layerwork",
+            ".git/layerwork/editor.lock",
+        ] {
+            let path = dir.join(name);
+            fs::rename(&path, &actual)?;
+            symlink(&actual, &path)?;
+            assert!(Project::open_listed(&row).is_err(), "{name}");
+            fs::remove_file(&path)?;
+            fs::rename(&actual, &path)?;
+        }
+        Project::open_listed(&row)?;
+        Ok(())
+    }
+
+    #[test]
     fn failed_index_update_rolls_back_folder_metadata_and_keeps_all_files() -> Result<()> {
         let t = tempfile::tempdir()?;
-        let old = t.path().join("Tray");
+        let old = t.path().canonicalize()?.join("Tray");
         let mut project = Project::create(&old, "Tray", SCENE)?;
         let library = Library::open(&t.path().join("db"))?;
         library.index_project(&project)?;

@@ -9,6 +9,8 @@ use std::{
     process::Command,
 };
 
+mod lock;
+pub use lock::EditorLock;
 mod paths;
 pub use paths::{decode_path, encode_path};
 #[cfg(windows)]

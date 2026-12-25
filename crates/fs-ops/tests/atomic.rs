@@ -1,6 +1,6 @@
 use layerwork_fs::{
-    is_plain_dir, open_lock, open_regular, rename_noreplace, same_file, sync_directory,
-    valid_windows_filename,
+    is_plain_dir, open_regular, rename_noreplace, sync_directory, valid_windows_filename,
+    EditorLock,
 };
 use std::{fs, io, sync::Barrier, thread};
 
@@ -71,13 +71,19 @@ fn lock_identity_survives_a_move_and_detects_a_replacement() -> io::Result<()> {
     let first = t.path().join("A");
     let second = t.path().join("B");
     fs::create_dir(&first)?;
-    let held = open_lock(&first.join("editor.lock"))?;
-    assert!(same_file(&held, &first.join("editor.lock"))?);
+    let old = first.join("editor.lock");
+    let new = second.join("editor.lock");
+    let held = EditorLock::acquire(&old)?;
+    assert!(held.matches(&old)?);
+    assert!(EditorLock::acquire(&old).is_err());
     rename_noreplace(&first, &second)?;
-    assert!(same_file(&held, &second.join("editor.lock"))?);
+    assert!(held.matches(&new)?);
+    assert!(EditorLock::acquire(&new).is_err());
     fs::create_dir(&first)?;
-    let _other = open_lock(&first.join("editor.lock"))?;
-    assert!(!same_file(&held, &first.join("editor.lock"))?);
+    let _other = EditorLock::acquire(&old)?;
+    assert!(!held.matches(&old)?);
+    drop(held);
+    let _reopened = EditorLock::acquire(&new)?;
     assert!(is_plain_dir(&first));
     assert!(open_regular(&first).is_err());
     Ok(())
@@ -86,6 +92,7 @@ fn lock_identity_survives_a_move_and_detects_a_replacement() -> io::Result<()> {
 #[cfg(unix)]
 #[test]
 fn regular_file_checks_and_renames_refuse_links_including_dangling_links() -> io::Result<()> {
+    use layerwork_fs::open_lock;
     use std::os::unix::fs::symlink;
     let t = tempfile::tempdir()?;
     let source = t.path().join("owned");

@@ -1,13 +1,13 @@
 //! Local project checkpoints and the user's material and export library.
 use anyhow::{anyhow, ensure, Context, Result};
-use fs2::FileExt;
+use layerwork_fs::{is_plain_dir, open_regular, sync_directory, EditorLock};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
     collections::BTreeSet,
     ffi::OsStr,
-    fs::{self, File, OpenOptions},
+    fs,
     io::Write,
     path::{Path, PathBuf},
     process::Stdio,
@@ -46,7 +46,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
     file.persist(path)?;
-    File::open(dir)?.sync_all()?;
+    sync_directory(dir)?;
     Ok(())
 }
 
@@ -150,19 +150,9 @@ pub struct Project {
     metadata_commit: Option<String>,
     root: PathBuf,
     meta: Metadata,
-    editor_lock: Option<File>,
+    editor_lock: Option<EditorLock>,
     expected: RefCell<String>,
     expected_branch: RefCell<String>,
-}
-
-impl Drop for Project {
-    fn drop(&mut self) {
-        // A concurrent child process can briefly retain a forked descriptor
-        // until exec. Release the editor lock immediately on project close.
-        if let Some(lock) = &self.editor_lock {
-            let _ = FileExt::unlock(lock);
-        }
-    }
 }
 
 impl Project {
@@ -180,7 +170,7 @@ impl Project {
         let name = management::valid_name(name)?;
         fs::create_dir_all(path)?;
         ensure!(
-            fs::read_dir(path)?.next().is_none(),
+            is_plain_dir(path) && fs::read_dir(path)?.next().is_none(),
             "choose an empty project directory"
         );
         git(path, &["init", "-b", "main"])?;
@@ -220,12 +210,19 @@ impl Project {
             .context("Cannot open the selected project. Refresh Projects and choose it again.")
     }
     fn open_expected(path: &Path, expected: Option<&str>) -> Result<Self> {
+        if expected.is_some() {
+            ensure!(is_plain_dir(path), "Project folder was replaced");
+        }
         let root = path.canonicalize()?;
         ensure!(
-            root.join(".git").is_dir(),
+            is_plain_dir(&root.join(".git")),
             "select a Layerwork project root"
         );
-        let meta: Metadata = serde_json::from_slice(&fs::read(root.join("project.json"))?)?;
+        let read_metadata = || -> Result<Metadata> {
+            let file = open_regular(&root.join("project.json"))?;
+            Ok(serde_json::from_reader(std::io::BufReader::new(file))?)
+        };
+        let meta = read_metadata()?;
         ensure!(meta.schema_version > 0, "invalid project schema version");
         Uuid::parse_str(&meta.project_id)?;
         ensure!(
@@ -237,17 +234,18 @@ impl Project {
         let editor_lock = if meta.schema_version == 1 {
             let dir = root.join(".git/layerwork");
             fs::create_dir_all(&dir)?;
-            let lock = OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
-                .open(dir.join("editor.lock"))?;
-            lock.try_lock_exclusive()
-                .context("project is open in another editor")?;
+            ensure!(is_plain_dir(&dir), "Invalid local project directory");
+            let path = dir.join("editor.lock");
+            let lock = EditorLock::acquire(&path).map_err(|error| {
+                if error.kind() == std::io::ErrorKind::WouldBlock {
+                    anyhow!("project is open in another editor")
+                } else {
+                    anyhow!(error).context("Could not lock project for editing")
+                }
+            })?;
+            ensure!(lock.matches(&path)?, "Project moved while opening");
             if expected.is_some() {
-                let current: Metadata =
-                    serde_json::from_slice(&fs::read(root.join("project.json"))?)?;
+                let current = read_metadata()?;
                 ensure!(
                     current.project_id == meta.project_id,
                     "Project moved while opening"
@@ -397,11 +395,8 @@ impl Project {
         struct DraftBase {
             base: String,
         }
-        let base = draft
-            .symlink_metadata()
+        let base = open_regular(&draft)
             .ok()
-            .filter(|meta| meta.is_file())
-            .and_then(|_| File::open(&draft).ok())
             .map(std::io::BufReader::new)
             .and_then(|file| serde_json::from_reader::<_, DraftBase>(file).ok())
             .map(|d| d.base)
@@ -749,7 +744,7 @@ impl Project {
             );
         }
         fs::remove_file(&journal)?;
-        File::open(journal.parent().unwrap())?.sync_all()?;
+        sync_directory(journal.parent().unwrap())?;
         Ok(())
     }
     pub fn commit(&self, scene: &[u8], message: &str) -> Result<String> {
