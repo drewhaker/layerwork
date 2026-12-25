@@ -6,10 +6,11 @@ use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
     collections::BTreeSet,
+    ffi::OsStr,
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
 };
 use tempfile::NamedTempFile;
 use uuid::Uuid;
@@ -55,18 +56,50 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
 fn git_index(root: &Path, args: &[&str], index: Option<&Path>) -> Result<Vec<u8>> {
     run_git(root, args, index, Stdio::null())
 }
-fn run_git(root: &Path, args: &[&str], index: Option<&Path>, input: Stdio) -> Result<Vec<u8>> {
-    let mut command = Command::new("git");
+fn git_path(root: &Path, before: &[&str], path: &Path, after: &[&str]) -> Result<Vec<u8>> {
+    let path = layerwork_fs::command_path(path);
+    let mut args: Vec<_> = before.iter().map(OsStr::new).collect();
+    args.push(path.as_os_str());
+    args.extend(after.iter().map(OsStr::new));
+    run_git(root, &args, None, Stdio::null())
+}
+
+fn hash_file(root: &Path, path: &Path) -> Result<String> {
+    let output = run_git(
+        root,
+        &["hash-object", "-w", "--no-filters", "--stdin"],
+        None,
+        Stdio::from(layerwork_fs::open_regular(path)?),
+    )?;
+    Ok(String::from_utf8(output)?.trim().to_owned())
+}
+
+fn run_git(
+    root: &Path,
+    args: &[impl AsRef<OsStr>],
+    index: Option<&Path>,
+    input: Stdio,
+) -> Result<Vec<u8>> {
+    let mut command = layerwork_fs::console_command("git");
+    #[cfg(windows)]
+    command.args(["-c", "core.longpaths=true"]);
     if let Some(index) = index {
-        command.env("GIT_INDEX_FILE", index);
+        command.env(
+            "GIT_INDEX_FILE",
+            layerwork_fs::command_path(index).as_os_str(),
+        );
     }
     let result = command
-        .current_dir(root)
+        .current_dir(layerwork_fs::command_path(root))
         .stdin(input)
         .env("GIT_TERMINAL_PROMPT", "0")
         .args([
             "-c",
             "core.hooksPath=/dev/null",
+            // A Git for Windows installation may default to converting LF to
+            // CRLF. Content-addressed sources must keep their original bytes.
+            "-c",
+            "core.autocrlf=false",
             "-c",
             "commit.gpgSign=false",
             "-c",
@@ -611,16 +644,7 @@ impl Project {
                     .context("Invalid import path")?;
                 self.queued_asset(&self.asset_queue(), hash)?
             };
-            let oid = line(
-                &self.root,
-                &[
-                    "hash-object",
-                    "-w",
-                    "--no-filters",
-                    "--",
-                    file.to_str().context("unsupported path encoding")?,
-                ],
-            )?;
+            let oid = hash_file(self.root(), &file)?;
             git_index(
                 &self.root,
                 &["update-index", "--add", "--cacheinfo", "100644", &oid, path],
@@ -646,16 +670,7 @@ impl Project {
         for (name, bytes) in files {
             let path = temp.path().join(name);
             write_atomic(&path, &bytes)?;
-            let object = line(
-                self.root(),
-                &[
-                    "hash-object",
-                    "-w",
-                    "--no-filters",
-                    "--",
-                    path.to_str().context("Unsupported path encoding")?,
-                ],
-            )?;
+            let object = hash_file(self.root(), &path)?;
             git_index(
                 self.root(),
                 &[

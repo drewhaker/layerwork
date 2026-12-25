@@ -3,7 +3,7 @@
 use crate::{
     digest,
     evidence::read_photo,
-    git, line,
+    git, git_path, line,
     material_evidence::{insert_observation, insert_photo},
     materials::insert_members,
     write_atomic, FilamentStock, Library, LinkedRecord, MaterialObservation, PrinterRecord,
@@ -176,12 +176,11 @@ impl Library {
             let store = stage.join("objects");
             fs::create_dir(&store)?;
             let bundle = stage.join("project.bundle");
-            git(
+            git_path(
                 project.root(),
+                &["bundle", "create"],
+                &bundle,
                 &[
-                    "bundle",
-                    "create",
-                    bundle.to_str().context("Backup path must be UTF-8")?,
                     // The short --branches/--tags forms can silently omit
                     // both refs when an older project used the same name.
                     "--glob=refs/heads/*",
@@ -360,15 +359,12 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
         let root = stage.join("project");
         fs::create_dir(&root)?;
         git(&root, &["init", "-b", "_restore"])?;
-        let bundle = bundle.to_str().context("Backup path must be UTF-8")?;
-        git(&root, &["bundle", "verify", bundle])?;
-        git(
+        git_path(&root, &["bundle", "verify"], &bundle, &[])?;
+        git_path(
             &root,
+            &["fetch", "--update-head-ok", "--"],
+            &bundle,
             &[
-                "fetch",
-                "--update-head-ok",
-                "--",
-                bundle,
                 "refs/heads/*:refs/heads/*",
                 "refs/tags/*:refs/tags/*",
                 "refs/layerwork/*:refs/layerwork/*",
