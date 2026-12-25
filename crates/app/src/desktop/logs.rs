@@ -6,7 +6,10 @@ use super::{
 };
 use crate::skin::{action, bold, regular, strong, INK, LINE, MUTED, TEAL};
 use eframe::egui::{self, RichText, Ui};
-use std::{collections::HashSet, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
 
 #[derive(Default, PartialEq, Eq, Clone, Copy, Hash)]
 enum Filter {
@@ -89,11 +92,11 @@ impl Viewer {
                 Filter::Problems => row.reason.is_some(),
                 Filter::All => true,
             })
-            .map(|row| &row.id)
+            .map(|row| (&row.session, &row.id))
             .collect();
         self.rows
             .iter()
-            .filter(|row| ids.contains(&row.id))
+            .filter(|row| ids.contains(&(&row.session, &row.id)))
             .collect()
     }
 
@@ -226,10 +229,17 @@ impl Viewer {
     }
 
     fn timeline(&mut self, ui: &mut Ui, on: bool) {
-        const PAGE: usize = 40;
         let rows = self.selected();
-        let pages = rows.len().div_ceil(PAGE).max(1);
+        // Paginate whole exchanges so a message, reply and decision stay
+        // together even when other actions are logged in the meantime.
+        let chats = (self.filter == Filter::Chats).then(|| group_exchanges(&rows));
+        let (count, per_page) = match &chats {
+            Some(exchanges) => (exchanges.len(), 8),
+            None => (rows.len(), 40),
+        };
+        let pages = count.div_ceil(per_page).max(1);
         let mut page = self.page.min(pages - 1);
+        let mut copied = false;
         if pages > 1 {
             ui.horizontal_wrapped(|ui| {
                 if ui
@@ -247,7 +257,8 @@ impl Viewer {
                 }
             });
         }
-        let end = rows.len().saturating_sub(page * PAGE);
+        let end = count.saturating_sub(page * per_page);
+        let range = end.saturating_sub(per_page)..end;
         let height = (ui.ctx().screen_rect().height() * 0.36).clamp(160., 380.);
         egui::Frame::new()
             .stroke((1., LINE))
@@ -258,7 +269,7 @@ impl Viewer {
                     .id_salt(("debug events", self.filter, page))
                     .auto_shrink([false, false])
                     .max_height(height)
-                    .stick_to_bottom(true)
+                    .stick_to_bottom(chats.is_none())
                     .show(ui, |ui| {
                         if rows.is_empty() {
                             ui.vertical_centered(|ui| {
@@ -278,14 +289,99 @@ impl Viewer {
                                 });
                             });
                         }
-                        for row in &rows[end.saturating_sub(PAGE)..end] {
-                            show_record(ui, row);
-                            ui.add_space(9.);
+                        if let Some(chats) = chats {
+                            // Show the latest prompt and its mode first, even
+                            // when the reply is taller than the viewport.
+                            for exchange in chats[range].iter().rev() {
+                                copied |= show_exchange(ui, exchange);
+                                ui.separator();
+                            }
+                        } else {
+                            for row in &rows[range] {
+                                show_record(ui, row);
+                                ui.add_space(9.);
+                            }
                         }
                     });
             });
         self.page = page;
+        if copied {
+            self.notice =
+                "Copied one exchange with chat text and related steps. Review before sharing.";
+        }
     }
+}
+
+fn group_exchanges<'a>(rows: &[&'a Record]) -> Vec<Vec<&'a Record>> {
+    let mut indexes = HashMap::new();
+    let mut groups = Vec::new();
+    for &row in rows {
+        let index = indexes.entry((&row.session, &row.id)).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[*index].push(row);
+    }
+    groups
+}
+
+fn show_exchange(ui: &mut Ui, rows: &[&Record]) -> bool {
+    let first = rows[0];
+    let mode = first
+        .action
+        .strip_prefix("Prepare ChatGPT message · ")
+        .unwrap_or(&first.action);
+    let id = first.id.get(..8).unwrap_or("—");
+    let mut copied = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(strong(mode, 17.));
+        ui.weak(format!("{}  ·  #{id}", first.time));
+        if ui
+            .small_button("Copy this chat")
+            .on_hover_text("Copy this exchange, including messages and related steps.")
+            .clicked()
+        {
+            ui.ctx().copy_text(clipboard_text(rows, true));
+            copied = true;
+        }
+    });
+    for message in rows.iter().filter_map(|r| r.chat.as_ref()) {
+        let name = if message.role == "user" {
+            "You"
+        } else {
+            "Assistant"
+        };
+        ui.horizontal_top(|ui| {
+            ui.add_sized(
+                [88., 20.],
+                egui::Label::new(RichText::new(name).font(bold(16.)).color(TEAL)),
+            );
+            ui.add(egui::Label::new(&message.text).wrap().selectable(true));
+        });
+    }
+    if let Some(last) = rows.last() {
+        if let Some(reason) = &last.reason {
+            ui.colored_label(ui.visuals().error_fg_color, reason);
+        } else if last.status == "succeeded" {
+            match last.detail.as_deref() {
+                Some(detail) if detail != "Completed" => {
+                    ui.label(format!("{}  ·  {detail}", last.action))
+                }
+                _ => ui.label(format!("{} succeeded", last.action)),
+            };
+        } else {
+            ui.weak("No final result recorded yet.");
+        }
+    }
+    egui::CollapsingHeader::new("Steps")
+        .id_salt(("chat steps", &first.session, &first.id))
+        .show(ui, |ui| {
+            for step in rows.iter().filter(|r| r.chat.is_none()) {
+                show_record(ui, step);
+                ui.add_space(6.);
+            }
+        });
+    copied
 }
 
 fn show_record(ui: &mut Ui, row: &Record) {
@@ -383,6 +479,37 @@ impl App {
 mod tests {
     use super::*;
     use anyhow::Result;
+
+    #[test]
+    fn one_exchange_preserves_late_results_and_excludes_other_conversations() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let log = Log::new(home.path().join("logs"));
+        log.set_enabled(true)?;
+        let a = log.start("First action");
+        a.user_message("First question");
+        let b = log.start("Other action");
+        b.user_message("Other question");
+        for _ in 0..42 {
+            b.progress("Other step");
+        }
+        b.assistant_message("Other answer");
+        b.succeed("Other outcome");
+        a.assistant_message("First answer");
+        a.step("Apply preview").blocked("Model changed");
+        let mut viewer = Viewer {
+            filter: Filter::Chats,
+            ..Default::default()
+        };
+        viewer.refresh(&log);
+        let groups = group_exchanges(&viewer.selected());
+        assert_eq!(groups.len(), 2);
+        let text = clipboard_text(&groups[0], true);
+        assert!(text.contains("First question") && text.contains("First answer"));
+        assert!(text.contains("Model changed"));
+        assert!(!text.contains("Other"));
+        assert_eq!(groups[1].len(), 46);
+        Ok(())
+    }
 
     #[test]
     fn filtering_keeps_related_actions_and_copy_can_omit_both_sides() -> Result<()> {
