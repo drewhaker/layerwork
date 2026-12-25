@@ -1,5 +1,6 @@
 use super::*;
 use crate::workbench::printer_name;
+use std::collections::BTreeSet;
 use std::{fs, io::Write, path::PathBuf, process::Command};
 
 fn preference_path() -> Result<PathBuf> {
@@ -35,6 +36,7 @@ pub(super) struct Handoff {
     rev: String,
     design: Design,
     slots: Slots,
+    selected: BTreeSet<usize>,
     printer: Printer,
     plans: [Slots; 2],
     fit: Vec<[layerwork_domain::Fit; 2]>,
@@ -60,7 +62,14 @@ impl Handoff {
             design.scene.printer = original;
         }
         design.select(active)?;
+        let available = design.nonempty_plates();
+        let selected = if available.contains(&active) {
+            BTreeSet::from([active])
+        } else {
+            available.into_iter().take(1).collect()
+        };
         let mut h = Self {
+            selected,
             rev,
             printer: design.scene.printer,
             design,
@@ -74,70 +83,207 @@ impl Handoff {
     fn index(&self) -> usize {
         usize::from(self.printer == Printer::A1Mini)
     }
+    fn numbers(&self) -> Vec<usize> {
+        self.selected.iter().copied().collect()
+    }
+
     fn restore_slots(&mut self) {
+        let numbers = self.numbers();
+        let ids = self.design.selected_materials(&numbers).unwrap_or_default();
         let plan = &self.plans[self.index()];
-        self.slots = self
-            .design
-            .used()
+        self.slots = ids
             .into_iter()
             .map(|id| {
-                let assignment = plan.get(&id).copied().flatten();
-                (id, assignment)
+                let slot = plan.get(&id).copied().flatten();
+                (id, slot)
             })
             .collect();
     }
-    fn review(&mut self, ui: &mut egui::Ui) -> bool {
-        ui.separator();
-        ui.label(format!(
-            "Checkpoint {} · {} parts · plate {} of {}",
-            filaments::short(&self.rev),
-            self.design.scene.parts.len(),
-            self.design.plate(),
-            self.design.count()
-        ));
-        let original = (self.printer, self.design.plate());
-        let mut number = self.design.plate();
+
+    fn review(&mut self, ui: &mut egui::Ui, exe: &str) -> bool {
+        let previous = self.index();
+        let selection = self.selected.clone();
         ui.horizontal_wrapped(|ui| {
-            plate_picker(ui, &mut number, self.design.count());
-            if number != self.design.plate() && self.design.select(number).is_ok() {
-                self.printer = self.design.scene.printer;
-            }
+            ui.heading("Review Studio project");
+            ui.strong(format!("Checkpoint {}", filaments::short(&self.rev)));
+            ui.label("Printer for all selected plates");
             printer_picker(ui, &mut self.printer);
             ui.label("0.4 mm nozzle · Textured PEI");
+            ui.label(format!("Open with {exe}"));
         });
-        if original != (self.printer, self.design.plate()) {
-            self.restore_slots();
+        let mut fits = false;
+        let mut valid = false;
+        filaments::two_cards(ui, |ui, right| {
+            if right {
+                if previous != self.index() || self.selected != selection {
+                    // Keep unsaved assignments while changing the plate subset or printer.
+                    self.plans[previous].extend(self.slots.clone());
+                    self.restore_slots();
+                }
+                valid = self.materials_ui(ui);
+            } else {
+                fits = self.plates_ui(ui);
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            let count = self.selected.len();
+            let unit = if count == 1 { "plate" } else { "plates" };
+            ui.strong(format!("{count} {unit} selected · One editable 3MF"));
+            ui.label("Confirm tray loading and sliced clearances in Studio. Opening a file never starts a print.");
+        });
+        fits && valid
+    }
+
+    fn plates_ui(&mut self, ui: &mut egui::Ui) -> bool {
+        ui.heading("Build plates");
+        let available = self.design.nonempty_plates();
+        let active = self.design.plate();
+        if self.design.count() > 1 {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(
+                        available.len() <= 36,
+                        egui::Button::new("All nonempty plates"),
+                    )
+                    .clicked()
+                {
+                    self.selected = available.iter().copied().collect();
+                }
+                if ui
+                    .add_enabled(
+                        available.contains(&active),
+                        egui::Button::new(format!("Only plate {active}")),
+                    )
+                    .clicked()
+                {
+                    self.selected = BTreeSet::from([active]);
+                }
+                if ui.button("Clear").clicked() {
+                    self.selected.clear();
+                }
+            });
+            ui.label("Select up to 36 plates. Studio numbers them in project order.");
         }
-        if self.design.scene.printer != self.printer {
-            ui.label("Printer override applies to this handoff. The saved project keeps its original printer.");
-        }
-        let fit = &self.fit[number - 1][self.index()];
-        if !self.design.scene.parts.is_empty() {
+        let mut valid = true;
+        let mut warnings: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        for (index, scene) in self.design.plates().enumerate() {
+            let number = index + 1;
+            let count = scene.parts.len();
+            if count == 0 {
+                ui.label(format!("Plate {number} · Empty"));
+                continue;
+            }
+            let fit = &self.fit[index][self.index()];
+            let mut include = self.selected.contains(&number);
+            let title = if count == 1 {
+                format!("Plate {number} · {}", scene.parts[0].name)
+            } else {
+                format!("Plate {number} · {count} parts")
+            };
             let [w, d, h] = std::array::from_fn(|i| fit.max[i] - fit.min[i]);
-            ui.label(format!("Arranged size · {w:.2} × {d:.2} × {h:.2} mm"));
+            ui.horizontal_wrapped(|ui| {
+                if ui.checkbox(&mut include, title).changed() {
+                    if include {
+                        self.selected.insert(number);
+                    } else {
+                        self.selected.remove(&number);
+                    }
+                }
+                ui.label(format!("{w:.2} × {d:.2} × {h:.2} mm"));
+                if include && fit.errors.is_empty() {
+                    ui.colored_label(TEAL, "Fits");
+                }
+            });
+            if !include {
+                continue;
+            }
+            if scene.printer != self.printer {
+                ui.label(format!(
+                    "Plate {number} was saved for {}. This override only applies to the 3MF.",
+                    printer_name(&scene.printer)
+                ));
+            }
+            for e in &fit.errors {
+                valid = false;
+                ui.colored_label(Color32::DARK_RED, format!("Plate {number} · {e}"));
+            }
+            for w in &fit.warnings {
+                warnings.entry(w).or_default().push(number);
+            }
         }
-        for error in &fit.errors {
-            ui.colored_label(Color32::DARK_RED, error);
+        for (w, affected) in warnings {
+            if affected.len() == self.selected.len() {
+                ui.label(w);
+            } else {
+                let plates = affected
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                ui.label(format!("Plates {plates} · {w}"));
+            }
         }
-        if !fit.errors.is_empty() {
-            ui.label(
-                "Change printer or return to Models to rotate, rearrange or split your parts.",
-            );
+        if !valid {
+            ui.label("Choose another printer, adjust the selection or rearrange the affected parts in Models.");
         }
-        for w in &fit.warnings {
-            ui.label(w);
+        valid
+    }
+
+    fn material_parts(&self, material: &str) -> String {
+        let mut labels = Vec::new();
+        for (i, scene) in self.design.plates().enumerate() {
+            let n = i + 1;
+            if !self.selected.contains(&n) {
+                continue;
+            }
+            let mut names = Vec::new();
+            for p in &scene.parts {
+                if p.material == material {
+                    names.push(p.name.clone());
+                }
+                if self
+                    .design
+                    .links
+                    .get(&p.id)
+                    .is_some_and(|l| l.members[1] == material)
+                {
+                    names.push(format!("{} inlay", p.name));
+                }
+            }
+            if !names.is_empty() {
+                let extra = names.len().saturating_sub(4);
+                names.truncate(4);
+                let mut summary = format!("Plate {n} · {}", names.join(", "));
+                if extra > 0 {
+                    summary.push_str(&format!(" and {extra} more"));
+                }
+                labels.push(summary);
+            }
         }
-        ui.separator();
+        labels.join("   /   ")
+    }
+
+    fn materials_ui(&mut self, ui: &mut egui::Ui) -> bool {
         ui.heading("Material assignments");
-        for (id, slot) in &mut self.slots {
-            let Some(f) = self.design.profiles.get(id) else {
+        if self.selected.is_empty() {
+            ui.label("Choose a nonempty build plate.");
+            return false;
+        }
+        if self.slots.len() > 1 {
+            ui.label("Use one distinct AMS Lite slot per filament across the entire project.");
+        }
+        for id in self.slots.keys().cloned().collect::<Vec<_>>() {
+            let Some(f) = self.design.profiles.get(&id) else {
+                continue;
+            };
+            let Some(slot) = self.slots.get_mut(&id) else {
                 continue;
             };
             ui.horizontal_wrapped(|ui| {
                 filaments::swatch(ui, f);
                 ui.strong(&f.name);
-                ui.weak(filaments::short(id));
-                egui::ComboBox::from_id_salt(id)
+                ui.label(filaments::short(&id));
+                egui::ComboBox::from_id_salt(&id)
                     .selected_text(slot_label(*slot))
                     .show_ui(ui, |ui| {
                         for n in [None, Some(1), Some(2), Some(3), Some(4)] {
@@ -145,80 +291,44 @@ impl Handoff {
                         }
                     });
             });
-            let names = self
-                .design
-                .scene
-                .parts
-                .iter()
-                .filter_map(|p| {
-                    if p.material == *id {
-                        Some(p.name.clone())
-                    } else if self
-                        .design
-                        .links
-                        .get(&p.id)
-                        .is_some_and(|l| l.members[1] == *id)
-                    {
-                        Some(format!("{} inlay", p.name))
-                    } else {
-                        None
-                    }
-                })
-                .collect::<Vec<_>>();
-            ui.weak(names.join(", "));
+            ui.label(self.material_parts(&id));
         }
-        ui.horizontal_wrapped(|ui| {
-            for n in 1..=4 {
-                let matches = self
-                    .slots
-                    .iter()
-                    .filter(|(_, s)| **s == Some(n))
-                    .map(|(id, _)| self.design.profiles[id].name.as_str())
-                    .collect::<Vec<_>>();
-                ui.label(format!(
-                    "A{n} · {}",
-                    if matches.is_empty() {
-                        "Empty".into()
-                    } else {
-                        matches.join(" + ")
-                    }
-                ));
+        let numbers = self.numbers();
+        let plans = match self
+            .design
+            .resolve_plates(&numbers, Some(self.printer), &self.slots)
+        {
+            Ok(plans) => plans,
+            Err(e) => {
+                ui.colored_label(Color32::DARK_RED, format!("Assignment error · {e:#}"));
+                return false;
             }
-        });
-        let printer = self.design.scene.printer;
-        self.design.scene.printer = self.printer;
-        let resolved = self.design.resolve_materials(&self.slots);
-        self.design.scene.printer = printer;
-        let Ok(plan) = resolved else {
-            if let Err(e) = resolved {
-                ui.colored_label(Color32::DARK_RED, e.to_string());
-            }
-            return false;
         };
-        if let Some(settings) = &plan.settings {
-            for (m, p) in plan.materials.iter().zip(&settings.filaments) {
-                ui.label(format!(
-                    "{} · nozzle {} / {} °C · bed {} / {} °C · {}% cooling · flow {} · {} mm³/s",
-                    m.name,
-                    p.first_nozzle_c,
-                    m.nozzle_c,
-                    p.first_bed_c,
-                    m.bed_c,
-                    p.cooling_percent,
-                    p.flow_ratio,
-                    p.max_volumetric_mm3_s
-                ));
+        let mut shown = BTreeSet::new();
+        let mut warnings = BTreeSet::new();
+        ui.separator();
+        for plan in &plans {
+            if let Some(settings) = &plan.settings {
+                for (m, p) in plan.materials.iter().zip(&settings.filaments) {
+                    if shown.insert(&m.revision) {
+                        ui.label(format!("{} · nozzle {} / {} °C · bed {} / {} °C · {}% cooling · flow {} · {} mm³/s",
+                            m.name,p.first_nozzle_c,m.nozzle_c,p.first_bed_c,m.bed_c,p.cooling_percent,p.flow_ratio,p.max_volumetric_mm3_s));
+                    }
+                }
             }
+            warnings.extend(&plan.warnings);
+        }
+        if let Some(settings) = plans.first().and_then(|p| p.settings.as_ref()) {
             ui.label(format!(
                 "{} mm layers · {} mm/s outer wall · {} mm brim",
                 settings.process.layer_height_mm, self.design.wall_speed, settings.process.brim_mm
             ));
         }
-        for w in plan.warnings {
+        for w in warnings {
             ui.label(w);
         }
-        ui.strong("Confirm physical slots, material settings and sliced clearances in Studio. Opening a file never starts a print.");
-        fit.errors.is_empty()
+        ui.label("Studio may round settings to six significant digits.");
+        true
     }
 }
 
@@ -244,28 +354,30 @@ impl App {
     }
 
     pub(super) fn studio(&mut self, ui: &mut egui::Ui, v: &View) {
-        ui.heading("Open in Bambu Studio");
+        if self.handoff.is_none() {
+            ui.heading("Open in Bambu Studio");
+        }
         for message in &v.recovery {
             ui.label(message);
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Executable or AppImage");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.exe)
-                    .desired_width(300_f32.min(ui.available_width())),
-            );
-            if ui.button("Locate Studio").clicked() {
-                self.pick(ui.ctx(), Pick::Studio);
-            }
-            if ui.button("Remember path").clicked() {
-                let exe = self.exe.clone();
-                self.act(move |_| {
-                    save_preference(&exe)?;
-                    Ok(note("Saved the Studio path for this user"))
-                });
-            }
-        });
         if self.handoff.is_none() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Executable or AppImage");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.exe)
+                        .desired_width(300_f32.min(ui.available_width())),
+                );
+                if ui.button("Locate Studio").clicked() {
+                    self.pick(ui.ctx(), Pick::Studio);
+                }
+                if ui.button("Remember path").clicked() {
+                    let exe = self.exe.clone();
+                    self.act(move |_| {
+                        save_preference(&exe)?;
+                        Ok(note("Saved the Studio path for this user"))
+                    });
+                }
+            });
             let mut choice = None;
             ui.horizontal_wrapped(|ui| {
                 egui::ComboBox::from_id_salt("handoff-project")
@@ -335,28 +447,42 @@ impl App {
         }
         let mut export = None;
         if let Some(h) = &mut self.handoff {
-            let valid = h.review(ui);
-            ui.horizontal_wrapped(|ui| {
-                for (label, launch) in [("Generate and open", true), ("Save 3MF only", false)] {
-                    if ui.add_enabled(valid, egui::Button::new(label)).clicked() {
-                        export = Some((
-                            h.rev.clone(),
-                            h.design.plate(),
-                            h.printer,
-                            h.slots.clone(),
-                            launch,
-                        ));
+            let valid = h.review(ui, &self.exe);
+            let cancel = ui
+                .horizontal_wrapped(|ui| {
+                    for (label, launch) in [("Generate and open", true), ("Save 3MF only", false)] {
+                        let button = if launch {
+                            egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(TEAL)
+                        } else {
+                            egui::Button::new(label)
+                        };
+                        if ui.add_enabled(valid, button).clicked() {
+                            export = Some((
+                                h.rev.clone(),
+                                h.numbers(),
+                                h.printer,
+                                h.slots.clone(),
+                                launch,
+                            ));
+                        }
                     }
-                }
-            });
-            if ui.button("Cancel review").clicked() {
+                    ui.button("Cancel review").clicked()
+                })
+                .inner;
+            if cancel {
                 self.handoff = None;
             }
         }
-        if let Some((rev, number, printer, slots, launch)) = export {
+        if let Some((rev, numbers, printer, slots, launch)) = export {
             let exe = self.exe.clone();
             self.act(move |b| {
-                let e = b.export(&rev, number, Some(printer), &slots, &b.data.join("exports"))?;
+                let e = b.export_plates(
+                    &rev,
+                    &numbers,
+                    Some(printer),
+                    &slots,
+                    &b.data.join("exports"),
+                )?;
                 if launch {
                     b.launch(&e.id, Path::new(&exe))?;
                 }
@@ -409,5 +535,56 @@ impl App {
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::materials::{example_filaments, Link, Process};
+
+    #[test]
+    fn review_shows_all_slots_and_skips_an_empty_active_plate_without_editing_the_design(
+    ) -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut b = Bench::create(&dir.path().join("Pin"), true, dir.path())?;
+        let [a, c] = example_filaments();
+        let body = b.save_profile(a)?;
+        let inlay = b.save_profile(c)?;
+        let link = b.save_link(Link {
+            members: [body.clone(), inlay.clone()],
+            process: b.save_process(Process::default())?,
+            rationale: "Shoulder ring".into(),
+            confirmed: true,
+            ..Link::default()
+        })?;
+        b.assign(0, &body)?;
+        b.accept(b.link_preview(&link.id, 0, true, false)?)?;
+        let mut design = b.design.clone();
+        design.add_plate()?;
+        let bytes = design.bytes()?;
+        let mut h = Handoff::new(&b, b.project.head()?, design)?;
+        assert_eq!(h.numbers(), [1]);
+        assert_eq!(h.slots.len(), 1);
+        h.selected.extend(h.design.nonempty_plates());
+        h.restore_slots();
+        assert_eq!(h.numbers(), [1, 2]);
+        assert_eq!(h.slots.len(), 2);
+        assert!(h.material_parts(&body).contains("Plate 1"));
+        assert!(h.material_parts(&body).contains("Plate 2"));
+        assert!(h.material_parts(&inlay).contains("inlay"));
+        assert!(h
+            .design
+            .resolve_plates(&h.numbers(), Some(Printer::A1), &h.slots)
+            .is_err());
+        h.slots = Slots::from([(body, Some(1)), (inlay, Some(3))]);
+        assert_eq!(
+            h.design
+                .resolve_plates(&h.numbers(), Some(Printer::A1), &h.slots)?
+                .len(),
+            2
+        );
+        assert_eq!(h.design.bytes()?, bytes);
+        Ok(())
     }
 }
