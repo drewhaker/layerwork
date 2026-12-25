@@ -1,6 +1,6 @@
 # Engineering decisions
 
-The [original brief](../Layerwork-design.pdf) gives the scenarios. The [acceptance matrix](acceptance.md) separates repeatable checks from equipment and account checks.
+The original brief in the source repository, `Layerwork-design.pdf`, gives the scenarios. The [acceptance matrix](acceptance.md) separates repeatable checks from equipment and account checks.
 
 ## Desktop and rendering
 

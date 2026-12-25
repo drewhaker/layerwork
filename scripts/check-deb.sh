@@ -25,6 +25,33 @@ done
 for file in README.md CHANGELOG.md docs/*.md docs/dependency-licenses.csv docs/evidence/*.png packaging/layerwork.svg; do
     cmp "$file" "$root/usr/share/doc/layerwork/$file"
 done
+# Check the installed copy, where repository-only files aren't available.
+python3 - "$root/usr/share/doc/layerwork" <<'PY'
+from pathlib import Path
+import re
+import sys
+from urllib.parse import unquote, urlsplit
+
+root = Path(sys.argv[1]).resolve()
+broken = []
+for guide in root.rglob("*.md"):
+    for line in guide.read_text().splitlines():
+        for match in re.finditer(r'\]\(([^)\s]+)\)|<img [^>]*src="([^"]+)"', line):
+            href = match[1] or match[2]
+            url = urlsplit(href)
+            if url.scheme or url.netloc:
+                continue
+            target = (guide.parent / unquote(url.path)).resolve() if url.path else guide
+            valid = target.is_relative_to(root) and target.is_file()
+            if valid and url.fragment and target.suffix == ".md":
+                headings = re.findall(r"^#+ (.+)$", target.read_text(), re.M)
+                anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+                valid = unquote(url.fragment) in anchors
+            if not valid:
+                broken.append(f"{guide.relative_to(root)} → {href}")
+if broken:
+    sys.exit("Broken installed guide links\n" + "\n".join(broken))
+PY
 cmp packaging/layerwork.desktop "$root/usr/share/applications/layerwork.desktop"
 cmp packaging/layerwork.png "$root/usr/share/icons/hicolor/256x256/apps/layerwork.png"
 cmp packaging/layerwork.svg "$root/usr/share/icons/hicolor/scalable/apps/layerwork.svg"

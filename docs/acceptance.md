@@ -27,7 +27,7 @@ On Ubuntu 24.04.5, 107 workspace checks passed. The separately enabled STEP fixt
 
 ## 0.3.0 · Materials and Studio handoff
 
-A05, A06 and A09 have [a two-material check](../scripts/check-link.sh) and [Studio evidence](studio.md). The 0.16 mm joint test reopened as a single multipart pin with two assigned filaments. Studio desktop saves confirmed the inlay, temperature stages, colors, speeds, flow and cooling on both printer presets. The A1/A3 plan is advisory. Adhesion and physical slot confirmation require a printer. Tests cover rejected bed settings, immutable profile ancestry, archival, preserving an earlier assembly, photo recovery, and interrupted publication. The library uses SQLite schema 4 and the project design uses schema 3. Opening a checkpoint leaves its bytes intact. Back up before upgrading.
+A05, A06 and A09 have a two-material check in `scripts/check-link.sh` and [Studio evidence](studio.md). The 0.16 mm joint test reopened as a single multipart pin with two assigned filaments. Studio desktop saves confirmed the inlay, temperature stages, colors, speeds, flow and cooling on both printer presets. The A1/A3 plan is advisory. Adhesion and physical slot confirmation require a printer. Tests cover rejected bed settings, immutable profile ancestry, archival, preserving an earlier assembly, photo recovery, and interrupted publication. The library uses SQLite schema 4 and the project design uses schema 3. Opening a checkpoint leaves its bytes intact. Back up before upgrading.
 
 ## 0.2.0 · Design and revision tools
 
@@ -35,7 +35,7 @@ On Ubuntu 24.04.5, the workspace suite exercises sketch validation, solid operat
 
 ## 0.1.0 verification record
 
-The first delivery covers the local spice-rack workflow. The original [design brief](../Layerwork-design.pdf) also describes later releases. The table records the evidence available for each acceptance ID on 24 December 2026.
+The first delivery covers the local spice-rack workflow. The original design brief, `Layerwork-design.pdf` in the source repository, also describes later releases. The table records the evidence available for each acceptance ID on 24 December 2026.
 
 Tests ran on Ubuntu 24.04.5 x86-64 with Rust 1.92.0. Desktop evidence used Xvfb and software rendering. The Debian package was separately installed with APT in a fresh Ubuntu 24.04 container. A new unprivileged account created a demo, committed five pins, and launched the registered desktop entry with `gtk-launch layerwork`. X11 reported a Layerwork window with class `layerwork`. Removing the package removed the launcher.
 

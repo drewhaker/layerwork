@@ -29,7 +29,7 @@
 - Build editable primitives and polygon extrusions. Rotate, align, duplicate, join, cut or split parts. Pack multiple plates with brim and reserved clearance checks.
 - Inspect revision overlays, copy parts, restore previous designs into drafts and undo or redo approved changes. A handoff records its selected plate.
 - Rename, duplicate, archive, back up or restore projects from the desktop. Upgrade the local SQLite library with a pre-migration backup. Earlier projects remain readable.
-- Added command-line model import and an [upgrade check](scripts/check-upgrade.sh) for a previous installation.
+- Added command-line model import and an upgrade check in `scripts/check-upgrade.sh` for a previous installation.
 
 ## 0.1.0 · 2026-12-24
 
