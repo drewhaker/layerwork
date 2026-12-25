@@ -15,6 +15,8 @@ The Windows installer uses the current user's profile. Install Git for Windows f
 
 ## Recommended release process
 
+For a branch preview, use `gh workflow run ci.yml --ref BRANCH -f platform=macos` or select `windows` or `ubuntu`. A single platform preview includes its package checks. The default `all` runs the standard branch checks. Main always verifies all packages and both Homebrew builds.
+
 1. **Review the change.** Use small commits and a pull request. [Enable the staged secret check](secrets.md) in every clone. Protect `main`, restrict numeric tag creation to maintainers and require review for workflow changes. Keep credentials out of build jobs.
 2. **Prepare one commit.** Match the app manifest, lockfile, formula tag, package examples and the newest [changelog](../CHANGELOG.md) entry. Keep the release heading in the form `## 0.9.0 · 2026-12-25`. Run `python3 scripts/update-licenses.py` and review new dependencies and licenses. Verify the guide and upgrade from the prior package.
 3. **Verify on main.** [Verify Layerwork](https://github.com/mahaker1219/layerwork/actions/workflows/ci.yml) scans history and tests source changes on Ubuntu, Windows and macOS. A main build runs both formula builds and all packaging jobs. A cold Windows STEP build takes longer than an incremental build. CI caches vcpkg binaries. Main packages are available as workflow artifacts for 14 days.

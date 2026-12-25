@@ -4,6 +4,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Branch package preview (main always verifies all packages)
+        type: choice
+        options: [all, ubuntu, macos, windows]
+        default: all
 
 permissions:
   contents: read
@@ -44,6 +50,7 @@ jobs:
   ubuntu:
     name: Ubuntu 24.04 x64
     needs: safety
+    if: github.ref == 'refs/heads/main' || github.event_name != 'workflow_dispatch' || !inputs.platform || inputs.platform == 'all' || inputs.platform == 'ubuntu'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -85,7 +92,7 @@ jobs:
           docker pull ubuntu:24.04
           ./scripts/check-ubuntu.sh dist/*.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.platform == 'ubuntu')
         with:
           name: ubuntu
           path: dist/*.deb
@@ -96,6 +103,7 @@ jobs:
   macos:
     name: macOS 15 Apple Silicon
     needs: safety
+    if: github.ref == 'refs/heads/main' || github.event_name != 'workflow_dispatch' || !inputs.platform || inputs.platform == 'all' || inputs.platform == 'macos'
     runs-on: macos-15
     timeout-minutes: 75
     env:
@@ -118,12 +126,12 @@ jobs:
           cargo test --workspace --locked --no-fail-fast
           cargo test -p layerwork-import --locked -- --include-ignored
       - name: Assemble the app, check its libraries and test both archives
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.platform == 'macos')
         run: |
           python3 packaging/build-release.py
           python3 -B packaging/macos/build.py --helper target/debug/layerwork-step
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.platform == 'macos')
         with:
           name: macos
           path: |
@@ -136,7 +144,7 @@ jobs:
   windows-step:
     name: Windows STEP runtime
     needs: safety
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.platform == 'windows')
     runs-on: windows-2025
     timeout-minutes: 220
     env:
@@ -180,6 +188,7 @@ jobs:
   windows:
     name: Windows x64
     needs: safety
+    if: github.ref == 'refs/heads/main' || github.event_name != 'workflow_dispatch' || !inputs.platform || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
@@ -193,10 +202,10 @@ jobs:
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked --no-fail-fast
       - name: Build the desktop application
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.platform == 'windows')
         run: python packaging/build-release.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.platform == 'windows')
         with:
           name: windows-app
           path: target/release/layerwork.exe
