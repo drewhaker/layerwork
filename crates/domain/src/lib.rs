@@ -152,3 +152,62 @@ impl Scene {
         }
     }
 }
+/// A reviewed change batch, bound to the exact scene the user previewed.
+pub struct Proposal {
+    base: Scene,
+    after: Scene,
+}
+impl Proposal {
+    pub fn edit_pin(scene: &Scene, part_id: &str, recipe: PinRecipe) -> Result<Self, String> {
+        pin(recipe)?;
+        let mut after = scene.clone();
+        let part = after
+            .parts
+            .iter_mut()
+            .find(|p| p.id == part_id)
+            .ok_or("Part no longer exists")?;
+        if !matches!(part.shape, Shape::Pin(_)) {
+            return Err("Selected part is not a parametric pin".into());
+        }
+        part.shape = Shape::Pin(recipe);
+        Ok(Self {
+            base: scene.clone(),
+            after,
+        })
+    }
+    pub fn pin_plate(scene: &Scene) -> Result<Self, String> {
+        let mut after = Scene::pins();
+        after.printer = scene.printer;
+        after.spacing_mm = scene.spacing_mm;
+        if let Some(source) = scene
+            .parts
+            .iter()
+            .find(|p| matches!(p.shape, Shape::Pin(_)))
+            .or(scene.parts.first())
+        {
+            for p in &mut after.parts {
+                p.material.clone_from(&source.material);
+                if let (Shape::Pin(control), Shape::Pin(candidate)) = (&source.shape, &mut p.shape)
+                {
+                    candidate.lip_mm = control.lip_mm;
+                    candidate.slot_mm = control.slot_mm;
+                    pin(*candidate)?;
+                }
+            }
+        }
+        Ok(Self {
+            base: scene.clone(),
+            after,
+        })
+    }
+    pub fn preview(&self) -> &Scene {
+        &self.after
+    }
+    pub fn apply(self, scene: &mut Scene) -> Result<(), String> {
+        if *scene != self.base {
+            return Err("The scene changed. Preview the edit again.".into());
+        }
+        *scene = self.after;
+        Ok(())
+    }
+}

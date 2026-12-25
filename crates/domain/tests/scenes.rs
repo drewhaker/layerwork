@@ -89,3 +89,39 @@ fn bounded_ascii_and_binary_stl_honor_scale() {
     assert!(import_stl(ascii, f64::INFINITY).is_err());
     assert!(import_stl(&ascii[..40], 1.).is_err());
 }
+#[test]
+fn candidates_retain_lip_and_slot_and_reject_stale_changes() {
+    let mut s = Scene::pins();
+    s.parts.truncate(1);
+    let Shape::Pin(p) = &mut s.parts[0].shape else {
+        unreachable!()
+    };
+    p.slot_mm = 1.5;
+    p.lip_mm = 0.5;
+    let proposal = Proposal::pin_plate(&s).unwrap();
+    let initial = s.clone();
+    assert_eq!(proposal.preview().parts.len(), 5);
+    drop(proposal);
+    assert_eq!(s, initial);
+    let stale = Proposal::pin_plate(&s).unwrap();
+    Proposal::pin_plate(&s).unwrap().apply(&mut s).unwrap();
+    assert!(stale.apply(&mut s).is_err());
+    for (i, part) in s.parts.iter().enumerate() {
+        let Shape::Pin(p) = part.shape else {
+            unreachable!()
+        };
+        assert_eq!(p.head_mm, 18.);
+        assert_eq!(p.slot_mm, 1.5);
+        assert_eq!(p.lip_mm, 0.5);
+        assert_eq!(p.shank_mm, (87 + i) as f64 / 10.);
+    }
+    let mut p = PinRecipe::default();
+    p.shank_mm = 9.2;
+    let before = s.clone();
+    Proposal::edit_pin(&s, "pin-3", p)
+        .unwrap()
+        .apply(&mut s)
+        .unwrap();
+    assert_eq!(before.parts[0..2], s.parts[0..2]);
+    assert_eq!(before.parts[3..], s.parts[3..]);
+}
