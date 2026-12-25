@@ -7,6 +7,7 @@ mod document;
 mod handoff;
 mod materials;
 mod review;
+pub mod skin;
 mod viewport;
 mod workbench;
 use anyhow::{bail, Context, Result};

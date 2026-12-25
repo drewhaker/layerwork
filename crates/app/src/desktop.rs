@@ -25,8 +25,7 @@ use std::{
 };
 use studio::Handoff;
 
-const TEAL: Color32 = Color32::from_rgb(25, 107, 97);
-const INK: Color32 = Color32::from_rgb(27, 55, 58);
+use crate::skin::{INK, TEAL};
 type Slots = BTreeMap<String, Option<u8>>;
 type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
 #[derive(Default)]
@@ -162,21 +161,7 @@ struct App {
 }
 impl App {
     fn new(ctx: &egui::Context, path: Option<PathBuf>) -> Self {
-        ctx.set_visuals(egui::Visuals::light());
-        ctx.style_mut(|s| {
-            s.spacing.item_spacing = egui::vec2(9., 8.);
-            s.spacing.interact_size = egui::vec2(48., 48.);
-            s.visuals.extreme_bg_color = Color32::from_rgb(231, 239, 236);
-            s.visuals.widgets.inactive.bg_stroke =
-                egui::Stroke::new(1., Color32::from_rgb(186, 204, 198));
-            s.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(236, 241, 238);
-            s.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(209, 228, 220);
-            s.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1., TEAL);
-            s.spacing.button_padding = egui::vec2(9., 6.);
-            s.visuals.panel_fill = Color32::from_rgb(247, 249, 246);
-            s.visuals.override_text_color = Some(INK);
-            s.visuals.selection.bg_fill = Color32::from_rgb(172, 216, 202);
-        });
+        crate::skin::install(ctx);
         let (tx, jobs) = mpsc::sync_channel::<Job>(1);
         let (out, rx) = mpsc::channel();
         let repaint = ctx.clone();
