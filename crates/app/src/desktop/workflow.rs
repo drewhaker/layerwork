@@ -44,6 +44,10 @@ impl Desktop {
     }
 
     fn draw(&mut self, events: Vec<Event>) {
+        self.try_draw(events).unwrap();
+    }
+
+    fn try_draw(&mut self, events: Vec<Event>) -> Result<()> {
         let bounds = Rect::from_min_size(Pos2::ZERO, vec2(1586., 992.));
         let mut events = events;
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -65,7 +69,7 @@ impl Desktop {
                     thread::sleep(Duration::from_millis(5));
                 }
             }
-            assert!(!self.app.error, "{}", self.app.status);
+            anyhow::ensure!(!self.app.error, "{}", self.app.status);
             self.targets.clear();
             for drawing in result.shapes {
                 if let egui::Shape::Text(t) = drawing.shape {
@@ -78,6 +82,7 @@ impl Desktop {
                 }
             }
         }
+        Ok(())
     }
 
     fn click(&mut self, label: &str) {
@@ -480,6 +485,78 @@ fn filament_steps(home: PathBuf) -> Result<()> {
     assert!(d.view().stock.is_available(&white));
     assert_eq!(d.view().stock.stock_label(&id), Some("Dry box 2"));
     Ok(())
+}
+
+#[test]
+fn explain_rejected_chat_edit() -> Result<()> {
+    use serde_json::{json, Value};
+    isolated("explain_rejected_chat_edit", |_home| {
+        let mut d = Desktop::new();
+        d.replace("Drawer organizer", "Private project");
+        d.click("Create project");
+        d.alt(Key::Num3);
+        d.app.log.set_enabled(true)?;
+        d.app.assistant.fixture(|body, _| {
+            let data: Value = serde_json::from_str(body)?;
+            Ok(json!({
+                "request_id": data["request_id"], "source_sha256": data["source_sha256"],
+                "rationale": "Unvalidated reply text", "assumptions": [], "affected_ids": [],
+                "operations": [{"tool": "add_box", "name": "Private part", "size_mm": [4, 4, 4], "xyz": [10, 10, 0]}],
+            }).to_string())
+        });
+        d.app
+            .assistant
+            .choose_intent(crate::assistant::Intent::Inspect);
+        d.draw(vec![]);
+        let hint = d
+            .targets
+            .keys()
+            .find(|s| s.starts_with("Ask about this ") && s.ends_with('…'))
+            .unwrap()
+            .clone();
+        d.replace(&hint, "Explain the shape");
+        let mut result = d.try_draw(key(Key::Enter, Modifiers::NONE).to_vec());
+        let until = Instant::now() + Duration::from_secs(10);
+        while result.is_ok() && d.app.assistant.sending() {
+            assert!(Instant::now() < until);
+            result = d.try_draw(vec![]);
+        }
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("outside the selected request type"));
+        assert!(!d.view().dirty);
+        assert!(d.app.preview.is_none());
+        let raw = d.app.log.read()?;
+        let rows = raw
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?;
+        let sent = rows
+            .iter()
+            .find(|r| {
+                r.chat
+                    .as_ref()
+                    .is_some_and(|m| m.text == "Explain the shape")
+            })
+            .unwrap();
+        assert!(rows
+            .iter()
+            .any(|r| r.id == sent.id && r.action.contains("Ask (read-only)")));
+        assert!(rows.iter().any(|r| r.id == sent.id
+            && r.status == "failed"
+            && r.reason.as_deref()
+                == Some("The proposed action is outside the selected assistant mode.")));
+        for private in [
+            "Private project",
+            "Private part",
+            "Unvalidated reply text",
+            "source_sha256",
+        ] {
+            assert!(!raw.contains(private));
+        }
+        Ok(())
+    })
 }
 
 #[test]
