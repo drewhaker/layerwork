@@ -282,7 +282,7 @@ fn run() -> Result<()> {
                         "Resolve the existing draft first"
                     );
                     b.pins()?;
-                    println!("{}", b.commit("Arrange five pin variants")?);
+                    println!("{}", b.commit("Five pin sizes")?);
                 }
                 ("export", [rev, out, tail @ ..]) if tail.len() <= 1 => {
                     let mut d = workbench::Design::read_supported(&b.project.scene(rev)?)?;

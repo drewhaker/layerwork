@@ -125,7 +125,7 @@ impl Bench {
             design
                 .sources
                 .insert("rack".into(), project.put_asset(source)?);
-            let main = project.commit(&design.bytes()?, "Import spice rack · millimeters")?;
+            let main = project.commit(&design.bytes()?, "Import rack")?;
             project.fork("end-clips", &main)?;
             let mut clips = Design::new(Scene::clips());
             clips.scene.printer = printer;
@@ -143,7 +143,7 @@ impl Bench {
                 .clone();
             baseline.scene.parts = vec![control];
             baseline.sources = design.sources.clone();
-            let rev = project.commit(&baseline.bytes()?, "Connector v2 · control pin")?;
+            let rev = project.commit(&baseline.bytes()?, "Control pin")?;
             project.tag("v2-baseline", &rev)?;
         }
         Self::load(project, data)
