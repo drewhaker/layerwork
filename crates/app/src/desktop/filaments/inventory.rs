@@ -279,8 +279,11 @@ mod tests {
         let head = b.project.head()?;
         let revision = b.save_profile(example_filaments()[0].clone())?;
         let stock = Stock::read(&b)?;
+        assert_eq!(stock.stock_label(&revision), None);
+        assert_eq!(stock.stock_label("unknown"), None);
+        assert_eq!(stock.profile("unknown"), None);
         let mut spool = stock.palette().next().unwrap().1.clone();
-        spool.spool_label = "Upper shelf · Δ".into();
+        spool.spool_label = " Upper shelf · Δ ".into();
         for (available, archived, visible) in [
             (false, false, false),
             (false, true, false),
@@ -291,6 +294,8 @@ mod tests {
             spool.archived = archived;
             b.lib.save_stock(&spool)?;
             let stock = Stock::read(&b)?;
+            assert_eq!(stock.profile(&revision).unwrap().id, revision);
+            assert_eq!(stock.stock_label(&revision), Some("Upper shelf · Δ"));
             assert_eq!(stock.is_available(&revision), visible);
             let mut state = State {
                 filter: "SHELF".into(),

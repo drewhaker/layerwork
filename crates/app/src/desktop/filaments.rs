@@ -13,6 +13,18 @@ pub(super) struct Stock {
     tests: Vec<MaterialObservation>,
 }
 impl Stock {
+    /// Lookup by profile revision. Historical tray confirmations can refer to
+    /// older, unavailable or archived revisions that are absent from palette().
+    pub(super) fn profile(&self, id: &str) -> Option<&Filament> {
+        self.profiles.get(id)
+    }
+
+    pub(super) fn stock_label(&self, id: &str) -> Option<&str> {
+        let row = self.revisions.iter().find(|r| r.id == id)?;
+        let label = self.shelf.spools.get(&row.filament_id)?.spool_label.trim();
+        (!label.is_empty()).then_some(label)
+    }
+
     pub(super) fn read(b: &Bench) -> Result<Self> {
         let revisions = b.lib.profile_records()?;
         let profiles = revisions
@@ -41,8 +53,7 @@ impl Stock {
         })
     }
     fn name(&self, id: &str) -> String {
-        self.profiles
-            .get(id)
+        self.profile(id)
             .map(|f| format!("{} · {}", f.name, short(id)))
             .unwrap_or_else(|| "Choose revision".into())
     }
@@ -65,12 +76,7 @@ impl Stock {
                     ui.horizontal(|ui| {
                         let f = &self.profiles[&row.id];
                         swatch(ui, f);
-                        let label = &self.shelf.spools[&row.filament_id].spool_label;
-                        let detail = if label.trim().is_empty() {
-                            &f.color
-                        } else {
-                            label
-                        };
+                        let detail = self.stock_label(&row.id).unwrap_or(&f.color);
                         ui.selectable_value(
                             id,
                             row.id.clone(),
