@@ -44,7 +44,8 @@ pub(super) struct Assistant {
     current: Option<Account>,
     models: Vec<Model>,
     model: Option<Model>,
-    welcome: bool,
+    pub(super) welcome: bool,
+    focus_prompt: bool,
     flight: Option<Flight>,
     status: String,
     error: bool,
@@ -64,6 +65,9 @@ impl Drop for Assistant {
 }
 
 impl Assistant {
+    pub(super) fn reviewing(&self) -> bool {
+        self.packet.is_some() || self.approval.is_some()
+    }
     fn start(
         &mut self,
         ctx: &egui::Context,
@@ -389,13 +393,17 @@ impl Assistant {
             Intent::Export=>"Ask to prepare the local Studio handoff. File creation requires a separate confirmation.",
             Intent::Label=>"Add one or more label photos. Printed claims go to your profile editor for review.",
         });
-        ui.add(
+        let prompt = ui.add(
             egui::TextEdit::multiline(&mut i.prompt)
                 .desired_width(ui.available_width())
                 .hint_text("Describe what you want to make or change…")
                 .desired_rows(4)
                 .char_limit(8192),
         );
+        if std::mem::take(&mut self.focus_prompt) {
+            prompt.request_focus();
+            prompt.scroll_to_me(None);
+        }
         if intent == Intent::Reference
             || (intent == Intent::Design && v.design.scene.parts.is_empty())
         {
@@ -546,7 +554,14 @@ impl Assistant {
                     Ok(ResultData::Answer(text, weekly))
                 });
             }
-            if ui.button("Back to editing").clicked() {
+            if ui.button("Back to editing").clicked()
+                || (!self.welcome
+                    && !ui.memory(|m| m.any_popup_open())
+                    && ui.input_mut(|keys| {
+                        keys.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+                    }))
+            {
+                self.focus_prompt = true;
                 self.packet = None;
                 self.confirmed = false;
                 self.previews.clear();
@@ -693,6 +708,10 @@ impl App {
         }
         if self.assistant.packet.is_some() {
             self.assistant.review(ui, v);
+            if !self.assistant.reviewing() {
+                self.status = "Request returned to editing".into();
+                self.error = false;
+            }
             return;
         }
         if !self.assistant.answer.is_empty() {

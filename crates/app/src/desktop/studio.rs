@@ -379,7 +379,7 @@ impl Handoff {
 
 impl App {
     pub(super) fn prepare(&mut self, draft: bool) {
-        let r = self.revision.clone();
+        let r = self.studio_revision.clone();
         self.act(move |b| {
             let rev = if draft {
                 b.project.snapshot(&b.design.bytes()?)?
@@ -408,10 +408,7 @@ impl App {
         if self.handoff.is_none() {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Executable or AppImage");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.exe)
-                        .desired_width(300_f32.min(ui.available_width())),
-                );
+                ui.add(line(&mut self.exe, 300_f32.min(ui.available_width())));
                 if ui.button("Locate Studio").clicked() {
                     self.pick(ui.ctx(), Pick::Studio);
                 }
@@ -442,15 +439,23 @@ impl App {
                     .selected_text("Branch or tag")
                     .show_ui(ui, |ui| {
                         ui.selectable_value(
-                            &mut self.revision,
+                            &mut self.studio_revision,
                             "HEAD".to_owned(),
                             "Current checkpoint",
                         );
-                        for label in v.branches.iter().chain(&v.tags) {
-                            ui.selectable_value(&mut self.revision, label.clone(), label);
+                        for (kind, prefix, names) in
+                            [("Branch", "heads", &v.branches), ("Tag", "tags", &v.tags)]
+                        {
+                            for label in names {
+                                ui.selectable_value(
+                                    &mut self.studio_revision,
+                                    format!("refs/{prefix}/{label}"),
+                                    format!("{kind} · {label}"),
+                                );
+                            }
                         }
                     });
-                ui.text_edit_singleline(&mut self.revision);
+                ui.add(line(&mut self.studio_revision, 300.));
             });
             if let Some(path) = choice {
                 self.path = path.display().to_string();
@@ -467,7 +472,13 @@ impl App {
                 field(ui, "Checkpoint message", &mut self.message);
             }
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Review checkpoint").clicked() {
+                let review = ui.button("Review checkpoint");
+                if matches!(self.return_focus, ReturnFocus::Review) {
+                    review.request_focus();
+                    review.scroll_to_me(None);
+                    self.return_focus = ReturnFocus::None;
+                }
+                if review.clicked() {
                     self.prepare(false);
                 }
                 if v.dirty {
@@ -486,7 +497,7 @@ impl App {
                     }
                 }
                 if ui.button("Cancel").clicked() {
-                    self.panel = Panel::Model;
+                    self.dismiss_studio();
                 }
             });
         }
@@ -515,7 +526,7 @@ impl App {
                 })
                 .inner;
             if cancel {
-                self.handoff = None;
+                self.dismiss_studio();
             }
         }
         if let Some((rev, numbers, printer, slots, launch)) = export {

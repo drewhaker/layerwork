@@ -4,6 +4,8 @@ mod catalog;
 mod filaments;
 mod media;
 mod modeling;
+mod navigation;
+use navigation::{line, ReturnFocus};
 mod projects;
 mod revisions;
 mod studio;
@@ -97,7 +99,7 @@ impl View {
     }
 }
 type Reply = (Result<Notice>, Result<Option<Arc<View>>>);
-#[derive(PartialEq, Eq, Clone, Copy)]
+#[derive(PartialEq, Eq, Clone, Copy, Hash)]
 enum Panel {
     Assistant,
     Catalog,
@@ -136,6 +138,9 @@ struct App {
     status: String,
     error: bool,
     path: String,
+    return_panel: Panel,
+    return_focus: ReturnFocus,
+    studio_revision: String,
     panel: Panel,
     camera: Camera,
     selected: usize,
@@ -219,6 +224,9 @@ impl App {
             status: String::new(),
             error: false,
             path: path.clone().unwrap_or(default).display().to_string(),
+            return_panel: Panel::Model,
+            return_focus: ReturnFocus::None,
+            studio_revision: "HEAD".into(),
             panel: Panel::Model,
             camera: Camera::default(),
             selected: 0,
@@ -374,6 +382,9 @@ impl App {
                         self.model_path.clear();
                         self.selected = 0;
                         self.revision = "HEAD".into();
+                        self.studio_revision = "HEAD".into();
+                        self.return_panel = Panel::Model;
+                        self.return_focus = ReturnFocus::None;
                         self.camera = Camera::default();
                         self.notes.clear();
                         self.photo.clear();
@@ -428,7 +439,7 @@ impl App {
                         self.panel = panel;
                     }
                     if n.show_studio {
-                        self.panel = Panel::Studio;
+                        self.open_studio();
                     }
                     self.status = n.text;
                     self.handoff = n.handoff;
@@ -503,7 +514,9 @@ impl App {
             ));
         } else {
             ui.horizontal_wrapped(|ui| {
-                ui.heading("Build plate");
+                if ui.available_width() >= 355. || v.design.count() == 1 {
+                    ui.heading("Build plate");
+                }
                 let mut number = v.design.plate();
                 plate_picker(ui, &mut number, v.design.count());
                 if number != v.design.plate() {
@@ -934,7 +947,7 @@ fn card(ui: &mut egui::Ui, width: f32, contents: impl FnOnce(&mut egui::Ui)) {
 }
 fn field(ui: &mut egui::Ui, label: &str, text: &mut String) {
     ui.label(label);
-    ui.add(egui::TextEdit::singleline(text).desired_width(ui.available_width().min(540.)));
+    ui.add(line(text, ui.available_width().min(540.)));
 }
 fn primary(ui: &mut egui::Ui, label: &str) -> bool {
     ui.add(egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(TEAL))
@@ -968,6 +981,7 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.collect();
         self.collect_assistant(ctx);
+        self.keys(ctx);
         egui::TopBottomPanel::top("top")
             .frame(egui::Frame::new().fill(INK).inner_margin(12))
             .show(ctx, |ui| {
@@ -980,17 +994,12 @@ impl eframe::App for App {
                             .strong(),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.view.is_some() && primary(ui, "Open in Studio") {
-                            if self.panel != Panel::Studio && self.handoff.is_none() {
-                                self.revision = "HEAD".into();
-                            }
-                            self.panel = Panel::Studio;
-                        }
+                        self.launcher(ui);
                     });
                 });
             });
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
+            ui.horizontal(|ui| {
                 if self.busy {
                     ui.spinner();
                     ui.label("Working…");
@@ -1000,60 +1009,26 @@ impl eframe::App for App {
                         }
                     }
                 } else if !self.status.is_empty() {
-                    ui.colored_label(
-                        if self.error { Color32::DARK_RED } else { TEAL },
-                        &self.status,
-                    );
+                    if self.error {
+                        ui.colored_label(Color32::DARK_RED, RichText::new("Error").strong());
+                    }
+                    let color = if self.error { Color32::DARK_RED } else { TEAL };
+                    egui::ScrollArea::vertical()
+                        .id_salt("status-message")
+                        .max_height(76.)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(RichText::new(&self.status).color(color))
+                                    .wrap()
+                                    .selectable(true),
+                            );
+                        });
                 }
             });
         });
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_enabled_ui(!self.busy, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let Some(v) = self.view.clone() else {
-                        self.welcome(ui);
-                        return;
-                    };
-                    if v.readonly {ui.colored_label(Color32::DARK_RED,"Read-only · This project needs a newer version of Layerwork to make changes.");}
-                    ui.add_space(8.);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.heading(RichText::new(&v.name).size(28.));
-                        ui.label(format!(
-                            "{}   /   {}   {}",
-                            v.branch,
-                            &v.head[..8],
-                            if v.dirty { "·  Draft" } else { "" }
-                        ));
-                    });
-                    ui.horizontal_wrapped(|ui| {
-                        for (p, label) in [
-                            (Panel::Model, "Models"),
-                            (Panel::Materials, "Filaments"),
-                            (Panel::Assistant, "AI assistant"),
-                            (Panel::History, "History"),
-                            (Panel::Catalog,"Import & search"),
-                            (Panel::Projects,"Projects"),
-                        ] {
-                            ui.selectable_value(&mut self.panel, p, label);
-                        }
-                        if ui.button("Close project").clicked() {
-                            self.submit(Box::new(|b| {
-                                *b = None;
-                                projects::recent("Project closed")
-                            }));
-                        }
-                    });
-                    ui.separator();
-                    match self.panel {
-                        Panel::Assistant=>self.assistant_ui(ui, &v),
-                        Panel::Projects=>self.manage_projects(ui,&v),
-                        Panel::Model => self.model_workspace(ui, &v),
-                        Panel::Catalog => self.catalog_ui(ui),
-                        Panel::History => self.history(ui, &v),
-                        Panel::Materials => self.materials(ui, &v),
-                        Panel::Studio => self.studio(ui, &v),
-                    }
-                });
+                self.workspace(ui);
             });
         });
         self.assistant.welcome(ctx);
