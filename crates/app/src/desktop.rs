@@ -69,7 +69,7 @@ struct View {
 }
 impl View {
     fn read(b: &Bench) -> Result<Self> {
-        let objects = revisions::objects(&b.design)?;
+        let (objects, fit) = revisions::checked_objects(&b.design)?;
         Ok(Self {
             base: b.base()?,
             project_id: b.project.id().to_owned(),
@@ -94,7 +94,7 @@ impl View {
                 .into_iter()
                 .map(studio::Entry::from)
                 .collect(),
-            fit: b.design.fit().errors,
+            fit,
         })
     }
 }
@@ -558,9 +558,15 @@ impl App {
         } else if errors.is_empty() {
             ui.colored_label(TEAL, "Within nominal build volume");
         } else {
-            for e in errors {
-                ui.colored_label(Color32::DARK_RED, e);
-            }
+            ui.colored_label(Color32::DARK_RED, "Fit error · Resolve before exporting");
+            egui::ScrollArea::vertical()
+                .id_salt("fit-errors")
+                .max_height(84.)
+                .show(ui, |ui| {
+                    for e in errors {
+                        ui.colored_label(Color32::DARK_RED, e);
+                    }
+                });
         }
         let objs = if let Some(preview) = &self.preview {
             &preview.objects
@@ -587,7 +593,12 @@ impl App {
                 self.camera.fit(objs.get(self.selected));
             }
             for (i, o) in objs.iter().enumerate() {
-                if ui.selectable_label(i == self.selected, &o.name).clicked() {
+                let label = if o.invalid {
+                    RichText::new(format!("{} · Check fit", o.name)).color(Color32::DARK_RED)
+                } else {
+                    RichText::new(&o.name)
+                };
+                if ui.selectable_label(i == self.selected, label).clicked() {
                     self.selected = i;
                 }
             }

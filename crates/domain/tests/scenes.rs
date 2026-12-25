@@ -210,6 +210,7 @@ fn rack_uses_real_transformed_extents() {
     s.printer = Printer::A1Mini;
     assert!(s.fit().errors.join(" ").contains("40.00 mm"));
     let f = s.fit();
+    assert!(f.offending.contains(&s.parts[0].id));
     assert_eq!(f.min, [10., 10., 0.]);
     assert_eq!(f.max, [230., 120., 32.]);
     s.parts[0].placement.rotation_deg = 90.;
@@ -238,6 +239,10 @@ fn mini_validates_translation_height_spacing_and_reservations() {
     duplicate.placement.xyz[0] = 9.;
     s.parts.push(duplicate);
     assert!(s.fit().errors.join(" ").contains("footprint"));
+    assert_eq!(
+        s.fit().offending,
+        s.parts.iter().map(|p| p.id.clone()).collect()
+    );
     s.parts[1].placement.xyz[0] = 11.;
     s.spacing_mm = 1.;
     assert!(s.fit().errors.is_empty());
@@ -246,6 +251,11 @@ fn mini_validates_translation_height_spacing_and_reservations() {
         reserved: vec![([6., 6.], [7., 7.])],
     };
     assert!(s.fit_with(&opt).errors.join(" ").contains("reserved"));
+    let reserved = FitOptions { brim_mm: 0., ..opt };
+    let ids = s.fit_with(&reserved).offending;
+    assert_eq!(ids.len(), 1);
+    assert!(ids.contains(&s.parts[0].id));
+    assert!(s.fit().offending.is_empty());
 }
 #[test]
 fn bounded_ascii_and_binary_stl_honor_scale() {

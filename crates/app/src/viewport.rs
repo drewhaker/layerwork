@@ -12,6 +12,7 @@ fn filament_color(s: &str) -> Option<Color32> {
 }
 
 pub struct Object {
+    pub invalid: bool,
     pub wire: bool,
     pub visible: bool,
     pub name: String,
@@ -25,6 +26,7 @@ pub struct Object {
 impl Object {
     pub fn new(name: String, id: String, mesh: Mesh) -> Self {
         let mut object = Self {
+            invalid: false,
             wire: false,
             visible: true,
             name,
@@ -70,7 +72,12 @@ impl Object {
 // Adjacent front-facing triangles share the same edge. Only unpaired edges
 // can contribute to the silhouette. Fill after stroking so internal contours
 // and occluded regions stay hidden, including the seam around an inlay.
-fn outline(painter: &egui::Painter, projected: &[(Pos2, f32)], triangles: &[[u32; 3]]) {
+fn outline(
+    painter: &egui::Painter,
+    projected: &[(Pos2, f32)],
+    triangles: &[[u32; 3]],
+    invalid: bool,
+) {
     let mut boundary = std::collections::HashSet::new();
     for &[a, b, c] in triangles {
         let [p, q, r] = [a, b, c].map(|i| projected[i as usize].0);
@@ -86,7 +93,14 @@ fn outline(painter: &egui::Painter, projected: &[(Pos2, f32)], triangles: &[[u32
     }
     for stroke in [
         Stroke::new(6., Color32::WHITE),
-        Stroke::new(3.5, Color32::from_rgb(16, 78, 94)),
+        Stroke::new(
+            3.5,
+            if invalid {
+                Color32::from_rgb(185, 46, 28)
+            } else {
+                Color32::from_rgb(16, 78, 94)
+            },
+        ),
     ] {
         painter.extend(boundary.iter().map(|&(a, b)| {
             egui::Shape::line_segment([projected[a as usize].0, projected[b as usize].0], stroke)
@@ -392,8 +406,8 @@ impl Camera {
                 continue;
             }
             let projected: Vec<_> = obj.mesh.vertices.iter().map(|&v| project(v)).collect();
-            if index == *selected && !obj.wire {
-                outline(&painter, &projected, &obj.mesh.triangles);
+            if (obj.invalid || index == *selected) && !obj.wire {
+                outline(&painter, &projected, &obj.mesh.triangles, obj.invalid);
             }
             for (face_index, tri) in obj.mesh.triangles.iter().enumerate() {
                 let [a, b, c] = tri.map(|n| projected[n as usize]);

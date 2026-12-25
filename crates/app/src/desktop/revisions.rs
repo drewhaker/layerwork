@@ -11,9 +11,9 @@ pub(super) struct Preview {
 impl Preview {
     pub(super) fn from_review(b: &Bench, review: Review, assisted: bool) -> Result<Self> {
         let changes = compare::revisions(&b.design, &review.next);
-        let errors = review.next.fit().errors;
+        let (objects, errors) = checked_objects(&review.next)?;
         Ok(Self {
-            objects: objects(&review.next)?,
+            objects,
             errors,
             review,
             changes,
@@ -36,7 +36,16 @@ pub(super) struct Comparison {
     replace: bool,
 }
 
-pub(super) fn objects(design: &Design) -> Result<Vec<Object>> {
+pub(super) fn checked_objects(design: &Design) -> Result<(Vec<Object>, Vec<String>)> {
+    let fit = design.fit();
+    let mut objects = objects(design)?;
+    for o in &mut objects {
+        o.invalid = fit.offending.contains(&o.id);
+    }
+    Ok((objects, fit.errors))
+}
+
+fn objects(design: &Design) -> Result<Vec<Object>> {
     design
         .scene
         .parts

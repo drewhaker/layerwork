@@ -9,6 +9,8 @@ pub struct Fit {
     pub min: [f64; 3],
     pub max: [f64; 3],
     pub errors: Vec<String>,
+    /// Stable IDs for singling out invalid parts even when names repeat.
+    pub offending: HashSet<String>,
     pub warnings: Vec<String>,
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize, PartialEq)]
@@ -85,13 +87,14 @@ fn separated(a: &[XY], b: &[XY], gap: f64) -> bool {
         })
 }
 struct Footprint {
+    id: Option<String>,
     name: String,
     points: Vec<XY>,
     min: XY,
     max: XY,
 }
 impl Footprint {
-    fn new(name: String, points: Vec<XY>) -> Self {
+    fn new(id: Option<String>, name: String, points: Vec<XY>) -> Self {
         let min =
             std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
         let max = std::array::from_fn(|i| {
@@ -101,6 +104,7 @@ impl Footprint {
                 .fold(f64::NEG_INFINITY, f64::max)
         });
         Self {
+            id,
             name,
             points,
             min,
@@ -157,6 +161,7 @@ impl Scene {
             min: [0.; 3],
             max: [0.; 3],
             errors: vec![],
+            offending: HashSet::new(),
             warnings: vec![
                 "Nominal bed only. Confirm slicer-generated supports, purge, brim and printer restrictions in Studio.".into()
             ],
@@ -172,6 +177,7 @@ impl Scene {
         let mut total_faces = 0;
         for &(lo, hi) in &opts.reserved {
             reserves.push(Footprint::new(
+                None,
                 "reserved area".into(),
                 vec![lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]],
             ))
@@ -180,6 +186,7 @@ impl Scene {
             let mesh = match p.placed_mesh() {
                 Ok(m) => m,
                 Err(e) => {
+                    report.offending.insert(p.id.clone());
                     report.errors.push(format!("{}: {e}", p.name));
                     continue;
                 }
@@ -201,11 +208,13 @@ impl Scene {
                 let margin = if i == 2 { 0. } else { opts.brim_mm };
                 let excess = hi[i] - lo[i] + 2. * margin - limit;
                 if excess > FIT_EPSILON {
+                    report.offending.insert(p.id.clone());
                     report.errors.push(format!(
                         "{}: {axis} span exceeds {limit} mm by {excess:.2} mm",
                         p.name
                     ))
                 } else if lo[i] - margin < -FIT_EPSILON || hi[i] + margin > limit + FIT_EPSILON {
+                    report.offending.insert(p.id.clone());
                     report.errors.push(format!(
                         "{}: {axis} placement {:.2}..{:.2} mm exceeds 0..{limit} mm",
                         p.name,
@@ -216,24 +225,29 @@ impl Scene {
             }
             let points = hull(mesh.vertices.iter().map(|v| [v[0], v[1]]).collect());
             if points.len() < 3 {
+                report.offending.insert(p.id.clone());
                 report
                     .errors
                     .push(format!("{}: no printable XY footprint", p.name));
                 continue;
             }
-            let foot = Footprint::new(p.name.clone(), points);
+            let foot = Footprint::new(Some(p.id.clone()), p.name.clone(), points);
             for (others, gap) in [
                 (&footprints, self.spacing_mm + 2. * opts.brim_mm),
                 (&reserves, opts.brim_mm),
             ] {
                 for other in others {
                     match foot.clear(other, gap) {
-                        Ok(true) => {}
+                        Ok(true) => continue,
                         Ok(false) => report.errors.push(format!(
                             "{}: convex footprint conflicts with {} ({gap:.2} mm clearance)",
                             foot.name, other.name
                         )),
                         Err(e) => report.errors.push(e),
+                    }
+                    report.offending.insert(p.id.clone());
+                    if let Some(id) = &other.id {
+                        report.offending.insert(id.clone());
                     }
                 }
             }
