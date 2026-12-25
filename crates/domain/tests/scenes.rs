@@ -329,3 +329,14 @@ fn resolve_material_ranges_and_shared_speed() {
     );
     assert_eq!(outer_wall_limit(&[Some(80.), Some(40.)]), Ok(Some(40.)));
 }
+
+#[test]
+fn inlay_and_body_are_closed_and_fill_the_original_volume() {
+    for mut part in Scene::pins().parts {
+        part.placement.rotation_deg = 37.0;
+        let full = assert_closed(part.placed_mesh().unwrap());
+        let (body, inlay) = part.inlaid_pin().unwrap();
+        let occupied = assert_closed(body) + assert_closed(inlay);
+        assert!((full - occupied).abs() < 1e-7);
+    }
+}

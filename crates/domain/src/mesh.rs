@@ -138,6 +138,25 @@ fn profile(r: f64, half_slot: f64) -> Vec<[f64; 2]> {
     xy
 }
 pub(crate) fn pin(p: PinRecipe) -> Result<Mesh, String> {
+    build_pin(p, None)
+}
+
+impl crate::Part {
+    /// Two closed, complementary volumes share the same placement. The contact
+    /// surface is a 0.6 mm recess in the top of the head, concentric with the pin.
+    pub fn inlaid_pin(&self) -> Result<(Mesh, Mesh), String> {
+        let crate::Shape::Pin(recipe) = self.shape else {
+            return Err("Select an upright pin for the inlay test".into());
+        };
+        let mut ring = Builder::new();
+        let body = build_pin(recipe, Some(&mut ring))?;
+        Ok((
+            body.placed(self.placement)?,
+            ring.mesh.placed(self.placement)?,
+        ))
+    }
+}
+fn build_pin(p: PinRecipe, inlay: Option<&mut Builder>) -> Result<Mesh, String> {
     if ![p.shank_mm, p.head_mm, p.lip_mm, p.slot_mm]
         .iter()
         .all(|&v| v.is_finite() && v > 0. && v < 1000.)
@@ -164,7 +183,42 @@ pub(crate) fn pin(p: PinRecipe) -> Result<Mesh, String> {
     let split = b.ring(&shaft, 6.);
     b.cap(&bottom, false);
     b.sides(&bottom, &shoulder);
-    b.sides(&shoulder, &root);
+    if let Some(ring) = inlay {
+        let gap = p.head_mm / 2. - r;
+        if gap < 1.6 {
+            return Err("Allow at least 1.6 mm around the shank for an inlay".into());
+        }
+        let contour = |fraction: f64| {
+            shaft
+                .iter()
+                .map(|[x, y]| {
+                    let ratio = (r + fraction * gap) / r;
+                    [x * ratio, y * ratio]
+                })
+                .collect::<Vec<_>>()
+        };
+        let outside = contour(0.75);
+        let inside = contour(0.25);
+        let outer_top = b.ring(&outside, 2.);
+        let outer_floor = b.ring(&outside, 1.4);
+        let inner_floor = b.ring(&inside, 1.4);
+        let inner_top = b.ring(&inside, 2.);
+        b.sides(&shoulder, &outer_top);
+        b.sides(&outer_top, &outer_floor);
+        b.sides(&outer_floor, &inner_floor);
+        b.sides(&inner_floor, &inner_top);
+        b.sides(&inner_top, &root);
+        let lower = ring.ring(&outside, 1.4);
+        let upper = ring.ring(&outside, 2.);
+        let inside_upper = ring.ring(&inside, 2.);
+        let inside_lower = ring.ring(&inside, 1.4);
+        ring.sides(&lower, &upper);
+        ring.sides(&upper, &inside_upper);
+        ring.sides(&inside_upper, &inside_lower);
+        ring.sides(&inside_lower, &lower);
+    } else {
+        b.sides(&shoulder, &root);
+    }
     b.sides(&root, &split);
     // The floor of the slot shares both chord edges with the flat inner walls.
     let floor: Vec<_> = (20..=26)
