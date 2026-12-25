@@ -63,21 +63,28 @@ impl WeeklyUsage {
             Self::window(
                 field("used-percent")?.parse().ok()?,
                 field("window-minutes")?.parse().ok()?,
-                field("reset-at").and_then(|s| s.parse().ok()),
+                match headers.get(format!("x-codex-{name}-reset-at")) {
+                    None => None,
+                    Some(v) => Some(v.to_str().ok()?.parse().ok()?),
+                },
                 now,
             )
         })
     }
     pub(crate) fn event(event: &Value, now: u64) -> Option<Self> {
-        if event["type"] != "codex.rate_limits" || !default_limit(event) {
+        let limits = &event["rate_limits"];
+        if event["type"] != "codex.rate_limits" || !default_limit(event) || !default_limit(limits) {
             return None;
         }
         ["primary", "secondary"].into_iter().find_map(|name| {
-            let w = &event["rate_limits"][name];
+            let w = &limits[name];
             Self::window(
                 w["used_percent"].as_f64()?,
                 w["window_minutes"].as_u64()?,
-                w["reset_at"].as_u64(),
+                match &w["reset_at"] {
+                    Value::Null => None,
+                    v => Some(v.as_u64()?),
+                },
                 now,
             )
         })
@@ -105,7 +112,10 @@ fn parse_limits(reply: &Value, now: u64) -> Result<WeeklyUsage> {
             WeeklyUsage::window(
                 w["usedPercent"].as_f64()?,
                 w["windowDurationMins"].as_u64()?,
-                w["resetsAt"].as_u64(),
+                match &w["resetsAt"] {
+                    Value::Null => None,
+                    v => Some(v.as_u64()?),
+                },
                 now,
             )
         })
@@ -279,11 +289,32 @@ mod tests {
         assert_eq!(WeeklyUsage::event(&event, 10).unwrap().used_percent, 14.7);
         event["limit_id"] = json!("other");
         assert!(WeeklyUsage::event(&event, 10).is_none());
+        event["limit_id"] = Value::Null;
+        event["rate_limits"]["limit_id"] = json!("other");
+        assert!(WeeklyUsage::event(&event, 10).is_none());
         assert!(WeeklyUsage::event(
             &json!({"type":"response.completed","usage":{"total_tokens":5000}}),
             10
         )
         .is_none());
+    }
+
+    #[test]
+    fn invalid_reset_times_are_not_open_ended_weekly_readings() {
+        let mut reply = json!({"rateLimits":{"secondary":{"usedPercent":42,"windowDurationMins":10080,"resetsAt":null}}});
+        assert!(parse_limits(&reply, 10).unwrap().current(3609));
+        assert!(!parse_limits(&reply, 10).unwrap().current(3610));
+        reply["rateLimits"]["secondary"]["resetsAt"] = json!(-1);
+        assert!(parse_limits(&reply, 10).is_err());
+
+        let event = json!({"type":"codex.rate_limits","rate_limits":{"primary":{"used_percent":42,"window_minutes":10080,"reset_at":-1}}});
+        assert!(WeeklyUsage::event(&event, 10).is_none());
+
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("x-codex-primary-used-percent", "42".parse().unwrap());
+        headers.insert("x-codex-primary-window-minutes", "10080".parse().unwrap());
+        headers.insert("x-codex-primary-reset-at", "-1".parse().unwrap());
+        assert!(WeeklyUsage::headers(&headers, 10).is_none());
     }
 
     #[test]
