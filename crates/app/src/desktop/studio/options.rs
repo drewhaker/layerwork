@@ -2,7 +2,7 @@
 //! the review without requiring an extra step before inspecting a project.
 use super::*;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 pub(super) enum Dialog {
     Version,
     Executable,
@@ -30,7 +30,9 @@ impl App {
     pub(super) fn studio_dialog(&mut self, ui: &Ui, v: &View, dialog: Dialog) {
         let mut close = false;
         let screen = ui.ctx().screen_rect();
-        let modal = egui::Modal::new(egui::Id::new("studio-options"))
+        // Each panel owns its measured size and scroll position. Opening
+        // Settings after scrolling History must still show the path label.
+        let modal = egui::Modal::new(egui::Id::new(("studio-options", dialog)))
             .frame(
                 egui::Frame::new()
                     .inner_margin(18)
@@ -39,6 +41,7 @@ impl App {
             )
             .show(ui.ctx(), |ui| {
                 ui.set_width((screen.width() - 60.).clamp(186., 620.));
+                ui.set_max_height((screen.height() - 60.).max(116.));
                 ui.horizontal(|ui| {
                     ui.label(skin::strong(
                         dialog.heading(),
@@ -114,6 +117,7 @@ impl App {
             .selected_text(&v.name)
             .wrap()
             .show_ui(ui, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 for row in self.projects.recent.iter().filter(|r| !r.archived) {
                     if ui.selectable_label(row.root == v.root, &row.name).clicked()
                         && row.root != v.root
@@ -141,6 +145,7 @@ impl App {
                 &self.studio_revision
             })
             .show_ui(ui, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 ui.selectable_value(
                     &mut self.studio_revision,
                     "HEAD".to_owned(),
