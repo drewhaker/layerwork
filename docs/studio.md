@@ -25,6 +25,8 @@ An additional offline CLI slice at 0.16 mm produced toolpaths for all five pins 
 
 ## Earlier reference projects
 
+Keep the saved 3MF when moving a project between operating systems. Layerwork checks the exact file hash before reporting a successful reproduction. Small differences in floating-point calculations can change the last digits of a coordinate on another platform. If the check fails, you can still open the original 3MF or generate a fresh export from the checkpoint.
+
 On December 24, 2026, six editable projects passed a round trip through **Bambu Studio 02.09.02.65** on Ubuntu 24.04.5 x86-64. The tested [Ubuntu 24.04 AppImage](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65) has SHA-256 `7a94fed5e851157dd6ec18877a7657dd6d6407284c592736d3144555ed5bc04c`. The tests used its extracted `AppRun` executable.
 
 Studio’s command-line exporter read a single-spool A1 project, an A1 project with two separate objects, multipart pins for both printers and three-plate projects for both printers. We also opened both inlaid pins and both three-plate projects in the desktop **Prepare** view and checked new copies made with **Save Project as**. Studio showed its customized-preset confirmation before opening. No printer was connected and no slicing or printing was requested. [Inlaid pin in Prepare](evidence/studio-inlay.png) · [Separate objects in Prepare](evidence/studio-prepare.png)

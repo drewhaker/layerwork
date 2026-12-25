@@ -126,14 +126,21 @@ impl Builder {
     }
 }
 fn profile(r: f64, half_slot: f64) -> Vec<[f64; 2]> {
-    let a = (half_slot / r).acos();
+    // Export receipts hash the decimal vertex coordinates. Retain the original
+    // Linux math for existing projects, and avoid platform libm differences
+    // on the two new desktops for the A1 and A1 mini reference projects.
+    #[cfg(any(target_os = "macos", windows))]
+    let (acos, cos, sin) = (pxfm::f_acos, pxfm::f_cos, pxfm::f_sin);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let (acos, cos, sin) = (f64::acos, f64::cos, f64::sin);
+    let a = acos(half_slot / r);
     let angles = [-a, a, PI - a, PI + a, TAU - a];
     let counts = [20, 6, 20, 6];
     let mut xy = vec![];
     for i in 0..4 {
         for j in 0..counts[i] {
             let t = angles[i] + (angles[i + 1] - angles[i]) * f64::from(j) / f64::from(counts[i]);
-            xy.push([r * t.cos(), r * t.sin()]);
+            xy.push([r * cos(t), r * sin(t)]);
         }
     }
     xy
