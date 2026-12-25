@@ -278,14 +278,9 @@ impl App {
                                     .parent()
                                     .context("Missing export directory")?
                                     .to_owned();
-                                anyhow::ensure!(
-                                    Command::new("gio")
-                                        .arg("open")
-                                        .arg(folder)
-                                        .status()?
-                                        .success(),
-                                    "Could not open the export folder"
-                                );
+                                crate::platform::open(
+                                    layerwork_fs::command_path(&folder).as_os_str(),
+                                )?;
                                 Ok(keep_review("Opened the export folder"))
                             });
                         }

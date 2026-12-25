@@ -13,7 +13,7 @@ use options::Dialog;
 use review::*;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::{fs, path::PathBuf, process::Command};
+use std::{fs, path::PathBuf};
 
 fn preference_path() -> Result<PathBuf> {
     Ok(preferences::config_dir()?.join("studio-path"))
@@ -22,7 +22,8 @@ pub(super) fn preferred_executable() -> String {
     std::env::var("LAYERWORK_STUDIO")
         .ok()
         .or_else(|| fs::read_to_string(preference_path().ok()?).ok())
-        .unwrap_or_else(|| "bambu-studio".into())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| layerwork_studio::default_executable().display().to_string())
 }
 fn save_preference(value: &str) -> Result<()> {
     anyhow::ensure!(

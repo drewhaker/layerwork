@@ -1,10 +1,9 @@
 //! Bring-your-own-download catalog adapters. Only a user-entered query ever
 //! reaches the browser. Listing URLs and attribution stay inert project data.
 use crate::document::Source;
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use std::{
     fmt::Write,
-    process::{Command, Stdio},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -40,27 +39,8 @@ impl Catalog {
         Ok(url)
     }
 
-    fn browser(self, q: &str) -> Result<Command> {
-        let mut command = Command::new("/usr/bin/gio");
-        command
-            .arg("open")
-            .arg(self.search_url(q)?)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        Ok(command)
-    }
-
     pub fn open_search(self, q: &str) -> Result<()> {
-        let status = self
-            .browser(q)?
-            .status()
-            .context("Cannot launch the browser. Install libglib2.0-bin or copy the search URL.")?;
-        ensure!(
-            status.success(),
-            "Set your default browser or copy the search URL"
-        );
-        Ok(())
+        crate::platform::open(self.search_url(q)?.as_ref())
     }
 
     /// Check the supplied record before presenting an import for approval.
@@ -266,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn searches_pass_one_encoded_value_to_gio_without_a_shell() -> Result<()> {
+    fn searches_pass_one_encoded_value_to_the_native_opener() -> Result<()> {
         for (catalog, base) in [
             (
                 Catalog::MakerWorld,
@@ -277,11 +257,9 @@ mod tests {
                 "https://www.thingiverse.com/search?q=",
             ),
         ] {
-            let command = catalog.browser(" M3 & Ø?#=+% $() ")?;
-            assert_eq!(command.get_program(), "/usr/bin/gio");
+            let url = catalog.search_url(" M3 & Ø?#=+% $() ")?;
             let expected = format!("{base}M3%20%26%20%C3%98%3F%23%3D%2B%25%20%24%28%29");
-            let arguments = command.get_args().collect::<Vec<_>>();
-            assert_eq!(arguments, ["open", expected.as_str()]);
+            assert_eq!(url, expected);
             for q in [" ", "a\nb", "a\u{202e}b", &"z".repeat(257)] {
                 assert!(catalog.search_url(q).is_err());
             }
