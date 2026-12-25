@@ -1,4 +1,5 @@
 mod assistant;
+mod color_demo;
 mod colors;
 mod compare;
 mod discovery;
@@ -19,6 +20,7 @@ layerwork new PROJECT
 layerwork demo PROJECT
 layerwork joint-demo NEW_PROJECT OUTPUT_DIR
 layerwork plates-demo NEW_PROJECT OUTPUT_DIR
+layerwork color-demo NEW_PROJECT OUTPUT_DIR
 layerwork import PROJECT FILE MM_PER_STL_UNIT [--apply]
 layerwork commit PROJECT MESSAGE
 layerwork inspect PROJECT
@@ -39,8 +41,9 @@ layerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE
 
 export uses one external spool. export-plates preserves your plate order and
 uses the last confirmed slot plan for that printer. With one material and
-no saved slot it uses the external spool. Both color demos save a sample
-A1/A3 plan. Review your own AMS assignments in the desktop handoff.";
+no saved slot it uses the external spool. joint-demo and plates-demo save
+sample slots A1/A3. color-demo saves four example spools and uses A1–A4
+for a striped pencil cup and tray. Review your AMS assignments in Studio.";
 
 fn export_selection(
     b: &Bench,
@@ -98,6 +101,11 @@ fn run() -> Result<()> {
             Ok(())
         }
         ["restore", backup, dest] => layerwork_storage::restore(Path::new(backup), Path::new(dest)),
+        ["color-demo", p, out] => {
+            let a = color_demo::create(Path::new(p), Path::new(out))?;
+            println!("{}  {}  {}", a.id, a.digest, a.path.display());
+            Ok(())
+        }
         [mode @ ("joint-demo" | "plates-demo"), p, out] => {
             let mut b = Bench::create(Path::new(p), true, &data_dir()?)?;
             let [a, c] = materials::example_filaments();
