@@ -1,5 +1,13 @@
 # Release verification
 
+## 0.10.0 · Debug logs and chat text
+
+The Ubuntu workspace passed 385 standard tests. Six checks that need extra tools or fixtures are separate. The isolated checks covered STEP import, GNOME Keyring, mobile Chromium on loopback, Studio fixtures and project upgrades. Clippy passed for Ubuntu, Windows x64 (GNU) and Apple Silicon. Under Wine, 27 Windows tests passed for diagnostics and the desktop workflows that use them.
+
+In a disposable Ubuntu 24.04 profile, logging started off. The [log viewer](evidence/debug-logs.png) showed why an empty project name failed and gave the successful retry a separate action ID. An attempt without a working keyring recorded the reason and kept the unsent message out of the logs. The [Assistant notice](evidence/chat-logging-notice.png) appeared when logging was enabled.
+
+Offline ChatGPT fixtures verified the submitted question, visible reply, proposed edit and discard. When an **Ask** reply tried to add a part, the log identified the rejection and the draft stayed unchanged. The rejected response body was excluded. These checks used synthetic messages. Live sign-in and inference remain untested.
+
 ## 0.9.0 · Native packages and GitHub releases
 
 A Homebrew build in an isolated Ubuntu 24.04 environment installed the GUI and STEP helper, reopened a two-part STEP checkpoint and produced a bottle. Its hash and source revision matched the Homebrew metadata. A second, offline Ubuntu container opened the installed application in a 1440 × 900 Xvfb display. The package tests cover an isolated profile and keep personal data out of screenshots.

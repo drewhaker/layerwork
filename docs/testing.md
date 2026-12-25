@@ -21,14 +21,15 @@ start_layerwork_demo
 4. In **Projects**, choose **Duplicate a checkpoint** and create an independent copy of the latest checkpoint. Reopen the copy by name. Check both plates, change one dimension and apply the preview. **Back up project and library**, then restore the dated entry. Check that the recovered copy has your draft. The original sample should be unchanged.
 5. Restart Layerwork. **Projects** should show the original and the independent copy, with the recovery listed separately. Open the original by name. In **Alt+S → Export history**, choose **Reproduce 3MF**.
 
+From a source checkout, `cargo test --locked -p layerwork desktop::workflow::managed_workspace` exercises the desktop widgets with a private home. The [project guide](recovery.md#manage-projects-by-name) explains location changes and which names follow folder changes.
+
 ## Check debug logging
 
 1. In the isolated desktop above, choose **Settings → Debug logs**. Confirm logging starts off. Choose **Start logging**, then **Done**.
 2. Open **Create new**, leave the name empty and press **Create project**. Open **Debug logs** with **Ctrl+Shift+L**. Under **Problems**, the failed creation should say **Enter a project name**. Enter a name, create the project and check **All activity** for a separate successful action.
 3. Restart the isolated app. The setting and events should persist. Choose **Stop logging**, perform a new action, then check that the log has stayed unchanged. Choose **Clear logs → Delete logs**.
-4. From a source checkout, run `cargo test --locked -p layerwork desktop::workflow::send_chat_once` to test all three send controls with an offline reply. The test checks the text of both sides, request IDs, the specific proposal, discard and exclusion of automatic project context. [Reading a real exchange](debug-logs.md)
-
-From a source checkout, `cargo test --locked -p layerwork desktop::workflow::managed_workspace` exercises the desktop widgets with a private home. The [project guide](recovery.md#manage-projects-by-name) explains location changes and which names follow folder changes.
+4. From a source checkout, run `cargo test --locked -p layerwork desktop::workflow::send_chat_once` to test all three send controls with an offline reply. The test checks both sides of the conversation, action IDs, the specific proposal, discard and exclusion of automatic project context.
+5. Run `cargo test --locked -p layerwork desktop::workflow::explain_rejected_chat_edit` to check how the log explains a proposed edit in read-only **Ask** mode. [Reading a real exchange](debug-logs.md)
 
 ## Check the shared filament library
 

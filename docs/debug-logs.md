@@ -34,6 +34,8 @@ For a Studio problem, look for **3MF saved to export history** before a launch f
 
 The technical entries include the Layerwork version, operating system, times and randomly generated session and action IDs. The logger excludes sign-in records, automatic project context, pairing codes, attachment bytes and raw service responses. Received text is the validated reply shown in the app. For an unrecognized error, the log gives a generic explanation. Note the message on screen while it is visible.
 
+Layerwork masks lines that match common credential formats. Other private text can still appear, so review the messages before sharing. Very long messages are shortened after 80 KiB and marked in the log.
+
 ## Retention and removal
 
 Layerwork keeps two files of up to 1 MiB each. Older entries roll off automatically. **Clear logs → Delete logs** removes both files and prevents late replies from bringing back the cleared text. If logging is on, it continues with new actions. **Clear conversation** clears the in-memory conversation separately. Neither command removes copies you saved elsewhere.
