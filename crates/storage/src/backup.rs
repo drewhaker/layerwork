@@ -6,7 +6,8 @@ use crate::{
     git, line,
     material_evidence::{insert_observation, insert_photo},
     materials::insert_members,
-    write_atomic, Library, LinkedRecord, MaterialObservation, ProfileRecord, Project,
+    write_atomic, FilamentStock, Library, LinkedRecord, MaterialObservation, ProfileRecord,
+    Project,
 };
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, OptionalExtension};
@@ -40,6 +41,7 @@ struct Export {
 #[derive(Serialize, Deserialize)]
 struct Materials {
     profiles: Vec<ProfileRecord>,
+    inventory: Option<Vec<FilamentStock>>, // required since backup format 3
     processes: Vec<(String, Vec<u8>, String)>,
     links: Vec<LinkedRecord>,
     #[serde(default)]
@@ -218,6 +220,7 @@ impl Library {
             }
             let materials = Materials {
                 profiles: self.profile_records()?,
+                inventory: Some(self.inventory()?),
                 processes: triples(
                     "SELECT revision_id,body,created_at FROM process_revision ORDER BY rowid",
                 )?,
@@ -259,7 +262,7 @@ impl Library {
                 .unwrap_or(false);
             tx.commit()?;
             let manifest = Manifest {
-                version: 2,
+                version: 3,
                 project: project.id().into(),
                 archived,
                 branch: project.branch()?,
@@ -289,10 +292,14 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
             "Backup manifest exceeds 64 MiB"
         );
         let m: Manifest = serde_json::from_reader(manifest)?;
-        ensure!(matches!(m.version, 1 | 2), "Unknown backup version");
+        ensure!(matches!(m.version, 1..=3), "Unknown backup version");
         ensure!(
-            m.materials.is_some() == (m.version == 2),
+            m.materials.is_some() == (m.version >= 2) && (m.version == 1 || m.profiles.is_empty()),
             "Missing or incompatible material data"
+        );
+        ensure!(
+            m.materials.as_ref().is_some_and(|m| m.inventory.is_some()) == (m.version == 3),
+            "Missing or incompatible inventory data"
         );
         let store = source.join("objects");
         ensure!(
@@ -362,6 +369,7 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
         let library = Library::open(&data.join("library.sqlite3"))?;
         let tx = library.connection.unchecked_transaction()?;
         let materials = m.materials.unwrap_or_else(|| Materials {
+            inventory: None,
             profiles: m
                 .profiles
                 .into_iter()
@@ -387,6 +395,20 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
             )?;
             tx.execute("INSERT INTO profile_revision(revision_id,filament_id,parent_id,profile,archived,created_at)
                 VALUES(?,?,?,?,?,?)",params![p.id,p.filament_id,p.parent,p.profile,p.archived,p.created_at])?;
+        }
+        // Earlier backups use the same initial defaults as an upgraded library.
+        // Format 3 must account for every restored filament exactly once.
+        if let Some(inventory) = materials.inventory {
+            let count: usize = tx.query_row("SELECT COUNT(*) FROM filament", [], |r| r.get(0))?;
+            ensure!(inventory.len() == count, "Incomplete filament inventory");
+            let mut restored = BTreeSet::new();
+            for stock in &inventory {
+                ensure!(
+                    restored.insert(&stock.filament_id),
+                    "Duplicate filament inventory"
+                );
+                library.save_stock(stock)?;
+            }
         }
         for (id, bytes, date) in materials.processes {
             tx.execute(
