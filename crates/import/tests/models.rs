@@ -141,3 +141,15 @@ fn explicit_stl_scale_and_source_budget() -> Result<()> {
     assert!(read(&path, 1.).unwrap_err().to_string().contains("32 MiB"));
     Ok(())
 }
+
+#[test]
+fn cancellation_discards_a_request_without_poisoning_the_next() -> Result<()> {
+    use std::sync::atomic::AtomicBool;
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+    let cancelled = layerwork_import::read_cancellable(&fixture, 1., &AtomicBool::new(true));
+    assert_eq!(cancelled.unwrap_err().to_string(), "Import canceled");
+    let imported = layerwork_import::read_cancellable(&fixture, 1., &AtomicBool::new(false))?;
+    assert_eq!(imported.parts.len(), 1);
+    Ok(())
+}

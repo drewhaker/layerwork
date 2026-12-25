@@ -2,9 +2,15 @@
 //! conversion warnings before retaining the original and accepting a draft.
 use anyhow::{bail, ensure, Context, Result};
 use layerwork_domain::{import_stl, Mesh, MAX_STL_BYTES};
-use std::{fs::File, io::Read, path::Path};
+use std::{
+    fs::File,
+    io::Read,
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 mod package;
+mod step;
 mod threemf;
 
 const MAX_PARTS: usize = 512;
@@ -25,6 +31,13 @@ pub struct ImportedPart {
 
 /// The explicit scale is used only for STL, which carries no length unit.
 pub fn read(path: &Path, scale_mm: f64) -> Result<Imported> {
+    read_cancellable(path, scale_mm, &AtomicBool::new(false))
+}
+
+/// Cancellation prevents publication of partial results and terminates a
+/// running Open CASCADE converter. The flag belongs to one import request.
+pub fn read_cancellable(path: &Path, scale_mm: f64, cancelled: &AtomicBool) -> Result<Imported> {
+    ensure!(!cancelled.load(Ordering::Relaxed), "Import canceled");
     ensure!(path.metadata()?.is_file(), "Choose a regular model file");
     let file = File::open(path).context("Open the selected model file")?;
     let mut bytes = Vec::new();
@@ -47,8 +60,13 @@ pub fn read(path: &Path, scale_mm: f64) -> Result<Imported> {
             mesh: import_stl(&bytes, scale_mm).map_err(anyhow::Error::msg)?,
         }],
         "3mf" => threemf::parse(&bytes, &mut warnings)?,
-        _ => bail!("Choose an STL or 3MF model"),
+        "step" | "stp" => {
+            warnings.push("STEP solids are tessellated in millimeters. CAD history, surface-only geometry, annotations and materials are omitted.".into());
+            step::convert(&bytes, cancelled)?
+        }
+        _ => bail!("Choose an STL, 3MF or STEP model"),
     };
+    ensure!(!cancelled.load(Ordering::Relaxed), "Import canceled");
     Ok(Imported {
         bytes,
         parts,
