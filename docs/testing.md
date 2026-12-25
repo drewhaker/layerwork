@@ -90,6 +90,12 @@ Follow the spice-rack walkthrough in the README. On a narrow window, switch betw
 
 For keyboard and scaling checks, run `WINIT_X11_SCALE_FACTOR=1.5 layerwork` in an X11 session and repeat at `1`. Resize to 1280 × 800 and to 440 × 800. Switch workspaces with Alt+1 through Alt+6. Open the Studio review with Alt+S. Press Escape, then Enter to reopen the review from the focused button. In AI assistant, type a prompt and choose Review request. Escape should let you continue typing directly in the original prompt. On a physical touchscreen, tap to select, drag to orbit, then pan and pinch with two fingers. Lift and replace one finger and switch away mid-gesture. Check that the view resumes without a jump and that no draft is created.
 
+### Native Wayland
+
+In a Wayland session, open the [sample cup](../README.md#try-the-four-color-pencil-cup) with `env -u DISPLAY layerwork gui "$demo/Pencil cup"` in place of the last command inside the example. In the display settings, try 100%, 150% and 200% scaling. Under **Edit color bands** choose **X → Equal → Preview colors**. Four vertical bands should replace the horizontal stripes in the preview. Discard the preview and check that the stripes return.
+
+The packaged app ran under Sway 1.9 with Xwayland disabled, no `DISPLAY` and a 1,280 × 860 logical display. Native Wayland buffers followed the three scales at 1,280 × 860, 1,920 × 1,290 and 2,560 × 1,720 pixels. The compositor reported `app_id=layerwork`. [Color preview at 150%](evidence/wayland-bands.png)
+
 ## Troubleshooting
 
 - **APT reports “Download is performed unsandboxed as root.”** The `_apt` account could not read the local package through a private folder, so APT used root to read the file. Run `dpkg-query -W -f='${Status} ${Version}\n' layerwork`. If you see `install ok installed 0.6.0`, the installation succeeded. Keep your home folder permissions as they are. The temporary copy in the installation steps avoids this notice.

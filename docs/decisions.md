@@ -4,7 +4,7 @@ The original brief in the source repository, `Layerwork-design.pdf`, gives the s
 
 ## Desktop and rendering
 
-The Ubuntu amd64 application uses Rust 1.92.0, eframe and egui 0.31.1 with Glow. The native window and desktop entry share the Layerwork icon and class. X11 was tested with Mesa in Xvfb. Wayland and touch hardware need separate checks. [Ubuntu tests](testing.md)
+The Ubuntu amd64 application uses Rust 1.92.0, eframe and egui 0.31.1 with Glow. The native window and desktop entry share the Layerwork icon and class. Tests used X11 in Xvfb and native Wayland in headless Sway with Mesa software rendering. Physical touch hardware needs separate checks. [Ubuntu tests](testing.md)
 
 The camera rasterizes solid triangles on the CPU with four depth samples per pixel and a 72 MiB sample buffer limit per camera. It caches the result between view or geometry changes. Depth testing keeps the visible walls of hollow, multicolor objects in front of their internal surfaces. Selection follows the visible solid even under a comparison overlay. Fit checks run on the actual placed geometry.
 
