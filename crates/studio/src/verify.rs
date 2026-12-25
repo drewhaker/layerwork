@@ -1,4 +1,5 @@
 // The reader runs against our own freshly written package before publication.
+mod config;
 use super::*;
 use roxmltree::{Document, Node};
 use std::io::Read;
@@ -187,28 +188,9 @@ pub fn read_back(path: &Path, p: &plan::Project<'_>) -> Result<()> {
         }
     }
     let settings: Value = serde_json::from_str(&read("Metadata/project_settings.config")?)?;
+    config::settings_values(&settings, p)?;
+    // Reject additional fields (including any unexpected script settings)
+    // after independently checking what Studio would assign.
     ensure!(settings == package::settings(p), "Settings mismatch");
-    for (key, value) in settings
-        .as_object()
-        .context("Expected a Studio settings object")?
-    {
-        if key == "wipe_tower_x" || key == "wipe_tower_y" {
-            ensure!(
-                value.as_array().is_some_and(|v| v.len() == p.beds.len()),
-                "Prime tower array length mismatch for {key}"
-            );
-        } else if key.starts_with("filament_")
-            || key.starts_with("nozzle_temperature")
-            || key.starts_with("textured_plate_temp")
-            || key.starts_with("fan_")
-        {
-            ensure!(
-                value
-                    .as_array()
-                    .is_some_and(|v| v.len() == p.materials.len()),
-                "Per-material array length mismatch for {key}"
-            );
-        }
-    }
     Ok(())
 }
