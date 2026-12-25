@@ -40,6 +40,16 @@ fn section(ui: &mut Ui, label: &str, icon: &str, expanded: bool, add: bool) -> b
         bold(22.),
         INK,
     );
+    if expanded && !add && icon == "layers" {
+        let more = hit(
+            ui,
+            "commit tools",
+            rect(r, r.width() - 44., 6., 44., 44.),
+            "History tools",
+        );
+        more_icon(ui, &more);
+        return more.on_hover_text("History tools").clicked();
+    }
     if add {
         let plus = hit(
             ui,
@@ -54,7 +64,53 @@ fn section(ui: &mut Ui, label: &str, icon: &str, expanded: bool, add: bool) -> b
     false
 }
 
+fn more_icon(ui: &Ui, r: &egui::Response) {
+    if r.hovered() || r.has_focus() {
+        ui.painter()
+            .rect_filled(r.rect.shrink(3.), 7, Color32::from_rgb(189, 239, 222));
+    }
+    paint_icon(ui, r.rect.center(), "ellipsis", 24., INK);
+}
+
+fn target(row: Rect, expanded: bool) -> Rect {
+    if expanded {
+        row.with_max_x(row.right() - 44.)
+    } else {
+        row
+    }
+}
+
 impl App {
+    fn entry_actions(&mut self, ui: &Ui, row: Rect, v: &View, rev: String, title: &str) {
+        let cell = Rect::from_center_size(row.right_center() - vec2(22., 0.), vec2(44., 42.));
+        let button = hit(
+            ui,
+            ("ref menu", &rev),
+            cell,
+            &format!("Actions for {title}"),
+        );
+        more_icon(ui, &button);
+        popup(ui, &button, 254., |ui| {
+            if item(ui, "eye", "View checkpoint", false) {
+                self.view_checkpoint(rev.clone(), v.design.plate());
+            }
+            for (label, icon, dialog) in [
+                ("Create branch here", "git-branch", Dialog::Branch),
+                ("Add tag here", "tag", Dialog::Tag),
+                ("Compare or restore", "history", Dialog::History),
+            ] {
+                if item(ui, icon, label, false) && !self.pending_preview() {
+                    self.open_editor(dialog);
+                    self.comparison = None;
+                    self.revision = projects::checkpoint::Choice::Saved {
+                        rev: rev.clone(),
+                        title: title.to_owned(),
+                    };
+                }
+            }
+        });
+    }
+
     pub(super) fn view_checkpoint(&mut self, revision: String, plate: usize) {
         if self.pending_preview() {
             return;
@@ -188,11 +244,41 @@ impl App {
                 branches.sort_by_key(|b| *b != "main");
                 let child = expanded && branches.first().is_some_and(|b| *b == "main");
                 for (i, branch) in branches.iter().enumerate() {
-                    let row = block(ui, 47.);
+                    if child && i > 0 && self.model_state.branches_folded {
+                        break;
+                    }
+                    let row = block(ui, if expanded { 45. } else { 47. });
+                    if child && i == 0 && branches.len() > 1 {
+                        let r = hit(
+                            ui,
+                            "fold branches",
+                            rect(row, 0., 0., 30., 45.),
+                            "Show or hide branches",
+                        );
+                        let icon = if self.model_state.branches_folded {
+                            "chevron-right"
+                        } else {
+                            "chevron-down"
+                        };
+                        paint_icon(
+                            ui,
+                            r.rect.center(),
+                            icon,
+                            20.,
+                            if r.has_focus() || r.hovered() {
+                                TEAL
+                            } else {
+                                INK
+                            },
+                        );
+                        if r.clicked() {
+                            self.model_state.branches_folded ^= true;
+                        }
+                    }
                     let indent = if child && i > 0 {
                         42.
                     } else if expanded {
-                        20.
+                        30.
                     } else {
                         0.
                     };
@@ -203,7 +289,7 @@ impl App {
                         rule(ui, p, p + vec2(19., 0.));
                     }
                     let tile = rect(row, indent, 2., row.width() - indent, 42.);
-                    let r = hit(ui, ("branch", branch), tile, branch);
+                    let r = hit(ui, ("branch", branch), target(tile, expanded), branch);
                     let selected = **branch == v.branch;
                     if selected || r.hovered() || r.has_focus() {
                         ui.painter().rect_filled(
@@ -225,13 +311,21 @@ impl App {
                     );
                     text(
                         ui,
-                        rect(tile, 46., 0., tile.width() - 78., 42.),
+                        rect(
+                            tile,
+                            46.,
+                            0.,
+                            tile.width() - if expanded { 92. } else { 78. },
+                            42.,
+                        ),
                         Align::Min,
                         branch,
                         if selected { bold(20.) } else { regular(20.) },
                         INK,
                     );
-                    if selected {
+                    if expanded {
+                        self.entry_actions(ui, tile, v, format!("refs/heads/{branch}"), branch);
+                    } else if selected {
                         paint_icon(ui, tile.right_center() - vec2(20., 0.), "check", 23., GREEN);
                     }
                     if r.on_hover_text(*branch).clicked() {
@@ -257,36 +351,67 @@ impl App {
                 }
                 for tag in &v.tags {
                     let row = block(ui, 43.);
-                    let r = hit(ui, ("tag", tag), row, tag);
-                    let w = ui
-                        .fonts(|f| f.layout_no_wrap(tag.clone(), regular(18.), INK).size().x + 24.)
-                        .min(row.width() - 43.);
-                    let chip = rect(row, 39., 4., w, 32.);
-                    paint_icon(ui, row.left_center() + vec2(18., -1.), "tag", 23., INK);
-                    ui.painter().rect_filled(
-                        chip,
-                        8,
-                        if r.hovered() || r.has_focus() {
-                            Color32::from_rgb(180, 237, 217)
-                        } else {
-                            MINT
-                        },
-                    );
-                    text(
-                        ui,
-                        chip.shrink2(vec2(8., 0.)),
-                        Align::Center,
-                        tag,
-                        regular(18.),
-                        INK,
-                    );
+                    let r = hit(ui, ("tag", tag), target(row, expanded), tag);
+                    if expanded {
+                        paint_icon(
+                            ui,
+                            row.left_center() + vec2(16., 0.),
+                            "chevron-down",
+                            20.,
+                            INK,
+                        );
+                        paint_icon(ui, row.left_center() + vec2(52., 0.), "tag", 22., INK);
+                        text(
+                            ui,
+                            rect(row, 73., 0., row.width() - 118., 43.),
+                            Align::Min,
+                            tag,
+                            regular(19.),
+                            if r.has_focus() || r.hovered() {
+                                TEAL
+                            } else {
+                                INK
+                            },
+                        );
+                        self.entry_actions(ui, row, v, format!("refs/tags/{tag}"), tag);
+                    } else {
+                        let w = ui
+                            .fonts(|f| {
+                                f.layout_no_wrap(tag.clone(), regular(18.), INK).size().x + 24.
+                            })
+                            .min(row.width() - 43.);
+                        let chip = rect(row, 39., 4., w, 32.);
+                        paint_icon(ui, row.left_center() + vec2(18., -1.), "tag", 23., INK);
+                        ui.painter().rect_filled(
+                            chip,
+                            8,
+                            if r.hovered() || r.has_focus() {
+                                Color32::from_rgb(180, 237, 217)
+                            } else {
+                                MINT
+                            },
+                        );
+                        text(
+                            ui,
+                            chip.shrink2(vec2(8., 0.)),
+                            Align::Center,
+                            tag,
+                            regular(18.),
+                            INK,
+                        );
+                    }
                     if r.on_hover_text(tag).clicked() {
                         self.view_checkpoint(format!("refs/tags/{tag}"), v.design.plate());
                     }
                 }
-                ui.add_space(14.);
+                ui.add_space(if expanded { 28. } else { 14. });
                 line(ui);
-                section(ui, "Commits", "layers", expanded, false);
+                if section(ui, "Commits", "layers", expanded, false) {
+                    self.open_editor(Dialog::History);
+                }
+                if expanded {
+                    ui.add_space(6.);
+                }
                 let now = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
@@ -301,15 +426,16 @@ impl App {
                     .as_ref()
                     .map_or_else(|| v.head.clone(), |p| p.rev.clone());
                 for (i, c) in v.history.iter().enumerate() {
-                    let row = block(ui, 73.);
+                    let row = block(ui, if expanded { 77. } else { 73. });
                     if !ui.is_rect_visible(row.expand(4.)) {
                         continue;
                     }
                     let current = selected == c.id;
-                    let r = hit(ui, ("checkpoint", &c.id), row, &c.title);
+                    let r = hit(ui, ("checkpoint", &c.id), target(row, expanded), &c.title);
                     if current || r.hovered() || r.has_focus() {
                         ui.painter().rect_filled(
-                            row.shrink2(vec2(0., 3.)),
+                            row.shrink2(vec2(0., 3.))
+                                .with_min_x(row.left() + if expanded { 35. } else { 0. }),
                             8,
                             if current {
                                 Color32::from_rgb(225, 249, 240)
@@ -318,12 +444,19 @@ impl App {
                             },
                         );
                     }
-                    let point = row.left_center() + vec2(17., -10.);
+                    let point = row.left_center() + vec2(17., if expanded { 0. } else { -10. });
                     if i > 0 {
                         ui.painter().vline(
                             point.x,
                             row.top() - 1. ..=point.y,
-                            Stroke::new(1.4, Color32::from_gray(157)),
+                            Stroke::new(
+                                1.4,
+                                if expanded && current {
+                                    GREEN
+                                } else {
+                                    Color32::from_gray(157)
+                                },
+                            ),
                         );
                     }
                     if i + 1 < v.history.len() {
@@ -354,11 +487,21 @@ impl App {
                         ),
                     );
                     if current {
-                        ui.painter().circle_filled(point, 5.5, GREEN);
+                        ui.painter()
+                            .circle_filled(point, if expanded { 11. } else { 5.5 }, GREEN);
+                    }
+                    if expanded {
+                        self.entry_actions(
+                            ui,
+                            row,
+                            v,
+                            c.id.clone(),
+                            &format!("{} · {}", c.title, &c.id[..8]),
+                        );
                     }
                     text(
                         ui,
-                        rect(row, 48., 7., row.width() - 54., 30.),
+                        rect(row, 48., 7., r.rect.width() - 54., 30.),
                         Align::Min,
                         &c.title,
                         if current { bold(19.) } else { regular(19.) },
@@ -366,7 +509,7 @@ impl App {
                     );
                     text(
                         ui,
-                        rect(row, 49., 35., row.width() - 54., 29.),
+                        rect(row, 49., 35., r.rect.width() - 54., 29.),
                         Align::Min,
                         &format!("{}  ·  {}", &c.id[..7], age(now, c.committed_at)),
                         regular(17.),

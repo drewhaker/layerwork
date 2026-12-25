@@ -53,6 +53,7 @@ pub(super) struct State {
     pub added: Option<ImportNotice>,
     pub dialog: Option<Dialog>,
     pub expanded: bool,
+    branches_folded: bool,
     focus_name: bool,
     size: Option<dimensions::EditSize>,
 }
