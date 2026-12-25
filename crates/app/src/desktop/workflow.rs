@@ -181,6 +181,49 @@ fn isolated(name: &str, run: fn(PathBuf) -> Result<()>) -> Result<()> {
 }
 
 #[test]
+fn local_debug_logs() -> Result<()> {
+    isolated("local_debug_logs", |home| {
+        let path = home.join("data/layerwork/debug-logs");
+        let mut d = Desktop::new();
+        d.click("Settings");
+        d.click("Debug logs");
+        assert!(d.targets.contains_key("Start logging"));
+        assert!(!path.exists());
+        d.click("Start logging");
+        assert!(d.app.log.is_enabled());
+        d.click("Done");
+        d.click("Save changes");
+        let records = d.app.log.read()?;
+        assert!(records.contains("Preferences saved"));
+        assert!(!records.contains("Documents"));
+        assert!(!records.contains(&home.display().to_string()));
+        drop(d);
+
+        let mut d = Desktop::new();
+        assert!(d.app.log.is_enabled());
+        d.click("Settings");
+        d.click("Debug logs");
+        d.click("Stop logging");
+        let retained = d.app.log.read()?;
+        assert!(retained.contains("Preferences saved"));
+        d.click("Done");
+        d.click("Save changes");
+        assert_eq!(d.app.log.read()?, retained);
+        d.click("Debug logs");
+        d.click("Clear logs");
+        d.click("Keep logs");
+        assert_eq!(d.app.log.read()?, retained);
+        d.click("Clear logs");
+        d.click("Delete logs");
+        assert_eq!(d.app.log.read()?, "");
+        assert!(!path.join("debug.log").exists());
+        d.click("Done");
+        assert!(!Desktop::new().app.log.is_enabled());
+        Ok(())
+    })
+}
+
+#[test]
 fn upgrade_preferences() -> Result<()> {
     isolated("upgrade_preferences", |home| {
         // The 0.7.0 configuration layout, including a separate Studio path.

@@ -5,6 +5,7 @@ mod colors;
 mod create;
 mod diagnostics;
 mod filaments;
+mod logs;
 mod media;
 mod modeling;
 mod navigation;
@@ -144,6 +145,8 @@ enum Pick {
 type PickerReply = Result<(Pick, Option<String>)>;
 struct App {
     log: diagnostics::Log,
+    logs: Option<logs::Viewer>,
+    log_check: std::time::Instant,
     active_job: diagnostics::Trace,
     setup: create::Setup,
     defaults: preferences::Defaults,
@@ -230,6 +233,8 @@ impl App {
                 .map(|root| diagnostics::Log::new(root.join("debug-logs")))
                 .unwrap_or_default(),
             active_job: Default::default(),
+            logs: None,
+            log_check: std::time::Instant::now(),
             setup: create::Setup::new(defaults.printer),
             settings: defaults.clone(),
             manage_account: false,
@@ -852,6 +857,7 @@ impl eframe::App for App {
 }
 impl App {
     fn frame(&mut self, ctx: &egui::Context) {
+        self.refresh_log_status();
         let identity = self.assistant.identity().map(str::to_owned);
         let remote = !self.assistant.local;
         self.collect(ctx);
@@ -871,6 +877,7 @@ impl App {
         self.assistant.welcome(ctx);
         self.overlays(ctx);
         self.library_scan_overlay(ctx);
+        self.log_dialog(ctx);
         if remote
             && self.preview.as_ref().is_some_and(|p| p.assisted)
             && identity.as_deref() != self.assistant.identity()

@@ -1,0 +1,421 @@
+//! On-device log controls. Opening this dialog never enables recording.
+//! Keep the snapshot only for the lifetime of the dialog.
+use super::{
+    diagnostics::{Log, Record},
+    App,
+};
+use crate::skin::{action, bold, regular, strong, INK, LINE, MUTED, TEAL};
+use eframe::egui::{self, RichText, Ui};
+use std::{collections::HashSet, time::Instant};
+
+#[derive(Default, PartialEq, Eq, Clone, Copy, Hash)]
+enum Filter {
+    #[default]
+    All,
+    Problems,
+    Chats,
+}
+
+#[derive(Default)]
+pub(super) struct Viewer {
+    rows: Vec<Record>,
+    filter: Filter,
+    page: usize,
+    confirming: bool,
+    notice: &'static str,
+    error: &'static str,
+}
+
+impl Viewer {
+    fn refresh(&mut self, log: &Log) {
+        self.page = 0;
+        self.confirming = false;
+        self.error = "";
+        self.notice = "";
+        self.rows.clear();
+        log.refresh();
+        match log.read() {
+            Err(_) => self.error = "Could not read the local logs. Check access and try Refresh.",
+            Ok(lines) => {
+                for line in lines.lines() {
+                    match serde_json::from_str(line) {
+                        Ok(row) => self.rows.push(row),
+                        Err(_) => self.error = "An unreadable entry was skipped.",
+                    }
+                }
+            }
+        }
+    }
+
+    fn toggle(&mut self, log: &Log) {
+        let enable = !log.is_enabled();
+        if log.set_enabled(enable).is_err() {
+            self.error = "The debug setting could not be saved. Check folder access and retry.";
+            log.refresh();
+            return;
+        }
+        if enable {
+            log.start("Enable debug logs")
+                .succeed("Recording new actions and chat text");
+        }
+        self.refresh(log);
+        if !enable {
+            self.notice = "Logging stopped. Existing entries are still available.";
+        }
+    }
+
+    fn clear(&mut self, log: &Log) {
+        self.confirming = false;
+        self.notice = "";
+        if log.clear().is_err() {
+            self.error = "The logs could not be cleared. Check folder access and try again.";
+            return;
+        }
+        self.refresh(log);
+        self.notice = "Debug logs cleared.";
+    }
+
+    // Include each related step so a failed operation keeps the action that
+    // triggered it, even across worker replies, approvals and restarts.
+    fn selected(&self) -> Vec<&Record> {
+        if self.filter == Filter::All {
+            return self.rows.iter().collect();
+        }
+        let ids: HashSet<_> = self
+            .rows
+            .iter()
+            .filter(|row| match self.filter {
+                Filter::Chats => row.chat.is_some(),
+                Filter::Problems => row.reason.is_some(),
+                Filter::All => true,
+            })
+            .map(|row| &row.id)
+            .collect();
+        self.rows
+            .iter()
+            .filter(|row| ids.contains(&row.id))
+            .collect()
+    }
+
+    fn copy(&mut self, ui: &Ui, with_chat: bool) {
+        let text = clipboard_text(&self.selected(), with_chat);
+        if text.is_empty() {
+            self.notice = "No matching events to copy.";
+            return;
+        }
+        ui.ctx().copy_text(text);
+        self.notice = if with_chat {
+            "Copied matching events and chat text. Check for private details before sharing."
+        } else {
+            "Copied matching events without chat text."
+        };
+    }
+
+    fn contents(&mut self, ui: &mut Ui, log: &Log) {
+        let on = log.is_enabled();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(strong("Debug logs", 28.));
+            ui.colored_label(
+                if on { TEAL } else { MUTED },
+                strong(if on { "On" } else { "Off" }, 18.),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if action(
+                    ui,
+                    if on { "Stop logging" } else { "Start logging" },
+                    "",
+                    0.,
+                    42.,
+                    true,
+                )
+                .clicked()
+                {
+                    self.toggle(log);
+                }
+            });
+        });
+        ui.add_space(6.);
+        ui.label("Records actions, results, errors and both sides of new chats in plain text on this computer. Chat may contain private details.");
+        ui.weak("Up to 2 MiB across two files. Logs stay local and are never added to ChatGPT requests.");
+        if log.missed_events() {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                "Some events may be missing. Check that the log folder is writable and has space.",
+            );
+        }
+        if !self.error.is_empty() {
+            ui.colored_label(ui.visuals().error_fg_color, self.error);
+        }
+        ui.add_space(10.);
+        ui.horizontal_wrapped(|ui| {
+            for (filter, label) in [
+                (Filter::All, "All activity"),
+                (Filter::Problems, "Problems"),
+                (Filter::Chats, "Chats"),
+            ] {
+                if ui
+                    .selectable_value(&mut self.filter, filter, label)
+                    .changed()
+                {
+                    self.page = 0;
+                    self.notice = "";
+                }
+            }
+            if ui.button("Refresh").clicked() {
+                self.refresh(log);
+            }
+        });
+        ui.add_space(4.);
+        self.timeline(ui, log.is_enabled());
+        ui.add_space(6.);
+        if self.confirming {
+            ui.label("Delete both debug files, including saved chat text? This cannot be undone.");
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Keep logs").clicked() {
+                    self.confirming = false;
+                }
+                if ui
+                    .button(RichText::new("Delete logs").color(ui.visuals().error_fg_color))
+                    .clicked()
+                {
+                    self.clear(log);
+                }
+            });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                let selected = self.selected();
+                let can_copy = !selected.is_empty();
+                let has_chat = selected.iter().any(|r| r.chat.is_some());
+                if ui
+                    .add_enabled(can_copy, egui::Button::new("Copy without chat"))
+                    .clicked()
+                {
+                    self.copy(ui, false);
+                }
+                if ui
+                    .add_enabled(has_chat, egui::Button::new("Copy with chat"))
+                    .clicked()
+                {
+                    self.copy(ui, true);
+                }
+                if ui
+                    .add_enabled(
+                        !self.rows.is_empty() || !self.error.is_empty(),
+                        egui::Button::new("Clear logs"),
+                    )
+                    .clicked()
+                {
+                    self.confirming = true;
+                    self.notice = "";
+                }
+            });
+        }
+        if !self.notice.is_empty() {
+            ui.colored_label(TEAL, self.notice);
+        }
+        if let Some(folder) = log.folder() {
+            ui.add_space(6.);
+            ui.horizontal_wrapped(|ui| {
+                if ui.small_button("Copy log location").clicked() {
+                    ui.ctx().copy_text(folder.to_string_lossy().into_owned());
+                    self.notice = "Copied the local folder location.";
+                }
+                ui.weak("debug.log  ·  debug.1.log");
+            });
+        }
+    }
+
+    fn timeline(&mut self, ui: &mut Ui, on: bool) {
+        const PAGE: usize = 40;
+        let rows = self.selected();
+        let pages = rows.len().div_ceil(PAGE).max(1);
+        let mut page = self.page.min(pages - 1);
+        if pages > 1 {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(page + 1 < pages, egui::Button::new("Older"))
+                    .clicked()
+                {
+                    page += 1;
+                }
+                ui.label(format!("Page {} of {pages}", pages - page));
+                if ui
+                    .add_enabled(page > 0, egui::Button::new("Newer"))
+                    .clicked()
+                {
+                    page -= 1;
+                }
+            });
+        }
+        let end = rows.len().saturating_sub(page * PAGE);
+        let height = (ui.ctx().screen_rect().height() * 0.36).clamp(160., 380.);
+        egui::Frame::new()
+            .stroke((1., LINE))
+            .corner_radius(10)
+            .inner_margin(12)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt(("debug events", self.filter, page))
+                    .auto_shrink([false, false])
+                    .max_height(height)
+                    .stick_to_bottom(true)
+                    .show(ui, |ui| {
+                        if rows.is_empty() {
+                            ui.vertical_centered(|ui| {
+                                ui.add_space((height * 0.5 - 50.).max(4.));
+                                ui.label(strong(
+                                    match self.filter {
+                                        Filter::All => "No entries yet",
+                                        Filter::Problems => "No problems recorded",
+                                        Filter::Chats => "No chats recorded",
+                                    },
+                                    20.,
+                                ));
+                                ui.weak(if on {
+                                    "Repeat the action, then choose Refresh."
+                                } else {
+                                    "Start logging, repeat the action, then check here."
+                                });
+                            });
+                        }
+                        for row in &rows[end.saturating_sub(PAGE)..end] {
+                            show_record(ui, row);
+                            ui.add_space(9.);
+                        }
+                    });
+            });
+        self.page = page;
+    }
+}
+
+fn show_record(ui: &mut Ui, row: &Record) {
+    let id = row.id.get(..8).unwrap_or("—");
+    let heading = row
+        .chat
+        .as_ref()
+        .map_or(row.action.as_str(), |m| match m.role.as_str() {
+            "user" => "You",
+            _ => "Assistant",
+        });
+    let color = match row.status.as_str() {
+        "failed" | "blocked" => ui.visuals().error_fg_color,
+        "succeeded" | "message" => TEAL,
+        _ => MUTED,
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(heading).font(bold(17.)).color(INK));
+        if row.chat.is_none() {
+            ui.colored_label(color, &row.status);
+        }
+        let stamp = RichText::new(format!("{}  ·  #{id}  ·  {} ms", row.time, row.elapsed_ms))
+            .font(regular(14.))
+            .color(MUTED);
+        let label = egui::Label::new(stamp);
+        if ui.max_rect().width() > 340. {
+            ui.add(label.extend());
+        } else {
+            ui.add(label.wrap());
+        }
+    });
+    if let Some(chat) = &row.chat {
+        ui.add(egui::Label::new(&chat.text).wrap().selectable(true));
+    } else if let Some(reason) = &row.reason {
+        ui.colored_label(color, reason);
+    } else if let Some(detail) = row.detail.as_deref().filter(|s| *s != "Completed") {
+        ui.label(detail);
+    }
+}
+
+// Preserve JSON escaping and event IDs for issue reports. Omitting message
+// records removes chat text entirely, including multiline replies.
+fn clipboard_text(rows: &[&Record], with_chat: bool) -> String {
+    let mut text = String::new();
+    for row in rows.iter().filter(|r| with_chat || r.chat.is_none()) {
+        if let Ok(line) = serde_json::to_string(row) {
+            text.push_str(&line);
+            text.push('\n');
+        }
+    }
+    text
+}
+
+impl App {
+    pub(super) fn show_debug_logs(&mut self) {
+        let mut viewer = Viewer::default();
+        viewer.refresh(&self.log);
+        self.logs = Some(viewer);
+    }
+
+    pub(super) fn log_dialog(&mut self, ctx: &egui::Context) {
+        let Some(viewer) = &mut self.logs else { return };
+        let mut close = false;
+        let response = egui::Modal::new(egui::Id::new("debug dialog"))
+            .frame(egui::Frame::window(&ctx.style()).inner_margin(20))
+            .show(ctx, |ui| {
+                let screen = ctx.screen_rect();
+                ui.set_width((screen.width() - 68.).clamp(230., 820.));
+                egui::ScrollArea::vertical()
+                    .id_salt("debug controls")
+                    .max_height((screen.height() - 140.).max(150.))
+                    .show(ui, |ui| viewer.contents(ui, &self.log));
+                ui.add_space(8.);
+                close = action(ui, "Done", "check", ui.available_width(), 42., true).clicked();
+            });
+        if close || response.should_close() {
+            self.logs = None;
+        }
+    }
+
+    pub(super) fn refresh_log_status(&mut self) {
+        if self.log_check.elapsed().as_secs() >= 2 {
+            self.log_check = Instant::now();
+            self.log.refresh();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Result;
+
+    #[test]
+    fn filtering_keeps_related_actions_and_copy_can_omit_both_sides() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let log = Log::new(home.path().join("logs"));
+        log.set_enabled(true)?;
+        log.start("Save preferences").succeed("Saved");
+        let request = log.start("Send message");
+        request.user_message("Private question\nSecond line");
+        request.assistant_message("Private reply");
+        request.succeed("Sent");
+        let apply = request.step("Apply preview");
+        apply.blocked("Project changed");
+        log.start("Import")
+            .failed(&anyhow::anyhow!("malformed file"));
+
+        let mut viewer = Viewer::default();
+        viewer.refresh(&log);
+        assert_eq!(viewer.selected().len(), 10);
+        viewer.filter = Filter::Problems;
+        assert_eq!(viewer.selected().len(), 8);
+        let share = clipboard_text(&viewer.selected(), false);
+        assert!(!share.contains("Private"));
+        assert!(!share.contains("Second line"));
+        assert!(!share.contains("Save preferences"));
+        assert!(share.contains("Project changed"));
+        assert!(share.contains("Import"));
+        assert_eq!(share.lines().count(), 6);
+        viewer.filter = Filter::Chats;
+        let share = clipboard_text(&viewer.selected(), true);
+        assert_eq!(share.lines().count(), 6);
+        assert!(share.contains("Private question"));
+        assert!(share.contains("Private reply"));
+        assert!(share.contains("Apply preview"));
+        assert!(!share.contains("Import"));
+        viewer.clear(&log);
+        assert!(viewer.selected().is_empty());
+        assert!(log.read()?.is_empty());
+        Ok(())
+    }
+}

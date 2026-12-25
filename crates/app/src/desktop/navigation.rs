@@ -97,12 +97,18 @@ impl App {
             return false;
         }
         self.status = "Apply or discard the preview before leaving this design.".into();
+        self.log
+            .start("Leave design")
+            .blocked("A preview is waiting for review");
         self.error = false;
         true
     }
 
     pub(super) fn open_studio(&mut self) {
         if self.preview.is_some() {
+            self.log
+                .start("Open Studio review")
+                .blocked("A preview is waiting for review");
             self.status = "Apply or discard the preview before opening Studio".into();
             self.error = false;
             return;
@@ -154,6 +160,7 @@ impl App {
 
     pub(super) fn keys(&mut self, ctx: &egui::Context) {
         if self.busy
+            || self.logs.is_some()
             || self.picker.is_some()
             || self.assistant.welcome
             || ctx.memory(|m| m.any_popup_open() || m.top_modal_layer().is_some())
@@ -161,6 +168,10 @@ impl App {
             return;
         }
         ctx.input_mut(|keys| {
+            if keys.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::L) {
+                self.show_debug_logs();
+                return;
+            }
             let editable = self.view.as_ref().is_some_and(|v| !v.readonly);
             for (panel, _, key) in TABS {
                 if keys.consume_key(Modifiers::ALT, key)
@@ -310,6 +321,9 @@ impl App {
                 }
                 if item(ui, "settings", "Settings", false) {
                     self.navigate(Panel::Settings);
+                }
+                if self.log.is_enabled() && item(ui, "scroll-text", "Debug logs on", false) {
+                    self.show_debug_logs();
                 }
             });
             51.
@@ -601,7 +615,11 @@ impl App {
                     self.navigate(p);
                 }
             }
-            if icon_only {
+            if p == Panel::Settings && self.log.is_enabled() {
+                ui.painter()
+                    .circle_filled(tile.right_top() + vec2(-9., 9.), 5., GREEN);
+                r.on_hover_text("Settings · Debug logs are recording actions and chat");
+            } else if icon_only {
                 r.on_hover_text(label);
             }
         }
@@ -690,6 +708,9 @@ impl App {
     }
 
     pub(super) fn overlays(&mut self, ctx: &egui::Context) {
+        if self.logs.is_some() {
+            return;
+        }
         if self.projects.switch.is_some() {
             let m = egui::Modal::new(egui::Id::new("switch")).show(ctx, |ui| {
                 ui.set_width((ctx.screen_rect().width() - 60.).min(440.));
