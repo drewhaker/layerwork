@@ -66,10 +66,13 @@ pub(in crate::desktop) fn check_location(base: &Path) -> Result<()> {
 /// Project titles are labels. A slash or leading dot in one never becomes a
 /// directory component, and a second copy has a distinct name in the picker.
 pub(super) fn target(base: &Path, title: &str, current: Option<&Path>) -> Result<Target> {
+    const MAX_TITLE: usize = 240;
     let title = title.trim();
     ensure!(
-        !title.is_empty() && title.chars().count() <= 240 && !title.chars().any(char::is_control),
-        "Choose a project name of 1–240 printable characters"
+        !title.is_empty()
+            && title.chars().count() <= MAX_TITLE
+            && !title.chars().any(char::is_control),
+        "Choose a project name of 1–{MAX_TITLE} printable characters"
     );
     let root = location(base).context("Check the default project location in Settings")?;
     let mut leaf = title.replace(['/', '\\'], "-");
@@ -94,8 +97,10 @@ pub(super) fn target(base: &Path, title: &str, current: Option<&Path>) -> Result
                 Err(e) => return Err(e.into()),
             }
         }
+        // The numeric suffix also counts toward the editable title limit.
+        let prefix: String = title.chars().take(MAX_TITLE - suffix.len()).collect();
         return Ok(Target {
-            name: format!("{title}{suffix}"),
+            name: format!("{}{suffix}", prefix.trim_end()),
             path,
         });
     }
@@ -208,6 +213,26 @@ mod tests {
         );
         Ok(())
     }
+    #[test]
+    fn collision_suffixes_fit_the_title_limit_after_create_copy_and_rename() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let root = t.path().join("Projects");
+        let data = t.path().join("data");
+        let title = "茶".repeat(240);
+        let first = create(&root, &title, Printer::A1, false, &data)?;
+        let second = create(&root, &title, Printer::A1, false, &data)?;
+        let third = duplicate(&first.project, &root, &title, "HEAD", &data)?;
+        let mut fourth = create(&root, "Rename me", Printer::A1, false, &data)?;
+        rename(&mut fourth, &root, &title)?;
+        assert_eq!(first.project.name(), title);
+        for (b, n) in [(&second, 2), (&third, 3), (&fourth, 4)] {
+            let name = b.project.name();
+            assert_eq!(name, format!("{} {n}", "茶".repeat(238)));
+            assert!(target(&root, name, None).is_ok());
+        }
+        Ok(())
+    }
+
     #[test]
     fn changing_the_location_only_affects_future_projects() -> Result<()> {
         let t = tempfile::tempdir()?;
