@@ -158,6 +158,13 @@ impl App {
         ctx.style_mut(|s| {
             s.spacing.item_spacing = egui::vec2(9., 8.);
             s.spacing.interact_size = egui::vec2(48., 48.);
+            s.visuals.extreme_bg_color = Color32::from_rgb(231, 239, 236);
+            s.visuals.widgets.inactive.bg_stroke =
+                egui::Stroke::new(1., Color32::from_rgb(186, 204, 198));
+            s.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(236, 241, 238);
+            s.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(209, 228, 220);
+            s.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1., TEAL);
+            s.spacing.button_padding = egui::vec2(9., 6.);
             s.visuals.panel_fill = Color32::from_rgb(247, 249, 246);
             s.visuals.override_text_color = Some(INK);
             s.visuals.selection.bg_fill = Color32::from_rgb(172, 216, 202);
@@ -394,13 +401,10 @@ impl App {
                     self.comparison = None;
                     self.handoff = None;
                     self.view = None;
-                    self.submit(Box::new(|b| {
-                        *b = None;
-                        Ok(note(
-                            "Close and reopen the project to refresh its contents.",
-                        ))
+                    self.submit(Box::new(move|b| {
+                        *b=None;
+                        Err(e.context("Could not read the updated project. Check the library and reopen the project."))
                     }));
-                    self.status = format!("Could not read the updated project. {e}");
                     return;
                 }
             }

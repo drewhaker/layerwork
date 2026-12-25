@@ -9,6 +9,8 @@ pub(super) struct Packet {
     request: Request,
     images: Vec<Image>,
     labels: Vec<String>,
+    summary: String,
+    prompt: String,
     thumbnails: Vec<layerwork_media::Preview>,
 }
 pub(super) enum Update {
@@ -230,7 +232,7 @@ impl Assistant {
                 ui.strong(format!("ChatGPT · {}",a.label));
             }else{
                 ui.heading("ChatGPT assistant");
-                ui.label("Optional. Eligible requests use your ChatGPT plan or credits. All local tools work offline.");
+                ui.label("Eligible requests use your ChatGPT plan or credits. Live access is pending verification. You can work offline.");
             }
             ui.horizontal_wrapped(|ui|{
                 let active=self.current.clone();
@@ -306,8 +308,44 @@ impl Packet {
         for image in &images {
             thumbnails.push(layerwork_media::decode_photo(&image.bytes, cancel)?.thumbnail(512));
         }
+        let summary = if input.intent == Intent::Label {
+            "Label scan · Only your prompt, approved pictures and request identifiers".to_owned()
+        } else {
+            let d = &b.design;
+            let items = if input.full_plate {
+                format!("All {} parts", d.scene.parts.len())
+            } else {
+                d.scene.parts.get(selected).map_or_else(
+                    || "No part".to_owned(),
+                    |p| format!("Selected part · {}", p.name),
+                )
+            };
+            let fields = [
+                (input.profiles, "material settings"),
+                (input.include_history, "history"),
+                (input.tests, "test notes"),
+            ]
+            .into_iter()
+            .filter_map(|(b, label)| b.then_some(label))
+            .collect::<Vec<_>>();
+            format!(
+                "{} · plate {} · {} · {} · {}\nGeometry, measurements, fit and printer settings{}",
+                items,
+                d.plate(),
+                printer_name(&d.scene.printer),
+                b.project.branch()?,
+                filaments::short(&b.project.head()?),
+                if fields.is_empty() {
+                    String::new()
+                } else {
+                    format!(", {}", fields.join(", "))
+                }
+            )
+        };
         Ok(Self {
             request,
+            summary,
+            prompt: input.prompt.clone(),
             images,
             labels,
             thumbnails,
@@ -347,6 +385,7 @@ impl Assistant {
         ui.add(
             egui::TextEdit::multiline(&mut i.prompt)
                 .desired_width(ui.available_width())
+                .hint_text("Describe what you want to make or change…")
                 .desired_rows(4)
                 .char_limit(8192),
         );
@@ -408,17 +447,23 @@ impl Assistant {
             return;
         };
         ui.heading("Review before sharing");
-        ui.label("This is the exact request text. Check for private details and review every included still.");
-        egui::ScrollArea::vertical()
-            .id_salt("context")
-            .max_height(245.)
-            .show(ui, |ui| {
-                ui.add(
-                    egui::Label::new(egui::RichText::new(&packet.request.text).monospace())
-                        .wrap()
-                        .selectable(true),
-                );
-            });
+        ui.label("Check the included details and each photo for private information.");
+        card(ui, ui.available_width(), |ui| {
+            ui.strong(&packet.prompt);
+            ui.label(&packet.summary);
+        });
+        ui.collapsing("Exact text and context", |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("context")
+                .max_height(250.)
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(&packet.request.text).monospace())
+                            .wrap()
+                            .selectable(true),
+                    );
+                });
+        });
         ui.collapsing("Model instructions", |ui| {
             ui.label(assistant::INSTRUCTIONS);
         });
@@ -466,10 +511,11 @@ impl Assistant {
         }
         ui.checkbox(
             &mut self.confirmed,
-            format!(
-                "I approve sending this text and {} still(s) to ChatGPT",
-                packet.images.len()
-            ),
+            match packet.images.len() {
+                0 => "I approve sending this request to ChatGPT".to_owned(),
+                1 => "I approve sending this request and image to ChatGPT".to_owned(),
+                n => format!("I approve sending this request and {n} images to ChatGPT"),
+            },
         );
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -579,8 +625,9 @@ impl App {
 
 impl App {
     pub(super) fn assistant_ui(&mut self, ui: &mut egui::Ui, v: &View) {
-        ui.heading("AI assistant");
-        ui.label("Live access depends on your ChatGPT account and workspace. Local design tools stay available without signing in.");
+        if self.assistant.current.is_some() {
+            ui.heading("AI assistant");
+        }
         let account_before = self.assistant.current.as_ref().map(|a| a.id.clone());
         self.assistant.account_ui(ui);
         if self.preview.as_ref().is_some_and(|p| p.assisted)
