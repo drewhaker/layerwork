@@ -121,52 +121,62 @@ impl Footprint {
     }
 }
 impl Scene {
-    pub fn fit(&self) -> Fit {
-        self.fit_with(&FitOptions::default())
-    }
-    pub fn fit_with(&self, opts: &FitOptions) -> Fit {
-        let limit = self.printer.limit_mm();
-        let mut report=Fit{min:[f64::INFINITY;3],max:[f64::NEG_INFINITY;3],errors:vec![],warnings:vec![
-            "Nominal bed only. Confirm slicer-generated supports, purge, brim and printer restrictions in Studio.".into()
-        ]};
-        let mut ids = HashSet::new();
-        let mut footprints: Vec<Footprint> = vec![];
-        let mut reserves = vec![];
+    pub(crate) fn check_layout(&self, opts: &FitOptions) -> Result<(), String> {
         if self.parts.is_empty() {
-            report.errors.push("The plate is empty".into())
+            return Err("The plate is empty".into());
         }
         if self.parts.len() > 512 || opts.reserved.len() > 256 {
-            report
-                .errors
-                .push("Plate exceeds the validation budget".into());
-            report.min = [0.; 3];
-            report.max = [0.; 3];
-            return report;
+            return Err("Plate exceeds the validation budget".into());
         }
         if ![opts.brim_mm, self.spacing_mm]
             .iter()
             .all(|n| n.is_finite() && *n >= 0.)
         {
-            report
-                .errors
-                .push("Brim and part spacing must be nonnegative finite distances".into())
+            return Err("Brim and part spacing must be nonnegative finite distances".into());
         }
         for &(lo, hi) in &opts.reserved {
             if !(0..2).all(|i| lo[i].is_finite() && hi[i].is_finite() && lo[i] < hi[i]) {
-                report.errors.push("Invalid reserved area".into());
-                continue;
+                return Err("Invalid reserved area".into());
             }
+        }
+        let mut ids = HashSet::new();
+        for part in &self.parts {
+            if part.id.trim().is_empty() || !ids.insert(&part.id) {
+                return Err(format!("{}: missing or duplicate part ID", part.name));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn fit(&self) -> Fit {
+        self.fit_with(&FitOptions::default())
+    }
+    pub fn fit_with(&self, opts: &FitOptions) -> Fit {
+        let limit = self.printer.limit_mm();
+        let mut report = Fit {
+            min: [0.; 3],
+            max: [0.; 3],
+            errors: vec![],
+            warnings: vec![
+                "Nominal bed only. Confirm slicer-generated supports, purge, brim and printer restrictions in Studio.".into()
+            ],
+        };
+        if let Err(e) = self.check_layout(opts) {
+            report.errors.push(e);
+            return report;
+        }
+        report.min = [f64::INFINITY; 3];
+        report.max = [f64::NEG_INFINITY; 3];
+        let mut footprints: Vec<Footprint> = vec![];
+        let mut reserves = vec![];
+        let mut total_faces = 0;
+        for &(lo, hi) in &opts.reserved {
             reserves.push(Footprint::new(
                 "reserved area".into(),
                 vec![lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]],
             ))
         }
         for p in &self.parts {
-            if p.id.is_empty() || !ids.insert(&p.id) {
-                report
-                    .errors
-                    .push(format!("{}: missing or duplicate part ID", p.name))
-            }
             let mesh = match p.placed_mesh() {
                 Ok(m) => m,
                 Err(e) => {
@@ -174,14 +184,16 @@ impl Scene {
                     continue;
                 }
             };
-            let mut lo = [f64::INFINITY; 3];
-            let mut hi = [f64::NEG_INFINITY; 3];
-            for v in &mesh.vertices {
-                for i in 0..3 {
-                    lo[i] = lo[i].min(v[i]);
-                    hi[i] = hi[i].max(v[i])
-                }
+            total_faces += mesh.triangles.len();
+            if total_faces > super::MAX_PLATE_FACES {
+                report.errors.push(
+                    "Plate exceeds one million triangles. Move parts to another plate.".into(),
+                );
+                break;
             }
+            let bounds = mesh.extents();
+            let lo = bounds.min;
+            let hi = bounds.max;
             for i in 0..3 {
                 let axis = ["X", "Y", "Z"][i];
                 report.min[i] = report.min[i].min(lo[i]);
