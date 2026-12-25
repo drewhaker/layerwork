@@ -22,6 +22,12 @@ pub(super) struct Scan {
 impl Scan {
     pub(super) fn reset(&mut self) {
         self.media.stop_phone();
+        if let Stage::Read(packet, _) = &self.stage {
+            packet
+                .trace
+                .step("Discard label scan")
+                .succeed("Scan closed without opening the editor");
+        }
         self.stage = Stage::Attach;
     }
 
@@ -33,7 +39,17 @@ impl Scan {
         let Stage::Waiting(packet) = std::mem::take(&mut self.stage) else {
             anyhow::bail!("Start a fresh label scan");
         };
-        let reading = packet.request.read_label(text)?;
+        let trace = packet.trace.step("Interpret ChatGPT label response");
+        let reading = packet
+            .request
+            .read_label(text)
+            .inspect_err(|e| trace.failed(e))?;
+        trace.assistant_message(reading.reply_text());
+        trace.succeed(if reading.fields.is_some() {
+            "Label fields await review. Nothing saved"
+        } else {
+            "Explanation only. No fields proposed"
+        });
         // The sent JPEGs stay with this reading for an optional profile save.
         // A subsequent scan starts empty. Failed requests keep their inputs.
         self.media.clear();
@@ -47,6 +63,10 @@ impl Scan {
         };
         let fields = reading.fields?;
         let images = packet.images.iter().map(|i| i.bytes.clone()).collect();
+        packet
+            .trace
+            .step("Review scanned label fields")
+            .succeed("Fields ready for editing. Nothing saved");
         Some((fields, images))
     }
 }
@@ -56,6 +76,7 @@ impl Packet {
         prompt: String,
         photos: &[(String, layerwork_media::Photo)],
         cancel: &AtomicBool,
+        trace: Trace,
     ) -> Result<Self> {
         anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
         let labels: Vec<_> = photos.iter().map(|(label, _)| label.clone()).collect();
@@ -66,6 +87,7 @@ impl Packet {
             .collect();
         let request = Request::capture_label(&prompt, &labels, &hashes)?;
         Ok(Self {
+            trace,
             request,
             images,
             prompt,
@@ -90,20 +112,36 @@ impl Assistant {
     }
 
     fn send_label(&mut self, ctx: &egui::Context) -> Result<()> {
-        anyhow::ensure!(self.flight.is_none(), "Finish the current request first.");
-        let target = self.send_target()?;
+        let trace = self.log.start("Prepare ChatGPT label scan from Filaments");
+        let blocked = |reason: &'static str| {
+            trace.blocked(reason);
+            anyhow!(reason)
+        };
+        if self.flight.is_some() {
+            return Err(blocked("Finish the current request first."));
+        }
+        let target = self.send_target().map_err(blocked)?;
         let scan = self
             .scan
             .as_ref()
-            .context("Open the label scanner first.")?;
-        anyhow::ensure!(matches!(scan.stage, Stage::Attach), "Start a fresh scan.");
-        let photos = scan.media.included()?;
-        anyhow::ensure!(!photos.is_empty(), "Attach a label photo first.");
+            .ok_or_else(|| blocked("Open the label scanner first."))?;
+        if !matches!(scan.stage, Stage::Attach) {
+            return Err(blocked("Start a fresh scan."));
+        }
+        let photos = scan.media.included().inspect_err(|e| trace.failed(e))?;
+        if photos.is_empty() {
+            return Err(blocked("Attach a label photo first."));
+        }
         let prompt = scan.prompt.clone();
-        self.start(ctx, "Preparing label photos", move |cancel| {
-            let packet = Packet::for_label(prompt, &photos, cancel)?;
-            Ok(ResultData::LabelPacket(Arc::new(packet), target))
-        });
+        self.start_traced(
+            ctx,
+            "Preparing label photos",
+            trace.clone(),
+            move |cancel| {
+                let packet = Packet::for_label(prompt, &photos, cancel, trace)?;
+                Ok(ResultData::LabelPacket(Arc::new(packet), target))
+            },
+        );
         Ok(())
     }
 
@@ -203,6 +241,8 @@ impl App {
                 self.error = false;
                 self.status = "Check the printed claims and your own settings before saving".into();
             }
+        } else if let Some(mut scan) = scan {
+            scan.reset();
         }
     }
 
@@ -214,6 +254,9 @@ impl App {
         ui.separator();
         let a = &mut self.assistant;
         let ready = a.connected() && a.model.is_some();
+        if a.log.is_enabled() {
+            ui.label(strong(CHAT_LOG_NOTICE, 16.));
+        }
         let Some(scan) = &mut a.scan else { return };
         if scan.media.phone_active() {
             return;
@@ -259,6 +302,7 @@ mod tests {
             LABEL_PROMPT.into(),
             &[("Photo".into(), photo)],
             &cancel,
+            Trace::default(),
         )?))
     }
 
@@ -283,9 +327,98 @@ mod tests {
         assert!(tx.send(Ok(result)).is_ok());
         a.flight = Some(Flight {
             label: "Local test",
+            trace: Trace::default(),
             receiver,
             cancel: Default::default(),
         });
+    }
+
+    #[test]
+    fn logged_label_reply_excludes_scanned_fields_and_respects_an_interrupted_opt_in() -> Result<()>
+    {
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir()?;
+        let ctx = egui::Context::default();
+        let mut a = Assistant::default();
+        a.log = diagnostics::Log::new(dir.path().join("logs"));
+        a.log.set_enabled(true)?;
+        a.fixture(|body, images| {
+            assert_eq!(images.len(), 1);
+            let request: Value = serde_json::from_str(body)?;
+            Ok(json!({
+                "request_id":request["request_id"],
+                "source_sha256":request["source_sha256"],
+                "rationale":"Review the label carefully.",
+                "assumptions":["The text is blurry."],
+                "affected_ids":[],
+                "operations":[{"tool":"label","fields":{"color":"Private color"}}]
+            })
+            .to_string())
+        });
+        for (interrupt, review) in [(false, true), (false, false), (true, true)] {
+            a.log.clear()?;
+            a.begin_scan()?;
+            a.scan.as_mut().unwrap().prompt = "Can you read this label?".into();
+            let photo = layerwork_media::decode_photo(
+                include_bytes!("../../../../../packaging/layerwork.png"),
+                &AtomicBool::new(false),
+            )?;
+            a.attachments()
+                .received(media::Change::Photos(vec![("Photo".into(), photo)]))?;
+            a.send_label(&ctx)?;
+            let until = Instant::now() + Duration::from_secs(10);
+            let mut revoked = false;
+            while a.flight.is_some() {
+                assert!(Instant::now() < until);
+                a.receive(&ctx);
+                if interrupt
+                    && !revoked
+                    && matches!(a.scan.as_ref().unwrap().stage, Stage::Waiting(_))
+                {
+                    // The user changes the opt-in after submission, before
+                    // the response is delivered to the desktop.
+                    a.log.set_enabled(false)?;
+                    a.log.set_enabled(true)?;
+                    revoked = true;
+                }
+                thread::yield_now();
+            }
+            assert_eq!(revoked, interrupt);
+            assert!(!a.error, "{}", a.status);
+            if !review {
+                a.scan.as_mut().unwrap().reset();
+            }
+            assert_eq!(a.end_scan().and_then(Scan::into_editor).is_some(), review);
+            let raw = a.log.read()?;
+            assert!(!raw.contains("Private color") && !raw.contains("source_sha256"));
+            assert!(!raw.contains("test-account") && !raw.contains("operations"));
+            let records = raw
+                .lines()
+                .map(serde_json::from_str)
+                .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?;
+            assert!(records.iter().all(|r| r.id == records[0].id));
+            let messages = records
+                .iter()
+                .filter_map(|r| r.chat.as_ref())
+                .collect::<Vec<_>>();
+            assert_eq!(messages.len(), if interrupt { 1 } else { 2 });
+            assert_eq!(messages[0].role, "user");
+            assert_eq!(messages[0].text, "Can you read this label?");
+            if !interrupt {
+                assert_eq!(messages[1].role, "assistant");
+                assert!(messages[1].text.contains("Review the label carefully."));
+                assert!(messages[1].text.contains("The text is blurry."));
+                assert_eq!(
+                    records.last().unwrap().action,
+                    if review {
+                        "Review scanned label fields"
+                    } else {
+                        "Discard label scan"
+                    }
+                );
+            }
+        }
+        Ok(())
     }
 
     #[test]

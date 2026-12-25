@@ -25,6 +25,23 @@ const INTENTS: &[(Intent, &str, &str)] = &[
     (Intent::Export, "Handoff", "printer"),
 ];
 
+const LOG_ROW: f32 = 22.;
+
+fn logging_note(ui: &Ui, bounds: Rect) {
+    ui.painter()
+        .circle_filled(bounds.left_center() + vec2(12., 0.), 4., crate::skin::AMBER);
+    text(
+        ui,
+        rect(bounds, 26., 0., bounds.width() - 26., bounds.height()),
+        Align::Min,
+        CHAT_LOG_NOTICE,
+        bold(14.),
+        INK,
+    );
+    ui.interact(bounds, ui.id().with("chat-logging"), Sense::hover())
+        .on_hover_text("New messages and replies are saved on this computer. Open Debug logs in Settings to stop logging or delete saved logs.");
+}
+
 /// Keep the inclusion notice visible at the send control, including when
 /// the conversation has scrolled. The tooltip spells out the full scope.
 fn send_note(ui: &Ui, bounds: Rect, historical: bool, attached: usize, compact: bool) {
@@ -187,7 +204,8 @@ impl App {
         let h = bounds.height();
         let compact = w < 326. || h < 530.;
         let head = if compact { 63. } else { 87. };
-        let footer = if compact { 148. } else { 176. };
+        let logging = self.assistant.log.is_enabled();
+        let footer = if compact { 148. } else { 176. } + if logging { LOG_ROW } else { 0. };
         let area = rect(
             bounds,
             if compact { 0. } else { 10. },
@@ -291,7 +309,7 @@ impl App {
                 }
             });
         let mut footer = zone(ui, "composer", rect(bounds, 0., h - footer, w, footer));
-        self.composer(&mut footer, compact);
+        self.composer(&mut footer, compact, logging);
         self.conversation_dialog(ui.ctx(), v);
     }
 
@@ -347,7 +365,10 @@ impl App {
             bubble(ui, &self.logo, false, &a.answer);
         }
         if !a.turns.is_empty() || !a.answer.is_empty() {
-            if ui.link("Clear conversation").clicked() {
+            if ui.link("Clear conversation")
+                .on_hover_text("Clear this conversation from memory. To delete saved debug logs, open Settings.")
+                .clicked()
+            {
                 self.assistant.clear_conversation();
             }
             return;
@@ -414,7 +435,7 @@ impl App {
                     .clicked()
                 {
                     let id = p.id.clone();
-                    self.act("Prepare pin variants", move |b| {
+                    self.act("Preview five pin sizes locally", move |b| {
                         let mut d = b.design.clone();
                         d.pin_variants(&id)?;
                         if d.bytes()? == b.design.bytes()? {
@@ -464,7 +485,7 @@ impl App {
         }
     }
 
-    fn composer(&mut self, ui: &mut Ui, compact: bool) {
+    fn composer(&mut self, ui: &mut Ui, compact: bool, logging: bool) {
         let bounds = ui.max_rect();
         let w = bounds.width();
         let header = if compact { 31. } else { 39. };
@@ -592,7 +613,11 @@ impl App {
         );
         send_note(ui, note, a.checkpoint.is_some(), attached, compact);
 
-        let y = note.bottom() - bounds.top();
+        let mut y = note.bottom() - bounds.top();
+        if logging {
+            logging_note(ui, rect(bounds, 0., y, w, LOG_ROW));
+            y += LOG_ROW;
+        }
         let row = bounds.height() - y;
         let left = (w - 164.).max(if compact { 119. } else { 165. });
         let label = if a.approval.is_some() {
@@ -685,6 +710,7 @@ impl App {
             });
         }
         if next && blocked {
+            a.send_trace().blocked(blocked_reason);
             self.status = blocked_reason.into();
             self.error = false;
         } else if next {
@@ -829,14 +855,17 @@ mod tests {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let bounds = rect(ui.max_rect(), 0., 0., width, 23.);
                     send_note(ui, bounds, historical, count, width < 326.);
+                    logging_note(ui, rect(ui.max_rect(), 0., 23., width, LOG_ROW));
                 });
             });
-            assert!(
-                frame.shapes.iter().any(|shape| matches!(&shape.shape,
-                    egui::Shape::Text(t) if t.galley.text() == expected && !t.galley.elided
-                )),
-                "Clipped message scope at {width} points"
-            );
+            for label in [expected, CHAT_LOG_NOTICE] {
+                assert!(
+                    frame.shapes.iter().any(|shape| matches!(&shape.shape,
+                        egui::Shape::Text(t) if t.galley.text() == label && !t.galley.elided
+                    )),
+                    "Clipped {label} at {width} points"
+                );
+            }
         }
     }
 }

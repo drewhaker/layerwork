@@ -31,6 +31,7 @@ fn restoring_is_local_and_survives_opening_a_project() {
     let cancel = Arc::new(AtomicBool::new(false));
     a.lookup = Lookup::Reading {
         receiver,
+        trace: Trace::default(),
         cancel: cancel.clone(),
     };
     a.reset_project();
@@ -78,6 +79,7 @@ fn a_lookup_blocks_sends_and_never_replays_the_unsent_prompt() {
     let (sender, receiver) = mpsc::channel();
     a.lookup = Lookup::Reading {
         receiver,
+        trace: Trace::default(),
         cancel: Arc::new(AtomicBool::new(false)),
     };
     assert!(a.send_target().is_err());
@@ -96,6 +98,7 @@ fn an_unavailable_keyring_does_not_block_offline_work_or_loop() {
     a.input.prompt = "Local preview".into();
     a.lookup = Lookup::Reading {
         receiver,
+        trace: Trace::default(),
         cancel: Arc::new(AtomicBool::new(false)),
     };
     tx.send(Err(anyhow!("Keyring locked"))).unwrap();
@@ -104,6 +107,34 @@ fn an_unavailable_keyring_does_not_block_offline_work_or_loop() {
     assert!(matches!(a.lookup, Lookup::Failed(_)));
     assert_eq!(a.input.prompt, "Local preview");
     assert!(!a.connected() && a.flight.is_none());
+}
+
+#[test]
+fn lookup_logs_the_outcome_without_account_details_or_raw_errors() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let ctx = egui::Context::default();
+    let mut a = Assistant::default();
+    a.log = diagnostics::Log::new(dir.path().join("logs"));
+    a.log.set_enabled(true)?;
+    for result in [
+        Ok(vec![account("private-user")]),
+        Err(anyhow!("Keyring locked for private-user")),
+    ] {
+        let (tx, receiver) = mpsc::channel();
+        a.lookup = Lookup::Reading {
+            receiver,
+            cancel: Default::default(),
+            trace: a.log.start("Check saved ChatGPT accounts"),
+        };
+        tx.send(result)?;
+        a.restore_account(&ctx, true);
+    }
+    let log = a.log.read()?;
+    assert!(log.contains("Saved account and model restored"));
+    assert!(log.contains("failed"));
+    assert!(!log.contains("interrupted"));
+    assert!(!log.contains("private-user") && !log.contains("chosen"));
+    Ok(())
 }
 
 // Run the real Secret Service adapter against a private bus, with no browser,

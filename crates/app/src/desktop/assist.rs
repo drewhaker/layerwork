@@ -10,11 +10,16 @@ mod weekly;
 use super::*;
 use crate::assistant::{self, Answer, Input, Intent, Outcome, Pending, Request};
 use conversation::Dialog;
+use diagnostics::Trace;
 use layerwork_chatgpt::{self as chat, Account, Image, Model};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const LABEL_PROMPT: &str = "Read the printed label. Keep missing or uncertain values unknown.";
+const CHAT_LOG_NOTICE: &str = "Debug logs include chat text";
 pub(super) struct Packet {
+    // Keep the initial opt-in and action ID across the project and network
+    // workers. Enabling logging later must never expose a previous request.
+    trace: Trace,
     request: Request,
     images: Vec<Image>,
     prompt: String,
@@ -22,7 +27,7 @@ pub(super) struct Packet {
 pub(super) enum Update {
     Ready(Arc<Packet>, SendTarget),
     Approval(Box<Pending>, Arc<Packet>),
-    Answer(String),
+    Answer(String, Trace),
     Intent(Intent),
     LocalPins(&'static str),
     LocalPair(Box<Pending>),
@@ -40,11 +45,13 @@ enum ResultData {
 }
 struct Flight {
     label: &'static str,
+    trace: Trace,
     receiver: mpsc::Receiver<Result<ResultData>>,
     cancel: Arc<AtomicBool>,
 }
 #[derive(Default)]
 pub(super) struct Assistant {
+    pub(super) log: diagnostics::Log,
     weekly: weekly::Meter,
     dialog: Option<Dialog>,
     checkpoint: Option<(String, usize)>,
@@ -77,6 +84,7 @@ impl Drop for Assistant {
     fn drop(&mut self) {
         if let Some(f) = &self.flight {
             f.cancel.store(true, Ordering::Release);
+            f.trace.cancel("The assistant closed");
         }
     }
 }
@@ -92,12 +100,13 @@ impl Assistant {
             .is_some_and(|a| a.signed_in && a.plan_enabled)
     }
     pub(super) fn usage_strip(&mut self, ui: &egui::Ui, rect: egui::Rect) -> bool {
-        self.weekly.strip(ui, rect, self.current.as_ref())
+        self.weekly
+            .strip(ui, rect, self.current.as_ref(), &self.log)
     }
     pub(super) fn account_controls(&mut self, ui: &mut egui::Ui) {
         self.account_ui(ui);
         ui.separator();
-        self.weekly.ui(ui, self.current.as_ref());
+        self.weekly.ui(ui, self.current.as_ref(), &self.log);
     }
     pub(super) fn reviewing(&self) -> bool {
         self.packet.is_some() || self.approval.is_some()
@@ -108,7 +117,18 @@ impl Assistant {
         label: &'static str,
         job: impl FnOnce(&AtomicBool) -> Result<ResultData> + Send + 'static,
     ) {
+        self.start_traced(ctx, label, self.log.start(label), job);
+    }
+
+    fn start_traced(
+        &mut self,
+        ctx: &egui::Context,
+        label: &'static str,
+        trace: Trace,
+        job: impl FnOnce(&AtomicBool) -> Result<ResultData> + Send + 'static,
+    ) {
         if self.flight.is_some() {
+            trace.blocked("Another assistant task is running");
             return;
         }
         self.error = false;
@@ -118,6 +138,7 @@ impl Assistant {
         let ctx = ctx.clone();
         self.flight = Some(Flight {
             label,
+            trace,
             receiver: rx,
             cancel: flag.clone(),
         });
@@ -131,7 +152,18 @@ impl Assistant {
         if let Some(scan) = &mut self.scan {
             scan.reset();
         }
-        if self.packet.is_some() {
+        if let Some(packet) = &self.packet {
+            if self.approval.is_some() {
+                packet
+                    .trace
+                    .step("Discard ChatGPT suggestion")
+                    .succeed("Suggestion closed without approval");
+            } else if self.response.is_some() {
+                packet
+                    .trace
+                    .step("Interpret ChatGPT response")
+                    .cancel("Request closed before review");
+            }
             if let Some(flight) = &self.flight {
                 flight.cancel.store(true, Ordering::Release);
             }
@@ -208,6 +240,7 @@ impl Assistant {
             Ok(value) => value,
         };
         let canceled = job.cancel.load(Ordering::Acquire);
+        let trace = job.trace.clone();
         self.flight = None;
         if canceled
             && !matches!(
@@ -215,19 +248,36 @@ impl Assistant {
                 Ok(ResultData::Logout(_) | ResultData::Login(_) | ResultData::ModelSaved(_))
             )
         {
+            trace.cancel("The pending assistant result was discarded");
             self.status = "Canceled. Nothing was applied.".into();
             self.release_request();
             return;
         }
         match result {
             Err(e) => {
+                trace.failed(&e);
                 self.error = true;
                 self.release_request();
                 self.status = format!("{e:#}");
             }
-            Ok(ResultData::Login(a)) => self.select(ctx, a),
-            Ok(ResultData::Models(models)) => self.apply_models(ctx, models),
+            Ok(ResultData::Login(a)) => {
+                trace.succeed(if a.signed_in && a.plan_enabled {
+                    "Account connected"
+                } else {
+                    "Account selected but plan access still needs permission"
+                });
+                self.select(ctx, a);
+            }
+            Ok(ResultData::Models(models)) => {
+                trace.succeed(if models.is_empty() {
+                    "The service returned no available models"
+                } else {
+                    "Available models received"
+                });
+                self.apply_models(ctx, models);
+            }
             Ok(ResultData::ModelSaved(model)) => {
+                trace.succeed("Model selection saved");
                 if let Some(active) = &mut self.current {
                     active.model = Some(model);
                     if let Some(saved) = self.accounts.iter_mut().find(|a| a.id == active.id) {
@@ -236,6 +286,11 @@ impl Assistant {
                 }
             }
             Ok(ResultData::Logout(remote)) => {
+                trace.succeed(if remote {
+                    "Signed out"
+                } else {
+                    "Signed out locally. Remote sign-out is unconfirmed"
+                });
                 self.weekly = Default::default();
                 if let Some(previous) = self.current.take() {
                     if let Some(a) = self.accounts.iter_mut().find(|a| a.id == previous.id) {
@@ -256,21 +311,28 @@ impl Assistant {
             }
             Ok(ResultData::Media(change)) => {
                 if let Err(e) = self.attachments().received(change) {
+                    trace.failed(&e);
                     self.status = e.to_string();
                     self.error = true;
+                } else {
+                    trace.succeed("Media ready for review");
                 }
             }
             Ok(ResultData::LabelPacket(packet, target)) => {
                 if let Some(scan) = &mut self.scan {
+                    trace.succeed("Label photos prepared");
                     scan.wait_for(packet.clone());
                     if let Err(e) = self.send_packet(ctx, target, packet) {
                         self.release_request();
                         self.status = format!("{e:#}");
                         self.error = true;
                     }
+                } else {
+                    trace.cancel("The label scanner closed before sending");
                 }
             }
             Ok(ResultData::Answer(text, usage)) => {
+                trace.succeed("ChatGPT response received");
                 if let Some(r) = usage {
                     self.weekly.response(r);
                 }
@@ -351,7 +413,7 @@ impl Assistant {
                 // that a refresh does not move the controls being edited.
                 ui.set_min_height(114.);
                 if right {
-                    self.weekly.ui(ui, self.current.as_ref());
+                    self.weekly.ui(ui, self.current.as_ref(), &self.log);
                 } else {
                     account(self, ui);
                 }
@@ -361,9 +423,11 @@ impl Assistant {
             if self.scan.is_some() && self.current.is_none() {
                 // Keep the label photo and Send controls in view when a
                 // keyring notice and sign-in controls are both visible.
-                ui.collapsing("Weekly ChatGPT usage", |ui| self.weekly.ui(ui, None));
+                ui.collapsing("Weekly ChatGPT usage", |ui| {
+                    self.weekly.ui(ui, None, &self.log)
+                });
             } else {
-                self.weekly.ui(ui, self.current.as_ref());
+                self.weekly.ui(ui, self.current.as_ref(), &self.log);
             }
         }
     }
@@ -403,6 +467,7 @@ impl Packet {
         photos: &[(String, layerwork_media::Photo)],
         checkpoint: Option<&(String, usize)>,
         cancel: &AtomicBool,
+        trace: Trace,
     ) -> Result<Self> {
         let labels: Vec<_> = photos.iter().map(|(l, _)| l.clone()).collect();
         let request = if let Some((rev, plate)) = checkpoint {
@@ -413,6 +478,7 @@ impl Packet {
         let images = media::encode(photos)?;
         anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
         Ok(Self {
+            trace,
             request,
             images,
             prompt: input.prompt.clone(),
@@ -459,6 +525,9 @@ impl Assistant {
             Intent::Export=>"Ask to prepare the local Studio handoff. File creation requires a separate confirmation.",
             Intent::Label=>"Add one or more label photos. Printed claims go to your profile editor for review.",
         });
+        if self.log.is_enabled() {
+            ui.label(crate::skin::strong(CHAT_LOG_NOTICE, 16.));
+        }
         let wide = ui.available_width() >= 480.;
         let mut send = false;
         let prompt = ui
@@ -561,6 +630,10 @@ impl App {
                 {
                     a.send_packet(ctx, target, packet)
                 } else {
+                    packet
+                        .trace
+                        .step("Send message to ChatGPT")
+                        .blocked("The project or inventory changed during preparation");
                     Err(anyhow!(
                         "The project or inventory changed. Press Send to use the latest details."
                     ))
@@ -577,6 +650,9 @@ impl App {
                 a.local = true;
             }
             Update::Approval(p, packet) => {
+                let trace = packet.trace.step("Show ChatGPT suggestion");
+                trace.assistant_message(p.reply_text());
+                trace.succeed("Suggestion awaits approval. Nothing applied");
                 a.remember(&p.description);
                 a.packet = Some(packet);
                 a.approval = Some(p);
@@ -584,7 +660,17 @@ impl App {
                 a.dialog = None;
                 a.media.clear();
             }
-            Update::Answer(text) => {
+            Update::Answer(text, request) => {
+                let trace = request.step("Show ChatGPT reply");
+                if let Some(rationale) = self.preview.as_ref().and_then(Preview::explanation) {
+                    // The conversation stores a short title for a draft. The
+                    // visible chat bubble contains the actual explanation.
+                    trace.assistant_message(rationale);
+                    trace.succeed("Design changes await preview approval. Nothing applied");
+                } else {
+                    trace.assistant_message(&text);
+                    trace.succeed("Explanation only. No changes proposed");
+                }
                 a.remember(&text);
                 let question = std::mem::take(&mut a.question);
                 a.invalidate();
@@ -648,7 +734,7 @@ impl App {
         };
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
-        self.act("Interpret ChatGPT response", move |b| {
+        self.act(packet.trace.step("Interpret ChatGPT response"), move |b| {
             let answer = packet.request.interpret(b, &response)?;
             anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
             let mut result = Notice {
@@ -657,10 +743,13 @@ impl App {
             };
             match answer {
                 Answer::Draft(review) => {
-                    result.assistant = Some(Update::Answer(review.title.clone()));
+                    result.assistant =
+                        Some(Update::Answer(review.title.clone(), packet.trace.clone()));
                     result.preview = Some(Preview::from_review(b, *review, true)?);
                 }
-                Answer::Explanation(text) => result.assistant = Some(Update::Answer(text)),
+                Answer::Explanation(text) => {
+                    result.assistant = Some(Update::Answer(text, packet.trace.clone()))
+                }
                 Answer::Approval(p) => result.assistant = Some(Update::Approval(p, packet)),
             }
             Ok(result)
@@ -683,8 +772,18 @@ impl App {
             if crate::skin::action(ui, label,"check",0.,47.,true).clicked() {
                 if let Some(action) = self.assistant.approval.take() {
                     let packet = self.assistant.packet.take();
+                    let trace = match &packet {
+                        Some(p) => p.trace.step(match p.request.intent {
+                            Intent::Label => "Review scanned label fields",
+                            Intent::Export => "Review suggested Studio handoff",
+                            Intent::Test => "Approve checkpoint observation",
+                            Intent::History => "Approve ChatGPT history change",
+                            _ => "Approve ChatGPT suggestion",
+                        }),
+                        None => self.log.start("Approve local branch and tag"),
+                    };
                     self.assistant.invalidate();
-                    self.act("Approve suggestion", move |b| {
+                    self.act(trace, move |b| {
                         Ok(match action.accept(b)? {
                             Outcome::InspectExport=>Notice{show_studio:true,..note("Review the version and materials before exporting")},
                             Outcome::ReviewLabel(fields)=>{
@@ -701,17 +800,27 @@ impl App {
     }
 
     fn submit_request(&mut self) {
-        if self.busy
-            || self.preview.is_some()
-            || self.assistant.media.phone_active()
-            || self.assistant.flight.is_some()
-            || self.assistant.reviewing()
-        {
+        let trace = self.assistant.send_trace();
+        if self.busy {
+            trace.blocked("A project operation is running");
+            return;
+        }
+        if self.preview.is_some() || self.assistant.reviewing() {
+            trace.blocked("Finish reviewing the pending response first");
+            return;
+        }
+        if self.assistant.media.phone_active() {
+            trace.blocked("Finish the phone photo transfer first");
+            return;
+        }
+        if self.assistant.flight.is_some() {
+            trace.blocked("Another assistant task is running");
             return;
         }
         let mut input = self.assistant.input.clone();
         input.conversation.clone_from(&self.assistant.turns);
         if input.prompt.trim().is_empty() {
+            trace.blocked("The message is empty");
             self.assistant.focus_prompt = true;
             self.status = "Describe what you would like to make or change.".into();
             self.error = false;
@@ -720,6 +829,7 @@ impl App {
         let photos = match self.assistant.media.included() {
             Ok(photos) => photos,
             Err(e) => {
+                trace.failed(&e);
                 self.assistant.dialog = Some(Dialog::Attachments);
                 self.status = format!("{e:#}");
                 self.error = true;
@@ -727,6 +837,7 @@ impl App {
             }
         };
         if matches!(input.intent, Intent::Reference | Intent::Label) && photos.is_empty() {
+            trace.blocked("This request type needs a photo or video frame");
             self.assistant.dialog = Some(Dialog::Attachments);
             self.status = "Attach a photo or select a video frame.".into();
             self.error = false;
@@ -737,6 +848,7 @@ impl App {
                 || input.hidden.trim().is_empty()
                 || input.tolerance.trim().is_empty())
         {
+            trace.blocked("Reference length, hidden features or tolerance missing or invalid");
             self.assistant.dialog = Some(Dialog::Context);
             self.status = "Enter a reference length and describe the hidden features and fit, or enter unknown.".into();
             self.error = false;
@@ -745,6 +857,7 @@ impl App {
         let target = match self.assistant.send_target() {
             Ok(target) => target,
             Err(e) => {
+                trace.blocked(e);
                 self.assistant.dialog = None;
                 self.manage_account = true;
                 self.status = e.to_string();
@@ -756,9 +869,21 @@ impl App {
         let checkpoint = self.assistant.checkpoint.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
-        self.act("Prepare ChatGPT request", move |b| {
-            let packet =
-                Packet::prepare(b, &input, selected, &photos, checkpoint.as_ref(), &cancel)?;
+        trace.progress(if checkpoint.is_some() {
+            "Preparing saved checkpoint context"
+        } else {
+            "Preparing current project context"
+        });
+        self.act(trace.clone(), move |b| {
+            let packet = Packet::prepare(
+                b,
+                &input,
+                selected,
+                &photos,
+                checkpoint.as_ref(),
+                &cancel,
+                trace,
+            )?;
             Ok(Notice {
                 assistant: Some(Update::Ready(Arc::new(packet), target)),
                 destination: Some(Panel::Assistant),
@@ -843,7 +968,15 @@ mod tests {
         let mut assistant = Assistant::default();
         assistant.input.prompt = "Recolor the pin".into();
         let cancel = AtomicBool::new(false);
-        let shared = Packet::prepare(&b, &assistant.input, 0, &[], None, &cancel)?;
+        let shared = Packet::prepare(
+            &b,
+            &assistant.input,
+            0,
+            &[],
+            None,
+            &cancel,
+            Trace::default(),
+        )?;
         assert!(shared
             .request
             .shared_colors()
