@@ -388,12 +388,13 @@ impl App {
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
         self.act(move |b| {
+            b.writable()?;
             let rev = if draft {
                 b.project.snapshot(&b.design.bytes()?)?
             } else {
                 b.project.resolve(&r)?
             };
-            let mut design = Design::read(&b.project.scene(&rev)?)?;
+            let mut design = Design::read_supported(&b.project.scene(&rev)?)?;
             if (draft || rev == b.project.head()?) && b.design.plate() <= design.count() {
                 design.select(b.design.plate())?;
             }

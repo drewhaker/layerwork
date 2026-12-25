@@ -139,7 +139,7 @@ impl App {
                 let revision = self.revision.clone();
                 self.act(move |b| {
                     let rev = b.project.resolve(&revision)?;
-                    let mut old = Design::read(&b.project.scene(&rev)?)?;
+                    let mut old = Design::read_supported(&b.project.scene(&rev)?)?;
                     old.select(b.design.plate().min(old.count()))?;
                     let mut overlay = objects(&old)?;
                     let before = overlay.len();

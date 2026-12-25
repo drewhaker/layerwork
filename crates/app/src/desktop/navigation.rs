@@ -47,7 +47,7 @@ impl App {
     }
 
     pub(super) fn keys(&mut self, ctx: &egui::Context) {
-        if self.view.is_none()
+        if self.view.as_ref().is_none_or(|v| v.readonly)
             || self.busy
             || self.picker.is_some()
             || self.assistant.welcome
@@ -76,7 +76,7 @@ impl App {
         }
         let button = ui
             .add_enabled(
-                !self.busy,
+                !self.busy && self.view.as_ref().is_some_and(|v| !v.readonly),
                 egui::Button::new(RichText::new("Open in Studio").color(Color32::WHITE)).fill(TEAL),
             )
             .on_hover_text("Review a checkpoint or draft · Alt+S");
@@ -134,7 +134,9 @@ impl App {
                     }
                 }
             };
-            if compact {
+            if v.readonly {
+                ui.strong("Read-only");
+            } else if compact {
                 egui::ComboBox::from_id_salt("workspace")
                     .selected_text(selected)
                     .show_ui(ui, draw);
@@ -169,7 +171,13 @@ impl App {
             .id_salt((&v.project_id,self.panel,review))
             .show(ui, |ui| {
                 if v.readonly {
-                    ui.colored_label(Color32::DARK_RED,"Read-only · This project needs a newer version of Layerwork to make changes.");
+                    ui.colored_label(Color32::DARK_RED,"This preview can omit newer features. Open with a newer Layerwork before making changes or exporting.");
+                    self.camera.draw(ui, &v.objects, &mut self.selected, v.design.scene.printer.limit_mm(), 270.);
+                    for (n, scene) in v.design.plates().enumerate() {
+                        ui.strong(format!("Plate {} · {}", n+1,printer_name(&scene.printer)));
+                        for p in &scene.parts { ui.label(&p.name); }
+                    }
+                    return;
                 }
                 match self.panel {
                     Panel::Assistant=>self.assistant_ui(ui, &v),

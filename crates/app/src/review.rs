@@ -22,6 +22,8 @@ pub struct Review {
 }
 impl Review {
     pub fn new(bench: &Bench, title: impl Into<String>, next: Design) -> Result<Self> {
+        bench.writable()?;
+        next.supported()?;
         next.validate()?;
         Ok(Self {
             base: bench.base()?,
@@ -119,10 +121,8 @@ impl Bench {
         self.write_edit(review.next, review.assets)
     }
     pub fn write_edit(&mut self, next: Design, added_assets: Vec<Vec<u8>>) -> Result<()> {
-        ensure!(
-            self.design.schema <= crate::document::SCHEMA,
-            "Open this version with a newer Layerwork to make changes"
-        );
+        self.writable()?;
+        next.supported()?;
         next.validate()?;
         let bytes = next.bytes()?;
         let before = self.design.bytes()?;
@@ -182,11 +182,7 @@ impl Bench {
     /// Restore copies data into the current branch. The old ref remains immutable.
     pub fn restore_preview(&self, revision: &str) -> Result<Review> {
         let rev = self.project.resolve(revision)?;
-        let next = Design::read(&self.project.scene(&rev)?)?;
-        ensure!(
-            next.schema <= crate::document::SCHEMA,
-            "This revision requires a newer version of Layerwork"
-        );
+        let next = Design::read_supported(&self.project.scene(&rev)?)?;
         let mut review = Review::new(self, format!("Restore all plates from {}", &rev[..8]), next)?;
         if self.project.draft()?.is_some() {
             review.warnings.push(
@@ -207,7 +203,7 @@ impl Bench {
     }
     pub fn transfer_preview(&self, revision: &str, id: &str, replace: bool) -> Result<Review> {
         let rev = self.project.resolve(revision)?;
-        let source = Design::read(&self.project.scene(&rev)?)?;
+        let source = Design::read_supported(&self.project.scene(&rev)?)?;
         let incoming = source
             .plates()
             .flat_map(|p| &p.parts)

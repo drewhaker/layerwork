@@ -147,7 +147,13 @@ impl Bench {
     fn load(project: Project, data: &Path) -> Result<Self> {
         fs::create_dir_all(data)?;
         let lib = Library::open(&data.join("library.sqlite3"))?;
-        if !lib.is_read_only() {
+        let bytes = match project.draft()? {
+            Some(bytes) => bytes,
+            None => project.scene("HEAD")?,
+        };
+        let design = Design::read(&bytes)?;
+        let readonly = project.is_read_only() || lib.is_read_only() || design.supported().is_err();
+        if !readonly {
             lib.index_project(&project)?;
             let process = crate::materials::Process::default();
             lib.save_process(&process.id, &serde_json::to_vec(&process)?)?;
@@ -156,11 +162,7 @@ impl Bench {
                 &serde_json::to_vec(&Filament::default())?,
             )?;
         }
-        let bytes = match project.draft()? {
-            Some(bytes) => bytes,
-            None => project.scene("HEAD")?,
-        };
-        let recovery = if lib.is_read_only() || project.is_read_only() {
+        let recovery = if readonly {
             Vec::new()
         } else {
             lib.recover_exports(&project)?
@@ -170,12 +172,21 @@ impl Bench {
             edits: Default::default(),
             project,
             lib,
-            design: Design::read(&bytes)?,
+            design,
             data: data.into(),
         })
     }
+    pub fn writable(&self) -> Result<()> {
+        self.design.supported()?;
+        ensure!(
+            !self.project.is_read_only() && !self.lib.is_read_only(),
+            "The project or library needs a newer version of Layerwork"
+        );
+        Ok(())
+    }
+
     pub fn refresh_index(&self) -> Result<()> {
-        if !self.lib.is_read_only() {
+        if self.writable().is_ok() {
             self.lib.index_project(&self.project)?;
         }
         Ok(())
@@ -194,10 +205,7 @@ impl Bench {
     }
     pub fn commit(&mut self, message: &str) -> Result<String> {
         ensure!(!message.trim().is_empty(), "Enter a checkpoint message");
-        anyhow::ensure!(
-            self.design.schema <= crate::document::SCHEMA,
-            "Open in a newer Layerwork before committing"
-        );
+        self.writable()?;
         let rev = self.project.commit(&self.design.bytes()?, message.trim())?;
         self.edits.reset();
         self.refresh_index()
@@ -320,12 +328,13 @@ impl Bench {
         dir: &Path,
         mode: ExportMode<'_>,
     ) -> Result<Exported> {
+        self.writable()?;
         mode.check()?;
         // Resolve exactly once. All source plates and the receipt refer to
         // one immutable project snapshot, irrespective of later draft edits.
         let revision = self.project.resolve(rev)?;
         let source = self.project.scene(&revision)?;
-        let mut d = Design::read(&source)?;
+        let mut d = Design::read_supported(&source)?;
         let plans = d.resolve_plates(numbers, override_printer, slots)?;
         let remember_slots = !matches!(mode, ExportMode::Replay { .. });
         let legacy = matches!(mode, ExportMode::Replay { legacy: true, .. });

@@ -122,6 +122,7 @@ fn geometry(part: &Part) -> Result<Value> {
 }
 impl Request {
     pub fn capture(b: &Bench, input: &Input, selected: usize, media: &[String]) -> Result<Self> {
+        b.writable()?;
         bounded(&input.prompt, 8192)?;
         ensure!(media.len() <= 8, "Approve at most eight stills");
         let intent = input.intent;
@@ -190,7 +191,7 @@ impl Request {
                 data["history"] = json!({"commits":history.iter().take(12).collect::<Vec<_>>(),"tags":b.project.tags()?.into_iter().take(12).collect::<Vec<_>>(),"branches":b.project.branches()?.into_iter().take(12).collect::<Vec<_>>()});
                 if !input.compare.trim().is_empty() {
                     let rev = b.project.resolve(input.compare.trim())?;
-                    let old = crate::workbench::Design::read(&b.project.scene(&rev)?)?;
+                    let old = crate::workbench::Design::read_supported(&b.project.scene(&rev)?)?;
                     let old_parts = old
                         .plates()
                         .flat_map(|s| &s.parts)

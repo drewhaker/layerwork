@@ -91,6 +91,23 @@ impl Design {
         Ok(design)
     }
 
+    /// A newer file may contain unknown regions or constraints. Inspection can
+    /// use the known fields, but edits, transfers and exports must be lossless.
+    pub fn supported(&self) -> Result<()> {
+        ensure!(
+            self.schema <= SCHEMA,
+            "Design schema {} requires a newer Layerwork. Only inspection is available.",
+            self.schema
+        );
+        Ok(())
+    }
+
+    pub fn read_supported(bytes: &[u8]) -> Result<Self> {
+        let d = Self::read(bytes)?;
+        d.supported()?;
+        Ok(d)
+    }
+
     pub fn source(&self, id: &str) -> Option<&Source> {
         self.origins.get(self.origin_refs.get(id)?)
     }

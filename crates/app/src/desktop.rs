@@ -76,7 +76,7 @@ impl View {
             recovery: b.recovery.clone(),
             can_undo: b.edits.can_undo(),
             can_redo: b.edits.can_redo(),
-            readonly: b.project.is_read_only() || b.design.schema > crate::document::SCHEMA,
+            readonly: b.writable().is_err(),
             observations: b.project.tests("HEAD")?,
             name: b.project.name().into(),
             branch: b.project.branch()?,

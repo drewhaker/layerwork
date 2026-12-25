@@ -246,3 +246,38 @@ fn cancel_and_publication_are_mutually_exclusive() -> Result<()> {
     assert_eq!(b.lib.exports(b.project.id())?.len(), 1);
     Ok(())
 }
+
+#[test]
+fn unknown_regions_can_be_inspected_but_never_silently_flattened_or_transferred() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut b, slots) = three_plates(dir.path())?;
+    let head = b.project.head()?;
+    let mut doc = serde_json::to_value(&b.design)?;
+    doc["schema"] = json!(crate::document::SCHEMA + 1);
+    doc["newer_regions"] = json!([{"profile":"invisible-to-this-build"}]);
+    let newer = b
+        .project
+        .commit(&serde_json::to_vec(&doc)?, "Future regions")?;
+    b.reload()?;
+    assert_eq!(b.design.count(), 3);
+    assert!(b.writable().is_err());
+    let out = dir.path().join("blocked");
+    assert!(b
+        .export_plates("HEAD", &[1, 2, 3], None, &slots, &out)
+        .is_err());
+    assert!(b.commit("lossy").is_err());
+    assert_eq!(b.project.head()?, newer);
+    b.project.fork("older", &head)?;
+    b.reload()?;
+    assert!(b.writable().is_ok());
+    assert!(b
+        .export_plates(&newer, &[1, 2, 3], None, &slots, &out)
+        .is_err());
+    assert!(b.transfer_preview(&newer, "pin-3", true).is_err());
+    assert!(b.restore_preview(&newer).is_err());
+    assert!(b.lib.exports(b.project.id())?.is_empty());
+    assert!(!out.exists());
+    let saved: Value = serde_json::from_slice(&b.project.scene(&newer)?)?;
+    assert_eq!(doc, saved);
+    Ok(())
+}

@@ -49,7 +49,7 @@ fn export_selection(
 ) -> Result<workbench::Exported> {
     // Look up the plan against the same immutable revision we will publish.
     let rev = b.project.resolve(rev)?;
-    let mut d = workbench::Design::read(&b.project.scene(&rev)?)?;
+    let mut d = workbench::Design::read_supported(&b.project.scene(&rev)?)?;
     let numbers: Vec<usize> = if selection == "all" {
         (1..=d.count()).collect()
     } else {
@@ -153,6 +153,15 @@ fn run() -> Result<()> {
             for message in &b.recovery {
                 eprintln!("{message}");
             }
+            if let Err(e) = b.writable() {
+                if matches!(*command, "inspect" | "tests")
+                    || (*command == "backup" && !b.lib.is_read_only() && !b.project.is_read_only())
+                {
+                    eprintln!("Read-only · {e}");
+                } else {
+                    return Err(e);
+                }
+            }
             match (*command, tail) {
                 ("import", [file, scale, flags @ ..])
                     if flags.is_empty() || flags == ["--apply"] =>
@@ -198,7 +207,7 @@ fn run() -> Result<()> {
                     }
                 }
                 ("record-test", [rev, part, outcome, note, photo @ ..]) if photo.len() <= 1 => {
-                    let design = workbench::Design::read(&b.project.scene(rev)?)?;
+                    let design = workbench::Design::read_supported(&b.project.scene(rev)?)?;
                     anyhow::ensure!(
                         design
                             .plates()
@@ -221,8 +230,8 @@ fn run() -> Result<()> {
                     b.lib.backup(&b.project, Path::new(dest))?;
                 }
                 ("compare", [old, new]) => {
-                    let a = workbench::Design::read(&b.project.scene(old)?)?;
-                    let d = workbench::Design::read(&b.project.scene(new)?)?;
+                    let a = workbench::Design::read_supported(&b.project.scene(old)?)?;
+                    let d = workbench::Design::read_supported(&b.project.scene(new)?)?;
                     let changes = compare::revisions(&a, &d);
                     println!(
                         "{}",
@@ -266,7 +275,7 @@ fn run() -> Result<()> {
                     println!("{}", b.commit("Arrange five pin variants")?);
                 }
                 ("export", [rev, out, tail @ ..]) if tail.len() <= 1 => {
-                    let mut d = workbench::Design::read(&b.project.scene(rev)?)?;
+                    let mut d = workbench::Design::read_supported(&b.project.scene(rev)?)?;
                     if let Some(n) = tail.first() {
                         d.select(n.parse()?)?;
                     }
