@@ -4,8 +4,6 @@ use crate::{interruptible, Account};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
-    env,
-    path::PathBuf,
     process::Stdio,
     sync::atomic::AtomicBool,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -15,6 +13,8 @@ use tokio::{
     process::Command,
     time::timeout,
 };
+
+mod cli;
 
 const WEEK_MINUTES: u64 = 7 * 24 * 60;
 const MAX_REPLY: u64 = 1024 * 1024;
@@ -201,11 +201,13 @@ async fn exchange(
 }
 
 async fn lookup(active: Option<&Account>) -> Result<WeeklyUsage> {
-    let bin = env::var_os("HOME")
-        .map(|home| PathBuf::from(home).join(".local/bin/codex"))
-        .filter(|p| p.is_absolute() && p.is_file())
-        .unwrap_or_else(|| PathBuf::from("codex"));
-    let mut proc = Command::new(bin)
+    const INSTALL: &str =
+        "Install the optional Codex CLI and sign in with ChatGPT, or open Manage usage";
+    let bin = cli::find().context(INSTALL)?;
+    let mut command = Command::new(&bin);
+    #[cfg(windows)]
+    command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    let mut proc = command
         .args([
             "app-server",
             "--listen",
@@ -215,13 +217,14 @@ async fn lookup(active: Option<&Account>) -> Result<WeeklyUsage> {
         ])
         .env_remove("OPENAI_API_KEY")
         .env_remove("CODEX_API_KEY")
-        .current_dir("/")
+        // Run outside the user's open project on the executable's volume.
+        .current_dir(bin.ancestors().last().context(INSTALL)?)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .context("Install the optional Codex CLI and sign in with ChatGPT, or open Manage usage")?;
+        .context(INSTALL)?;
     let result = exchange(
         proc.stdout.take().context(BAD_REPLY)?,
         proc.stdin.take().context(BAD_REPLY)?,
