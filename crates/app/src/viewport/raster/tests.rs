@@ -1,0 +1,170 @@
+use super::*;
+use layerwork_domain::Mesh;
+
+fn v(x: f32, y: f32, z: f32) -> Vertex {
+    Vertex { x, y, z }
+}
+
+#[test]
+fn crossing_faces_pick_the_visible_part_on_each_side_in_both_draw_orders() {
+    let mut raster = Raster::default();
+    // These overlap completely in projection. One crosses the other at x=4.
+    let sloped = [v(0., 0., -4.), v(16., 0., 12.), v(0., 16., -4.)];
+    let flat = [v(0., 0., 0.), v(0., 16., 0.), v(16., 0., 0.)];
+    for order in [[0, 1], [1, 0]] {
+        raster.reset([8, 8]);
+        for i in order {
+            let (tri, color) = [(flat, Color32::RED), (sloped, Color32::BLUE)][i];
+            raster.triangle(tri, i as u32, color);
+        }
+        let image = raster.resolve();
+        assert_eq!(image[(0, 0)], Color32::RED);
+        assert_eq!(image[(4, 0)], Color32::BLUE);
+        assert_eq!(raster.pick(vec2(3.75, 1.25)), Some(0));
+        assert_eq!(raster.pick(vec2(4.25, 1.25)), Some(1));
+        assert_eq!(raster.pick(vec2(14.5, 14.5)), None);
+        assert_eq!(raster.pick(vec2(-0.1, 1.)), None);
+        assert_eq!(raster.pick(vec2(16., 1.)), None);
+    }
+}
+
+#[test]
+fn clipped_slanted_surface_hides_internal_caps_and_has_no_diagonal_cracks() {
+    let mut raster = Raster::default();
+    raster.reset([30, 20]);
+    let p = |x, y| v(x, y, x + y * 2.);
+    let [a, b, c, d] = [p(-40., -40.), p(80., -40.), p(80., 80.), p(-40., 80.)];
+    for tri in [[a, b, c], [d, c, a]] {
+        raster.triangle(tri, 0, Color32::GREEN);
+    }
+    let behind = [v(0., 0., -0.1), v(60., 0., 59.9), v(0., 40., 79.9)];
+    raster.triangle(behind, 0, Color32::BLUE);
+    let edge_on = [v(2., 0., 100.), v(2., 15., 150.), v(2., 32., 200.)];
+    raster.triangle(edge_on, 1, Color32::RED);
+    for (i, sample) in raster.samples.iter().enumerate() {
+        let depth = (i % 60) as f32 + 2. * (i / 60) as f32 + 1.5;
+        assert!((sample.depth - depth).abs() < 0.0001);
+        assert_eq!(sample.color, Color32::GREEN);
+        assert_eq!(sample.owner, 0);
+    }
+}
+
+#[test]
+fn subpixels_resolve_premultiplied_coverage_at_display_density_with_bounded_storage() {
+    let size = vec2(600., 250.);
+    assert_eq!(resolution(size, 1., 4096), [600, 250]);
+    assert_eq!(resolution(size, 1.5, 4096), [900, 375]);
+    for size in [vec2(10000., 9000.), vec2(1., 50000.), vec2(2304., 1300.)] {
+        let [w, h] = resolution(size, 4., 2048);
+        assert!(w * h <= MAX_PIXELS && w <= 2048 && h <= 2048 && w > 0 && h > 0);
+    }
+    let [w, h] = resolution(vec2(1e10, 1.), 1., usize::MAX);
+    assert!(w * h <= MAX_PIXELS && h == 1);
+    let mut raster = Raster::default();
+    raster.reset([1, 1]);
+    raster.triangle(
+        [v(0., 0., 0.), v(2., 0., 0.), v(0., 2., 0.)],
+        0,
+        Color32::RED,
+    );
+    assert_eq!(raster.resolve()[(0, 0)].to_array(), [64, 0, 0, 64]);
+}
+
+fn face(depth: f64) -> Object {
+    Object::new(
+        "Panel".into(),
+        "panel".into(),
+        Mesh {
+            vertices: vec![[4., -depth, -4.], [20., -depth, -4.], [4., -depth, -20.]],
+            triangles: vec![[0, 1, 2]],
+        },
+    )
+}
+
+fn projection() -> Projection {
+    Projection {
+        center: [0.; 3],
+        offset: Vec2::ZERO,
+        scale: 1.,
+        yaw: (0., 1.),
+        pitch: (0., 1.),
+    }
+}
+
+#[test]
+fn only_visible_solids_contribute_outlines_or_selection() {
+    let mut objects = [face(0.), face(1.)];
+    objects[0].invalid = true;
+    let mut raster = Raster::default();
+    let frame = Frame {
+        projection: projection(),
+        size: [24, 24],
+        extent: vec2(24., 24.),
+        selected: 1,
+        objects: vec![],
+    };
+    let image = frame.render(&objects, &mut raster);
+    assert!(!image.pixels.contains(&INVALID));
+    assert!(image.pixels.contains(&SELECTED));
+    assert_eq!(raster.pick(vec2(10., 10.)), Some(1));
+    assert_eq!(raster.pick(vec2(6., 10.)), None);
+
+    objects[1].visible = false;
+    let image = frame.render(&objects, &mut raster);
+    assert!(image.pixels.contains(&INVALID));
+    assert_eq!(raster.pick(vec2(10., 10.)), Some(0));
+
+    objects[1].visible = true;
+    objects[1].wire = true;
+    let overlay = frame.render(&objects, &mut raster);
+    assert_ne!(overlay.pixels, image.pixels);
+    assert_eq!(raster.pick(vec2(8., 10.)), Some(0));
+    objects[0].visible = false;
+    let wire_only = frame.render(&objects, &mut raster);
+    assert!(wire_only.pixels.iter().any(|p| p.a() > 0));
+    assert!(raster.samples.iter().all(|s| s.owner == EMPTY));
+}
+
+#[test]
+fn scrolling_and_picking_reuse_texture_but_repainting_and_overlay_changes_refresh_it() {
+    let ctx = egui::Context::default();
+    let mut cache = Cache::default();
+    let mut selected = 0;
+    let mut objects = [face(0.), face(1.)];
+    let mut draw = |offset: Pos2, objects: &[Object], click: Option<Pos2>| {
+        let output = ctx.run(Default::default(), |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            cache.draw(
+                &painter,
+                Rect::from_min_size(offset, vec2(24., 24.)),
+                projection(),
+                objects,
+                &mut selected,
+                click,
+            );
+        });
+        let id = cache.texture.as_ref().unwrap().id();
+        (
+            output.textures_delta.set.iter().any(|(tex, _)| *tex == id),
+            selected,
+        )
+    };
+    let moved = pos2(2., 38.);
+    assert_eq!(draw(Pos2::ZERO, &objects, None), (true, 0));
+    assert_eq!(
+        draw(moved, &objects, Some(moved + vec2(6., 6.))),
+        (false, 1)
+    );
+    assert_eq!(draw(moved, &objects, None), (true, 1));
+    assert_eq!(draw(moved, &objects, None), (false, 1));
+    objects[1].paint("#008800", None);
+    assert_eq!(draw(moved, &objects, None), (true, 1));
+    objects[1].invalid = true;
+    assert_eq!(draw(moved, &objects, None), (true, 1));
+    objects[1].wire = true;
+    assert_eq!(draw(moved, &objects, Some(moved + vec2(6., 6.))), (true, 0));
+    objects[1] = face(2.);
+    assert_eq!(draw(moved, &objects, None), (true, 0));
+    objects[1].visible = false;
+    assert_eq!(draw(moved, &objects, None), (true, 0));
+}

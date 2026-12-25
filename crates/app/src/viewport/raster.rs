@@ -1,0 +1,377 @@
+//! Orthographic solid rendering. Each of four subpixels keeps its own depth
+//! and part index. The bed stays visible through the transparent background.
+use super::{egui, pos2, vec2, Color32, Object, Pos2, Projection, Rect, Vec2};
+use egui::{ColorImage, Painter, TextureHandle, TextureOptions};
+
+// Bound CPU storage regardless of window size or system zoom. At most
+// 1.5 million output pixels * 4 samples * 12 bytes = 72 MiB per camera.
+const MAX_PIXELS: usize = 1536 * 1024;
+const EMPTY: u32 = u32::MAX;
+const SELECTED: Color32 = Color32::from_rgb(16, 78, 94);
+const INVALID: Color32 = Color32::from_rgb(185, 46, 28);
+
+fn resolution(size: Vec2, ppp: f32, max_side: usize) -> [usize; 2] {
+    let physical = (size * ppp).round();
+    let limit = max_side.clamp(1, MAX_PIXELS);
+    let scale = 1.0_f32
+        .min(limit as f32 / physical.max_elem())
+        .min((MAX_PIXELS as f32 / (physical.x * physical.y)).sqrt());
+    let width = ((physical.x * scale) as usize).clamp(1, limit);
+    let height = ((physical.y * scale) as usize).clamp(1, limit.min(MAX_PIXELS / width));
+    [width, height]
+}
+
+#[derive(Clone, Copy)]
+struct Vertex {
+    x: f32,
+    y: f32,
+    z: f32,
+}
+
+impl Vertex {
+    fn at_y(self, end: Self, y: f32) -> (f32, f32) {
+        let t = (y - self.y) / (end.y - self.y);
+        (self.x + (end.x - self.x) * t, self.z + (end.z - self.z) * t)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Sample {
+    depth: f32,
+    owner: u32,
+    color: Color32,
+}
+
+const BACKGROUND: Sample = Sample {
+    depth: f32::NEG_INFINITY,
+    owner: EMPTY,
+    color: Color32::TRANSPARENT,
+};
+
+#[derive(Default)]
+struct Raster {
+    width: usize,
+    height: usize,
+    samples: Vec<Sample>,
+}
+
+// Include sample centers on top and left edges only. Adjacent triangles
+// traversing their shared edge in opposite directions must meet exactly.
+fn first(value: f32, limit: usize) -> usize {
+    ((value - 0.5).ceil() as usize).min(limit)
+}
+
+impl Raster {
+    fn reset(&mut self, [width, height]: [usize; 2]) {
+        self.width = width * 2;
+        self.height = height * 2;
+        let count = self.width * self.height;
+        self.samples.clear();
+        self.samples.reserve_exact(count);
+        self.samples.resize(count, BACKGROUND);
+    }
+
+    fn triangle(&mut self, mut tri: [Vertex; 3], owner: u32, color: Color32) {
+        tri.sort_unstable_by(|a, b| a.y.total_cmp(&b.y));
+        let [a, b, c] = tri;
+        let top = first(a.y, self.height);
+        let bottom = first(c.y, self.height);
+        if top >= bottom
+            || (b.x - a.x) * (c.y - a.y) == (b.y - a.y) * (c.x - a.x)
+            || tri.iter().all(|v| v.x < 0.)
+            || tri.iter().all(|v| v.x > self.width as f32)
+        {
+            return;
+        }
+        // Scan spans instead of the entire bounding box. A long narrow face
+        // can cover the whole window with only a few visible samples.
+        for y in top..bottom {
+            let cy = y as f32 + 0.5;
+            let mut left = a.at_y(c, cy);
+            let mut right = if cy < b.y {
+                a.at_y(b, cy)
+            } else {
+                b.at_y(c, cy)
+            };
+            if left.0 > right.0 {
+                std::mem::swap(&mut left, &mut right);
+            }
+            let lo = first(left.0, self.width);
+            let hi = first(right.0, self.width);
+            if lo >= hi {
+                continue;
+            }
+            // Orthographic projection makes depth affine across the span.
+            let slope = (right.1 - left.1) / (right.0 - left.0);
+            let start = lo as f32 + 0.5 - left.0;
+            let row = y * self.width;
+            for (offset, sample) in self.samples[row + lo..row + hi].iter_mut().enumerate() {
+                let depth = left.1 + (start + offset as f32) * slope;
+                if depth > sample.depth {
+                    *sample = Sample {
+                        depth,
+                        owner,
+                        color,
+                    };
+                }
+            }
+        }
+    }
+
+    fn pick(&self, local: Vec2) -> Option<usize> {
+        let x = local.x.floor();
+        let y = local.y.floor();
+        if !(0.0..self.width as f32).contains(&x) || !(0.0..self.height as f32).contains(&y) {
+            return None;
+        }
+        let owner = self.samples[y as usize * self.width + x as usize].owner;
+        (owner != EMPTY).then_some(owner as usize)
+    }
+
+    // The outline sits outside the *visible* silhouette, including holes.
+    // A hidden part, internal cap or a boundary between colors cannot add ink.
+    fn outline(&mut self, objects: &[Object], selected: usize, density: f32) {
+        if !objects
+            .iter()
+            .enumerate()
+            .any(|(i, o)| o.visible && !o.wire && (o.invalid || i == selected))
+        {
+            return;
+        }
+        let outer = (density * 3. + 0.5).min(24.);
+        let inner = density * 1.75 + 0.5;
+        let radius = outer.ceil() as isize;
+        let w = self.width;
+        for y in 0..self.height {
+            for x in 0..w {
+                let i = y * w + x;
+                let owner = self.samples[i].owner;
+                if owner == EMPTY {
+                    continue;
+                }
+                let color = if objects[owner as usize].invalid {
+                    INVALID
+                } else if owner as usize == selected {
+                    SELECTED
+                } else {
+                    continue;
+                };
+                let exposed = |n: usize| self.samples[n].owner == EMPTY;
+                if !(x > 0 && exposed(i - 1)
+                    || x + 1 < w && exposed(i + 1)
+                    || y > 0 && exposed(i - w)
+                    || y + 1 < self.height && exposed(i + w))
+                {
+                    continue;
+                }
+                for dy in -radius..=radius {
+                    let ny = y.wrapping_add_signed(dy);
+                    if ny >= self.height {
+                        continue;
+                    }
+                    for dx in -radius..=radius {
+                        let nx = x.wrapping_add_signed(dx);
+                        let distance = (dx * dx + dy * dy) as f32;
+                        if nx >= w || distance > outer * outer {
+                            continue;
+                        }
+                        let sample = &mut self.samples[ny * w + nx];
+                        if sample.owner != EMPTY || sample.color == INVALID {
+                            continue;
+                        }
+                        if distance <= inner * inner {
+                            sample.color = color;
+                        } else if sample.color == Color32::TRANSPARENT {
+                            sample.color = Color32::WHITE;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The earlier revision is deliberately drawn over the current solids.
+    // Its blue lines never affect depth or ownership, including in empty space.
+    fn wire(&mut self, a: Vertex, b: Vertex, density: f32) {
+        let swap = (b.x - a.x).abs() < (b.y - a.y).abs();
+        let coords = |v: Vertex| if swap { (v.y, v.x) } else { (v.x, v.y) };
+        let (mut a, mut b) = (coords(a), coords(b));
+        if b.0 < a.0 {
+            std::mem::swap(&mut a, &mut b);
+        }
+        if b.0 == a.0 {
+            return;
+        }
+        let (width, height) = if swap {
+            (self.height, self.width)
+        } else {
+            (self.width, self.height)
+        };
+        let slope = (b.1 - a.1) / (b.0 - a.0);
+        let half = 0.375 * density * (1. + slope * slope).sqrt();
+        let ink = Color32::from_rgba_unmultiplied(35, 97, 200, 100);
+        for x in first(a.0, width)..first(b.0, width) {
+            let center = a.1 + (x as f32 + 0.5 - a.0) * slope;
+            for y in first(center - half, height)..first(center + half, height) {
+                let i = if swap {
+                    x * self.width + y
+                } else {
+                    y * self.width + x
+                };
+                let cell = &mut self.samples[i];
+                cell.color = cell.color.blend(ink);
+            }
+        }
+    }
+
+    fn resolve(&self) -> ColorImage {
+        let size = [self.width / 2, self.height / 2];
+        let mut image = ColorImage::new(size, Color32::TRANSPARENT);
+        for (rows, output) in self
+            .samples
+            .chunks_exact(2 * self.width)
+            .zip(image.pixels.chunks_exact_mut(size[0]))
+        {
+            let (upper, lower) = rows.split_at(self.width);
+            for (x, pixel) in output.iter_mut().enumerate() {
+                let i = x * 2;
+                let colors = [
+                    upper[i].color,
+                    upper[i + 1].color,
+                    lower[i].color,
+                    lower[i + 1].color,
+                ];
+                *pixel = if colors.iter().all(|c| *c == colors[0]) {
+                    colors[0]
+                } else {
+                    let channels = colors.map(|c| c.to_array());
+                    let [r, g, b, a] = std::array::from_fn(|i| {
+                        let sum: u16 = channels.iter().map(|c| c[i] as u16).sum();
+                        ((sum + 2) / 4) as u8
+                    });
+                    Color32::from_rgba_premultiplied(r, g, b, a)
+                };
+            }
+        }
+        image
+    }
+}
+
+#[derive(PartialEq)]
+struct Frame {
+    projection: Projection,
+    size: [usize; 2],
+    extent: Vec2,
+    selected: usize,
+    objects: Vec<(u64, bool, bool, bool)>,
+}
+
+impl Frame {
+    fn render(&self, objects: &[Object], raster: &mut Raster) -> ColorImage {
+        raster.reset(self.size);
+        let scale = self.sample_scale();
+        let density = scale.min_elem();
+        let mut vertices = Vec::new();
+        for wire in [false, true] {
+            if wire {
+                raster.outline(objects, self.selected, density);
+            }
+            for (index, object) in objects
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| o.visible && o.wire == wire)
+            {
+                vertices.clear();
+                vertices.extend(object.mesh.vertices.iter().map(|&v| {
+                    let (p, z) = self.projection.project(v);
+                    Vertex {
+                        x: p.x * scale.x,
+                        y: p.y * scale.y,
+                        z,
+                    }
+                }));
+                for (face, tri) in object.mesh.triangles.iter().enumerate() {
+                    let [a, b, c] = tri.map(|i| vertices[i as usize]);
+                    if wire {
+                        raster.wire(a, b, density);
+                        raster.wire(b, c, density);
+                        raster.wire(c, a, density);
+                    } else {
+                        raster.triangle([a, b, c], index as u32, object.shaded[face]);
+                    }
+                }
+            }
+        }
+        raster.resolve()
+    }
+
+    fn sample_scale(&self) -> Vec2 {
+        vec2((self.size[0] * 2) as f32, (self.size[1] * 2) as f32) / self.extent
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Cache {
+    frame: Option<Frame>,
+    texture: Option<TextureHandle>,
+    raster: Raster,
+}
+
+impl Cache {
+    pub(super) fn draw(
+        &mut self,
+        painter: &Painter,
+        rect: Rect,
+        projection: Projection,
+        objects: &[Object],
+        selected: &mut usize,
+        click: Option<Pos2>,
+    ) {
+        if !objects.iter().any(|o| o.visible) {
+            return;
+        }
+        let ctx = painter.ctx();
+        let frame = Frame {
+            projection,
+            size: resolution(
+                rect.size(),
+                painter.pixels_per_point(),
+                ctx.input(|i| i.max_texture_side),
+            ),
+            extent: rect.size(),
+            selected: *selected,
+            objects: objects
+                .iter()
+                .map(|o| (o.revision, o.visible, o.wire, o.invalid))
+                .collect(),
+        };
+        let scale = frame.sample_scale();
+        if self.frame.as_ref() != Some(&frame) {
+            let image = frame.render(objects, &mut self.raster);
+            if let Some(texture) = &mut self.texture {
+                texture.set(image, TextureOptions::LINEAR);
+            } else {
+                self.texture =
+                    Some(ctx.load_texture("Layerwork viewport", image, TextureOptions::LINEAR));
+            }
+            self.frame = Some(frame);
+        }
+        if let Some(index) = click.and_then(|p| self.raster.pick((p - rect.min) * scale)) {
+            if index != *selected {
+                *selected = index;
+                ctx.request_repaint();
+            }
+        }
+        if let Some(texture) = &self.texture {
+            painter.image(
+                texture.id(),
+                rect,
+                Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                Color32::WHITE,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

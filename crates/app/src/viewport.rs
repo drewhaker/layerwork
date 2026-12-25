@@ -1,6 +1,10 @@
+mod raster;
+
 use eframe::egui::{self, pos2, vec2, Color32, Pos2, Rect, Sense, Stroke, TouchPhase, Vec2};
+use egui::emath::GuiRounding;
 use layerwork_domain::Mesh;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 fn filament_color(s: &str) -> Option<Color32> {
     let hex = s.strip_prefix('#')?;
@@ -17,7 +21,10 @@ pub struct Object {
     pub visible: bool,
     pub name: String,
     pub id: String,
-    pub mesh: Mesh,
+    // Geometry, shading and the cache identity change together in paint_regions.
+    mesh: Mesh,
+    shaded: Vec<Color32>,
+    revision: u64,
     pub bounds: [[f64; 3]; 2],
     body_vertices: usize,
     body_faces: usize,
@@ -35,6 +42,8 @@ impl Object {
             body_vertices: mesh.vertices.len(),
             body_faces: mesh.triangles.len(),
             palette: Vec::new(),
+            shaded: Vec::new(),
+            revision: 0,
             mesh,
             bounds: [[0.; 3]; 2],
         };
@@ -69,6 +78,20 @@ impl Object {
                 filament_color(color).unwrap_or(Color32::GRAY),
             ));
         }
+        // A preview can replace an object with the same ID and bounds. Do not
+        // key the viewport by ID, allocation address or triangle count alone.
+        static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
+        self.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
+        self.shaded = self
+            .mesh
+            .triangles
+            .iter()
+            .enumerate()
+            .map(|(face, tri)| {
+                let vertices = tri.map(|i| self.mesh.vertices[i as usize]);
+                shade(vertices, self.color(face))
+            })
+            .collect();
         self.bounds = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
         for point in &self.mesh.vertices {
             for (i, &value) in point.iter().enumerate() {
@@ -84,46 +107,49 @@ impl Object {
     }
 }
 
-// Adjacent front-facing triangles share the same edge. Only unpaired edges
-// can contribute to the silhouette. Fill after stroking so internal contours
-// and occluded regions stay hidden, including the seam around an inlay.
-fn outline(
-    painter: &egui::Painter,
-    projected: &[(Pos2, f32)],
-    triangles: &[[u32; 3]],
-    invalid: bool,
-) {
-    let mut boundary = std::collections::HashSet::new();
-    for &[a, b, c] in triangles {
-        let [p, q, r] = [a, b, c].map(|i| projected[i as usize].0);
-        if (q.x - p.x) * (r.y - p.y) >= (q.y - p.y) * (r.x - p.x) {
-            continue;
-        }
-        for (i, j) in [(a, b), (b, c), (c, a)] {
-            let edge = (i.min(j), i.max(j));
-            if !boundary.insert(edge) {
-                boundary.remove(&edge);
-            }
-        }
-    }
-    for stroke in [
-        Stroke::new(6., Color32::WHITE),
-        Stroke::new(
-            3.5,
-            if invalid {
-                Color32::from_rgb(185, 46, 28)
-            } else {
-                Color32::from_rgb(16, 78, 94)
-            },
-        ),
-    ] {
-        painter.extend(boundary.iter().map(|&(a, b)| {
-            egui::Shape::line_segment([projected[a as usize].0, projected[b as usize].0], stroke)
-        }));
+// Lighting is fixed in model space, so compute it once when the mesh changes.
+fn shade([p, q, r]: [[f64; 3]; 3], base: Color32) -> Color32 {
+    let u: [f64; 3] = std::array::from_fn(|i| q[i] - p[i]);
+    let v: [f64; 3] = std::array::from_fn(|i| r[i] - p[i]);
+    let [nx, ny, nz] = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let light = (-0.36 * nx - 0.48 * ny + 0.8 * nz) / nx.hypot(ny).hypot(nz).max(f64::EPSILON);
+    let shade = 0.68 + 0.32 * light as f32;
+    let [red, green, blue, _] = base.to_array();
+    let [red, green, blue] = [red, green, blue].map(|v| (v as f32 * shade) as u8);
+    Color32::from_rgb(red, green, blue)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Projection {
+    center: [f64; 3],
+    offset: Vec2,
+    scale: f32,
+    yaw: (f32, f32),
+    pitch: (f32, f32),
+}
+
+impl Projection {
+    // Coordinates are local to the canvas so scrolling the page doesn't
+    // invalidate a rendered frame. Increasing depth is closer to the camera.
+    fn project(&self, point: [f64; 3]) -> (Vec2, f32) {
+        let [x, y, z] = std::array::from_fn(|a| (point[a] - self.center[a]) as f32);
+        let (s, c) = self.yaw;
+        let (sp, cp) = self.pitch;
+        let lateral = x * c - y * s;
+        let back = x * s + y * c;
+        (
+            self.offset + vec2(lateral, -back * sp - z * cp) * self.scale,
+            -back * cp + z * sp,
+        )
     }
 }
 
 pub struct Camera {
+    raster: raster::Cache,
     yaw: f32,
     pitch: f32,
     zoom: f32,
@@ -135,6 +161,7 @@ pub struct Camera {
 impl Default for Camera {
     fn default() -> Self {
         Self {
+            raster: raster::Cache::default(),
             yaw: -0.52,
             pitch: 0.68,
             zoom: 1.0,
@@ -363,10 +390,12 @@ impl Camera {
             vec2(ui.available_width(), height.max(125.0)),
             Sense::click_and_drag(),
         );
-        let rect = response.rect;
-        let center = rect.center();
+        let rect = response.rect.round_to_pixels(painter.pixels_per_point());
         painter.rect_filled(rect, 5.0, Color32::from_rgb(233, 240, 237));
         let click = self.interact(ui, &response, objects, selected);
+        if !rect.is_positive() || !rect.intersects(painter.clip_rect()) {
+            return;
+        }
         let mut low = [f64::INFINITY; 3];
         let mut high = [f64::NEG_INFINITY; 3];
         let focused = self
@@ -393,82 +422,28 @@ impl Camera {
         let scale = (rect.width() * 0.84 / width).min(rect.height() * 0.82 / height) * self.zoom;
         let (s, c) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
-        let project = |point: [f64; 3]| {
-            let [x, y, z] = std::array::from_fn(|a| (point[a] - (low[a] + high[a]) * 0.5) as f32);
-            let lateral = x * c - y * s;
-            let back = x * s + y * c;
-            (
-                center + self.pan + vec2(lateral, -back * sp - z * cp) * scale,
-                -back * cp + z * sp,
-            )
+        let projection = Projection {
+            center: std::array::from_fn(|a| (low[a] + high[a]) * 0.5),
+            offset: rect.size() * 0.5 + self.pan,
+            scale,
+            yaw: (s, c),
+            pitch: (sp, cp),
         };
+        let project = |point| rect.min + projection.project(point).0;
         let grid = Stroke::new(1., Color32::from_rgb(197, 213, 207));
         for n in (0..=bed as usize).step_by(10) {
             let n = n as f64;
             for (a, b) in [([0., n, 0.], [bed, n, 0.]), ([n, 0., 0.], [n, bed, 0.])] {
-                painter.line_segment([project(a).0, project(b).0], grid);
+                painter.line_segment([project(a), project(b)], grid);
             }
         }
         let corners = [[0., 0., 0.], [bed, 0., 0.], [bed, bed, 0.], [0., bed, 0.]];
         painter.add(egui::Shape::closed_line(
-            corners.map(|p| project(p).0).to_vec(),
+            corners.map(project).to_vec(),
             Stroke::new(1.6, Color32::from_rgb(94, 132, 124)),
         ));
-        let mut faces = Vec::new();
-        let mut wires = Vec::new();
-        for (index, obj) in objects.iter().enumerate() {
-            if !obj.visible {
-                continue;
-            }
-            let projected: Vec<_> = obj.mesh.vertices.iter().map(|&v| project(v)).collect();
-            if (obj.invalid || index == *selected) && !obj.wire {
-                outline(&painter, &projected, &obj.mesh.triangles, obj.invalid);
-            }
-            for (face_index, tri) in obj.mesh.triangles.iter().enumerate() {
-                let [a, b, c] = tri.map(|n| projected[n as usize]);
-                if obj.wire {
-                    for edge in [[a.0, b.0], [b.0, c.0], [c.0, a.0]] {
-                        wires.push(egui::Shape::line_segment(
-                            edge,
-                            Stroke::new(0.75, Color32::from_rgba_unmultiplied(35, 97, 200, 100)),
-                        ));
-                    }
-                    continue;
-                }
-                let depth = (a.1 + b.1 + c.1) / 3.;
-                let [p, q, r] = tri.map(|i| obj.mesh.vertices[i as usize]);
-                let u: [f64; 3] = std::array::from_fn(|i| q[i] - p[i]);
-                let v: [f64; 3] = std::array::from_fn(|i| r[i] - p[i]);
-                let [nx, ny, nz] = [
-                    u[1] * v[2] - u[2] * v[1],
-                    u[2] * v[0] - u[0] * v[2],
-                    u[0] * v[1] - u[1] * v[0],
-                ];
-                let light =
-                    (-0.36 * nx - 0.48 * ny + 0.8 * nz) / nx.hypot(ny).hypot(nz).max(f64::EPSILON);
-                let shade = 0.68 + 0.32 * light as f32;
-                let [red, green, blue, _] = obj.color(face_index).to_array();
-                let [red, green, blue] =
-                    [red, green, blue].map(|channel| (channel as f32 * shade) as u8);
-                let color = Color32::from_rgb(red, green, blue);
-                faces.push((depth, index, [a.0, b.0, c.0], color));
-            }
-        }
-        faces.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-        let mut mesh = egui::Mesh::default();
-        for (_, i, tri, color) in faces {
-            if click.is_some_and(|p| contains(tri, p)) {
-                *selected = i;
-                ui.ctx().request_repaint();
-            }
-            let start = mesh.vertices.len() as u32;
-            for p in tri {
-                mesh.colored_vertex(p, color);
-            }
-            mesh.add_triangle(start, start + 1, start + 2);
-        }
-        painter.add(mesh);
-        painter.extend(wires);
+        self.raster
+            .draw(&painter, rect, projection, objects, selected, click);
         let origin = pos2(rect.left() + 33., rect.bottom() - 33.);
         for (label, axis, color) in [
             ("X", vec2(c, -s * sp), Color32::from_rgb(164, 58, 42)),
@@ -512,13 +487,6 @@ impl Camera {
         }
         response.on_hover_text("Drag to orbit · Middle drag to pan · Wheel to zoom\nArrows orbit · Shift + arrows pan · + / − zoom\nPage Up / Down select · F fits selection · Home resets");
     }
-}
-fn contains([a, b, c]: [Pos2; 3], p: Pos2) -> bool {
-    let cross = |a: Pos2, b: Pos2| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
-    let v = [cross(a, b), cross(b, c), cross(c, a)];
-    // Include shared edges, but never pick a triangle projected to a line.
-    v.iter().sum::<f32>().abs() > f32::EPSILON
-        && (v.iter().all(|n| *n >= 0.) || v.iter().all(|n| *n <= 0.))
 }
 #[cfg(test)]
 mod tests {
