@@ -229,12 +229,25 @@ impl Bench {
         &self,
         path: &Path,
         scale: f64,
+        source: crate::document::Source,
+        cancelled: &std::sync::atomic::AtomicBool,
+    ) -> Result<crate::review::Review> {
+        self.import_on(self.design.plate(), path, scale, source, cancelled)
+    }
+
+    /// The destination only becomes active when the review is accepted.
+    pub fn import_on(
+        &self,
+        plate: usize,
+        path: &Path,
+        scale: f64,
         mut source: crate::document::Source,
         cancelled: &std::sync::atomic::AtomicBool,
     ) -> Result<crate::review::Review> {
+        let mut design = self.design.clone();
+        design.select(plate)?;
         let input = layerwork_import::read_cancellable(path, scale, cancelled)?;
         let hash = layerwork_storage::digest(&input.bytes);
-        let mut design = self.design.clone();
         let first = design.scene.parts.len();
         let mut warnings = input.warnings;
         source.file_name = path
@@ -586,6 +599,31 @@ mod confirmation_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn importing_into_another_plate_only_switches_on_approval() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut b = Bench::create(&tmp.path().join("many"), false, tmp.path())?;
+        let mut d = b.design.clone();
+        d.add_plate()?;
+        d.select(1)?;
+        b.draft(d)?;
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+        let review = b.import_on(2, &path, 0.5, Default::default(), &Default::default())?;
+        assert_eq!(b.design.plate(), 1);
+        assert_eq!(b.design.plates().map(|s| s.parts.len()).sum::<usize>(), 0);
+        assert_eq!(review.next.plate(), 2);
+        b.accept(review)?;
+        assert_eq!(b.design.plate(), 2);
+        assert_eq!(
+            b.design.plates().map(|s| s.parts.len()).collect::<Vec<_>>(),
+            [0, 1]
+        );
+        b.undo()?;
+        assert_eq!(b.design.plate(), 1);
+        assert_eq!(b.design.plates().map(|s| s.parts.len()).sum::<usize>(), 0);
+        Ok(())
+    }
+
     #[test]
     fn import_writes_no_assets_until_approval_and_can_be_redone() -> Result<()> {
         let tmp = tempfile::tempdir()?;
