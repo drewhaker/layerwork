@@ -88,9 +88,17 @@ async fn isolated_secret_service() -> Result<()> {
     let mut next = Keyring.load().await?;
     ensure!(next.entries.is_empty() && next.recovery);
     next.entries.append(&mut vault.entries);
+    next.selected = Some("profile".into());
+    next.entries[0].model = Some(crate::Model {
+        slug: "fixture".into(),
+        display_name: "Sandbox".into(),
+    });
     Keyring.save(&next).await?;
     let reopened = Keyring.load().await?;
     ensure!(reopened.recovery && serde_json::to_vec(&reopened)? == serde_json::to_vec(&next)?);
+    let account = reopened.account(0, false);
+    ensure!(account.selected && account.plan_enabled);
+    ensure!(account.model.is_some_and(|model| model.slug == "fixture"));
     let original = std::process::Command::new("/usr/bin/secret-tool")
         .args([
             "lookup",

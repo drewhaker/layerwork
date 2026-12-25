@@ -69,6 +69,25 @@ fn refreshing_after_sign_out_cannot_switch_accounts_or_reuse_chat() {
 }
 
 #[test]
+fn a_lookup_blocks_sends_and_never_replays_the_unsent_prompt() {
+    let ctx = egui::Context::default();
+    let mut a = Assistant::default();
+    a.restore_selection(vec![account("first")]);
+    a.input.prompt = "Draft".into();
+    let (sender, receiver) = mpsc::channel();
+    a.lookup = Lookup::Reading {
+        receiver,
+        cancel: Arc::new(AtomicBool::new(false)),
+    };
+    assert!(a.send_target().is_err());
+    sender.send(Ok(vec![account("first")])).unwrap();
+    a.restore_account(&ctx, true);
+    assert!(a.send_target().is_ok());
+    assert_eq!(a.input.prompt, "Draft");
+    assert!(a.flight.is_none() && a.packet.is_none() && a.response.is_none());
+}
+
+#[test]
 fn an_unavailable_keyring_does_not_block_offline_work_or_loop() {
     let ctx = egui::Context::default();
     let (tx, receiver) = mpsc::channel();
