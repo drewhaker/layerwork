@@ -227,7 +227,28 @@ impl Project {
     pub fn head(&self) -> Result<String> {
         self.resolve("HEAD")
     }
+    fn matching_refs(&self, name: &str) -> Result<usize> {
+        let branch = format!("refs/heads/{name}");
+        let tag = format!("refs/tags/{name}");
+        let refs = line(
+            &self.root,
+            &["for-each-ref", "--format=%(refname)", "--", &branch, &tag],
+        )?;
+        // for-each-ref can also return children such as "pin/left" for "pin".
+        Ok(refs.lines().filter(|r| *r == branch || *r == tag).count())
+    }
     pub fn resolve(&self, revision: &str) -> Result<String> {
+        // Git normally succeeds and prefers the tag when a short name matches
+        // both a branch and a tag. Check the name even with ancestry suffixes.
+        let base = revision.split(['^', '~', ':']).next().unwrap_or_default();
+        let name = base.split_once("@{").map_or(base, |(name, _)| name);
+        let oid = matches!(name.len(), 40 | 64) && name.bytes().all(|b| b.is_ascii_hexdigit());
+        if name != "HEAD" && !name.starts_with("refs/") && !oid {
+            ensure!(
+                self.matching_refs(name)? < 2,
+                "Ambiguous revision '{name}'. Choose refs/heads/{name} or refs/tags/{name}."
+            );
+        }
         line(
             &self.root,
             &[
@@ -654,9 +675,17 @@ impl Project {
         )?;
         Ok(())
     }
+    fn check_new_name(&self, name: &str, kind: &str) -> Result<()> {
+        self.check_name(name, kind)?;
+        ensure!(
+            self.matching_refs(name)? == 0,
+            "A branch or tag named '{name}' already exists. Choose a different name."
+        );
+        Ok(())
+    }
     pub fn fork(&self, name: &str, from: &str) -> Result<()> {
         self.check_head()?;
-        self.check_name(name, "heads")?;
+        self.check_new_name(name, "heads")?;
         let commit = self.resolve(from)?;
         git(&self.root, &["switch", "-c", name, &commit])?;
         self.expected.replace(commit);
@@ -677,7 +706,7 @@ impl Project {
     }
     pub fn tag(&self, name: &str, revision: &str) -> Result<()> {
         self.check_head()?;
-        self.check_name(name, "tags")?;
+        self.check_new_name(name, "tags")?;
         git(&self.root, &["tag", "--", name, &self.resolve(revision)?])?;
         Ok(())
     }

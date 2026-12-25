@@ -3,6 +3,26 @@ use layerwork_storage::{digest, Project};
 use tempfile::tempdir;
 
 #[test]
+fn branch_and_tag_names_cannot_collide_or_replace_a_saved_draft() -> Result<()> {
+    let tmp = tempdir()?;
+    let p = Project::create(tmp.path(), "Branches", b"{}")?;
+    p.tag("original", "HEAD")?;
+    p.tag("test/base", "HEAD")?;
+    p.fork("test", "test/base")?;
+    let checkpoint = p.commit(b"[1,2,3]", "Three plates")?;
+    p.save_draft(b"[4]")?;
+    let draft = p.draft()?;
+    assert!(p.tag("test", "main").is_err());
+    assert!(p.fork("original", "HEAD").is_err());
+    assert_eq!(p.branch()?, "test");
+    assert_eq!(p.head()?, checkpoint);
+    assert_eq!(p.resolve("test")?, checkpoint);
+    assert_eq!(p.resolve("test/base")?, p.resolve("main")?);
+    assert_eq!(p.draft()?, draft);
+    Ok(())
+}
+
+#[test]
 fn immutable_checkpoints_and_recoverable_branch_drafts() -> Result<()> {
     let tmp = tempdir()?;
     let root = tmp.path().join("rack");
