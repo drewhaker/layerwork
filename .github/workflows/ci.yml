@@ -152,13 +152,23 @@ jobs:
           $rev = git -C $env:VCPKG_INSTALLATION_ROOT rev-parse HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Missing vcpkg revision' }
           "rev=$rev" >> $env:GITHUB_OUTPUT
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: occt-cache
         with:
           key: occt-windows-2025-x64-${{ steps.sdk.outputs.rev }}-${{ hashFiles('packaging/windows/step.ps1') }}
           restore-keys: occt-windows-2025-x64-
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
       - name: Compile and test the isolated STEP runtime
+        id: step
         run: ./packaging/windows/step.ps1 -Stage stage
+      - name: Reuse a completed SDK even when later staging fails
+        if: >-
+          !cancelled() && steps.step.outputs.sdk_ready == 'true' &&
+          steps.occt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.occt-cache.outputs.cache-primary-key }}
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: step-runtime

@@ -149,6 +149,7 @@ endif()
         "--x-install-root=$Scratch/installed", "--x-buildtrees-root=$Scratch/trees",
         "--x-packages-root=$Scratch/packages", '--disable-metrics'
     )
+    if ($env:GITHUB_OUTPUT) { 'sdk_ready=true' >> $env:GITHUB_OUTPUT }
     Invoke-StepTool $CMake @(
         '-S', "$Import/step", '-B', $Build, '-G', 'Visual Studio 17 2022', '-A', 'x64',
         "-DOCCT_INCLUDE_DIR:PATH=$Prefix/include/opencascade"
