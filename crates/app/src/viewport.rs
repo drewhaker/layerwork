@@ -205,6 +205,14 @@ impl Camera {
         self.pan_mode = pan;
     }
 
+    /// Match Page Up/Down when a card or the part menu changes selection.
+    /// An unfitted camera keeps its current pan and zoom.
+    pub fn follow_selection(&mut self, object: Option<&Object>) {
+        if self.focused.is_some() && self.focused.as_deref() != object.map(|p| p.id.as_str()) {
+            self.fit(object);
+        }
+    }
+
     pub fn pan_mode(&self) -> bool {
         self.pan_mode
     }

@@ -82,7 +82,12 @@ fn gallery(ui: &mut Ui, sheet: &Sheet<'_>, selected: &mut usize) -> Option<usize
                             0.
                         };
                     let base = h - caption - extra - 6.;
-                    let picture = rect(r, 4., 5., w - 8., base - 3.);
+                    let nudge = if is_control(&part.name) && extra > 0. {
+                        (w * 0.10).min(17.)
+                    } else {
+                        0.
+                    };
+                    let picture = rect(r, 4., 5., w - 8. - nudge * 2., base - 3.);
                     thumbnail(ui, picture, std::slice::from_ref(object));
                     let title = name(&part.name);
                     let label_size = if compact {
@@ -253,6 +258,8 @@ impl App {
         let floor = rect(bounds, 0., top, w, bounds.height() - top - cards);
         let mut scene = zone(ui, "world", floor);
         self.selected = self.selected.min(sheet.objects.len().saturating_sub(1));
+        self.camera
+            .follow_selection(sheet.objects.get(self.selected));
         let pin = design
             .scene
             .parts
