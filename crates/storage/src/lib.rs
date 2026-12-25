@@ -781,6 +781,7 @@ pub use backup::restore;
 mod evidence;
 pub use evidence::TestObservation;
 
+mod managed;
 mod management;
 
 mod materials;
