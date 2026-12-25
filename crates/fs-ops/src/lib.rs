@@ -2,13 +2,33 @@
 //! A failed rename never falls back to a check followed by a replacing move.
 use std::{
     borrow::Cow,
+    ffi::OsStr,
     fs::{File, Metadata, OpenOptions},
     io,
     path::Path,
+    process::Command,
 };
 
 #[cfg(windows)]
 mod windows;
+
+/// A background CLI tool such as Git must not open a new console window
+/// for each editor operation when started from a Windows GUI application.
+pub fn console_command(program: impl AsRef<OsStr>) -> Command {
+    let command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        let mut command = command;
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
+    }
+    #[cfg(unix)]
+    {
+        command
+    }
+}
 
 /// Publish within one filesystem. Even an empty destination directory or
 /// dangling link must survive a collision between two processes.
