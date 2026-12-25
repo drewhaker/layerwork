@@ -1,5 +1,14 @@
+//! Studio review owns an isolated project version and a tentative per-printer plan.
+mod assignments;
+mod options;
+mod plates;
+mod review;
 use super::*;
+use crate::skin::{self, bold, paint_icon, regular, INK, LINE, MUTED};
 use crate::workbench::{printer_name, ExportGate, ExportMode};
+use eframe::egui::{pos2, vec2, Align2, FontId, Rect, Response, Stroke, StrokeKind, Ui};
+use options::Dialog;
+use review::*;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, io::Write, path::PathBuf, process::Command};
@@ -149,6 +158,8 @@ pub(super) struct Handoff {
     rev: String,
     draft: Option<crate::review::Base>,
     previews: Vec<Vec<Object>>,
+    dialog: Option<Dialog>,
+    settings_open: bool,
     design: Design,
     slots: Slots,
     selected: BTreeSet<usize>,
@@ -223,6 +234,8 @@ impl Handoff {
         let mut h = Self {
             selected,
             previews,
+            dialog: None,
+            settings_open: false,
             draft: None,
             rev,
             printer: design.scene.printer,
@@ -268,133 +281,40 @@ impl Handoff {
             .collect();
     }
 
-    fn review(&mut self, ui: &mut egui::Ui, exe: &str, stock: &filaments::Stock) -> bool {
-        let previous = self.index();
-        let selection = self.selected.clone();
-        ui.horizontal_wrapped(|ui| {
-            ui.heading("Review Studio project");
-            ui.strong(format!("Checkpoint {}", filaments::short(&self.rev)));
-            ui.label("Printer for all selected plates");
-            printer_picker(ui, &mut self.printer);
-            ui.label("0.4 mm nozzle · Textured PEI");
-            ui.label(format!("Open with {exe}"));
-        });
-        let mut fits = false;
-        let mut valid = false;
-        filaments::two_cards(ui, |ui, right| {
-            if right {
-                if previous != self.index() || self.selected != selection {
-                    // Keep unsaved assignments while changing the plate subset or printer.
-                    self.plans[previous].extend(self.slots.clone());
-                    self.restore_slots();
-                }
-                valid = self.materials_ui(ui, stock);
-            } else {
-                fits = self.plates_ui(ui);
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            let count = self.selected.len();
-            let unit = if count == 1 { "plate" } else { "plates" };
-            ui.strong(format!("{count} {unit} selected · One editable 3MF"));
-            ui.label("Confirm tray loading and sliced clearances in Studio. Opening a file never starts a print.");
-        });
-        fits && valid
+    fn select_plates(&mut self, plates: BTreeSet<usize>) {
+        if self.selected != plates {
+            self.selected = plates;
+            self.restore_slots();
+        }
     }
 
-    fn plates_ui(&mut self, ui: &mut egui::Ui) -> bool {
-        ui.heading("Build plates");
-        let available = self.design.nonempty_plates();
-        let active = self.design.plate();
-        if self.design.count() > 1 {
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(
-                        available.len() <= 36,
-                        egui::Button::new("All nonempty plates"),
-                    )
-                    .clicked()
-                {
-                    self.selected = available.iter().copied().collect();
+    // A slot can hold one revision, even if a plate using that revision is
+    // temporarily hidden. Swaps affect this review's printer plan only.
+    fn assign_slot(&mut self, id: &str, slot: Option<u8>) {
+        let Some(previous) = self.slots.get(id).copied() else {
+            return;
+        };
+        let index = self.index();
+        if slot.is_some() {
+            for value in self.plans[index].values_mut() {
+                if *value == slot {
+                    *value = previous;
                 }
-                if ui
-                    .add_enabled(
-                        available.contains(&active),
-                        egui::Button::new(format!("Only plate {active}")),
-                    )
-                    .clicked()
-                {
-                    self.selected = BTreeSet::from([active]);
-                }
-                if ui.button("Clear").clicked() {
-                    self.selected.clear();
-                }
-            });
-            ui.label("Select up to 36 plates. Studio numbers them in project order.");
-        }
-        let mut valid = true;
-        let mut warnings: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-        for (index, scene) in self.design.plates().enumerate() {
-            let number = index + 1;
-            let count = scene.parts.len();
-            if count == 0 {
-                ui.label(format!("Plate {number} · Empty"));
-                continue;
-            }
-            let fit = &self.fit[index][self.index()];
-            let mut include = self.selected.contains(&number);
-            let title = if count == 1 {
-                format!("Plate {number} · {}", scene.parts[0].name)
-            } else {
-                format!("Plate {number} · {count} parts")
-            };
-            let [w, d, h] = std::array::from_fn(|i| fit.max[i] - fit.min[i]);
-            ui.horizontal_wrapped(|ui| {
-                if ui.checkbox(&mut include, title).changed() {
-                    if include {
-                        self.selected.insert(number);
-                    } else {
-                        self.selected.remove(&number);
-                    }
-                }
-                ui.label(format!("{w:.2} × {d:.2} × {h:.2} mm"));
-                if include && fit.errors.is_empty() {
-                    ui.colored_label(TEAL, "Fits");
-                }
-            });
-            if !include {
-                continue;
-            }
-            if scene.printer != self.printer {
-                ui.label(format!(
-                    "Plate {number} was saved for {}. This override only applies to the 3MF.",
-                    printer_name(&scene.printer)
-                ));
-            }
-            for e in &fit.errors {
-                valid = false;
-                ui.colored_label(Color32::DARK_RED, format!("Plate {number} · {e}"));
-            }
-            for w in &fit.warnings {
-                warnings.entry(w).or_default().push(number);
             }
         }
-        for (w, affected) in warnings {
-            if affected.len() == self.selected.len() {
-                ui.label(w);
-            } else {
-                let plates = affected
-                    .iter()
-                    .map(usize::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                ui.label(format!("Plates {plates} · {w}"));
-            }
-        }
-        if !valid {
-            ui.label("Choose another printer, adjust the selection or rearrange the affected parts in Models.");
-        }
-        valid
+        self.plans[index].insert(id.to_owned(), slot);
+        self.restore_slots();
+    }
+
+    fn ordered_revisions(&self) -> Vec<String> {
+        let mut seen = BTreeSet::new();
+        self.design
+            .plates()
+            .enumerate()
+            .filter(|(i, _)| self.selected.contains(&(i + 1)))
+            .flat_map(|(_, scene)| self.design.material_order(scene))
+            .filter(|id| seen.insert(id.clone()))
+            .collect()
     }
 
     fn material_parts(&self, material: &str) -> String {
@@ -437,107 +357,6 @@ impl Handoff {
             }
         }
         labels.join("   /   ")
-    }
-
-    fn materials_ui(&mut self, ui: &mut egui::Ui, stock: &filaments::Stock) -> bool {
-        ui.heading("Material assignments");
-        if self.selected.is_empty() {
-            ui.label("Choose a nonempty build plate.");
-            return false;
-        }
-        self.saved[self.index()].show(ui, stock);
-        let multiple = self.slots.len() > 1;
-        if multiple {
-            ui.label("Use one distinct AMS Lite slot per filament across the entire project.");
-        }
-        let mut seen = BTreeSet::new();
-        let ids = self
-            .design
-            .plates()
-            .enumerate()
-            .filter(|(i, _)| self.selected.contains(&(i + 1)))
-            .flat_map(|(_, scene)| self.design.material_order(scene))
-            .filter(|id| seen.insert(id.clone()))
-            .collect::<Vec<_>>();
-        let mut colors = BTreeSet::new();
-        if ids
-            .iter()
-            .filter_map(|id| self.design.profiles.get(id))
-            .any(|f| !colors.insert(f.color.to_ascii_lowercase()))
-        {
-            ui.label("Several profiles share a color. Match them by revision and spool label.");
-        }
-        for (i, id) in ids.into_iter().enumerate() {
-            let Some(f) = self.design.profiles.get(&id) else {
-                continue;
-            };
-            let Some(slot) = self.slots.get_mut(&id) else {
-                continue;
-            };
-            ui.horizontal_wrapped(|ui| {
-                ui.label(format!("Studio {}", i + 1));
-                filaments::swatch(ui, f);
-                ui.strong(&f.name);
-                if let Some(label) = stock.stock_label(&id) {
-                    ui.label(label);
-                }
-                ui.label(filaments::short(&id));
-                let option = |value: Option<u8>| {
-                    if multiple && value.is_none() {
-                        "Choose slot".to_string()
-                    } else {
-                        slot_label(value)
-                    }
-                };
-                egui::ComboBox::from_id_salt(&id)
-                    .selected_text(option(*slot))
-                    .show_ui(ui, |ui| {
-                        for n in [None, Some(1), Some(2), Some(3), Some(4)] {
-                            ui.selectable_value(slot, n, option(n));
-                        }
-                    });
-            });
-            ui.label(self.material_parts(&id));
-            if !stock.is_available(&id) {
-                ui.colored_label(Color32::from_rgb(139,79,10),"Saved revision outside the current inventory palette. Verify the spool before slicing.");
-            }
-        }
-        let numbers = self.numbers();
-        let plans = match self
-            .design
-            .resolve_plates(&numbers, Some(self.printer), &self.slots)
-        {
-            Ok(plans) => plans,
-            Err(e) => {
-                ui.colored_label(Color32::DARK_RED, format!("Assignment error · {e:#}"));
-                return false;
-            }
-        };
-        let mut shown = BTreeSet::new();
-        let mut warnings = BTreeSet::new();
-        ui.separator();
-        for plan in &plans {
-            if let Some(settings) = &plan.settings {
-                for (m, p) in plan.materials.iter().zip(&settings.filaments) {
-                    if shown.insert(&m.revision) {
-                        ui.label(format!("{} · nozzle {} / {} °C · bed {} / {} °C · {}% cooling · flow {} · {} mm³/s",
-                            m.name,p.first_nozzle_c,m.nozzle_c,p.first_bed_c,m.bed_c,p.cooling_percent,p.flow_ratio,p.max_volumetric_mm3_s));
-                    }
-                }
-            }
-            warnings.extend(&plan.warnings);
-        }
-        if let Some(settings) = plans.first().and_then(|p| p.settings.as_ref()) {
-            ui.label(format!(
-                "{} mm layers · {} mm/s outer wall · {} mm brim",
-                settings.process.layer_height_mm, self.design.wall_speed, settings.process.brim_mm
-            ));
-        }
-        for w in warnings {
-            ui.label(w);
-        }
-        ui.label("Studio may round settings to six significant digits.");
-        true
     }
 }
 
@@ -584,143 +403,18 @@ impl App {
     }
 
     pub(super) fn studio(&mut self, ui: &mut egui::Ui, v: &View) {
-        if self.handoff.is_none() {
-            ui.heading("Open in Bambu Studio");
-        }
-        for message in &v.recovery {
-            ui.label(message);
-        }
-        if self.handoff.is_none() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Executable or AppImage");
-                ui.add(line(&mut self.exe, 300_f32.min(ui.available_width())));
-                if ui.button("Locate Studio").clicked() {
-                    self.pick(ui.ctx(), Pick::Studio);
-                }
-                if ui.button("Remember path").clicked() {
-                    let exe = self.exe.clone();
-                    self.act(move |_| {
-                        save_preference(&exe)?;
-                        Ok(note("Saved the Studio path for this user"))
-                    });
-                }
-            });
-            let mut choice = None;
-            ui.horizontal_wrapped(|ui| {
-                egui::ComboBox::from_id_salt("handoff-project")
-                    .selected_text(&v.name)
-                    .show_ui(ui, |ui| {
-                        for row in self.projects.recent.iter().filter(|r| !r.archived) {
-                            if ui
-                                .selectable_label(row.id == v.project_id, &row.name)
-                                .clicked()
-                                && row.id != v.project_id
-                            {
-                                choice = Some(row.root.clone());
-                            }
-                        }
-                    });
-                egui::ComboBox::from_id_salt("handoff-rev")
-                    .selected_text("Branch or tag")
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut self.studio_revision,
-                            "HEAD".to_owned(),
-                            "Current checkpoint",
-                        );
-                        for (kind, prefix, names) in
-                            [("Branch", "heads", &v.branches), ("Tag", "tags", &v.tags)]
-                        {
-                            for label in names {
-                                ui.selectable_value(
-                                    &mut self.studio_revision,
-                                    format!("refs/{prefix}/{label}"),
-                                    format!("{kind} · {label}"),
-                                );
-                            }
-                        }
-                    });
-                ui.add(line(&mut self.studio_revision, 300.));
-            });
-            if let Some(path) = choice {
-                self.path = path.display().to_string();
-                self.submit(Box::new(move |b| {
-                    *b = Some(Bench::open(&path, &data_dir()?)?);
-                    Ok(Notice {
-                        show_studio: true,
-                        ..projects::recent("Project opened")?
-                    })
-                }));
-            }
-            if v.dirty {
-                ui.label("The working draft differs from the last checkpoint. Commit it or review an immutable draft snapshot to include these edits.");
-                field(ui, "Checkpoint message", &mut self.message);
-            }
-            ui.horizontal_wrapped(|ui| {
-                let review = ui.button("Review checkpoint");
-                if matches!(self.return_focus, ReturnFocus::Review) {
-                    review.request_focus();
-                    review.scroll_to_me(None);
-                    self.return_focus = ReturnFocus::None;
-                }
-                if review.clicked() {
-                    self.prepare(false);
-                }
-                if v.dirty {
-                    if ui.button("Review draft snapshot").clicked() {
-                        self.prepare(true);
-                    }
-                    if ui.button("Commit and review").clicked() {
-                        let msg = self.message.clone();
-                        self.act(move |b| {
-                            let rev = b.commit(&msg)?;
-                            Ok(Notice {
-                                handoff: Some(Handoff::new(
-                                    b,
-                                    rev.clone(),
-                                    b.design.clone(),
-                                    &AtomicBool::new(false),
-                                )?),
-                                ..note(format!("Committed {rev}"))
-                            })
-                        });
-                    }
-                }
-                if ui.button("Cancel").clicked() {
-                    self.dismiss_studio();
-                }
-            });
-        }
-        let mut export = None;
-        if let Some(h) = &mut self.handoff {
-            let valid = h.review(ui, &self.exe, &v.stock);
-            let cancel = ui
-                .horizontal_wrapped(|ui| {
-                    for (label, launch) in [("Generate and open", true), ("Save 3MF only", false)] {
-                        let button = if launch {
-                            egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(TEAL)
-                        } else {
-                            egui::Button::new(label)
-                        };
-                        if ui.add_enabled(valid, button).clicked() {
-                            export = Some((
-                                h.rev.clone(),
-                                h.draft.clone(),
-                                h.numbers(),
-                                h.printer,
-                                h.slots.clone(),
-                                launch,
-                            ));
-                        }
-                    }
-                    ui.button("Cancel review").clicked()
-                })
-                .inner;
-            if cancel {
-                self.dismiss_studio();
-            }
-        }
-        if let Some((rev, draft, numbers, printer, slots, launch)) = export {
+        let Some(h) = &mut self.handoff else {
+            self.studio_setup(ui, v);
+            return;
+        };
+        if let Some(launch) = h.review(ui, v, &self.exe) {
+            let (rev, draft, numbers, printer, slots) = (
+                h.rev.clone(),
+                h.draft.clone(),
+                h.numbers(),
+                h.printer(),
+                h.slots.clone(),
+            );
             let exe = self.exe.clone();
             let gate = Arc::new(ExportGate::default());
             self.export_gate = Some(gate.clone());
@@ -739,59 +433,10 @@ impl App {
                 }
                 Ok(note(format!("Saved {}", e.path.display())))
             });
+            return;
         }
-        if !v.exports.is_empty() {
-            ui.separator();
-            ui.heading("Export history");
-        }
-        for Entry {
-            id,
-            path,
-            state,
-            label,
-        } in &v.exports
-        {
-            ui.strong(label);
-            ui.add(egui::Label::new(path).wrap().selectable(true));
-            ui.horizontal_wrapped(|ui| {
-                ui.label(state);
-                if ui.button("Retry launch").clicked() {
-                    let exe = self.exe.clone();
-                    let id = id.clone();
-                    self.act(move |b| {
-                        b.launch(&id, Path::new(&exe))?;
-                        Ok(note("Launch requested"))
-                    });
-                }
-                if ui.button("Show file").clicked() {
-                    let path = PathBuf::from(path);
-                    self.act(move |_| {
-                        let folder = path
-                            .canonicalize()?
-                            .parent()
-                            .context("Missing export directory")?
-                            .to_owned();
-                        anyhow::ensure!(
-                            Command::new("gio")
-                                .arg("open")
-                                .arg(folder)
-                                .status()?
-                                .success(),
-                            "Could not open the export folder"
-                        );
-                        Ok(note("Opened the export folder"))
-                    });
-                }
-                if ui.button("Reproduce 3MF").clicked() {
-                    let id = id.clone();
-                    self.act(move |b| {
-                        Ok(note(format!(
-                            "Saved {}",
-                            b.reproduce(&id, &b.data.join("exports"))?.path.display()
-                        )))
-                    });
-                }
-            });
+        if let Some(dialog) = h.dialog {
+            self.studio_dialog(ui, v, dialog);
         }
     }
 }
@@ -934,6 +579,17 @@ mod tests {
                 .len(),
             2
         );
+        let body = link.members[0].clone();
+        let inlay = link.members[1].clone();
+        h.assign_slot(&body, Some(1));
+        h.assign_slot(&inlay, Some(3));
+        h.select_plates([1].into_iter().collect());
+        assert_eq!(h.slots.len(), 1);
+        h.assign_slot(&body, Some(3));
+        h.select_plates([1, 2].into_iter().collect());
+        assert_eq!(h.slots[&body], Some(3));
+        assert_eq!(h.slots[&inlay], Some(1));
+        assert!(b.lib.slot_confirmation("A1")?.is_none());
         assert_eq!(h.design.bytes()?, bytes);
         Ok(())
     }

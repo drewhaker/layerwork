@@ -1,0 +1,278 @@
+//! Keep history, the checkpoint picker and Studio preferences reachable from
+//! the review without requiring an extra step before inspecting a project.
+use super::*;
+
+#[derive(Clone, Copy)]
+pub(super) enum Dialog {
+    Version,
+    Executable,
+    History,
+}
+
+impl Dialog {
+    fn heading(self) -> &'static str {
+        match self {
+            Self::Version => "Choose a version",
+            Self::Executable => "Studio settings",
+            Self::History => "Export history",
+        }
+    }
+}
+
+fn keep_review(message: impl Into<String>) -> Notice {
+    Notice {
+        preserve_handoff: true,
+        ..note(message)
+    }
+}
+
+impl App {
+    pub(super) fn studio_dialog(&mut self, ui: &Ui, v: &View, dialog: Dialog) {
+        let mut close = false;
+        let screen = ui.ctx().screen_rect();
+        let modal = egui::Modal::new(egui::Id::new("studio-options"))
+            .frame(
+                egui::Frame::new()
+                    .inner_margin(18)
+                    .fill(Color32::WHITE)
+                    .corner_radius(14),
+            )
+            .show(ui.ctx(), |ui| {
+                ui.set_width((screen.width() - 60.).clamp(186., 620.));
+                ui.horizontal(|ui| {
+                    ui.label(skin::strong(
+                        dialog.heading(),
+                        if screen.width() < 430. { 19. } else { 26. },
+                    ));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        close = skin::action(ui, "", "x", 44., 44., false)
+                            .on_hover_text("Back to review")
+                            .clicked();
+                    });
+                });
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .id_salt("studio-option-content")
+                    .max_height((screen.height() - 154.).max(116.))
+                    .show(ui, |ui| match dialog {
+                        Dialog::Version => self.studio_version(ui, v),
+                        Dialog::Executable => self.studio_executable(ui),
+                        Dialog::History => self.studio_history(ui, v),
+                    });
+            });
+        if close || modal.should_close() {
+            if let Some(h) = &mut self.handoff {
+                h.dialog = None;
+            }
+        }
+    }
+
+    pub(super) fn studio_setup(&mut self, ui: &mut Ui, v: &View) {
+        let padding = (ui.available_width() * 0.03).clamp(10., 34.);
+        egui::Frame::new()
+            .inner_margin(padding)
+            .fill(Color32::WHITE)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("studio-setup")
+                    .show(ui, |ui| {
+                        if self.busy {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spinner();
+                                ui.label("Preparing review…");
+                            });
+                            return;
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            ui.heading("Bambu Studio");
+                            if skin::action(ui, "Review project", "layers", 0., 46., true).clicked()
+                            {
+                                self.start_review();
+                            }
+                        });
+                        for message in &v.recovery {
+                            ui.label(message);
+                        }
+                        ui.add_space(4.);
+                        if !v.exports.is_empty() {
+                            ui.heading("Export history");
+                            self.studio_history(ui, v);
+                        }
+                        ui.separator();
+                        ui.collapsing("Choose a version", |ui| self.studio_version(ui, v));
+                        ui.collapsing("Studio settings", |ui| self.studio_executable(ui));
+                    });
+            });
+    }
+
+    fn studio_version(&mut self, ui: &mut Ui, v: &View) {
+        let mut choice = None;
+        let width = ui.available_width().min(520.);
+        ui.label("Project");
+        egui::ComboBox::from_id_salt("handoff-project")
+            .width(width)
+            .selected_text(&v.name)
+            .wrap()
+            .show_ui(ui, |ui| {
+                for row in self.projects.recent.iter().filter(|r| !r.archived) {
+                    if ui
+                        .selectable_label(row.id == v.project_id, &row.name)
+                        .clicked()
+                        && row.id != v.project_id
+                    {
+                        choice = Some(row.root.clone());
+                    }
+                }
+            });
+        if let Some(path) = choice {
+            self.path = path.display().to_string();
+            self.submit(Box::new(move |b| {
+                *b = Some(Bench::open(&path, &data_dir()?)?);
+                Ok(Notice {
+                    show_studio: true,
+                    ..projects::recent("Project opened")?
+                })
+            }));
+        }
+        ui.label("Branch, tag or checkpoint");
+        egui::ComboBox::from_id_salt("handoff-rev")
+            .width(width)
+            .wrap()
+            .selected_text(if self.studio_revision == "HEAD" {
+                "Current checkpoint"
+            } else {
+                &self.studio_revision
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut self.studio_revision,
+                    "HEAD".to_owned(),
+                    "Current checkpoint",
+                );
+                for (kind, prefix, names) in
+                    [("Branch", "heads", &v.branches), ("Tag", "tags", &v.tags)]
+                {
+                    for name in names {
+                        ui.selectable_value(
+                            &mut self.studio_revision,
+                            format!("refs/{prefix}/{name}"),
+                            format!("{kind} · {name}"),
+                        );
+                    }
+                }
+                for (rev, label) in &v.history {
+                    ui.selectable_value(
+                        &mut self.studio_revision,
+                        rev.clone(),
+                        format!("{} · {label}", filaments::short(rev)),
+                    );
+                }
+            });
+        ui.add(line(&mut self.studio_revision, width - 12.));
+        if skin::action(ui, "Review checkpoint", "", 0., 44., true).clicked() {
+            self.prepare(false);
+        }
+        if v.dirty {
+            ui.separator();
+            ui.label(skin::strong("Working draft", 21.));
+            ui.label(
+                "Keep these edits in a private snapshot or commit them to the current branch.",
+            );
+            if ui.button("Review draft snapshot").clicked() {
+                self.prepare(true);
+            }
+            ui.label("Checkpoint message");
+            ui.add(line(&mut self.message, width - 12.));
+            if ui.button("Commit and review").clicked() {
+                let msg = self.message.clone();
+                self.act(move |b| {
+                    let rev = b.commit(&msg)?;
+                    Ok(Notice {
+                        handoff: Some(Handoff::new(
+                            b,
+                            rev.clone(),
+                            b.design.clone(),
+                            &AtomicBool::new(false),
+                        )?),
+                        ..note(format!("Committed {rev}"))
+                    })
+                });
+            }
+        }
+    }
+
+    fn studio_executable(&mut self, ui: &mut Ui) {
+        ui.label("Executable or AppImage");
+        ui.add(line(&mut self.exe, ui.available_width().min(530.) - 12.));
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Locate Studio").clicked() {
+                self.pick(ui.ctx(), Pick::Studio);
+            }
+            if ui.button("Remember path").clicked() {
+                let exe = self.exe.clone();
+                self.act(move |_| {
+                    save_preference(&exe)?;
+                    Ok(keep_review("Saved the Studio path for this user"))
+                });
+            }
+        });
+        ui.label("Closing this panel keeps the path for this session. Remember it to reuse it next time.");
+        ui.label("Generating the file does not start a print. Confirm the physical slots, clearance and purge settings in Studio before slicing.");
+    }
+
+    fn studio_history(&mut self, ui: &mut Ui, v: &View) {
+        if v.exports.is_empty() {
+            ui.label("No exports yet for this project.");
+        }
+        for Entry {
+            id,
+            path,
+            state,
+            label,
+        } in &v.exports
+        {
+            ui.label(skin::strong(label, 19.));
+            ui.add(egui::Label::new(path).wrap().selectable(true));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(state);
+                if ui.button("Retry launch").clicked() {
+                    let exe = self.exe.clone();
+                    let id = id.clone();
+                    self.act(move |b| {
+                        b.launch(&id, Path::new(&exe))?;
+                        Ok(keep_review("Launch requested"))
+                    });
+                }
+                if ui.button("Show file").clicked() {
+                    let path = PathBuf::from(path);
+                    self.act(move |_| {
+                        let folder = path
+                            .canonicalize()?
+                            .parent()
+                            .context("Missing export directory")?
+                            .to_owned();
+                        anyhow::ensure!(
+                            Command::new("gio")
+                                .arg("open")
+                                .arg(folder)
+                                .status()?
+                                .success(),
+                            "Could not open the export folder"
+                        );
+                        Ok(keep_review("Opened the export folder"))
+                    });
+                }
+                if ui.button("Reproduce 3MF").clicked() {
+                    let id = id.clone();
+                    self.act(move |b| {
+                        Ok(keep_review(format!(
+                            "Saved {}",
+                            b.reproduce(&id, &b.data.join("exports"))?.path.display()
+                        )))
+                    });
+                }
+            });
+            ui.separator();
+        }
+    }
+}
