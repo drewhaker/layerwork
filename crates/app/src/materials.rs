@@ -262,6 +262,13 @@ pub struct Inlay {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number: Option<u8>,
 }
+
+#[derive(Clone, Copy)]
+pub enum InlayEdit {
+    Shape(Option<u8>),
+    NumberPlate,
+    Remove,
+}
 impl Inlay {
     pub fn label(&self) -> String {
         inlay_name(self.number)
@@ -431,6 +438,45 @@ impl Design {
 }
 
 impl Bench {
+    /// These operations change the joint, with no new choice of stock. A
+    /// transferred pin can always go back to its own solid body material.
+    pub fn inlay_preview(&self, id: &str, edit: InlayEdit) -> Result<Review> {
+        let mut d = self.design.clone();
+        let pin = d
+            .scene
+            .parts
+            .iter()
+            .find(|p| p.id == id)
+            .context("Select a pin on this plate")?;
+        let selected = d.links.get_mut(id).context("Choose a linked pin")?;
+        let title = match edit {
+            InlayEdit::Shape(number) => {
+                selected.number = number;
+                format!("Use {} on {}", selected.label(), pin.name)
+            }
+            InlayEdit::NumberPlate => {
+                let mut count = 0;
+                for p in &d.scene.parts {
+                    if let Some(inlay) = d.links.get_mut(&p.id) {
+                        ensure!(count < 5, "Number up to five linked pins on a plate");
+                        count += 1;
+                        inlay.number = Some(count);
+                    }
+                }
+                format!("Number {count} linked pins in plate order")
+            }
+            InlayEdit::Remove => {
+                d.links.remove(id);
+                format!("Remove inlay on {}", pin.name)
+            }
+        };
+        ensure!(
+            self.design.links != d.links,
+            "Those inlays are already applied"
+        );
+        Review::new(self, title, d)
+    }
+
     pub fn save_revision(
         &self,
         mut f: Filament,

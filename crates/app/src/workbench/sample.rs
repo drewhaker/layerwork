@@ -74,6 +74,27 @@ impl Bench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::materials::InlayEdit;
+
+    #[test]
+    fn sample_marks_can_be_rearranged_or_removed_without_library_materials() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut b = Bench::create(&root.path().join("Example"), true, root.path())?;
+        b.finish_spice_sample()?;
+        let initial = b.design.bytes()?;
+        b.accept(b.inlay_preview("pin-3", InlayEdit::Shape(None))?)?;
+        assert_eq!(b.design.links["pin-3"].number, None);
+        b.accept(b.inlay_preview("pin-1", InlayEdit::Shape(Some(5)))?)?;
+        assert_eq!(b.design.links["pin-1"].number, Some(5));
+        b.accept(b.inlay_preview("pin-2", InlayEdit::NumberPlate)?)?;
+        assert_eq!(b.design.bytes()?, initial);
+        b.accept(b.inlay_preview("pin-3", InlayEdit::Remove)?)?;
+        assert!(!b.design.links.contains_key("pin-3"));
+        assert_eq!(b.design.scene.parts[2].material, BODY);
+        b.undo()?;
+        assert_eq!(b.design.bytes()?, initial);
+        Ok(())
+    }
 
     #[test]
     fn spice_sample_keeps_a_single_control_and_all_six_end_clips() -> Result<()> {

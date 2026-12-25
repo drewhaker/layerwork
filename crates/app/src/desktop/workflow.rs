@@ -188,6 +188,14 @@ fn managed_workspace() -> Result<()> {
     assert_eq!(d.view().objects.len(), 5);
     assert_eq!(d.view().design.nonempty_plates(), [1, 2]);
     assert_eq!(d.view().root, projects.join("Spice rack"));
+    d.click("Inlay · Honey");
+    d.click("Shoulder ring");
+    assert!(d.app.preview.as_ref().unwrap().design().links["pin-3"]
+        .number
+        .is_none());
+    assert_eq!(d.view().design.links["pin-3"].number, Some(3));
+    d.click("Discard");
+    assert!(!d.view().dirty);
     let original = d.view().project_id.clone();
     d.alt(Key::Num6);
     d.click("Duplicate a checkpoint");

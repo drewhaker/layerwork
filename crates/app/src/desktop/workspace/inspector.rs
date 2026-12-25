@@ -1,5 +1,5 @@
 use super::*;
-use crate::{colors::ColorPlan, discovery::Catalog, viewport::thumbnail};
+use crate::{colors::ColorPlan, discovery::Catalog, materials::InlayEdit, viewport::thumbnail};
 use egui::{Align2, Pos2};
 use layerwork_domain::{Axis, Part};
 
@@ -95,6 +95,59 @@ fn source(ui: &mut Ui, source: &crate::document::Source) {
     ui.add_space(14.);
     separator(ui);
 }
+fn inlay_shape(ui: &mut Ui, d: &Design, pin: &Part) -> Option<InlayEdit> {
+    let mut edit = None;
+    let current = d.number(pin);
+    ui.label(strong("Inlay shape", 19.));
+    if item(ui, "circle", "Shoulder ring", current.is_none()) && current.is_some() {
+        edit = Some(InlayEdit::Shape(None));
+    }
+    let row = slot(ui, 45.);
+    let step = row.width() / 5.;
+    for n in 1..=5u8 {
+        let bounds = rect(row, f32::from(n - 1) * step + 2., 1., step - 4., 42.);
+        let r = hit(ui, ("digit", n), bounds, &format!("Number {n} inlay"));
+        let active = current == Some(n);
+        surface(ui, &r, active);
+        text(
+            ui,
+            bounds,
+            Align::Center,
+            &n.to_string(),
+            bold(20.),
+            if active { TEAL } else { INK },
+        );
+        if r.clicked() && !active {
+            edit = Some(InlayEdit::Shape(Some(n)));
+        }
+    }
+    let pins = d
+        .scene
+        .parts
+        .iter()
+        .filter_map(|p| d.links.get(&p.id))
+        .collect::<Vec<_>>();
+    if (2..=5).contains(&pins.len())
+        && pins
+            .iter()
+            .enumerate()
+            .any(|(i, l)| l.number != Some(i as u8 + 1))
+        && item(
+            ui,
+            "list-ordered",
+            &format!("Number pins 1–{}", pins.len()),
+            false,
+        )
+    {
+        edit = Some(InlayEdit::NumberPlate);
+    }
+    if item(ui, "unlink", "Remove inlay", false) {
+        edit = Some(InlayEdit::Remove);
+    }
+    ui.separator();
+    edit
+}
+
 fn part_title(part: &Part) -> String {
     if is_control(&part.name) {
         format!("{} · Control", name(&part.name))
@@ -261,6 +314,13 @@ impl App {
         let selected = self.selected;
         popup(ui, &r, bounds.width().max(297.) - 15., |ui| {
             if inlay {
+                let attached = v.design.link(&part.id);
+                if attached.is_some() {
+                    if let Some(edit) = inlay_shape(ui, &v.design, part) {
+                        let id = part.id.clone();
+                        self.stage(move |b| b.inlay_preview(&id, edit));
+                    }
+                }
                 let mut shown = 0;
                 for link in v.stock.links().iter().filter(|link| {
                     link.printer == v.design.scene.printer
@@ -271,27 +331,29 @@ impl App {
                         continue;
                     };
                     let title = format!("{} + {}", short_color(&a.name), short_color(&b.name));
-                    let active = v.design.link(&part.id).is_some_and(|l| l.id == link.id);
+                    let active = attached.is_some_and(|l| l.id == link.id);
                     if item(ui, "link", &title, active) && !active {
                         let id = link.id.clone();
                         self.stage(move |b| b.link_preview(&id, selected, false, false));
                     }
                     shown += 1;
                 }
-                if shown == 0 {
+                if shown == 0 && attached.is_none() {
                     ui.label("Link two compatible, in-stock filaments for an inlay.");
                 }
-                if let Some(link) = v.design.link(&part.id) {
+                if let Some(link) = attached.filter(|l| v.stock.links().contains(l)) {
                     if item(ui, "pencil", "Edit linked profile", false) {
                         self.filaments.edit_link(link);
                         self.panel = Panel::Materials;
                     }
-                    if item(ui, "unlink", "Remove inlay", false) {
-                        self.one_color(part, &part.material);
-                    }
                 }
                 if item(ui, "circle-plus", "Link filaments", false) {
-                    self.filaments.start_link(&part.material, &v.design);
+                    let id = if v.stock.is_available(&part.material) {
+                        part.material.as_str()
+                    } else {
+                        ""
+                    };
+                    self.filaments.start_link(id, &v.design);
                     self.panel = Panel::Materials;
                 }
             } else {
