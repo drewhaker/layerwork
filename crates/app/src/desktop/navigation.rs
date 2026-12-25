@@ -676,87 +676,99 @@ impl App {
             }
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(self.hide_at - now));
         }
-        let max = (ctx.screen_rect().width() - 60.).min(630.);
-        egui::Area::new(egui::Id::new("notification"))
+        let max = (ctx.screen_rect().width() - 60.).clamp(200., 630.);
+        let notice = egui::Area::new(egui::Id::new("notification"))
             .order(egui::Order::Foreground)
             .movable(false)
             .anchor(Align2::CENTER_BOTTOM, vec2(0., -23.))
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style())
-                    .inner_margin(egui::Margin::symmetric(14, 9))
+                    .inner_margin(egui::Margin::symmetric(14, 7))
                     .show(ui, |ui| {
                         ui.set_max_width(max);
-                        ui.horizontal_wrapped(|ui| {
-                            if self.busy {
-                                ui.spinner();
-                                if let Some(gate) = &self.export_gate {
-                                    if gate.preparing() {
-                                        ui.label("Checking the 3MF…");
-                                        if ui.button("Cancel export").clicked() {
-                                            gate.cancel();
-                                        }
-                                    } else {
-                                        ui.label(if gate.cancelled() {
-                                            "Canceling export…"
-                                        } else {
-                                            "Saving 3MF…"
-                                        });
-                                    }
-                                } else {
-                                    ui.label("Working…");
-                                }
-                                if let Some(flag) = &self.cancel {
-                                    if ui.button("Cancel").clicked() {
-                                        flag.store(true, std::sync::atomic::Ordering::Release);
-                                    }
-                                }
-                            } else {
-                                let color = if self.error {
-                                    ui.visuals().error_fg_color
-                                } else {
-                                    GREEN
-                                };
-                                ui.label(
-                                    crate::skin::icon(
-                                        if self.error {
-                                            "circle-alert"
-                                        } else {
-                                            "circle-check"
-                                        },
-                                        25.,
-                                    )
-                                    .color(color),
-                                );
-                                let w = ui.fonts(|f| {
-                                    f.layout_no_wrap(self.status.clone(), regular(18.), INK)
-                                        .size()
-                                        .x
-                                });
-                                ui.allocate_ui(vec2(w.min(max - 106.).max(80.) + 2., 22.), |ui| {
-                                    egui::ScrollArea::vertical()
-                                        .max_height(115.)
-                                        .show(ui, |ui| {
-                                            ui.add(
-                                                egui::Label::new(&self.status)
-                                                    .wrap()
-                                                    .selectable(true),
-                                            );
-                                        });
-                                });
-                                if ui
-                                    .add(
-                                        egui::Button::new(crate::skin::icon("x", 22.)).frame(false),
-                                    )
-                                    .on_hover_text("Dismiss")
-                                    .clicked()
-                                {
-                                    self.status.clear();
-                                    self.error = false;
-                                }
-                            }
-                        });
+                        if self.busy {
+                            self.busy_message(ui);
+                        } else {
+                            self.notification(ui, max);
+                        }
                     });
             });
+        // A failed import or request must stay actionable over its dialog.
+        ctx.move_to_top(notice.response.layer_id);
+    }
+
+    fn busy_message(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spinner();
+            if let Some(gate) = &self.export_gate {
+                if gate.preparing() {
+                    ui.label("Checking the 3MF…");
+                    if ui.button("Cancel export").clicked() {
+                        gate.cancel();
+                    }
+                } else {
+                    ui.label(if gate.cancelled() {
+                        "Canceling export…"
+                    } else {
+                        "Saving 3MF…"
+                    });
+                }
+            } else {
+                ui.label("Working…");
+            }
+            if let Some(flag) = &self.cancel {
+                if ui.button("Cancel").clicked() {
+                    flag.store(true, std::sync::atomic::Ordering::Release);
+                }
+            }
+        });
+    }
+
+    fn notification(&mut self, ui: &mut Ui, max: f32) {
+        let (symbol, color) = if self.error {
+            ("circle-alert", ui.visuals().error_fg_color)
+        } else {
+            ("circle-check", GREEN)
+        };
+        let label = ui
+            .painter()
+            .layout(self.status.clone(), regular(18.), INK, max - 85.);
+        let w = (label.size().x + 85.).min(max);
+        let h = (label.size().y + 4.).clamp(41., 125.);
+        let (bounds, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
+        paint_icon(ui, bounds.left_center() + vec2(13., 0.), symbol, 25., color);
+        let content = rect(bounds, 37., 0., w - 80., h);
+        let mut message = zone(ui, "message", content);
+        if label.size().y <= h {
+            message.centered_and_justified(|ui| ui.add(egui::Label::new(label).selectable(true)));
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt(&self.status)
+                .show(&mut message, |ui| {
+                    ui.add(egui::Label::new(label).selectable(true));
+                });
+        }
+        let close = hit(
+            ui,
+            "dismiss",
+            rect(bounds, w - 40., (h - 40.) / 2., 40., 40.),
+            "Dismiss",
+        );
+        paint_icon(
+            ui,
+            close.rect.center(),
+            "x",
+            22.,
+            if close.hovered() || close.has_focus() {
+                TEAL
+            } else {
+                MUTED
+            },
+        );
+        if close.on_hover_text("Dismiss").clicked() {
+            self.status.clear();
+            self.error = false;
+        }
     }
 }
 
