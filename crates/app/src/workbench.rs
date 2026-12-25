@@ -12,6 +12,7 @@ use std::{
 };
 use uuid::Uuid;
 
+pub(crate) mod gallery;
 mod slots;
 
 pub fn data_dir() -> Result<PathBuf> {
