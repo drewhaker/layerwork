@@ -96,7 +96,10 @@ impl Signer {
         // Create only an in-memory throwaway test identity, without including
         // a key in the source tree or relying on a user's OpenSSL config.
         let generated = Command::new("openssl")
-            .env("OPENSSL_CONF", "/dev/null")
+            .env(
+                "OPENSSL_CONF",
+                if cfg!(windows) { "NUL" } else { "/dev/null" },
+            )
             .args([
                 "genpkey",
                 "-algorithm",
