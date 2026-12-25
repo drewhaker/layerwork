@@ -17,7 +17,7 @@ These commands give Ubuntu’s package installer a temporary copy it can read wh
   set -e
   layerwork_deb=$(mktemp /tmp/layerwork.XXXXXXXXXX.deb)
   trap 'rm -f -- "$layerwork_deb"' EXIT
-  cp ./layerwork_0.7.2_amd64.deb "$layerwork_deb"
+  cp ./layerwork_0.8.0_amd64.deb "$layerwork_deb"
   chmod 0644 "$layerwork_deb"
   sudo apt install "$layerwork_deb"
 )
@@ -25,7 +25,7 @@ These commands give Ubuntu’s package installer a temporary copy it can read wh
 
 Press **Super**, search for **Layerwork**, and click the stacked-plate icon. Right-click its dock icon and choose **Pin to Dash** to keep it there. You can also launch it by typing `layerwork` in a terminal. The offline guide is in `/usr/share/doc/layerwork/README.md`. To uninstall, run `sudo apt remove layerwork`.
 
-If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.7.2`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
+If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.8.0`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
 
 Install Bambu Studio separately if you want to open plates there. Layerwork can create projects and save 3MF files offline. The tested Studio version is 02.09.02.65. [Studio download and compatibility record](docs/studio.md)
 
@@ -67,6 +67,12 @@ If a spool is missing from the shelf, check **Inventory** for out-of-stock and a
 
 [See the filament shelf](docs/evidence/filament-shelf.png) · [Link two filaments for a pin](docs/modeling.md#number-a-pin-or-add-a-ring) · [Color a part](docs/modeling.md#color-a-part)
 
+## Take a photo with your phone
+
+Open the paperclip in **Assistant** or choose **Filaments → Scan**. Select **Use phone camera**, scan the QR code on a trusted private network and [take or choose a photo](docs/evidence/phone-camera.png). Tap **Send photo to Layerwork**. The code expires after one transfer or three minutes.
+
+Review the photo on your computer. Your next ChatGPT message includes the visible crop. Remove it first if you want to keep it local. [Phone setup and troubleshooting](docs/media.md#take-a-photo-with-a-phone)
+
 ## Use the AI assistant
 
 Select a part, then open [**Assistant**](docs/evidence/assistant-direct.png) or press **Alt+3**. On the sample’s Pin 3, choose **Try two looser and two tighter pins** for a [local preview](docs/evidence/assistant-pin-preview.png). Apply it to your draft or choose **Discard**.
@@ -98,7 +104,7 @@ After installation, paste this into a terminal to open a sample project. It crea
 
 ## Check your installation
 
-Run `layerwork --version` and look for `0.7.2`. Try the [spice rack](#try-the-spice-rack), then close and reopen Layerwork. Select the project by name and open **Alt+S → Export history** to find the saved file.
+Run `layerwork --version` and look for `0.8.0`. Try the [spice rack](#try-the-spice-rack), then close and reopen Layerwork. Select the project by name and open **Alt+S → Export history** to find the saved file.
 
 Use **Alt+1** through **Alt+6** for Models, Filaments, Assistant, History, Import part and Projects. **Alt+S** opens Studio review.
 

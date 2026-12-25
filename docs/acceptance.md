@@ -1,5 +1,11 @@
 # Release verification
 
+## 0.8.0 · Phone photos
+
+All 318 standard tests passed. The loopback checks cover choosing a local network, a single accepted photo, rejected invalid requests, canceling, competing deliveries and expiry. Both desktop pickers block sends while pairing, and closing a picker keeps earlier attachments intact.
+
+An isolated mobile Chromium session exercised the [embedded phone page](evidence/phone-camera.png), selected a synthetic image with both pickers and delivered one JPEG to the native listener. No transfer occurred before pressing **Send photo to Layerwork**. This check used the loopback interface. A physical phone, camera permission prompts and firewall behavior on a real LAN remain unverified. [Try with a phone](media.md#take-a-photo-with-a-phone)
+
 ## 0.7.2 · Direct messages and keyring recovery
 
 All 308 standard tests passed. The [desktop send checks](testing.md#assistant-and-media-checks) cover single sends from three controls, earlier exchanges, editing without a connection and rejecting a proposal. A stress fixture included 512 parts, 400 spools and 40 multilingual exchanges. [Assistant](evidence/assistant-direct.png) · [Expanded message](evidence/assistant-message.png)

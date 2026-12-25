@@ -108,9 +108,11 @@ In a source checkout, `./scripts/check-colors.sh` checks each mesh, common bound
 
 ## Verify the Ubuntu package
 
-With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.7.2_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu, removal and retention of your project files. It does not modify the host installation.
+With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.8.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu, removal and retention of your project files. It does not modify the host installation.
 
 ## Assistant and media checks
+
+Use `cargo test --locked -p layerwork-phone` for the loopback receiver, then `cargo test --locked -p layerwork dismiss_phone_picker` for cancellation in both desktop pickers. For a manual test, [pair a phone](media.md#take-a-photo-with-a-phone) on trusted Wi-Fi. Transfer a sample photo, check the preview, remove it and confirm the used link no longer accepts a second photo. Leave ChatGPT disconnected for this test.
 
 Run `./scripts/check-keyring.sh` on Ubuntu for a disposable keyring round trip, including [recovery from a truncated entry](chatgpt.md#reconnect-after-a-keyring-error).
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0 · 2026-12-25
+
+- [Take a photo with your phone](docs/media.md#take-a-photo-with-a-phone) from the Assistant paperclip or Filaments scanner. Open a one-use QR link on a trusted private network. Take or choose a picture and preview it in the browser before transferring it.
+- Each code accepts one photo and expires after three minutes. Leaving the picker stops the receiver. The next message includes the visible crop of any attached photo.
+
 ## 0.7.2 · 2026-12-25
 
 - Send [Assistant messages](docs/chatgpt.md) immediately with Enter, the arrow or **Send to ChatGPT**. Include the conversation, plates, parts, materials, history, measurements and attached stills automatically within the provider’s limits. Review proposed changes before applying them.
