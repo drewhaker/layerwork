@@ -362,17 +362,45 @@ pub(super) fn preview(
     ctx.load_texture("Layerwork preview", image, TextureOptions::LINEAR)
 }
 
+// Skip empty floor pixels. The eight corners bound all projected triangles
+// (and their floor shadows) since the lens is outside the object bounds.
+// Keep the crop aligned with physical pixels, including fractional GUI zoom.
+fn crop(view: Projection, size: Vec2, objects: &[Object], ppp: f32) -> Rect {
+    let mut bounds = Rect::NOTHING;
+    for o in objects.iter().filter(|o| o.visible) {
+        for bits in 0..8 {
+            let p = std::array::from_fn(|a| o.bounds[(bits >> a) & 1][a]);
+            bounds.extend_with(view.project(p).0.to_pos2());
+            if !o.wire && view.pitch.0 > 0.01 {
+                bounds.extend_with(shadow::floor(view, p).to_pos2());
+            }
+        }
+    }
+    let padded = bounds.expand(2. * shadow::radius(view) + 7.);
+    let unit = 4. / ppp;
+    let min = (padded.min.to_vec2() / unit).floor() * unit;
+    let max = (padded.max.to_vec2() / unit).ceil() * unit;
+    Rect::from_min_max(min.to_pos2(), max.to_pos2())
+        .intersect(Rect::from_min_size(Pos2::ZERO, size))
+}
+
 #[derive(Default)]
 pub(super) struct Cache {
+    origin: Vec2,
+    moving_until: f64,
     frame: Option<Frame>,
     texture: Option<TextureHandle>,
     raster: Raster,
 }
 
 impl Cache {
+    pub(super) fn motion(&mut self, ctx: &egui::Context) {
+        self.moving_until = ctx.input(|i| i.time) + 0.065;
+    }
+
     pub(super) fn owner_at(&self, local: Vec2) -> Option<usize> {
         self.raster
-            .pick(local * self.frame.as_ref()?.sample_scale())
+            .pick((local - self.origin) * self.frame.as_ref()?.sample_scale())
     }
     pub(super) fn draw(
         &mut self,
@@ -383,18 +411,30 @@ impl Cache {
         selected: &mut usize,
         click: Option<Pos2>,
     ) {
-        if !objects.iter().any(|o| o.visible) {
+        let ctx = painter.ctx();
+        let ppp = painter.pixels_per_point();
+        let region = crop(projection, rect.size(), objects, ppp);
+        if !region.is_positive() {
+            self.frame = None;
             return;
         }
-        let ctx = painter.ctx();
+        self.origin = region.min.to_vec2();
+        // Bound work while the camera is moving, then replace the texture
+        // at full display density once the gesture or wheel input settles.
+        let remaining = self.moving_until - ctx.input(|i| i.time);
+        let ppp = if remaining > 0. {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
+            ppp.min(1.).min((420_000. / region.area()).sqrt())
+        } else {
+            ppp
+        };
         let frame = Frame {
-            projection,
-            size: resolution(
-                rect.size(),
-                painter.pixels_per_point(),
-                ctx.input(|i| i.max_texture_side),
-            ),
-            extent: rect.size(),
+            projection: Projection {
+                offset: projection.offset - self.origin,
+                ..projection
+            },
+            size: resolution(region.size(), ppp, ctx.input(|i| i.max_texture_side)),
+            extent: region.size(),
             selected: Some(*selected),
             objects: objects
                 .iter()
@@ -420,7 +460,7 @@ impl Cache {
         if let Some(texture) = &self.texture {
             painter.image(
                 texture.id(),
-                rect,
+                region.translate(rect.min.to_vec2()),
                 Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
                 Color32::WHITE,
             );

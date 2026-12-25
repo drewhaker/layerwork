@@ -1,7 +1,20 @@
 //! Project the actual printed geometry along a slanted light onto Z=0.
 //! A small soft contact shadow and a wider penumbra share a half-resolution
 //! height field. Shadows never enter the mesh depth buffer or hit testing.
-use super::{vec2, Color32, ColorImage, Frame, Object, Raster, Vertex, EMPTY};
+use super::{vec2, Color32, ColorImage, Frame, Object, Projection, Raster, Vertex, EMPTY};
+use eframe::egui::Vec2;
+
+pub(super) fn floor(view: Projection, [x, y, z]: [f64; 3]) -> Vec2 {
+    let (s, c) = view.yaw;
+    // Shift away from the key light in camera-relative XY.
+    let dx = f64::from(0.43 * c - 0.22 * s) * z;
+    let dy = f64::from(-0.43 * s - 0.22 * c) * z;
+    view.project([x + dx, y + dy, 0.]).0
+}
+
+pub(super) fn radius(view: Projection) -> f32 {
+    (view.scale * 1.6).clamp(4., 16.)
+}
 
 impl Frame {
     pub(super) fn shadow(&self, objects: &[Object], image: &mut ColorImage) {
@@ -13,15 +26,11 @@ impl Frame {
         map.reset(self.size.map(|n| n.div_ceil(4)));
         let (w, h) = (map.width, map.height);
         let factor = vec2(w as f32, h as f32) / self.extent;
-        let (s, c) = view.yaw;
         let mut projected = Vec::new();
         for o in objects.iter().filter(|o| o.visible && !o.wire) {
             projected.clear();
             projected.extend(o.mesh.vertices.iter().map(|&[x, y, z]| {
-                // Shift away from the key light in camera-relative XY.
-                let dx = f64::from(0.43 * c - 0.22 * s) * z;
-                let dy = f64::from(-0.43 * s - 0.22 * c) * z;
-                let p = view.project([x + dx, y + dy, 0.]).0 * factor;
+                let p = floor(view, [x, y, z]) * factor;
                 Vertex {
                     x: p.x,
                     y: p.y,
@@ -44,7 +53,7 @@ impl Frame {
                 diffuse.push(106. / (1. - v.depth / 85.));
             }
         }
-        let radius = (view.scale * 1.6).clamp(4., 16.) * factor.min_elem();
+        let radius = radius(view) * factor.min_elem();
         let mut temp = vec![0.; w * h];
         blur(
             &mut contact,

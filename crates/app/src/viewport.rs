@@ -510,11 +510,15 @@ impl Camera {
         );
         let rect = response.rect.round_to_pixels(painter.pixels_per_point());
         let before = *selected;
+        let previous = (self.yaw, self.pitch, self.zoom, self.pan);
         let cube = cube::Cube::new(rect);
         let hover = cube.interact(ui, &response, self);
         let click = self.interact(ui, &response, cube.rect, objects, selected);
         if !rect.is_positive() || !rect.intersects(painter.clip_rect()) {
             return response;
+        }
+        if self.axis.is_none() && previous != (self.yaw, self.pitch, self.zoom, self.pan) {
+            self.raster.motion(ui.ctx());
         }
         let view = self.projection(rect.size(), objects, bed);
         environment::draw(&painter, rect, view, bed);

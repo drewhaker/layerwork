@@ -5,9 +5,13 @@ use super::{Color32, Raster, EMPTY};
 impl Raster {
     pub(super) fn relief(&mut self, density: f32, scale: f32) {
         let (w, h) = (self.width, self.height);
-        let distances = [0.55, 1.5, 3., 5., 7.5, 10.].map(|r| {
-            let step = (density * r).round().max(1.) as usize;
-            (step, step as f32 / (density * scale))
+        // Opposite subpixels use staggered radii. Resolving one pixel
+        // samples six distances without six passes on every subpixel.
+        let distances = [[0.55, 3., 7.5], [1.5, 5., 10.]].map(|row| {
+            row.map(|r| {
+                let step = (density * r).round().max(1.) as usize;
+                (step, step as f32 / (density * scale))
+            })
         });
         for y in 0..h {
             for x in 0..w {
@@ -18,9 +22,8 @@ impl Raster {
                 }
                 let mut shade = 1.;
                 let mut glint = 0.;
-                for ((step, mm), weight) in distances
-                    .into_iter()
-                    .zip([0.29, 0.24, 0.18, 0.13, 0.10, 0.06])
+                for ((step, mm), weight) in
+                    distances[(x ^ y) & 1].into_iter().zip([0.53, 0.31, 0.16])
                 {
                     let slope = |x: usize, y: usize| {
                         if x >= w || y >= h {

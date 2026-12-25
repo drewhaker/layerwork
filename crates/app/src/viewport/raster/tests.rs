@@ -251,3 +251,47 @@ fn soft_floor_shadows_leave_transparent_borders_and_are_not_pickable() {
         .iter()
         .all(|color| *color == Color32::TRANSPARENT));
 }
+
+#[test]
+fn cropped_frames_keep_local_picking_when_camera_and_canvas_both_move() {
+    let ctx = egui::Context::default();
+    ctx.set_pixels_per_point(1.5);
+    let objects = [face(0.), face(1.)];
+    let mut cache = Cache::default();
+    let mut selected = 0;
+    for (offset, pan, moving, time) in [
+        (pos2(10., 20.), vec2(100., 50.), false, 0.5),
+        (pos2(30., 50.), vec2(120., 90.), true, 1.),
+        (pos2(30., 50.), vec2(120., 90.), false, 2.),
+    ] {
+        let input = egui::RawInput {
+            time: Some(time),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            if moving {
+                cache.motion(ctx);
+            }
+            cache.draw(
+                &painter,
+                Rect::from_min_size(offset, vec2(400., 300.)),
+                Projection {
+                    offset: pan,
+                    ..projection()
+                },
+                &objects,
+                &mut selected,
+                Some(offset + pan + vec2(6., 6.)),
+            );
+        });
+        let frame = cache.frame.as_ref().unwrap();
+        assert!(frame.extent.x < 100. && frame.extent.y < 100.);
+        let expected = if moving { 1. } else { 1.5 };
+        assert!((frame.size[0] as f32 / frame.extent.x - expected).abs() < 0.04);
+        assert_eq!(selected, 1);
+        assert_eq!(cache.owner_at(pan + vec2(6., 6.)), Some(1));
+        assert_eq!(cache.owner_at(vec2(6., 6.)), None);
+        selected = 0;
+    }
+}
