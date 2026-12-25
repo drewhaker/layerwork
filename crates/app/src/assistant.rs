@@ -697,6 +697,9 @@ impl Request {
                 b.set_colors(&mut d, &id, axis, &offsets, &profiles)?;
                 required.extend(profiles);
             }
+            if !required.is_empty() {
+                d.check_color_process()?;
+            }
             let mut review = Review::new(b, "Review suggested changes", d)?;
             review.require_stock(required);
             review.warnings.push(explain);

@@ -313,3 +313,48 @@ fn inventory_is_rechecked_on_proposal_and_on_apply() -> Result<()> {
     assert!(b.project.draft()?.is_none());
     Ok(())
 }
+
+#[test]
+fn check_material_constraints_on_the_final_plate_regardless_of_operation_order() -> Result<()> {
+    let t = tempfile::tempdir()?;
+    let mut b = Bench::create(&t.path().join("Batch"), true, t.path())?;
+    b.accept(b.edit_preview(Edit::Duplicate {
+        id: "pin-3".into(),
+        new_id: "copy".into(),
+        offset_mm: [36., 0., 0.],
+    })?)?;
+    let [a, c] = palette(&b)?;
+    let third = b.save_profile(Filament {
+        color: "#E22021".into(),
+        ..Default::default()
+    })?;
+    let fourth = b.save_profile(Filament {
+        color: "#203EC0".into(),
+        ..Default::default()
+    })?;
+    let options = Input {
+        full_plate: true,
+        ..input()
+    };
+    let r = Request::capture(&b, &options, 0, &[])?;
+    let split = bands("pin-3", &[4., 8., 12.], &[&a, &c, &third, &fourth]);
+    let other = recolor("copy", &c);
+    // The unchanged copy would require the example spool as a fifth slot.
+    assert!(proposal(&b, &r, split.clone()).is_err());
+    let preview = |ops: Value| -> Result<Review> {
+        let Answer::Draft(review) = r.interpret(&b, &reply(&r, ops, &["pin-3", "copy"]))? else {
+            bail!("Expected a color proposal")
+        };
+        Ok(*review)
+    };
+    let forward = preview(json!([split, other]))?;
+    let reverse = preview(json!([other, split]))?;
+    assert_eq!(forward.next.bytes()?, reverse.next.bytes()?);
+    assert_eq!(forward.next.used().len(), 4);
+    let before = b.design.bytes()?;
+    b.accept(forward)?;
+    assert!(b.accept(reverse).is_err());
+    b.undo()?;
+    assert_eq!(before, b.design.bytes()?);
+    Ok(())
+}
