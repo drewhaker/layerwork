@@ -1896,6 +1896,7 @@ version = "0.9.0"
 dependencies = [
  "anyhow",
  "eframe",
+ "httpdate",
  "layerwork-chatgpt",
  "layerwork-domain",
  "layerwork-fs",
