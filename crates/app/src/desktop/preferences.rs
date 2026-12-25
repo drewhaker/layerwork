@@ -68,11 +68,7 @@ impl Defaults {
         self.write(&location()?)
     }
     fn write(&self, file: &Path) -> Result<()> {
-        let base = self.directory()?;
-        ensure!(
-            !base.exists() || base.is_dir(),
-            "Project location must be a directory"
-        );
+        projects::managed::check_location(&self.directory()?)?;
         let parent = file.parent().context("No settings folder")?;
         fs::create_dir_all(parent)?;
         let staging = parent.join(format!(".settings-{}.tmp", uuid::Uuid::new_v4()));
@@ -105,6 +101,7 @@ mod tests {
         defaults.profiles = true;
         defaults.write(&config)?;
         assert_eq!(defaults, Defaults::read(&config)?);
+        assert_eq!(fs::read_dir(defaults.directory()?)?.count(), 0);
         let path = defaults.directory()?.join("Drawer organizer");
         let bench = Bench::create_on(&path, false, defaults.printer, home.path())?;
         assert_eq!(bench.design.scene.printer, Printer::A1Mini);
@@ -121,6 +118,85 @@ mod tests {
         };
         assert!(invalid.write(&config).is_err());
         assert_eq!(defaults, Defaults::read(&config)?);
+        Ok(())
+    }
+
+    #[test]
+    fn save_rejects_unusable_locations_without_touching_other_projects() -> Result<()> {
+        use std::os::unix::fs::symlink;
+        let t = tempfile::tempdir()?;
+        let config = t.path().join("config/settings.json");
+        let good = t.path().join("Projects");
+        let defaults = Defaults {
+            directory: good.display().to_string(),
+            ..Default::default()
+        };
+        defaults.write(&config)?;
+        let b =
+            projects::managed::create(&good, "Tray", Printer::A1, false, &t.path().join("data"))?;
+        let head = b.project.head()?;
+        let project = b.project.root();
+        let alias = t.path().join("alias");
+        symlink(project.join("models"), &alias)?;
+        let missing = t.path().join("dangling");
+        symlink(t.path().join("missing"), &missing)?;
+        let occupied = good.join("occupied");
+        fs::write(&occupied, b"preserve")?;
+        for location in [
+            project.to_owned(),
+            project.join(".git"),
+            project.join("models/subfolder"),
+            alias.join("via-link"),
+            missing,
+            occupied.join("child"),
+            occupied.clone(),
+            good.join("absent/../Tray/inner"),
+        ] {
+            let bad = Defaults {
+                directory: location.display().to_string(),
+                ..defaults.clone()
+            };
+            assert!(bad.write(&config).is_err(), "{}", location.display());
+            assert_eq!(defaults, Defaults::read(&config)?);
+            assert!(
+                projects::managed::create(&location, "Nested", Printer::A1, false, &b.data)
+                    .is_err()
+            );
+        }
+        assert_eq!(fs::read(occupied)?, b"preserve");
+        assert!(!t.path().join("missing").exists());
+        assert!(!good.join("absent").exists());
+        assert!(!project.join("models/subfolder").exists());
+        assert!(!project.join("models/via-link").exists());
+        assert!(!project.join("inner").exists());
+        assert_eq!(b.project.head()?, head);
+        assert_eq!(b.lib.recent_projects()?.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn settings_checks_directory_writability_and_leaves_no_probe() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir()?;
+        let config = t.path().join("config/settings.json");
+        let folder = t.path().join("Projects");
+        fs::create_dir(&folder)?;
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o500))?;
+        let defaults = Defaults {
+            directory: folder.display().to_string(),
+            ..Default::default()
+        };
+        let saved = defaults.write(&config);
+        // A privileged test runner may be able to create a folder here.
+        if fs::create_dir(folder.join("check")).is_err() {
+            assert!(saved.is_err());
+            assert!(!config.exists());
+        } else {
+            fs::remove_dir(folder.join("check"))?;
+        }
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o700))?;
+        defaults.write(&config)?;
+        assert_eq!(fs::read_dir(folder)?.count(), 0);
         Ok(())
     }
 }

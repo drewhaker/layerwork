@@ -9,6 +9,55 @@ pub(super) struct Target {
     pub path: PathBuf,
 }
 
+/// Check the existing portion *before* creating missing directories. In
+/// particular, an alias into a project's models or .git directory must never
+/// cause a write, even when the requested location does not yet exist.
+fn location(base: &Path) -> Result<PathBuf> {
+    let mut existing = base;
+    while let Err(e) = existing.symlink_metadata() {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(e.into());
+        }
+        existing = existing.parent().context("Missing project location")?;
+    }
+    let parent = existing.canonicalize()?;
+    ensure!(parent.is_dir(), "Project location must be a directory");
+    let rest = base.strip_prefix(existing)?;
+    ensure!(
+        rest.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_))),
+        "Choose a direct path without .. after a missing folder"
+    );
+    for dir in parent.ancestors() {
+        let project = dir.join("project.json").is_file() && dir.join(".git").is_dir();
+        let backup = dir.join("project.bundle").is_file() && dir.join("backup.json").is_file();
+        let recovered = dir.join("data-home/layerwork/library.sqlite3").is_file()
+            && dir.join("project/project.json").is_file();
+        ensure!(
+            !(project || backup || recovered),
+            "Choose a location outside existing projects, backups and restored copies"
+        );
+    }
+    let root = parent.join(rest);
+    fs::create_dir_all(&root)?;
+    ensure!(
+        root.canonicalize()? == root,
+        "Project location changed. Try again."
+    );
+    Ok(root)
+}
+
+/// Save settings only when this directory supports discovery and creation.
+/// Reserve our own empty directory and never remove an existing entry.
+pub(in crate::desktop) fn check_location(base: &Path) -> Result<()> {
+    let root = location(base).context("Check the project location")?;
+    fs::read_dir(&root).context("Cannot list projects here")?;
+    let check = root.join(format!(".layerwork-{}", uuid::Uuid::new_v4()));
+    fs::create_dir(&check).context("Cannot create projects here")?;
+    fs::remove_dir(check).context("Cannot remove the temporary project folder")?;
+    Ok(())
+}
+
 /// Project titles are labels. A slash or leading dot in one never becomes a
 /// directory component, and a second copy has a distinct name in the picker.
 pub(super) fn target(base: &Path, title: &str, current: Option<&Path>) -> Result<Target> {
@@ -17,12 +66,7 @@ pub(super) fn target(base: &Path, title: &str, current: Option<&Path>) -> Result
         !title.is_empty() && title.chars().count() <= 240 && !title.chars().any(char::is_control),
         "Choose a project name of 1–240 printable characters"
     );
-    fs::create_dir_all(base).context("Check the default project location in Settings")?;
-    let root = base.canonicalize()?;
-    ensure!(
-        !root.join("project.json").is_file() || !root.join(".git").is_dir(),
-        "Choose a location outside existing projects in Settings"
-    );
+    let root = location(base).context("Check the default project location in Settings")?;
     let mut leaf = title.replace(['/', '\\'], "-");
     leaf = leaf.trim_start_matches(['.', ' ']).trim_end().to_string();
     if leaf.is_empty() {
