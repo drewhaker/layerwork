@@ -34,6 +34,7 @@ struct Notice {
     assistant: Option<assist::Update>,
     destination: Option<Panel>,
     show_studio: bool,
+    preserve_handoff: bool,
     saved: Option<filaments::Saved>,
     recent: Option<Vec<layerwork_storage::ProjectRecord>>,
     preview: Option<Preview>,
@@ -452,7 +453,9 @@ impl App {
                         self.open_studio();
                     }
                     self.status = n.text;
-                    self.handoff = n.handoff;
+                    if !n.preserve_handoff {
+                        self.handoff = n.handoff;
+                    }
                     self.recipe = None;
                     self.preview = n.preview;
                     self.comparison = n.comparison;
