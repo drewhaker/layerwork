@@ -1,26 +1,36 @@
 //! One protected record holds separate profiles and a stable installation ID.
-//! Only the process lock lives on disk. Neither command arguments nor error
-//! reports contain credentials, callback codes or model inputs.
+//! Linux uses Secret Service directly. Other platforms persist only encrypted
+//! credentials. No tokens, callback codes or model inputs in args or errors.
 use crate::{Account, Model};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+#[cfg(target_os = "linux")]
+use std::{env, fs, path::PathBuf, time::Duration};
 use std::{
-    env,
-    fs::{self, File, OpenOptions},
-    os::unix::fs::OpenOptionsExt,
-    path::PathBuf,
-    time::Duration,
+    fs::{File, OpenOptions},
+    path::Path,
 };
+#[cfg(target_os = "linux")]
 use tokio::time::timeout;
 use uuid::Uuid;
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(windows, target_os = "macos", test))]
+mod protected;
 #[cfg(test)]
 mod tests;
 #[cfg(target_os = "linux")]
 use linux as platform;
 
+#[cfg(target_os = "macos")]
+const KEYRING_ERROR: &str =
+    "Unlock your login keychain and check access to the stored Layerwork ChatGPT account data.";
+#[cfg(windows)]
+const KEYRING_ERROR: &str = "Sign in with the same Windows user and check access to the stored Layerwork ChatGPT account data.";
+#[cfg(target_os = "linux")]
 const KEYRING_ERROR: &str =
     "Unlock the desktop keyring or start a Secret Service session and retry.";
 const MAX_RECORD: usize = 1024 * 1024;
@@ -32,6 +42,7 @@ pub struct Vault {
     pub welcomed: bool,
     // A second slot is used only if an older writer damaged the first.
     // It is a property of the keyring lookup, never of the JSON itself.
+    #[cfg(any(target_os = "linux", test))]
     #[serde(skip)]
     recovery: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,6 +55,7 @@ impl Vault {
             host: Uuid::new_v4().urn().to_string(),
             entries: vec![],
             welcomed: false,
+            #[cfg(any(target_os = "linux", test))]
             recovery: false,
             selected: None,
         }
@@ -118,7 +130,8 @@ pub trait Store {
 
 pub struct Keyring;
 
-pub fn lock() -> Result<File> {
+#[cfg(target_os = "linux")]
+fn directory() -> Result<PathBuf> {
     let root = env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -126,18 +139,35 @@ pub fn lock() -> Result<File> {
         .context("A local desktop session is required for ChatGPT")?;
     let dir = root.join("layerwork");
     fs::create_dir_all(&dir).context("Cannot prepare the ChatGPT session lock")?;
-    let file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(dir.join("chatgpt.lock"))
-        .context("Cannot open the ChatGPT session lock")?;
+    Ok(dir)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+use protected::directory;
+
+pub fn lock() -> Result<File> {
+    lock_in(&directory()?)
+}
+
+fn lock_in(dir: &Path) -> Result<File> {
+    let path = dir.join("chatgpt.lock");
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    options.mode(0o600);
+    #[cfg(any(windows, target_os = "macos"))]
+    protected::no_follow(&mut options);
+    let file = options
+        .open(path)
+        .map_err(|_| anyhow::anyhow!("Cannot open the ChatGPT session lock"))?;
+    #[cfg(any(windows, target_os = "macos"))]
+    protected::check_file(&file).map_err(|_| anyhow::anyhow!(KEYRING_ERROR))?;
     fs2::FileExt::try_lock_exclusive(&file)
         .context("A ChatGPT request is in progress. Wait for it to finish or cancel it.")?;
     Ok(file)
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn decode(record: &[u8], recovery: bool) -> Result<Vault> {
     ensure!(
         record.len() <= MAX_RECORD,
@@ -158,22 +188,34 @@ fn decode(record: &[u8], recovery: bool) -> Result<Vault> {
 
 impl Store for Keyring {
     async fn load(&self) -> Result<Vault> {
-        timeout(Duration::from_secs(25), platform::load())
-            .await
-            .context(KEYRING_ERROR)?
+        #[cfg(target_os = "linux")]
+        {
+            timeout(Duration::from_secs(25), platform::load())
+                .await
+                .context(KEYRING_ERROR)?
+        }
+        #[cfg(any(windows, target_os = "macos"))]
+        protected::load()
     }
 
     async fn save(&self, vault: &Vault) -> Result<()> {
         let record = serde_json::to_vec(vault)?;
+        #[cfg(any(windows, target_os = "macos"))]
+        let record = zeroize::Zeroizing::new(record);
         ensure!(
             record.len() <= MAX_RECORD,
             "The ChatGPT keyring record is full. Sign out unused accounts."
         );
-        timeout(
-            Duration::from_secs(25),
-            platform::save(&record, vault.recovery),
-        )
-        .await
-        .context(KEYRING_ERROR)?
+        #[cfg(target_os = "linux")]
+        {
+            timeout(
+                Duration::from_secs(25),
+                platform::save(&record, vault.recovery),
+            )
+            .await
+            .context(KEYRING_ERROR)?
+        }
+        #[cfg(any(windows, target_os = "macos"))]
+        protected::save(&record)
     }
 }
