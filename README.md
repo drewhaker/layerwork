@@ -2,7 +2,7 @@
 
 # Layerwork
 
-Explore a part design, keep the variants worth testing, and open an editable plate in Bambu Studio. Layerwork keeps your project and its history on your Ubuntu computer. A saved checkpoint remembers the geometry and material settings used for that plate.
+Explore part designs, keep the variants worth testing, and open one or more editable build plates in Bambu Studio. Layerwork stores your project and its history on your Ubuntu computer. A checkpoint remembers the parts, placements and material settings across all your plates.
 
 ![Five variants of a spice-rack pivot pin on the Layerwork build plate](docs/evidence/workbench.png)
 
@@ -17,15 +17,15 @@ These commands give Ubuntu’s package installer a temporary copy it can read wh
   set -e
   layerwork_deb=$(mktemp /tmp/layerwork.XXXXXXXXXX.deb)
   trap 'rm -f -- "$layerwork_deb"' EXIT
-  cp ./layerwork_0.4.0_amd64.deb "$layerwork_deb"
+  cp ./layerwork_0.5.0_amd64.deb "$layerwork_deb"
   chmod 0644 "$layerwork_deb"
   sudo apt install "$layerwork_deb"
 )
 ```
 
-Press **Super**, search for **Layerwork**, and click the stacked-plate icon. Right-click its dock icon and choose **Pin to Dash** to keep it there. You can also launch it by typing `layerwork` in a terminal. To uninstall, run `sudo apt remove layerwork`.
+Press **Super**, search for **Layerwork**, and click the stacked-plate icon. Right-click its dock icon and choose **Pin to Dash** to keep it there. You can also launch it by typing `layerwork` in a terminal. The offline guide is in `/usr/share/doc/layerwork/README.md`. To uninstall, run `sudo apt remove layerwork`.
 
-If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.4.0`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
+If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.5.0`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
 
 Install Bambu Studio separately if you want to open plates there. Layerwork can create projects and save 3MF files offline. The tested Studio version is 02.09.02.65. [Studio download and compatibility record](docs/studio.md)
 
@@ -38,6 +38,15 @@ Install Bambu Studio separately if you want to open plates there. Layerwork can 
 5. Close and reopen the project. Under **Open in Studio → Export history**, choose **Reproduce 3MF** to regenerate a plate from its recorded inputs. After trying a physical pin, use **Record physical test** on its checkpoint to save the outcome and an optional photo.
 
 To see a fit error, switch to **main** and review its plate on the **A1 mini**. Its 220 mm width exceeds the nominal bed by 40 mm. Choosing the A1 again restores the valid handoff.
+
+## Export several plates together
+
+1. In **Models → Manage plates**, add another plate. Select the original plate, pick a part, then choose **Move selection to plate 2**. Add or arrange more parts as needed.
+2. Save a checkpoint. In **History**, a new branch starts with **every plate and part** from the chosen checkpoint. Commit your draft first if you want those changes on the new branch.
+3. Choose **Open in Studio → Review checkpoint**. Use **All nonempty plates** or check individual plates. To include a draft without committing it, choose **Review draft snapshot**.
+4. Check the fit of each plate. Choose one printer and assign each filament to a different AMS Lite slot. A single filament can use the external spool. Choose **Save 3MF only** or **Generate and open**.
+
+[Preview the handoff](docs/evidence/multi-plate.png) · [Try a ready-made three-plate project](docs/testing.md#try-three-build-plates)
 
 ## Test a two-color pin
 
@@ -62,7 +71,9 @@ Choose **Create blank project** and open **Import & search**. You can choose a l
 
 You can also choose **Create part** to make a block, sphere, cylinder, pin or clip, or extrude a closed sketch. Edit dimensions, move parts, align or cut them, and preview a new arrangement across plates. **Undo** and **Redo** are available while you edit a draft. [Modeling guide](docs/modeling.md)
 
-Use the part buttons or click geometry to select it. Drag to orbit, middle-drag to pan, and scroll to zoom. **Fit selection** centers the camera on a part.
+Use the part buttons or click geometry to select it. Drag to orbit, middle-drag to pan, and scroll to zoom. **Fit selection** centers the camera on a part. With the view focused, use the arrow keys to orbit, Shift plus arrows to pan, + and − to zoom, Page Up and Page Down to select, F to fit and Home to reset.
+
+Press **Alt+1** through **Alt+6** for Models, Filaments, AI assistant, History, Import & search and Projects. **Alt+S** opens Studio review. **Escape** returns to the previous step. On very small screens, choose a workspace from the menu under the project name.
 
 Under **History**, choose a checkpoint, branch or tag. Compare earlier geometry in blue with the current plate, copy a part, or restore all the plates into a draft. Use **Projects** to rename, duplicate, archive or back up a project. The opening screen lists recent and archived projects.
 
@@ -76,6 +87,7 @@ Run these checks from a source checkout with the pinned Rust toolchain installed
 cargo test --workspace --locked
 ./scripts/smoke-test.sh
 ./scripts/check-link.sh
+./scripts/check-plates.sh
 ```
 
-The smoke test creates a project, commits five pins, exports, backs up, restores and compares the reproduced 3MF byte for byte. It uses a temporary directory. For desktop checks, troubleshooting and the remaining design milestones, see the [testing guide](docs/testing.md), [acceptance matrix](docs/acceptance.md) and [changelog](CHANGELOG.md).
+The smoke test creates a project, commits five pins, exports, backs up, restores and compares the reproduced 3MF byte for byte. It uses a temporary directory. For desktop checks, troubleshooting and known limits, see the [testing guide](docs/testing.md), [acceptance matrix](docs/acceptance.md) and [changelog](CHANGELOG.md).

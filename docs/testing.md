@@ -18,6 +18,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ./scripts/smoke-test.sh
 ./scripts/check-link.sh
+./scripts/check-plates.sh
 cargo run --locked
 ```
 
@@ -27,9 +28,10 @@ The first build downloads dependencies. Once cached, use `cargo test --workspace
 
 ```sh
 ./packaging/build-deb.sh
+./scripts/check-deb.sh
 ```
 
-The build puts the Debian package in `dist/`. Follow the [Ubuntu installation steps](../README.md#install-on-ubuntu-2404), then run `gtk-launch layerwork` to test the desktop entry.
+The build puts the Debian package in `dist/`. Release builds remap home, dependency and source paths in Rust diagnostics. Package timestamps use the newest changelog date at midnight UTC unless you set `SOURCE_DATE_EPOCH`. The installed guide and release notes are under `/usr/share/doc/layerwork/`. Follow the [Ubuntu installation steps](../README.md#install-on-ubuntu-2404), then run `gtk-launch layerwork` to test the desktop entry.
 
 For a personal source install, run `./packaging/install.sh` instead. It installs the executable in `~/.local/bin` and a launcher and logo in your XDG applications and icons directories.
 
@@ -39,6 +41,30 @@ Use `layerwork joint-demo /tmp/my-new-pin /tmp/my-output` with a fresh project p
 
 Run `./scripts/check-upgrade.sh /absolute/path/to/previous/layerwork` after building the debug binary to exercise a migration and compare both original and restored files. The script uses disposable library and project directories.
 
+## Try three build plates
+
+With Layerwork installed, run the following commands in one terminal. The example library, output and project use their own temporary folder. The first export contains a pin, a body with an inlay, and a clip on separate plates. The second exports only the clip and the plain pin, in that order.
+
+```sh
+(
+  set -e
+  demo=$(mktemp -d)
+  export XDG_DATA_HOME="$demo/data"
+  echo "Demo folder is $demo"
+  layerwork plates-demo "$demo/My project" "$demo/full"
+  layerwork export-plates "$demo/My project" HEAD "$demo/reordered" 3,1
+  layerwork gui "$demo/My project"
+)
+```
+
+In **History**, create a new branch from HEAD and inspect plates 1–3 in **Models**. Move the clip on the new branch, commit, then switch back. The other branch should keep all three plates and the original placement. Use **Alt+S → Review checkpoint → All nonempty plates** and inspect the A1 and A3 assignments. Uncheck plate 2 and save. Reopen the review and select all three plates. The same tray assignments should return. Open one file at a time in Studio and check the plate order. Never assume the suggested trays match your printer.
+
+The desktop selects plates in project order. For a different order use `export-plates PROJECT REVISION OUTPUT_DIR 3,1`. The CLI accepts `all` when every plate is populated. An explicitly selected empty plate, duplicate number or invalid plate blocks the entire export. One file supports 1–36 plates with a shared printer, process, both bed temperatures and up to four filament revisions. With a single preloaded material, the external spool is also available. The full and reordered [regression check](../scripts/check-plates.sh) inspects the resulting archive and reproduces each file byte for byte after backup and restore.
+
+## Verify the Ubuntu package
+
+With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.5.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu, removal and retention of your project files. It does not modify the host installation.
+
 ## Assistant and media checks
 
 Run `cargo test -p layerwork-chatgpt -p layerwork-media --locked` for offline provider and local image and video fixtures. Use `cargo test -p layerwork --locked assistant` for proposal scope, stale edits and explicit approval. See [ChatGPT setup and usage](chatgpt.md) for optional account checks. You can inspect [the outgoing request](evidence/assistant-review.png) before connecting an account.
@@ -47,9 +73,11 @@ Run `cargo test -p layerwork-chatgpt -p layerwork-media --locked` for offline pr
 
 Follow the spice-rack walkthrough in the README. On a narrow window, switch between Models, Filaments and History and scroll to the controls. At full width, inspect the selected part alongside the plate. Dismiss a preview and check that the checkpoint remains current. Try a missing Studio path, select the correct executable, and use **Retry launch** on the saved export. Use the [Studio round-trip check](studio.md) to inspect machine, material and process values in a real Studio build.
 
+For keyboard and scaling checks, run `WINIT_X11_SCALE_FACTOR=1.5 layerwork` in an X11 session and repeat at `1`. Resize to 1280 × 800 and to 440 × 800. Switch workspaces with Alt+1 through Alt+6. Open the Studio review with Alt+S. Press Escape, then Enter to reopen the review from the focused button. In AI assistant, type a prompt and choose Review request. Escape should let you continue typing directly in the original prompt. On a physical touchscreen, tap to select, drag to orbit, then pan and pinch with two fingers. Lift and replace one finger and switch away mid-gesture. Check that the view resumes without a jump and that no draft is created.
+
 ## Troubleshooting
 
-- **APT reports “Download is performed unsandboxed as root.”** The `_apt` account could not read the local package through a private folder, so APT used root to read the file. Run `dpkg-query -W -f='${Status} ${Version}\n' layerwork`. If you see `install ok installed 0.4.0`, the installation succeeded. Keep your home folder permissions as they are. The temporary copy in the installation steps avoids this notice.
+- **APT reports “Download is performed unsandboxed as root.”** The `_apt` account could not read the local package through a private folder, so APT used root to read the file. Run `dpkg-query -W -f='${Status} ${Version}\n' layerwork`. If you see `install ok installed 0.5.0`, the installation succeeded. Keep your home folder permissions as they are. The temporary copy in the installation steps avoids this notice.
 - **Project is open in another editor.** Close the other Layerwork window before opening the same folder or running a project CLI command.
 - **No 3MF appeared.** Check the fit errors and material assignments. Each used material needs its own AMS slot, or use one material on the external spool.
 - **Studio did not launch.** The export history shows the saved file. Browse to the Studio executable or executable AppImage and retry. The same file can also be opened from Studio’s File menu.

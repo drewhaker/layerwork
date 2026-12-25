@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 · 2026-12-25
+
+- Choose one or several build plates from the same checkpoint or draft snapshot. Export up to 36 together in one editable Bambu Studio project. Review each plate’s fit, shared printer, bed settings and AMS slots.
+- Added the [three-plate example](docs/testing.md#try-three-build-plates), ordered CLI subsets and an export history that identifies the source plates. Subset exports retain unrelated AMS trays and historical replay preserves today’s plan.
+- Branches include every part and plate from the chosen checkpoint. Prevent ambiguous branch and tag names, protect orphaned imports during backup and keep newer designs read-only.
+- Highlight affected parts on fit errors, add workspace and camera keyboard controls and restore focus after dismissing a request or a Studio review. Allow cancellation before publishing an export.
+- Include an offline guide, release notes and the Linux dependency license list in the Ubuntu package. Remap local build paths in Rust diagnostics.
+- Verified native Ubuntu installation, offline menu launch, a direct upgrade from 0.1.0 and repeated Studio checks. See the [acceptance matrix](docs/acceptance.md).
+
 ## 0.4.0 · 2026-12-25
 
 - Added optional ChatGPT sign-in, model selection, reviewed requests and typed edit previews. Keep working offline and apply only approved changes.
