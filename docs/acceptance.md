@@ -1,5 +1,11 @@
 # Release verification
 
+## 0.8.1 · Upgrade persistence
+
+The 326 standard tests passed. The desktop upgrade test reopened old settings in a disposable home and preserved the printer, Studio path and previous project locations when the default folder changed. The keyring error and label scan controls fit the 1,586 × 992 desktop walkthrough.
+
+Both [isolated keyring tests](testing.md#joint-test-and-upgrades) passed. Two synthetic registrations restored distinct model choices across restarts. Signing out left the other account intact and required an explicit selection. A new session and model were saved after a simulated truncated record. The mobile Chromium loopback transfer also passed. No live ChatGPT authorization or inference was exercised.
+
 ## 0.8.0 · Phone photos
 
 All 318 standard tests passed. The loopback checks cover choosing a local network, a single accepted photo, rejected invalid requests, canceling, competing deliveries and expiry. Both desktop pickers block sends while pairing, and closing a picker keeps earlier attachments intact.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 · 2026-12-25
+
+- [Keep project locations, the default printer and the Studio path across upgrades](docs/recovery.md#upgrading-an-existing-library). Saving preferences preserves newer fields and makes a local backup before repairing unreadable settings.
+- Restore the last ChatGPT account and its chosen model from the keyring. Older installations with multiple registrations ask you to choose once. Each account remembers its own model. Signing out keeps the app signed out after restart. [Account recovery](docs/chatgpt.md#after-an-upgrade)
+- Keep local work available during account lookup. Recover a truncated session by signing in again, without clearing the original entry or replaying an unsent message.
+
 ## 0.8.0 · 2026-12-25
 
 - [Take a photo with your phone](docs/media.md#take-a-photo-with-a-phone) from the Assistant paperclip or Filaments scanner. Open a one-use QR link on a trusted private network. Take or choose a picture and preview it in the browser before transferring it.
