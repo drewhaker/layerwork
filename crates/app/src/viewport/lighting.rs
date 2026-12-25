@@ -1,6 +1,6 @@
 //! Smooth lighting follows the camera. Only the normals of neighbouring
 //! faces with a gentle bend are blended, so a slot stays a sharp cut.
-use super::{vec2, Color32, Mesh, Projection, Vec2};
+use super::{vec2, Bounds, Color32, Mesh, Projection, Vec2};
 
 type Normal = [f32; 3];
 
@@ -11,6 +11,24 @@ pub(super) fn diffuse(base: Color32) -> Color32 {
     let peak = rgb.into_iter().max().unwrap().max(1) as f32;
     let [r, g, b] = rgb.map(|v| (v as f32 * (0.55 + 0.45 * (v as f32 / peak))) as u8);
     Color32::from_rgb(r, g, b)
+}
+
+/// A soft light falling across the bed breaks up otherwise uniform planes.
+/// The bottom rim receives less sky light where it touches the plate.
+pub(super) fn fill(bounds: Bounds, camera: Projection) -> impl Fn([f64; 3]) -> f32 {
+    let (s, c) = camera.yaw;
+    let [w, d, h] = bounds.size();
+    let [cx, cy, _] = bounds.center();
+    let inverse = 1. / w.max(d).max(0.001);
+    let height = 1. / h.max(0.001);
+    move |[x, y, z]| {
+        let x = (x - cx) as f32 * inverse;
+        let y = (y - cy) as f32 * inverse;
+        let z = (z - bounds.low[2]) as f32 * height;
+        let right = x * c - y * s;
+        let back = x * s + y * c;
+        0.94 + 0.10 * z + 0.13 * right + 0.20 * back - (0.19 - 1.7 * z).max(0.)
+    }
 }
 
 fn dot(a: Normal, b: Normal) -> f32 {
@@ -39,15 +57,17 @@ impl Normals {
         let mut corners = Vec::with_capacity(mesh.triangles.len());
         for tri in &mesh.triangles {
             let p = tri.map(|i| mesh.vertices[i as usize]);
-            let edge = |i: usize| std::array::from_fn(|a| (p[(i + 1) % 3][a] - p[i][a]) as f32);
+            // Take the cross product before narrowing to display precision.
+            // Very long, thin imported faces can otherwise collapse to zero.
+            let edge = |i: usize| std::array::from_fn(|a| p[(i + 1) % 3][a] - p[i][a]);
             let edges = [edge(0), edge(1), edge(2)];
-            let [u, v, _] = edges;
+            let [u, _, w] = edges;
             let normal = unit([
-                u[1] * v[2] - u[2] * v[1],
-                u[2] * v[0] - u[0] * v[2],
-                u[0] * v[1] - u[1] * v[0],
+                (u[2] * w[1] - u[1] * w[2]) as f32,
+                (u[0] * w[2] - u[2] * w[0]) as f32,
+                (u[1] * w[0] - u[0] * w[1]) as f32,
             ]);
-            let edges = edges.map(unit);
+            let edges = edges.map(|e: [f64; 3]| unit(e.map(|c| c as f32)));
             corners.push(std::array::from_fn(|i| {
                 let head = &mut heads[tri[i] as usize];
                 let mut current = *head;
@@ -59,7 +79,7 @@ impl Normals {
                         *head = Some(index);
                         break index;
                     };
-                    if dot(normal, groups[index].0) >= 0.92 {
+                    if dot(normal, groups[index].0) >= 0.87 {
                         break index;
                     }
                     current = groups[index].1;
@@ -73,8 +93,8 @@ impl Normals {
                 index as u32
             }));
         }
-        for n in &mut directions {
-            *n = unit(*n);
+        for (n, (fallback, _)) in directions.iter_mut().zip(groups) {
+            *n = if dot(*n, *n) > 0. { unit(*n) } else { fallback };
         }
         Self {
             corners,
@@ -94,7 +114,7 @@ impl Normals {
                 let front = -x * s - y * c;
                 let toward_eye = front * cp + up * sp;
                 let key = (right * 0.59 + front * 0.29 + up * 0.75).max(0.);
-                let diffuse = 0.46 + 0.17 * up + 0.52 * key + 0.17 * toward_eye.abs();
+                let diffuse = 0.5 + 0.17 * up + 0.48 * key + 0.17 * toward_eye.abs();
                 // Two broad studio lights and a narrow grazing highlight.
                 let soft = (0.68 * right + 0.73 * front + 0.07 * up).max(0.).powi(10);
                 let rim = (-0.92 * right + 0.38 * front + 0.07 * up).max(0.).powi(26);
@@ -134,5 +154,20 @@ mod tests {
         for &n in &normals.directions {
             assert!((dot(n, n) - 1.).abs() < 0.00001);
         }
+    }
+
+    #[test]
+    fn thin_imported_triangle_keeps_its_direction_at_large_coordinates() {
+        let mesh = Mesh {
+            vertices: vec![
+                [0., 0., 0.],
+                [99_999_999., 99_999_998., 0.],
+                [99_999_999., 99_999_999., 0.],
+            ],
+            triangles: vec![[0, 1, 2]],
+        };
+        mesh.validate().unwrap();
+        let normals = Normals::new(&mesh);
+        assert!(normals.directions.iter().all(|n| n[2] > 0.9999));
     }
 }

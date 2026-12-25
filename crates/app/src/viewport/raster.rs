@@ -299,13 +299,20 @@ impl Frame {
                 .filter(|(_, o)| o.visible && o.wire == wire)
             {
                 vertices.clear();
+                let fill = super::lighting::fill(
+                    super::Bounds {
+                        low: object.bounds[0],
+                        high: object.bounds[1],
+                    },
+                    self.projection,
+                );
                 vertices.extend(object.mesh.vertices.iter().map(|&v| {
                     let (p, z) = self.projection.project(v);
                     Vertex {
                         x: p.x * scale.x,
                         y: p.y * scale.y,
                         z,
-                        light: Vec2::ZERO,
+                        light: Vec2::splat(fill(v)),
                     }
                 }));
                 let light = object.normals.illuminate(self.projection);
@@ -319,7 +326,7 @@ impl Frame {
                         let mut corners = [a, b, c];
                         for (vertex, normal) in corners.iter_mut().zip(object.normals.corners[face])
                         {
-                            vertex.light = light[normal as usize];
+                            vertex.light = light[normal as usize] * vertex.light.x;
                         }
                         raster.triangle(
                             corners,
