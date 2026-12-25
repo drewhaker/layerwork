@@ -300,15 +300,42 @@ impl Assembly {
         Ok(())
     }
 
+    // Validate even resources not placed on the build plate. Memoizing the
+    // depth of each subtree keeps repeated component references linear.
+    fn check_references<'a>(
+        &'a self,
+        key: &'a Key,
+        levels_left: usize,
+        depths: &mut BTreeMap<&'a Key, Option<usize>>,
+    ) -> Result<usize> {
+        ensure!(levels_left > 0, "Excessive 3MF nesting");
+        if let Some(known) = depths.get(key) {
+            let height = known.context("Recursive 3MF component")?;
+            ensure!(height <= levels_left, "Excessive 3MF nesting");
+            return Ok(height);
+        }
+        depths.insert(key, None);
+        let object = self
+            .objects
+            .get(key)
+            .context("Missing 3MF object or component")?;
+        let mut height = 1;
+        if let Geometry::Assembly(children) = &object.geometry {
+            for child in children {
+                height =
+                    height.max(1 + self.check_references(&child.key, levels_left - 1, depths)?);
+            }
+        }
+        depths.insert(key, Some(height));
+        Ok(height)
+    }
+
     fn expand(
         &self,
         item: &Instance,
         parts: &mut Vec<ImportedPart>,
-        chain: &mut Vec<Key>,
         remaining: &mut usize,
     ) -> Result<()> {
-        ensure!(chain.len() < MAX_DEPTH, "Excessive 3MF nesting");
-        ensure!(!chain.contains(&item.key), "Recursive 3MF component");
         let object = self
             .objects
             .get(&item.key)
@@ -316,11 +343,9 @@ impl Assembly {
         let start = parts.len();
         match &object.geometry {
             Geometry::Assembly(children) => {
-                chain.push(item.key.clone());
                 for child in children {
-                    self.expand(child, parts, chain, remaining)?;
+                    self.expand(child, parts, remaining)?;
                 }
-                chain.pop();
             }
             Geometry::Mesh(mesh) => {
                 ensure!(parts.len() < MAX_PARTS, "3MF exceeds 512 parts");
@@ -353,10 +378,14 @@ pub fn parse(bytes: &[u8], warnings: &mut Vec<String>) -> Result<Vec<ImportedPar
     let files = Package::read(bytes, warnings)?;
     let mut assembly = Assembly::default();
     assembly.load(&files)?;
+    let mut depths = BTreeMap::new();
+    for key in assembly.objects.keys() {
+        assembly.check_references(key, MAX_DEPTH, &mut depths)?;
+    }
     let mut parts = Vec::new();
     let mut remaining = MAX_TRIANGLES;
     for item in &assembly.items {
-        assembly.expand(item, &mut parts, &mut Vec::new(), &mut remaining)?;
+        assembly.expand(item, &mut parts, &mut remaining)?;
     }
     for part in &parts {
         part.mesh.validate().map_err(anyhow::Error::msg)?;

@@ -95,6 +95,7 @@ fn follows_packaged_studio_production_objects_and_reports_lost_metadata() -> Res
 fn rejects_invalid_resources_and_unsafe_packages() {
     for bad in [
         MODEL.replace("inch", "bad"),
+        MODEL.replace("</resources>",r#"<object id="3"><components><component objectid="3"/></components></object></resources>"#),
         MODEL.replace("component objectid=\"1\"", "component objectid=\"2\""),
         MODEL.replace("component objectid=\"1\"", "component objectid=\"9\""),
         MODEL.replace(
