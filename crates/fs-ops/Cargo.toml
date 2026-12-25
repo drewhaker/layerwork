@@ -2,6 +2,8 @@
 name = "layerwork-fs"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
+repository.workspace = true
 description = "Native filesystem operations shared by Layerwork's desktop and local stores"
 
 [target.'cfg(unix)'.dependencies]

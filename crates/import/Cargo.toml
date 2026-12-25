@@ -2,6 +2,8 @@
 name = "layerwork-import"
 version = "0.2.0"
 edition = "2021"
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 anyhow = "1"

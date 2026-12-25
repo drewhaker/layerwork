@@ -22,7 +22,8 @@ for exe in layerwork layerwork-step; do
         fi
     done
 done
-for file in README.md CHANGELOG.md docs/*.md docs/licenses/*.md docs/licenses/*.txt docs/dependency-licenses.csv docs/evidence/*.png packaging/layerwork.svg; do
+cmp NOTICE "$root/usr/share/doc/layerwork/copyright"
+for file in LICENSE NOTICE README.md CHANGELOG.md docs/*.md docs/licenses/*.md docs/licenses/*.txt docs/dependency-licenses.csv docs/evidence/*.png packaging/layerwork.svg; do
     cmp "$file" "$root/usr/share/doc/layerwork/$file"
 done
 # Check the installed copy, where repository-only files aren't available.

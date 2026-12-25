@@ -2,6 +2,8 @@
 name = "layerwork-phone"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
+repository.workspace = true
 description = "One-photo local browser transfer for Layerwork"
 
 [dependencies]

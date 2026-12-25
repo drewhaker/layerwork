@@ -2,6 +2,8 @@
 name = "layerwork"
 version = "0.8.1"
 edition = "2021"
+license.workspace = true
+repository.workspace = true
 description = "Local design history and print preparation for makers"
 
 [dependencies]

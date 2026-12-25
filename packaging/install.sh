@@ -6,7 +6,7 @@ bin="$HOME/.local/bin"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 install -Dm755 "${CARGO_TARGET_DIR:-target}/release/layerwork" "$bin/layerwork"
 ./crates/import/step/build.sh "$bin"
-for file in docs/licenses/*; do
+for file in LICENSE NOTICE docs/dependency-licenses.csv docs/licenses/*; do
     install -Dm644 "$file" "$data/doc/layerwork/$file"
 done
 install -Dm644 packaging/layerwork.svg "$data/icons/hicolor/scalable/apps/layerwork.svg"
