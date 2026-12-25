@@ -81,6 +81,9 @@ fi
 prefix=$(brew --prefix "$formula")
 [[ "$("$prefix/bin/layerwork" --version)" == "$version" ]] || fail "Installed version differs from $version"
 brew test "$formula"
+if LC_ALL=C grep -aFq "$(brew --cache)/cargo_cache/" "$prefix/bin/layerwork"; then
+    fail "The binary contains the build machine's Cargo cache location"
+fi
 if [[ -n "$out" ]]; then
     mkdir -p "$out"
     (

@@ -30,7 +30,14 @@ class Layerwork < Formula
   end
 
   def install
-    system "cargo", "install", *std_cargo_args(path: "crates/app")
+    # Keep local builder names and Cargo cache paths out of Rust diagnostics.
+    sources = { buildpath => "/build/layerwork", Pathname(ENV.fetch("CARGO_HOME")) => "/build/cargo" }
+    sources.each do |source, destination|
+      [source, source.realpath].uniq.each do |path|
+        ENV.append "CARGO_ENCODED_RUSTFLAGS", "--remap-path-prefix=#{path}=#{destination}", "\x1f"
+      end
+    end
+    system "cargo", "install", *std_cargo_args(path: "crates/app"), "--no-track"
 
     occt = Formula["opencascade"]
     system "cmake", "-S", "crates/import/step", "-B", "build-step",
