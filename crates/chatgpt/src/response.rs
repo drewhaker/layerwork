@@ -18,7 +18,7 @@ pub struct Model {
     pub display_name: String,
 }
 
-/// Only pass stills explicitly approved for the current request.
+/// Only pass stills attached to the current request.
 #[derive(Clone)]
 pub struct Image {
     pub mime: String,
@@ -98,7 +98,7 @@ fn request_body(slug: &str, instructions: &str, prompt: &str, images: &[Image]) 
     ensure!(
         images.len() <= 8
             && images.iter().map(|i| i.bytes.len()).sum::<usize>() <= 16 * 1024 * 1024,
-        "Select up to eight approved stills totaling 16 MiB or less"
+        "Attach up to eight stills totaling 16 MiB or less"
     );
     let mut content = vec![json!({"type":"input_text","text":prompt})];
     for image in images {
@@ -329,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn requests_include_only_explicit_context_and_approved_stills() -> Result<()> {
+    fn requests_include_only_provided_context_and_attached_stills() -> Result<()> {
         let image = Image {
             mime: "image/png".into(),
             bytes: b"\x89PNG\r\n\x1a\nexample".to_vec(),

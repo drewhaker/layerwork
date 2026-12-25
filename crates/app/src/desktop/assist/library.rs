@@ -286,7 +286,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut a = Assistant::default();
         a.input.prompt = "Private project request".into();
-        a.input.include_colors = true;
+        a.input.compare = "v2-baseline".into();
         a.media.path = "/home/example/private.png".into();
         a.begin_scan()?;
         assert!(a.attachments().path.is_empty());
@@ -344,7 +344,7 @@ mod tests {
         assert_eq!(images[1], packet.images[1].bytes);
         assert!(a.scan.is_none());
         assert_eq!(a.input.prompt, "Private project request");
-        assert!(a.input.include_colors);
+        assert_eq!(a.input.compare, "v2-baseline");
         assert_eq!(a.attachments().path, "/home/example/private.png");
         Ok(())
     }

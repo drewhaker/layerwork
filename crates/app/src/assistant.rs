@@ -60,12 +60,6 @@ pub struct Input {
     pub prompt: String,
     /// Completed exchanges in this view, oldest first. Never include attachments.
     pub conversation: Vec<(String, String)>,
-    pub full_plate: bool,
-    pub profiles: bool,
-    pub include_colors: bool,
-    pub color_filter: String,
-    pub include_history: bool,
-    pub tests: bool,
     pub compare: String,
     pub reference_mm: f64,
     pub hidden: String,
@@ -219,7 +213,7 @@ fn current_colors(d: &Design, part: &Part) -> Result<Value> {
 }
 
 impl Request {
-    /// A shelf scan is bound to the approved stills, independent of any
+    /// A shelf scan is bound to the attached stills, independent of any
     /// project, account, default printer or current selection.
     pub fn capture_label(prompt: &str, media: &[String], image_hashes: &[String]) -> Result<Self> {
         bounded(prompt, 8192)?;
