@@ -119,9 +119,10 @@ impl App {
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
                 return Ok(note("Canceled"));
             }
-            let mut reply = note("Review the changes before applying them");
-            reply.preview = Some(Preview::from_review(b, review, false)?);
-            Ok(reply)
+            Ok(Notice {
+                preview: Some(Preview::from_review(b, review, false)?),
+                ..Default::default()
+            })
         });
     }
     pub(super) fn review_ui(&mut self, ui: &mut egui::Ui) {
@@ -270,8 +271,25 @@ impl App {
     }
 
     pub(super) fn compare_ui(&mut self, ui: &mut egui::Ui, view: &View) {
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Compare with working plate").clicked() {
+        let w = ui.available_width();
+        let stacked = w < 525.;
+        let restore = if stacked { w } else { 212. };
+        let compare = if stacked { w } else { w - restore - 10. };
+        let mut actions = |ui: &mut egui::Ui| {
+            if action(
+                ui,
+                if compare < 316. {
+                    "Compare with plate"
+                } else {
+                    "Compare with working plate"
+                },
+                "git-compare",
+                compare,
+                47.,
+                true,
+            )
+            .clicked()
+            {
                 let revision = self.revision.value().to_owned();
                 self.act(move |b| {
                     let rev = b.project.resolve(&revision)?;
@@ -280,8 +298,7 @@ impl App {
                     let mut overlay = objects(&old)?;
                     let before = overlay.len();
                     overlay.extend(objects(&b.design)?);
-                    let mut reply = note("Compared with the selected revision");
-                    reply.comparison = Some(Comparison {
+                    let comparison = Comparison {
                         rev,
                         changes: compare::revisions(&old, &b.design),
                         overlay,
@@ -291,20 +308,33 @@ impl App {
                         show_before: true,
                         show_current: true,
                         replace: false,
-                    });
-                    Ok(reply)
+                    };
+                    Ok(Notice {
+                        comparison: Some(comparison),
+                        ..Default::default()
+                    })
                 });
             }
-            if ui.button("Preview restore").clicked() {
+            if action(ui, "Preview restore", "rotate-ccw", restore, 47., false).clicked() {
                 let rev = self.revision.value().to_owned();
                 self.stage(move |b| b.restore_preview(&rev));
             }
-        });
+        };
+        if stacked {
+            actions(ui);
+        } else {
+            ui.horizontal(actions);
+        }
         if let Some(c) = &mut self.comparison {
             ui.heading(format!(
-                "{} {} current draft",
+                "{} {} {}",
                 &c.rev[..8],
-                skin::glyph("arrow-right")
+                skin::glyph("arrow-right"),
+                if view.dirty {
+                    "current draft"
+                } else {
+                    "working plate"
+                }
             ));
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut c.show_before, "Earlier · blue wireframe");

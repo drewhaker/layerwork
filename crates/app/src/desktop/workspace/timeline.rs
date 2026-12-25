@@ -139,6 +139,98 @@ impl App {
         }
     }
 
+    pub(super) fn history(&mut self, ui: &mut Ui, v: &View) {
+        let source = self.revision.value().to_owned();
+        self.revision.field(ui, v);
+        if self.revision.value() != source {
+            self.comparison = None;
+        }
+        ui.add_space(3.);
+        self.compare_ui(ui, v);
+        ui.add_space(5.);
+        ui.separator();
+        ui.add_space(5.);
+        let width = ui.available_width();
+        let wide = width >= 567.;
+        let size = if wide { (width - 20.) / 3. } else { width };
+        let mut actions = |ui: &mut Ui| {
+            if action(ui, "View checkpoint", "eye", size, 46., false).clicked() {
+                self.view_checkpoint(self.revision.value().to_owned(), v.design.plate());
+            }
+            for (label, icon, d) in [
+                ("Create branch", "git-branch", Dialog::Branch),
+                ("Add tag", "tag", Dialog::Tag),
+            ] {
+                if action(ui, label, icon, size, 46., false).clicked() {
+                    let target = std::mem::take(&mut self.revision);
+                    self.open_editor(d);
+                    self.revision = target;
+                }
+            }
+        };
+        if wide {
+            ui.horizontal(actions);
+        } else {
+            actions(ui);
+        }
+        ui.add_space(5.);
+        ui.separator();
+        ui.add_space(5.);
+        ui.label(strong("Working branch", 22.));
+        let (field, _) = ui.allocate_exact_size(vec2(width, 47.), Sense::hover());
+        let r = hit(ui, "working branch", field, "Switch branch");
+        surface(ui, &r, false);
+        paint_icon(
+            ui,
+            field.left_center() + vec2(25., 0.),
+            "git-branch",
+            24.,
+            TEAL,
+        );
+        text(
+            ui,
+            rect(field, 50., 0., width - 94., 47.),
+            Align::Min,
+            &v.branch,
+            bold(19.),
+            INK,
+        );
+        paint_icon(
+            ui,
+            field.right_center() - vec2(22., 0.),
+            "chevron-down",
+            23.,
+            INK,
+        );
+        popup(ui, &r, width - 16., |ui| {
+            for branch in &v.branches {
+                if item(ui, "git-branch", branch, *branch == v.branch) {
+                    self.choose_branch(v, branch);
+                }
+            }
+        });
+        if v.dirty {
+            ui.label(
+                "This branch has a saved draft. Save a checkpoint to include it in a new branch.",
+            );
+            let stacked = width < 461.;
+            let size = if stacked { width } else { (width - 10.) / 2. };
+            let mut draft = |ui: &mut Ui| {
+                if action(ui, "Save checkpoint", "bookmark", size, 46., true).clicked() {
+                    self.open_editor(Dialog::Checkpoint);
+                }
+                if action(ui, "Discard draft…", "trash-2", size, 46., false).clicked() {
+                    self.open_editor(Dialog::Discard);
+                }
+            };
+            if stacked {
+                draft(ui);
+            } else {
+                ui.horizontal(draft);
+            }
+        }
+    }
+
     pub(super) fn past_info(&mut self, ui: &mut Ui, v: &View) {
         let Some(past) = &self.model_state.past else {
             return;

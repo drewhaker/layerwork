@@ -242,7 +242,8 @@ impl App {
         }
         self.model_state.dialog = Some(d);
         self.model_state.focus_name = true;
-        if matches!(d, Dialog::Branch | Dialog::Tag) {
+        if matches!(d, Dialog::Branch | Dialog::Tag | Dialog::History) {
+            self.comparison = None;
             self.ref_name.clear();
             self.revision = self
                 .model_state
@@ -315,7 +316,7 @@ impl App {
                             let message=self.message.trim().to_owned();
                             self.act(move|b| match dialog{
                                 Dialog::Checkpoint=>Ok(note(format!("Committed {}",b.commit(&message)?))),
-                                Dialog::Branch=>{b.project.fork(&name,&rev)?;b.reload()?;Ok(note(format!("Created {name} with all {} plates",b.design.count())))},
+                                Dialog::Branch=>{b.project.fork(&name,&rev)?;b.reload()?;Ok(note(if b.design.count()==1 {format!("Created branch {name}")}else{format!("Created {name} with all {} plates",b.design.count())}))},
                                 _=>{b.project.tag(&name,&rev)?;Ok(note(format!("Tagged {name}")))}
                             });
                             close=true;
