@@ -191,6 +191,7 @@ impl Proposal {
                 p.material.clone_from(&source.material);
                 if let (Shape::Pin(control), Shape::Pin(candidate)) = (&source.shape, &mut p.shape)
                 {
+                    candidate.head_mm = control.head_mm;
                     candidate.lip_mm = control.lip_mm;
                     candidate.slot_mm = control.slot_mm;
                     pin(*candidate)?;
