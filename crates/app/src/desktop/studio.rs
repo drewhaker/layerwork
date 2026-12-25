@@ -78,6 +78,72 @@ impl From<layerwork_storage::ExportRecord> for Entry {
     }
 }
 
+#[derive(Default)]
+struct Recalled {
+    slots: Slots,
+    confirmed: Option<(String, String)>,
+    legacy: bool,
+}
+
+impl Recalled {
+    fn read(b: &Bench, printer: Printer) -> Result<Self> {
+        let name = printer_name(&printer);
+        let (bindings, confirmed, legacy) = match b.lib.slot_confirmation(name)? {
+            Some(plan) => (
+                plan.slots,
+                Some((plan.confirmed_at, plan.printer_revision_id)),
+                false,
+            ),
+            None if b.lib.slot_plan(name)?.is_some() => (b.legacy_assignments(name)?, None, true),
+            _ => return Ok(Self::default()),
+        };
+        Ok(Self {
+            slots: bindings
+                .into_iter()
+                .map(|s| (s.profile_revision_id, s.slot))
+                .collect(),
+            confirmed,
+            legacy,
+        })
+    }
+    fn show(&self, ui: &mut egui::Ui, stock: &filaments::Stock) {
+        let Some((stamp, revision)) = &self.confirmed else {
+            if self.legacy {
+                ui.label("Older tray plan · Only unambiguous known slots were recalled. Check each assignment.");
+            } else {
+                ui.label("No saved plan for this printer. Choose your current spool or slots.");
+            }
+            return;
+        };
+        ui.collapsing(format!("Local tray plan · {stamp}"), |ui| {
+            ui.label(format!(
+                "{revision} · Confirm what is physically loaded in Studio."
+            ));
+            ui.spacing_mut().interact_size.y = 22.;
+            let external = self.slots.values().any(Option::is_none);
+            for slot in if external { 0..=0 } else { 1..=4 } {
+                let binding = (slot != 0).then_some(slot);
+                let id = self
+                    .slots
+                    .iter()
+                    .find_map(|(id, n)| (*n == binding).then_some(id));
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(slot_label(binding));
+                    if let Some(id) = id {
+                        if let Some(profile) = stock.profile(id) {
+                            filaments::swatch(ui, profile);
+                            ui.label(format!("{} · {}", profile.name, profile.color));
+                        }
+                        ui.weak(filaments::short(id));
+                    } else {
+                        ui.weak("Empty");
+                    }
+                });
+            }
+        });
+    }
+}
+
 pub(super) struct Handoff {
     rev: String,
     design: Design,
@@ -85,17 +151,15 @@ pub(super) struct Handoff {
     selected: BTreeSet<usize>,
     printer: Printer,
     plans: [Slots; 2],
+    saved: [Recalled; 2],
     fit: Vec<[layerwork_domain::Fit; 2]>,
 }
 impl Handoff {
     fn new(b: &Bench, rev: String, mut design: Design, cancel: &AtomicBool) -> Result<Self> {
-        let plan = |printer| -> Result<Slots> {
-            Ok(b.lib
-                .slot_plan(printer_name(&printer))?
-                .map(|s| serde_json::from_slice(&s))
-                .transpose()?
-                .unwrap_or_default())
-        };
+        let saved = [
+            Recalled::read(b, Printer::A1)?,
+            Recalled::read(b, Printer::A1Mini)?,
+        ];
         let mut fit = Vec::new();
         let active = design.plate();
         for n in 1..=design.count() {
@@ -122,7 +186,8 @@ impl Handoff {
             design,
             fit,
             slots: Slots::new(),
-            plans: [plan(Printer::A1)?, plan(Printer::A1Mini)?],
+            plans: saved.each_ref().map(|s| s.slots.clone()),
+            saved,
         };
         h.restore_slots();
         Ok(h)
@@ -147,7 +212,7 @@ impl Handoff {
             .collect();
     }
 
-    fn review(&mut self, ui: &mut egui::Ui, exe: &str) -> bool {
+    fn review(&mut self, ui: &mut egui::Ui, exe: &str, stock: &filaments::Stock) -> bool {
         let previous = self.index();
         let selection = self.selected.clone();
         ui.horizontal_wrapped(|ui| {
@@ -167,7 +232,7 @@ impl Handoff {
                     self.plans[previous].extend(self.slots.clone());
                     self.restore_slots();
                 }
-                valid = self.materials_ui(ui);
+                valid = self.materials_ui(ui, stock);
             } else {
                 fits = self.plates_ui(ui);
             }
@@ -285,6 +350,14 @@ impl Handoff {
             }
             let mut names = Vec::new();
             for p in &scene.parts {
+                if let Some(plan) = self.design.colors.get(&p.id) {
+                    for (band, key) in plan.profiles.iter().enumerate() {
+                        if key == material {
+                            names.push(format!("{} · {:?} band {}", p.name, plan.axis, band + 1));
+                        }
+                    }
+                    continue;
+                }
                 if p.material == material {
                     names.push(p.name.clone());
                 }
@@ -310,16 +383,28 @@ impl Handoff {
         labels.join("   /   ")
     }
 
-    fn materials_ui(&mut self, ui: &mut egui::Ui) -> bool {
+    fn materials_ui(&mut self, ui: &mut egui::Ui, stock: &filaments::Stock) -> bool {
         ui.heading("Material assignments");
         if self.selected.is_empty() {
             ui.label("Choose a nonempty build plate.");
             return false;
         }
-        if self.slots.len() > 1 {
+        self.saved[self.index()].show(ui, stock);
+        let multiple = self.slots.len() > 1;
+        if multiple {
             ui.label("Use one distinct AMS Lite slot per filament across the entire project.");
         }
-        for id in self.slots.keys().cloned().collect::<Vec<_>>() {
+        let mut ids = self.slots.keys().cloned().collect::<Vec<_>>();
+        ids.sort_by_key(|id| self.design.profiles.get(id).map(|f| &f.name));
+        let mut colors = BTreeSet::new();
+        if ids
+            .iter()
+            .filter_map(|id| self.design.profiles.get(id))
+            .any(|f| !colors.insert(f.color.to_ascii_lowercase()))
+        {
+            ui.label("Several profiles share a color. Match them by revision and spool label.");
+        }
+        for id in ids {
             let Some(f) = self.design.profiles.get(&id) else {
                 continue;
             };
@@ -329,16 +414,29 @@ impl Handoff {
             ui.horizontal_wrapped(|ui| {
                 filaments::swatch(ui, f);
                 ui.strong(&f.name);
+                if let Some(label) = stock.stock_label(&id) {
+                    ui.label(label);
+                }
                 ui.label(filaments::short(&id));
+                let option = |value: Option<u8>| {
+                    if multiple && value.is_none() {
+                        "Choose slot".to_string()
+                    } else {
+                        slot_label(value)
+                    }
+                };
                 egui::ComboBox::from_id_salt(&id)
-                    .selected_text(slot_label(*slot))
+                    .selected_text(option(*slot))
                     .show_ui(ui, |ui| {
                         for n in [None, Some(1), Some(2), Some(3), Some(4)] {
-                            ui.selectable_value(slot, n, slot_label(n));
+                            ui.selectable_value(slot, n, option(n));
                         }
                     });
             });
             ui.label(self.material_parts(&id));
+            if !stock.is_available(&id) {
+                ui.colored_label(Color32::from_rgb(139,79,10),"Saved revision outside the current inventory palette. Verify the spool before slicing.");
+            }
         }
         let numbers = self.numbers();
         let plans = match self
@@ -516,7 +614,7 @@ impl App {
         }
         let mut export = None;
         if let Some(h) = &mut self.handoff {
-            let valid = h.review(ui, &self.exe);
+            let valid = h.review(ui, &self.exe, &v.stock);
             let cancel = ui
                 .horizontal_wrapped(|ui| {
                     for (label, launch) in [("Generate and open", true), ("Save 3MF only", false)] {
@@ -642,6 +740,44 @@ mod tests {
             });
             assert!(entry.label.ends_with(expected), "{}", entry.label);
         }
+    }
+
+    #[test]
+    fn saved_trays_match_revisions_and_label_every_occurrence_of_a_color() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut b = Bench::create(&dir.path().join("Pins"), true, dir.path())?;
+        let [lagoon, honey] = example_filaments();
+        let a = b.save_profile(lagoon)?;
+        let c = b.save_profile(honey)?;
+        let mut draft = b.design.clone();
+        b.set_colors(
+            &mut draft,
+            "pin-3",
+            layerwork_domain::Axis::Z,
+            &[4., 8.],
+            &[a.clone(), c.clone(), a.clone()],
+        )?;
+        b.draft(draft)?;
+        let rev = b.commit("Three bands")?;
+        b.lib
+            .save_slot_plan("A1", br#"{"not-an-assignment":"legacy"}"#)?;
+        let preview = || Handoff::new(&b, rev.clone(), b.design.clone(), &AtomicBool::new(false));
+        let h = preview()?;
+        assert!(h.saved[0].legacy && h.saved[0].slots.is_empty());
+        let slots = Slots::from([(a.clone(), Some(4)), (c.clone(), Some(2))]);
+        b.export(&rev, 1, None, &slots, dir.path())?;
+        let mut h = preview()?;
+        assert_eq!(h.slots, slots);
+        assert!(h.saved[0].confirmed.as_ref().unwrap().0.ends_with('Z'));
+        let bands = h.material_parts(&a);
+        assert!(
+            bands.contains("Z band 1") && bands.contains("Z band 3") && !bands.contains("Z band 2")
+        );
+        assert!(h.material_parts(&c).contains("Z band 2"));
+        h.printer = Printer::A1Mini;
+        h.restore_slots();
+        assert!(h.slots.values().all(Option::is_none));
+        Ok(())
     }
 
     #[test]
