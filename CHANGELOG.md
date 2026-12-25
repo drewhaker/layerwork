@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 · 2026-12-25
+
+- Choose colors from in-stock filament revisions. Search by label, archive a spool and record separate AMS Lite trays for the A1 and A1 mini.
+- Preview a single color or divide a part into two to four aligned bands on X, Y or Z. The 3D view, selection, undo, branches, checkpoints and editable Studio export keep the parts together. [Try the pencil cup](README.md#try-the-four-color-pencil-cup)
+- Ask the assistant to recolor a selected part or split it into bands. Review the shared palette and preview each proposal. Stock is checked again before applying changes. [Color requests](docs/chatgpt.md#ask-for-a-color-change)
+- Keep the [weekly Codex percentage](docs/chatgpt.md#weekly-usage) visible when scrolling through AI assistant. Show the amount used, amount left and reset time next to the account controls on wide screens.
+- Preserve calibrated profile history, stock and tray confirmations through [backup and recovery](docs/recovery.md). Older projects keep their original exports.
+- Verified the [two-plate, four-color project in Bambu Studio](docs/studio.md#one-object-with-four-colors), Ubuntu upgrades, offline guide links, and X11 and Wayland scaling. [Test results and remaining checks](docs/acceptance.md)
+
 ## 0.5.0 · 2026-12-25
 
 - Choose one or several build plates from the same checkpoint or draft snapshot. Export up to 36 together in one editable Bambu Studio project. Review each plate’s fit, shared printer, bed settings and AMS slots.

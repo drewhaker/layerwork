@@ -1,5 +1,20 @@
 # Release verification
 
+## 0.6.0 · Inventory, color bands and assistant review
+
+The package is `dist/layerwork_0.6.0_amd64.deb` for Ubuntu 24.04 amd64. With Rust 1.92.0, **191 workspace tests passed**. The default suite leaves three opt-in tests. The STEP adapter and Studio reference generator ran separately. The signed-in weekly lookup is recorded under 0.4.0. Formatting and Clippy with warnings denied passed. [Reproduce the checks](testing.md)
+
+| Scope | What was checked |
+| --- | --- |
+| A01, A02 · Design history and geometry | Color plans stayed with their parts across draft review, undo, duplication, branch changes, transfer and restore. The geometry tests cover holes, concave and tilted solids, matching interfaces, closed edges and rejection of thin or collapsed regions. STEP and 3MF retained the two fixture solids and their sizes. |
+| A03, A10 · Desktop | Checked [X11 usage and prompt controls](evidence/weekly-usage.png) at 100% and 150%. A simulated display test covers 320–1,280 point widths. The [native Wayland test](testing.md#native-wayland) covered 100%, 150% and 200% with Xwayland disabled. A physical touchscreen and a full accessibility audit remain open. |
+| A04, A05 · Placement and stock | [Inventory and AMS Lite trays](evidence/inventory-trays.png) kept separate A1 and A1 mini records. Clearing the mini left the A1’s four entries intact. Repeated spools, changed plans, invalid printer assignments and incompatible shared temperatures were rejected. Actual loaded spools, adhesion and purge clearance need a physical check. |
+| A06 · Studio | The [four-color cup](studio.md#one-object-with-four-colors) and second plate reopened in Studio 02.09.02.65. Its desktop save and CLI preserved all 1,016 triangles, colors, project filament indices and plate assignments. The packaged app generated the same file as the desktop test. All six earlier reference projects passed the CLI check. No slicing or printing took place. |
+| A07, A08 · Assistant and media | Offline provider and media fixtures passed. Recoloring and band splits went through request capture, review and approval with test replies. Stock changes and unapproved IDs blocked edits. The [weekly display](chatgpt.md#weekly-usage) uses a seven-day Codex window. Screenshots show a synthetic account. A real Layerwork sign-in and inference, physical camera input and authorized catalog downloads remain unverified. |
+| A09 · Upgrade and recovery | Upgrading disposable projects from each of 0.1.0–0.5.0 retained the checkpoint and reproduced the original and restored 3MF bytes. The Ubuntu 0.5.0 upgrade verified the SQLite snapshot, migration from schema 4 to 6, offline desktop launch and data retention after removal. The color example also replayed after every spool was marked unavailable. |
+
+[User guide](../README.md) · [Migration and backup formats](recovery.md) · [Engineering decisions](decisions.md)
+
 ## 0.5.0 · Multi-plate projects and Ubuntu
 
 The 0.5.0 package is `dist/layerwork_0.5.0_amd64.deb`. The release checks ran on Ubuntu 24.04.5 LTS amd64 with Rust 1.92.0. Of the standard workspace tests, 130 passed and three were opt-in. The STEP helper and Studio fixture generator ran separately. A new Ubuntu 24.04 container with the documented prerequisites, cached crates and the pinned Rust toolchain repeated the 130 tests, STEP import, Clippy and formatting offline. The signed-in weekly usage check is described under 0.4.0. Formatting and Clippy with warnings denied passed. [Build and test](testing.md) · [Engineering decisions](decisions.md)
