@@ -79,6 +79,14 @@ struct Metadata {
     scene: String,
 }
 
+#[derive(Deserialize, Serialize)]
+struct PendingCommit {
+    branch: String,
+    old: String,
+    new: String,
+    paths: Vec<String>,
+}
+
 pub struct Project {
     root: PathBuf,
     meta: Metadata,
@@ -137,12 +145,14 @@ impl Project {
         );
         Uuid::parse_str(&meta.project_id)?;
         let head = line(&root, &["rev-parse", "--verify", "HEAD"])?;
-        Ok(Self {
+        let project = Self {
             root,
             meta,
             _lock: lock,
             expected: RefCell::new(head),
-        })
+        };
+        project.recover_pending()?;
+        Ok(project)
     }
     pub fn root(&self) -> &Path {
         &self.root
@@ -227,6 +237,10 @@ impl Project {
         }
     }
     pub fn discard_draft(&self) -> Result<()> {
+        let imports = self.asset_queue()?;
+        if imports.exists() {
+            fs::remove_dir_all(imports)?;
+        }
         match fs::remove_file(self.draft_path()?) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -298,12 +312,24 @@ impl Project {
     /// current branch, index, or editable scene.
     pub fn snapshot(&self, scene: &[u8]) -> Result<String> {
         self.check_head()?;
+        let commit = self.prepare_commit(scene, "Export draft snapshot", &self.head()?)?;
+        git(
+            &self.root,
+            &[
+                "update-ref",
+                &format!("refs/layerwork/snapshots/{commit}"),
+                &commit,
+            ],
+        )?;
+        Ok(commit)
+    }
+    fn prepare_commit(&self, scene: &[u8], message: &str, parent: &str) -> Result<String> {
         let temp = tempfile::tempdir_in(self.root.join(".git/layerwork"))?;
         let index = temp.path().join("index");
         let source = temp.path().join("scene");
         write_atomic(&source, &canonical(scene)?)?;
-        let parent = self.head()?;
-        git_index(&self.root, &["read-tree", &parent], Some(&index))?;
+
+        git_index(&self.root, &["read-tree", parent], Some(&index))?;
         for path in self.commit_paths()? {
             let file = if path == "models/scene.json" {
                 source.clone()
@@ -336,45 +362,96 @@ impl Project {
         let tree = String::from_utf8(git_index(&self.root, &["write-tree"], Some(&index))?)?;
         let commit = line(
             &self.root,
-            &[
-                "commit-tree",
-                tree.trim(),
-                "-p",
-                &parent,
-                "-m",
-                "Export draft snapshot",
-            ],
-        )?;
-        git(
-            &self.root,
-            &[
-                "update-ref",
-                &format!("refs/layerwork/snapshots/{commit}"),
-                &commit,
-            ],
+            &["commit-tree", tree.trim(), "-p", parent, "-m", message],
         )?;
         Ok(commit)
+    }
+    /// Pin the exact source commit before recording the generated artifact.
+    pub fn pin_export(&self, id: &str, revision: &str) -> Result<()> {
+        let name = format!("refs/layerwork/exports/{}", digest(id.as_bytes()));
+        let commit = self.resolve(revision)?;
+        if let Ok(existing) = self.resolve(&name) {
+            ensure!(
+                existing == commit,
+                "export already references another commit"
+            );
+            return Ok(());
+        }
+        git(&self.root, &["update-ref", &name, &commit, ""])?;
+        Ok(())
+    }
+    fn journal(&self) -> PathBuf {
+        self.root.join(".git/layerwork/pending.json")
+    }
+    fn recover_pending(&self) -> Result<()> {
+        let journal = self.journal();
+        if !journal.exists() {
+            return Ok(());
+        }
+        let op: PendingCommit = serde_json::from_slice(&fs::read(&journal)?)?;
+        ensure!(
+            self.branch()? == op.branch,
+            "pending checkpoint on branch {}; return to it before reopening",
+            op.branch
+        );
+        let head = self.head()?;
+        if head == op.new {
+            ensure!(
+                op.paths.iter().all(|p| {
+                    p == "models/scene.json"
+                        || p.strip_prefix("assets/").is_some_and(|s| {
+                            s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                }),
+                "invalid pending checkpoint paths"
+            );
+            let mut restore = vec![
+                "restore",
+                "--staged",
+                "--worktree",
+                "--source",
+                &op.new,
+                "--",
+            ];
+            restore.extend(op.paths.iter().map(String::as_str));
+            git(&self.root, &restore)?;
+            self.discard_draft()?;
+        } else {
+            ensure!(
+                head == op.old,
+                "pending checkpoint diverged; recover draft from .git/layerwork"
+            );
+        }
+        fs::remove_file(&journal)?;
+        File::open(journal.parent().unwrap())?.sync_all()?;
+        Ok(())
     }
     pub fn commit(&self, scene: &[u8], message: &str) -> Result<String> {
         ensure!(!message.trim().is_empty(), "enter a checkpoint message");
         self.check_head()?;
+        self.recover_pending()?;
         self.save_draft(scene)?;
-        let queue = self.asset_queue()?;
-        let paths = self.commit_paths()?;
-        write_atomic(&self.root.join("models/scene.json"), &canonical(scene)?)?;
-        let mut add = vec!["add", "--"];
-        add.extend(paths.iter().map(String::as_str));
-        git(&self.root, &add)?;
-        let mut commit = vec!["commit", "--only", "-m", message, "--"];
-        commit.extend(paths.iter().map(String::as_str));
-        git(&self.root, &commit)?;
-        let head = self.head()?;
-        self.expected.replace(head.clone());
-        if queue.exists() {
-            fs::remove_dir_all(queue)?;
-        }
-        self.discard_draft()?;
-        Ok(head)
+        let old = self.head()?;
+        let new = self.prepare_commit(scene, message, &old)?;
+        let op = PendingCommit {
+            branch: self.branch()?,
+            old,
+            new: new.clone(),
+            paths: self.commit_paths()?,
+        };
+        write_atomic(&self.journal(), &serde_json::to_vec(&op)?)?;
+        git(
+            &self.root,
+            &[
+                "update-ref",
+                &format!("refs/heads/{}", op.branch),
+                &new,
+                &op.old,
+            ],
+        )?;
+        self.expected.replace(new.clone());
+        self.recover_pending()?;
+        Ok(new)
     }
     fn check_name(&self, name: &str, kind: &str) -> Result<()> {
         ensure!(

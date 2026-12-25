@@ -38,3 +38,39 @@ fn immutable_checkpoints_and_recoverable_branch_drafts() -> Result<()> {
     assert_eq!(project.branches()?.len(), 4);
     Ok(())
 }
+
+#[test]
+fn discarded_assets_stay_out_of_future_commits_and_exports_stay_reachable() -> Result<()> {
+    use std::process::Command;
+    let tmp = tempdir()?;
+    let root = tmp.path().join("rack");
+    let p = Project::create(&root, "rack", b"{}")?;
+    let hash = p.put_asset(b"unused")?;
+    p.save_draft(b"{}")?;
+    p.discard_draft()?;
+    p.fork("trial", "main")?;
+    p.switch("main")?;
+    p.commit(b"{}", "Main checkpoint")?;
+    assert!(!Command::new("git")
+        .current_dir(&root)
+        .args(["cat-file", "-e", &format!("HEAD:assets/{hash}")])
+        .output()?
+        .status
+        .success());
+    p.switch("trial")?;
+    let revision = p.commit(b"[]", "Try pins")?;
+    p.pin_export("e1", &revision)?;
+    p.switch("main")?;
+    assert!(Command::new("git")
+        .current_dir(&root)
+        .args(["branch", "-D", "trial"])
+        .output()?
+        .status
+        .success());
+    assert_eq!(
+        p.resolve(&format!("refs/layerwork/exports/{}", digest(b"e1")))?,
+        revision
+    );
+    assert!(p.pin_export("e1", "main").is_err());
+    Ok(())
+}
