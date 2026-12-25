@@ -281,4 +281,33 @@ mod tests {
         assert_eq!(rows[0].root, p.root());
         Ok(())
     }
+
+    #[test]
+    fn failed_index_update_rolls_back_folder_metadata_and_keeps_all_files() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let old = t.path().join("Tray");
+        let mut project = Project::create(&old, "Tray", SCENE)?;
+        let library = Library::open(&t.path().join("db"))?;
+        library.index_project(&project)?;
+        let head = project.head()?;
+        project.save_draft(br#"{"edit":1}"#)?;
+        let draft = project.draft()?;
+        fs::write(old.join("Notes"), b"My measurements")?;
+        library.connection.execute_batch("CREATE TRIGGER block_update BEFORE UPDATE ON project_index BEGIN SELECT RAISE(ABORT, 'Simulated write error'); END;")?;
+        assert!(library
+            .rename_managed(&mut project, "Shelf", "Shelf")
+            .is_err());
+        assert!(!t.path().join("Shelf").exists());
+        assert_eq!(project.root(), old);
+        assert_eq!(project.name(), "Tray");
+        assert!(Project::open(&old).is_err());
+        drop(project);
+        let reopened = Project::open(&old)?;
+        assert_eq!(reopened.name(), "Tray");
+        assert_eq!(reopened.head()?, head);
+        assert_eq!(reopened.draft()?, draft);
+        assert_eq!(fs::read(old.join("Notes"))?, b"My measurements");
+        assert_eq!(library.recent_projects()?[0].root, old);
+        Ok(())
+    }
 }
