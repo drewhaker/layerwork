@@ -500,6 +500,33 @@ enum Operation {
     PrepareExport {},
 }
 impl Operation {
+    // Record the kind of proposal without names, coordinates, material IDs
+    // or any other automatically supplied project and operation fields.
+    fn proposal(&self) -> &'static str {
+        match self {
+            Self::AddBox { .. } => "Proposed adding a box",
+            Self::AddCylinder { .. } => "Proposed adding a cylinder",
+            Self::AddPin { .. } => "Proposed adding a pin",
+            Self::ResizePin { .. } => "Proposed resizing a pin",
+            Self::ResizeBox { .. } => "Proposed resizing a box",
+            Self::Move { .. } => "Proposed moving a part",
+            Self::Rotate { .. } => "Proposed rotating a part",
+            Self::Duplicate { .. } => "Proposed duplicating a part",
+            Self::Split { .. } => "Proposed splitting a part into separate pieces",
+            Self::Recolor { .. } => "Proposed changing a part's filament",
+            Self::SplitColors { .. } => "Proposed splitting a part into color bands",
+            Self::Variants { .. } => "Proposed creating five pin variants",
+            Self::Arrange { .. } => "Proposed arranging the plate",
+            Self::Branch { .. } => "Proposed creating a branch",
+            Self::Tag { .. } => "Proposed adding a tag",
+            Self::BranchAndTag { .. } => "Proposed creating a branch and tag",
+            Self::Commit { .. } => "Proposed saving a checkpoint",
+            Self::RecordTest { .. } => "Proposed recording a test",
+            Self::Label { .. } => "Proposed a filament profile from a label",
+            Self::PrepareExport {} => "Proposed opening the Studio review",
+        }
+    }
+
     fn history_plan<'a>(&'a self, revision: &'a str) -> Option<HistoryPlan<'a>> {
         let (branch, tag) = match self {
             Self::Branch { name } => (Some(name.as_str()), None),
@@ -817,11 +844,24 @@ impl Request {
         })
     }
 
-    pub fn interpret(&self, b: &Bench, text: &str) -> Result<Answer> {
+    #[cfg(test)]
+    fn interpret(&self, b: &Bench, text: &str) -> Result<Answer> {
+        self.interpret_with_progress(b, text, |_| {})
+    }
+
+    pub fn interpret_with_progress(
+        &self,
+        b: &Bench,
+        text: &str,
+        mut progress: impl FnMut(&'static str),
+    ) -> Result<Answer> {
         let base = self.current(b)?;
         let (mut explain, reply_end, operations) = self.checked(text)?;
         if operations.is_empty() {
             return Ok(Answer::Explanation(explain));
+        }
+        for operation in &operations {
+            progress(operation.proposal());
         }
         if matches!(self.intent, Intent::Design | Intent::Reference) {
             let mut d = b.design.clone();

@@ -734,8 +734,11 @@ impl App {
         };
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
-        self.act(packet.trace.step("Interpret ChatGPT response"), move |b| {
-            let answer = packet.request.interpret(b, &response)?;
+        let trace = packet.trace.step("Interpret ChatGPT response");
+        self.act(trace.clone(), move |b| {
+            let answer = packet
+                .request
+                .interpret_with_progress(b, &response, |proposal| trace.progress(proposal))?;
             anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
             let mut result = Notice {
                 destination: Some(Panel::Assistant),

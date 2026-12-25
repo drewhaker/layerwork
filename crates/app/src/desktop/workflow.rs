@@ -557,6 +557,8 @@ fn chat_steps(_home: PathBuf) -> Result<()> {
     assert!(!d.view().dirty);
     assert!(rx.try_recv().is_err());
     let raw = d.app.log.read()?;
+    assert!(raw.contains("Proposed adding a box"));
+    assert!(raw.contains("Explanation only. No changes proposed"));
     for private in [
         "Design chat",
         "test-account",
