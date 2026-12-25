@@ -1,9 +1,12 @@
 //! Native editor. One worker owns the project and serializes disk operations.
+mod revisions;
+use crate::review::Review;
 use crate::viewport::{Camera, Object};
 use crate::workbench::{data_dir, printer_name, Bench, Design, Filament};
 use anyhow::{anyhow, Context, Result};
 use eframe::egui::{self, Color32, RichText};
 use layerwork_domain::{PinRecipe, Printer, Proposal, Shape};
+use revisions::{Comparison, Preview};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -16,12 +19,16 @@ const INK: Color32 = Color32::from_rgb(27, 55, 58);
 type Slots = BTreeMap<String, Option<u8>>;
 type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
 struct Notice {
+    preview: Option<Preview>,
+    comparison: Option<Comparison>,
     text: String,
     handoff: Option<Handoff>,
 }
 fn note(text: impl Into<String>) -> Notice {
     Notice {
         text: text.into(),
+        preview: None,
+        comparison: None,
         handoff: None,
     }
 }
@@ -32,6 +39,9 @@ struct Handoff {
     printer: Printer,
 }
 struct View {
+    can_undo: bool,
+    can_redo: bool,
+    readonly: bool,
     project_id: String,
     observations: Vec<layerwork_storage::TestObservation>,
     name: String,
@@ -64,6 +74,9 @@ impl View {
             .collect::<Result<_>>()?;
         Ok(Self {
             project_id: b.project.id().to_owned(),
+            can_undo: b.edits.can_undo(),
+            can_redo: b.edits.can_redo(),
+            readonly: b.project.is_read_only() || b.design.schema > crate::document::SCHEMA,
             observations: b.project.tests("HEAD")?,
             name: b.project.name().into(),
             branch: b.project.branch()?,
@@ -130,8 +143,9 @@ struct App {
     profile: Filament,
     exe: String,
     handoff: Option<Handoff>,
-    proposal: Option<Proposal>,
-    preview_objects: Vec<Object>,
+    preview: Option<Preview>,
+    comparison: Option<Comparison>,
+    cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     recipe: Option<(String, PinRecipe)>,
 }
 impl App {
@@ -201,8 +215,9 @@ impl App {
             profile: Filament::default(),
             exe: std::env::var("LAYERWORK_STUDIO").unwrap_or_else(|_| "bambu-studio".into()),
             handoff: None,
-            proposal: None,
-            preview_objects: vec![],
+            preview: None,
+            comparison: None,
+            cancel: None,
             recipe: None,
         };
         if path.is_some() {
@@ -303,6 +318,15 @@ impl App {
 
         if let Ok((result, view)) = self.rx.try_recv() {
             self.busy = false;
+            if self
+                .cancel
+                .take()
+                .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+            {
+                self.status = "Canceled".into();
+                self.error = false;
+                return;
+            }
             match view {
                 Ok(v) => {
                     let changed = match (&self.view, &v) {
@@ -338,8 +362,11 @@ impl App {
                     self.status = n.text;
                     self.handoff = n.handoff;
                     self.recipe = None;
-                    self.proposal = None;
-                    self.preview_objects.clear();
+                    self.preview = n.preview;
+                    self.comparison = n.comparison;
+                    if self.preview.is_some() {
+                        self.panel = Panel::Model;
+                    }
                 }
                 Err(e) => {
                     self.error = true;
@@ -392,15 +419,22 @@ impl App {
                 });
             }
         });
-        if v.fit.is_empty() {
+        let errors = self.preview.as_ref().map_or(&v.fit, |p| &p.errors);
+        if errors.is_empty()
+            && !self
+                .preview
+                .as_ref()
+                .map_or(&v.objects, |p| &p.objects)
+                .is_empty()
+        {
             ui.colored_label(TEAL, "Within nominal build volume");
         } else {
-            for e in &v.fit {
+            for e in errors {
                 ui.colored_label(Color32::DARK_RED, e);
             }
         }
-        let objs = if self.proposal.is_some() {
-            &self.preview_objects
+        let objs = if let Some(preview) = &self.preview {
+            &preview.objects
         } else {
             &v.objects
         };
@@ -428,26 +462,30 @@ impl App {
     }
     fn inspector(&mut self, ui: &mut egui::Ui, v: &View) {
         ui.heading("Part details");
-        if self.proposal.is_some() {
-            ui.heading("Preview");
-            ui.label("Applying this change saves a draft on the current branch.");
-            ui.horizontal_wrapped(|ui| {
-                if primary(ui, "Apply preview") {
-                    let proposal = self.proposal.take().unwrap();
-                    self.act(move |b| {
-                        let mut d = b.design.clone();
-                        proposal.apply(&mut d.scene).map_err(anyhow::Error::msg)?;
-                        b.draft(d)?;
-                        Ok(note("Preview applied to draft"))
-                    });
-                }
-                if ui.button("Discard preview").clicked() {
-                    self.proposal = None;
-                    self.preview_objects.clear();
-                }
-            });
+        if self.preview.is_some() {
+            self.review_ui(ui);
             return;
         }
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(v.can_undo, egui::Button::new("Undo"))
+                .clicked()
+            {
+                self.act(|b| {
+                    b.undo()?;
+                    Ok(note("Edit undone"))
+                });
+            }
+            if ui
+                .add_enabled(v.can_redo, egui::Button::new("Redo"))
+                .clicked()
+            {
+                self.act(|b| {
+                    b.redo()?;
+                    Ok(note("Edit restored"))
+                });
+            }
+        });
         if let Some(part) = v.design.scene.parts.get(self.selected) {
             if let Some(obj) = v.objects.get(self.selected) {
                 let [x, y, z] = std::array::from_fn(|i| obj.bounds[1][i] - obj.bounds[0][i]);
@@ -475,10 +513,29 @@ impl App {
                 let recipe = *pin;
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Preview pin edit").clicked() {
-                        self.preview(Proposal::edit_pin(&v.design.scene, &part.id, recipe));
+                        let id = part.id.clone();
+                        self.stage(move |b| {
+                            let mut d = b.design.clone();
+                            Proposal::edit_pin(&d.scene, &id, recipe)
+                                .map_err(anyhow::Error::msg)?
+                                .apply(&mut d.scene)
+                                .map_err(anyhow::Error::msg)?;
+                            Review::new(b, "Edit pin dimensions", d)
+                        });
                     }
                     if ui.button("Preview five-pin plate").clicked() {
-                        self.preview(Proposal::pin_plate(&v.design.scene));
+                        self.stage(|b| {
+                            let mut d = b.design.clone();
+                            Proposal::pin_plate(&d.scene)
+                                .map_err(anyhow::Error::msg)?
+                                .apply(&mut d.scene)
+                                .map_err(anyhow::Error::msg)?;
+                            let mut review = Review::new(b, "Arrange five shank diameters", d)?;
+                            review
+                                .warnings
+                                .push("This replaces the active plate with five pins.".into());
+                            Ok(review)
+                        });
                     }
                 });
             }
@@ -584,26 +641,6 @@ impl App {
             });
         });
     }
-    fn preview(&mut self, p: Result<Proposal, String>) {
-        match p.and_then(|p| {
-            let objs = p
-                .preview()
-                .parts
-                .iter()
-                .map(|o| Ok(Object::new(o.name.clone(), o.id.clone(), o.placed_mesh()?)))
-                .collect::<Result<Vec<_>, String>>()?;
-            Ok((p, objs))
-        }) {
-            Ok((p, objs)) => {
-                self.proposal = Some(p);
-                self.preview_objects = objs;
-            }
-            Err(e) => {
-                self.error = true;
-                self.status = e;
-            }
-        }
-    }
     fn history(&mut self, ui: &mut egui::Ui, v: &View) {
         ui.heading("Project history");
         ui.label(if v.dirty {
@@ -652,6 +689,7 @@ impl App {
                 });
             }
         });
+        self.compare_ui(ui, v);
         if !v.tags.is_empty() {
             ui.label(format!("Tags   {}", v.tags.join(", ")));
         }
@@ -801,6 +839,8 @@ impl App {
                 .collect();
             Ok(Notice {
                 text: "Review the selected version and material assignments".into(),
+                preview: None,
+                comparison: None,
                 handoff: Some(Handoff {
                     rev,
                     design,
@@ -1019,6 +1059,11 @@ impl eframe::App for App {
                 if self.busy {
                     ui.spinner();
                     ui.label("Working…");
+                    if let Some(flag) = &self.cancel {
+                        if ui.button("Cancel").clicked() {
+                            flag.store(true, std::sync::atomic::Ordering::Release);
+                        }
+                    }
                 } else if !self.status.is_empty() {
                     ui.colored_label(
                         if self.error { Color32::DARK_RED } else { TEAL },
@@ -1034,6 +1079,7 @@ impl eframe::App for App {
                         self.welcome(ui);
                         return;
                     };
+                    if v.readonly {ui.colored_label(Color32::DARK_RED,"Read-only · This project needs a newer version of Layerwork to make changes.");}
                     ui.add_space(8.);
                     ui.horizontal_wrapped(|ui| {
                         ui.heading(RichText::new(&v.name).size(28.));

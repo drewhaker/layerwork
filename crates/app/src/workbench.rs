@@ -78,6 +78,7 @@ pub fn mesh_part(mesh: Mesh, name: String, material: String) -> Part {
     }
 }
 pub struct Bench {
+    pub edits: crate::review::EditHistory,
     pub project: Project,
     pub lib: Library,
     pub design: Design,
@@ -144,6 +145,7 @@ impl Bench {
             None => project.scene("HEAD")?,
         };
         Ok(Self {
+            edits: Default::default(),
             project,
             lib,
             design: Design::read(&bytes)?,
@@ -151,10 +153,7 @@ impl Bench {
         })
     }
     pub fn draft(&mut self, next: Design) -> Result<()> {
-        next.validate()?;
-        self.project.save_draft(&next.bytes()?)?;
-        self.design = next;
-        Ok(())
+        self.write_edit(next, vec![])
     }
     pub fn reload(&mut self) -> Result<()> {
         let bytes = match self.project.draft()? {
@@ -162,11 +161,18 @@ impl Bench {
             None => self.project.scene("HEAD")?,
         };
         self.design = Design::read(&bytes)?;
+        self.edits.reset();
         Ok(())
     }
     pub fn commit(&mut self, message: &str) -> Result<String> {
         ensure!(!message.trim().is_empty(), "Enter a checkpoint message");
-        self.project.commit(&self.design.bytes()?, message.trim())
+        anyhow::ensure!(
+            self.design.schema <= crate::document::SCHEMA,
+            "Open in a newer Layerwork before committing"
+        );
+        let rev = self.project.commit(&self.design.bytes()?, message.trim())?;
+        self.edits.reset();
+        Ok(rev)
     }
     pub fn import(&mut self, path: &Path, scale: f64) -> Result<()> {
         use std::io::Read;

@@ -1,0 +1,244 @@
+//! Every edit is staged against the exact working state used to construct it.
+use crate::workbench::{Bench, Design};
+use anyhow::{ensure, Context, Result};
+use layerwork_storage::digest;
+use std::collections::{BTreeSet, VecDeque};
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Base {
+    project: String,
+    pub head: String,
+    branch: String,
+    pub hash: String,
+    generation: u64,
+}
+
+pub struct Review {
+    pub base: Base,
+    pub title: String,
+    pub next: Design,
+    pub warnings: Vec<String>,
+    pub assets: Vec<Vec<u8>>,
+}
+impl Review {
+    pub fn new(bench: &Bench, title: impl Into<String>, next: Design) -> Result<Self> {
+        next.validate()?;
+        Ok(Self {
+            base: bench.base()?,
+            title: title.into(),
+            next,
+            warnings: vec![],
+            assets: vec![],
+        })
+    }
+}
+
+struct Action {
+    previous: Design,
+    was_dirty: bool,
+    added_assets: Vec<Vec<u8>>,
+    cost: usize,
+}
+
+#[derive(Default)]
+pub struct EditHistory {
+    generation: u64,
+    past: VecDeque<Action>,
+    future: Vec<Action>,
+}
+impl EditHistory {
+    pub fn can_undo(&self) -> bool {
+        !self.past.is_empty()
+    }
+    pub fn can_redo(&self) -> bool {
+        !self.future.is_empty()
+    }
+    pub fn reset(&mut self) {
+        self.past.clear();
+        self.future.clear();
+        self.generation += 1;
+    }
+}
+
+impl Bench {
+    pub fn base(&self) -> Result<Base> {
+        Ok(Base {
+            project: self.project.id().into(),
+            head: self.project.head()?,
+            branch: self.project.branch()?,
+            hash: digest(&self.design.bytes()?),
+            generation: self.edits.generation,
+        })
+    }
+    pub fn accept(&mut self, review: Review) -> Result<()> {
+        ensure!(
+            self.base()? == review.base,
+            "The draft or checkpoint changed. Review a fresh preview."
+        );
+        self.write_edit(review.next, review.assets)
+    }
+    pub fn write_edit(&mut self, next: Design, added_assets: Vec<Vec<u8>>) -> Result<()> {
+        ensure!(
+            self.design.schema <= crate::document::SCHEMA,
+            "Open this version with a newer Layerwork to make changes"
+        );
+        next.validate()?;
+        let bytes = next.bytes()?;
+        let before = self.design.bytes()?;
+        ensure!(before != bytes, "These values are already applied");
+        let was_dirty = self.project.draft()?.is_some();
+        self.project.put_draft_with_assets(&bytes, &added_assets)?;
+        let cost = before.len() + added_assets.iter().map(Vec::len).sum::<usize>();
+        let action = Action {
+            previous: std::mem::replace(&mut self.design, next),
+            was_dirty,
+            added_assets,
+            cost,
+        };
+        self.edits.past.push_back(action);
+        self.edits.future.clear();
+        self.edits.generation += 1;
+        // Keep at least the latest action even for large imported files.
+        let mut total = self.edits.past.iter().map(|a| a.cost).sum::<usize>();
+        while self.edits.past.len() > 1 && (total > 96 * 1024 * 1024 || self.edits.past.len() > 32)
+        {
+            if let Some(record) = self.edits.past.pop_front() {
+                total -= record.cost;
+            }
+        }
+        Ok(())
+    }
+    pub fn undo(&mut self) -> Result<()> {
+        let action = self
+            .edits
+            .past
+            .back_mut()
+            .context("No local edit to undo")?;
+        if action.was_dirty {
+            self.project.save_draft(&action.previous.bytes()?)?;
+        } else {
+            self.project.discard_draft()?;
+        }
+        std::mem::swap(&mut self.design, &mut action.previous);
+        self.edits.future.push(self.edits.past.pop_back().unwrap());
+        self.edits.generation += 1;
+        Ok(())
+    }
+    pub fn redo(&mut self) -> Result<()> {
+        let action = self
+            .edits
+            .future
+            .last_mut()
+            .context("No local edit to redo")?;
+        self.project
+            .put_draft_with_assets(&action.previous.bytes()?, &action.added_assets)?;
+        std::mem::swap(&mut self.design, &mut action.previous);
+        self.edits.past.push_back(self.edits.future.pop().unwrap());
+        self.edits.generation += 1;
+        Ok(())
+    }
+
+    /// Restore copies data into the current branch. The old ref remains immutable.
+    pub fn restore_preview(&self, revision: &str) -> Result<Review> {
+        let rev = self.project.resolve(revision)?;
+        let next = Design::read(&self.project.scene(&rev)?)?;
+        ensure!(
+            next.schema <= crate::document::SCHEMA,
+            "This revision requires a newer version of Layerwork"
+        );
+        let mut review = Review::new(self, format!("Restore all plates from {}", &rev[..8]), next)?;
+        if self.project.draft()?.is_some() {
+            review.warnings.push(
+                "This replaces the current draft. Undo is available until you commit.".into(),
+            );
+        }
+        let mut total = 0;
+        for hash in review.next.sources.values().collect::<BTreeSet<_>>() {
+            let bytes = self.project.asset(&rev, hash)?;
+            total += bytes.len();
+            ensure!(
+                total <= 128 * 1024 * 1024,
+                "Restore this large project on a new branch"
+            );
+            review.assets.push(bytes);
+        }
+        Ok(review)
+    }
+    pub fn transfer_preview(&self, revision: &str, id: &str, replace: bool) -> Result<Review> {
+        let rev = self.project.resolve(revision)?;
+        let source = Design::read(&self.project.scene(&rev)?)?;
+        let incoming = source
+            .plates()
+            .flat_map(|p| &p.parts)
+            .find(|p| p.id == id)
+            .context("Part missing in source revision")?;
+        let mut next = self.design.clone();
+        let target = next
+            .plates()
+            .position(|p| p.parts.iter().any(|part| part.id == id));
+        if let Some(index) = target {
+            ensure!(replace,"This ID is already present on plate {}. Review the conflict and explicitly replace it.",index+1);
+            next.select(index + 1)?;
+            let part = next
+                .scene
+                .parts
+                .iter_mut()
+                .find(|p| p.id == id)
+                .context("Missing target part")?;
+            *part = incoming.clone();
+        } else {
+            next.scene.parts.push(incoming.clone());
+        }
+        let profile = source
+            .profiles
+            .get(&incoming.material)
+            .context("Missing material snapshot")?;
+        if let Some(current) = next.profiles.get(&incoming.material) {
+            ensure!(
+                serde_json::to_value(current)? == serde_json::to_value(profile)?,
+                "Two different materials share a revision ID"
+            );
+        }
+        next.profiles
+            .insert(incoming.material.clone(), profile.clone());
+        let mut assets = vec![];
+        if let Some(hash) = source.sources.get(id) {
+            assets.push(self.project.asset(&rev, hash)?);
+            next.sources.insert(id.into(), hash.clone());
+        } else {
+            next.sources.remove(id);
+        }
+        let mut review = Review::new(
+            self,
+            format!("Copy {} from {}", incoming.name, &rev[..8]),
+            next,
+        )?;
+        review.assets = assets;
+        Ok(review)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn approval_binds_the_project_head_and_generation() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut b = Bench::create(&tmp.path().join("rack"), true, tmp.path())?;
+        let first = b.restore_preview("end-clips")?;
+        let stale = b.restore_preview("main")?;
+        assert_eq!(first.next.scene.parts.len(), 6);
+        b.accept(first)?;
+        b.undo()?;
+        assert!(b.project.draft()?.is_none());
+        assert!(b.accept(stale).is_err());
+        b.redo()?;
+        b.commit("Test the clip plate")?;
+        assert!(!b.edits.can_undo());
+        assert!(b.transfer_preview("end-clips", "clip-1", false).is_err());
+        let copy = b.transfer_preview("main", "rack", false)?;
+        b.accept(copy)?;
+        assert_eq!(b.design.scene.parts.len(), 7);
+        assert_eq!(b.project.branch()?, "pivot-pin");
+        Ok(())
+    }
+}

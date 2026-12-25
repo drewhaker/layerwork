@@ -1,5 +1,6 @@
 mod compare;
 mod document;
+mod review;
 mod viewport;
 mod workbench;
 use anyhow::{bail, Context, Result};

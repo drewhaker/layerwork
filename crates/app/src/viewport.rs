@@ -3,6 +3,8 @@ use layerwork_domain::Mesh;
 use std::collections::BTreeMap;
 
 pub struct Object {
+    pub wire: bool,
+    pub visible: bool,
     pub name: String,
     pub id: String,
     pub mesh: Mesh,
@@ -18,6 +20,8 @@ impl Object {
             }
         }
         Self {
+            wire: false,
+            visible: true,
             name,
             id,
             mesh,
@@ -220,10 +224,23 @@ impl Camera {
             }
         }
         let mut faces = Vec::new();
+        let mut wires = Vec::new();
         for (index, obj) in objects.iter().enumerate() {
+            if !obj.visible {
+                continue;
+            }
             let projected: Vec<_> = obj.mesh.vertices.iter().map(|&v| project(v)).collect();
             for tri in &obj.mesh.triangles {
                 let [a, b, c] = tri.map(|n| projected[n as usize]);
+                if obj.wire {
+                    for edge in [[a.0, b.0], [b.0, c.0], [c.0, a.0]] {
+                        wires.push(egui::Shape::line_segment(
+                            edge,
+                            Stroke::new(0.75, Color32::from_rgba_unmultiplied(35, 97, 200, 100)),
+                        ));
+                    }
+                    continue;
+                }
                 let depth = (a.1 + b.1 + c.1) / 3.;
                 let [p, q, r] = tri.map(|i| obj.mesh.vertices[i as usize]);
                 let u: [f64; 3] = std::array::from_fn(|i| q[i] - p[i]);
@@ -266,6 +283,7 @@ impl Camera {
             mesh.add_triangle(start, start + 1, start + 2);
         }
         painter.add(mesh);
+        painter.extend(wires);
         painter.text(
             pos2(rect.left() + 12., rect.bottom() - 12.),
             egui::Align2::LEFT_BOTTOM,

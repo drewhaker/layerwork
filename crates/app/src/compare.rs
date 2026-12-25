@@ -5,31 +5,24 @@ use std::collections::BTreeMap;
 
 pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
     let mut changes = Vec::new();
-    if a.scene.printer != b.scene.printer {
-        changes.push(format!(
-            "Printer: {} → {}",
-            printer_name(&a.scene.printer),
-            printer_name(&b.scene.printer)
-        ));
-    }
-    let before: BTreeMap<_, _> = a.scene.parts.iter().map(|p| (&p.id, p)).collect();
-    let after: BTreeMap<_, _> = b.scene.parts.iter().map(|p| (&p.id, p)).collect();
-    for (id, old) in &before {
-        match after.get(id) {
-            None => changes.push(format!("Removed {} ({id})", old.name)),
-            Some(new) => compare_part(old, new, &mut changes),
+    for number in 1..=a.count().max(b.count()) {
+        let pair = (a.plates().nth(number - 1), b.plates().nth(number - 1));
+        let (Some(old), Some(new)) = pair else {
+            changes.push(format!(
+                "Plate {number} {}",
+                if pair.0.is_some() { "removed" } else { "added" }
+            ));
+            continue;
+        };
+        let mut plate_changes = Vec::new();
+        compare_plate(old, new, &mut plate_changes);
+        if !plate_changes.is_empty() && (a.count() > 1 || b.count() > 1) {
+            changes.push(format!("Plate {number}"));
         }
+        changes.extend(plate_changes);
     }
-    for (id, new) in after {
-        if !before.contains_key(id) {
-            changes.push(format!("Added {} ({id})", new.name));
-        }
-    }
-    if a.scene.spacing_mm != b.scene.spacing_mm {
-        changes.push(format!(
-            "Part clearance: {} → {} mm",
-            a.scene.spacing_mm, b.scene.spacing_mm
-        ));
+    if a.clearance != b.clearance {
+        changes.push("Brim or reserved areas changed".into());
     }
     if a.wall_speed != b.wall_speed {
         changes.push(format!(
@@ -38,6 +31,38 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
         ));
     }
     changes
+}
+fn compare_plate(
+    a: &layerwork_domain::Scene,
+    b: &layerwork_domain::Scene,
+    changes: &mut Vec<String>,
+) {
+    if a.printer != b.printer {
+        changes.push(format!(
+            "Printer: {} → {}",
+            printer_name(&a.printer),
+            printer_name(&b.printer)
+        ));
+    }
+    if a.spacing_mm != b.spacing_mm {
+        changes.push(format!(
+            "Part clearance: {} → {} mm",
+            a.spacing_mm, b.spacing_mm
+        ));
+    }
+    let before: BTreeMap<_, _> = a.parts.iter().map(|p| (&p.id, p)).collect();
+    let after: BTreeMap<_, _> = b.parts.iter().map(|p| (&p.id, p)).collect();
+    for (id, old) in &before {
+        match after.get(id) {
+            None => changes.push(format!("Removed {} ({id})", old.name)),
+            Some(new) => compare_part(old, new, changes),
+        }
+    }
+    for (id, new) in after {
+        if !before.contains_key(id) {
+            changes.push(format!("Added {} ({id})", new.name));
+        }
+    }
 }
 fn compare_part(old: &Part, new: &Part, out: &mut Vec<String>) {
     if old.name != new.name {
@@ -54,6 +79,18 @@ fn compare_part(old: &Part, new: &Part, out: &mut Vec<String>) {
             "{} placement: {:?} → {:?}",
             new.name, old.placement, new.placement
         ));
+    }
+    if old.shape != new.shape || old.placement != new.placement {
+        if let (Ok(a), Ok(b)) = (old.bounds(), new.bounds()) {
+            if a.size() != b.size() {
+                let [x, y, z] = a.size();
+                let [w, d, h] = b.size();
+                out.push(format!(
+                    "{}: {x:.2} × {y:.2} × {z:.2} → {w:.2} × {d:.2} × {h:.2} mm",
+                    new.name
+                ));
+            }
+        }
     }
     if old.shape != new.shape {
         match (&old.shape, &new.shape) {
