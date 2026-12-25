@@ -1,2 +1,45 @@
+# Local builds, packaging and test captures
 /target/
 /dist/
+/build/
+/out/
+**/CMakeFiles/
+**/CMakeCache.txt
+**/cmake-build-*/
+**/__pycache__/
+*.py[cod]
+node_modules/
+.venv/
+/generated_images/
+
+# Developer tools and nested worktrees
+.codegraph/
+.worktrees/
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local application state, exported logs and journals
+*.sqlite3
+*.sqlite3-*
+*.sqlite3.bak
+*.log
+
+# Local credentials, code-signing material and environment overrides
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.mobileprovision
+*.keychain-db
+*.p8
+*.keystore
+*.jks
+/gitleaks-report.*
