@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-cargo build --locked --release -p layerwork
+python3 packaging/build-release.py
 bin="$HOME/.local/bin"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 install -Dm755 "${CARGO_TARGET_DIR:-target}/release/layerwork" "$bin/layerwork"

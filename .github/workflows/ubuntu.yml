@@ -31,5 +31,7 @@ jobs:
           ./scripts/check-link.sh
           ./scripts/check-plates.sh
       - name: Build Ubuntu installer
-        run: ./packaging/build-deb.sh
+        run: |
+          ./packaging/build-deb.sh
+          ./scripts/check-deb.sh
 
