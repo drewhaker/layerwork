@@ -218,5 +218,21 @@ fn managed_workspace() -> Result<()> {
     d.click("Apply preview");
     assert!(d.view().dirty);
     assert_eq!(d.view().objects.len(), 5);
+    let previous = d.view().head.clone();
+    d.alt(Key::Num1);
+    d.click("Project history");
+    d.click("History tools");
+    d.click("Compare with working plate");
+    assert!(d.app.comparison.is_some());
+    d.click("Preview restore");
+    assert_eq!(d.app.preview.as_ref().unwrap().objects.len(), 1);
+    d.click("Discard");
+    assert_eq!(d.view().objects.len(), 5);
+    assert_eq!(d.view().head, previous);
+    assert!(d.view().dirty);
+    d.click("Save checkpoint");
+    d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
+    assert!(!d.view().dirty);
+    assert_ne!(d.view().head, previous);
     Ok(())
 }
