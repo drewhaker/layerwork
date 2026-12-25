@@ -19,6 +19,7 @@ const HELP: &str = "Layerwork · local print design
 layerwork [gui [PROJECT]]
 layerwork new PROJECT
 layerwork demo PROJECT
+layerwork spice-demo NEW_PROJECT OUTPUT_DIR
 layerwork joint-demo NEW_PROJECT OUTPUT_DIR
 layerwork plates-demo NEW_PROJECT OUTPUT_DIR
 layerwork color-demo NEW_PROJECT OUTPUT_DIR
@@ -44,7 +45,9 @@ export uses one external spool. export-plates preserves your plate order and
 uses the last confirmed slot plan for that printer. With one material and
 no saved slot it uses the external spool. joint-demo and plates-demo save
 sample slots A1/A3. color-demo saves four example spools and uses A1–A4
-for a striped pencil cup and tray. Review your AMS assignments in Studio.";
+for a striped pencil cup and tray. spice-demo exports the desktop sample
+with illustrative A1/A3 slots and leaves your inventory and tray plan intact.
+Review your AMS assignments in Studio.";
 
 fn export_selection(
     b: &Bench,
@@ -77,8 +80,13 @@ fn export_selection(
         .transpose()?
         .unwrap_or_default();
     let mut slots = BTreeMap::new();
+    let example = used.iter().all(|id| workbench::sample::slot(id).is_some());
     for id in &used {
-        let slot = previous.get(id).copied().flatten();
+        let slot = if example {
+            workbench::sample::slot(id)
+        } else {
+            previous.get(id).copied().flatten()
+        };
         anyhow::ensure!(used.len() == 1 || slot.is_some(),
             "Confirm a slot for each material on {printer} in the desktop handoff before exporting multiple materials");
         slots.insert(id.clone(), slot);
@@ -102,6 +110,13 @@ fn run() -> Result<()> {
             Ok(())
         }
         ["restore", backup, dest] => layerwork_storage::restore(Path::new(backup), Path::new(dest)),
+        ["spice-demo", p, out] => {
+            let mut b = Bench::create(Path::new(p), true, &data_dir()?)?;
+            b.finish_spice_sample()?;
+            let a = export_selection(&b, "HEAD", Path::new(out), "all")?;
+            println!("{}  {}  {}", a.id, a.digest, a.path.display());
+            Ok(())
+        }
         ["color-demo", p, out] => {
             let a = color_demo::create(Path::new(p), Path::new(out))?;
             println!("{}  {}  {}", a.id, a.digest, a.path.display());

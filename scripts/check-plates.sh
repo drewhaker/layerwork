@@ -14,6 +14,9 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
+if not __debug__:
+    raise SystemExit("Run this test with Python assertions enabled.")
+
 
 def run(*args):
     return subprocess.check_output([sys.argv[1], *args], text=True).strip()
@@ -34,12 +37,14 @@ def artifact(*args):
     for i, plate in enumerate(config.findall("plate"), start=1):
         entries = [item for item in metadata["assignments"] if item["plate"] == i]
         assert entries
-        obj = plate.find("model_instance/metadata[@key='object_id']").get("value")
-        assert {e["object_id"] for e in entries} == {int(obj)}
-        parts = config.findall(f"object[@id='{obj}']/part")
-        assert [int(p.find("metadata[@key='extruder']").get("value")) for p in parts] == [
-            e["material_index"] for e in entries
-        ]
+        objs = [int(n.get("value")) for n in plate.findall("model_instance/metadata[@key='object_id']")]
+        assert len(objs) == len(set(objs))
+        assert {e["object_id"] for e in entries} == set(objs)
+        for obj in objs:
+            parts = config.findall(f"object[@id='{obj}']/part")
+            assert [int(p.find("metadata[@key='extruder']").get("value")) for p in parts] == [
+                e["material_index"] for e in entries if e["object_id"] == obj
+            ]
     return export_id, metadata, data
 
 
@@ -69,4 +74,19 @@ with tempfile.TemporaryDirectory(prefix="layerwork-plates-") as scratch:
     for export_id, expected in [(original, data), (subset, pair)]:
         assert artifact("reproduce", restored, export_id, root / "replayed")[2] == expected
     print("PASS: full and reordered subset projects retained plates, extruders and exact 3MF bytes after restore.")
+
+    rack = root / "Spice rack"
+    export_id, example, data = artifact("spice-demo", rack, root / "example")
+    assert [m["slot"] for m in example["materials"]] == [1, 3]
+    assert example["plates"][0]["groups"] == [
+        [f"pin-{n}", f"pin-{n}-inlay"] for n in range(1, 6)
+    ]
+    assert [a["material_index"] for a in example["assignments"]] == [1, 2] * 5 + [1] * 6
+    assert len({a["object_id"] for a in example["assignments"]}) == 11
+    assert artifact("export-plates", rack, "HEAD", root / "again", "all")[2] == data
+    run("backup", rack, root / "example-backup")
+    run("restore", root / "example-backup", root / "recovered")
+    copy = root / "recovered" / "project"
+    assert artifact("reproduce", copy, export_id, root / "example-replayed")[2] == data
+    print("PASS: five numbered pin pairs and six clips survive backup, restore and byte-identical export.")
 PY
