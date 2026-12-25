@@ -42,9 +42,11 @@ impl Raster {
                     let bottom = slope(x, y + step);
                     let cross = left + right;
                     let vertical = top + bottom;
-                    let recess = cross.max(0.) + vertical.max(0.);
+                    // Ignore small changes in slope from approximating a
+                    // curved wall with short flat facets.
+                    let recess = (cross.max(0.) + vertical.max(0.) - 0.04).max(0.);
                     shade -= weight * (0.5 * recess + 0.11 * (-bottom).max(0.));
-                    let ridge = (-cross).max(0.) + (-vertical).max(0.);
+                    let ridge = ((-cross).max(0.) + (-vertical).max(0.) - 0.04).max(0.);
                     let polish = (1. - step as f32 / (5. * density)).max(0.);
                     glint += weight * polish * ridge * (91. + 32. * (bottom - top));
                 }

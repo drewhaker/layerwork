@@ -55,6 +55,30 @@ fn clipped_slanted_surface_hides_internal_caps_and_has_no_diagonal_cracks() {
 }
 
 #[test]
+fn relief_skips_small_facets_but_keeps_grooves_and_ridges() {
+    let mut raster = Raster::default();
+    raster.reset([30, 30]);
+    let base = Color32::GRAY;
+    let mut crease = |slope: f32| {
+        for row in raster.samples.chunks_mut(raster.width) {
+            for (x, sample) in row.iter_mut().enumerate() {
+                *sample = Sample {
+                    depth: slope * x.abs_diff(30) as f32,
+                    owner: 0,
+                    color: base,
+                };
+            }
+        }
+        raster.relief(2., 10.);
+        raster.samples[30 * raster.width + 30].color
+    };
+    assert_eq!(crease(0.0009), base);
+    assert_eq!(crease(-0.0009), base);
+    assert!(crease(0.01).r() < base.r());
+    assert!(crease(-0.01).r() > base.r());
+}
+
+#[test]
 fn subpixels_resolve_premultiplied_coverage_at_display_density_with_bounded_storage() {
     let size = vec2(600., 250.);
     assert_eq!(resolution(size, 1., 4096), [600, 250]);
