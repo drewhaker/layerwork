@@ -244,3 +244,25 @@ fn deadline_closes_idle_sockets_without_waiting_for_another_frame() {
     assert!(session.remaining().is_zero());
     assert!(TcpStream::connect_timeout(&browser.address, WAIT).is_err());
 }
+
+#[test]
+#[ignore = "optional Playwright Chromium integration, see web/README.md"]
+fn browser_sends_one_jpeg_over_loopback() -> Result<()> {
+    use std::process::{Command, Stdio};
+    let session = Session::start(&loopback(), |bytes, _| {
+        ensure!(bytes.starts_with(&[0xff, 0xd8, 0xff]) && bytes.ends_with(&[0xff, 0xd9]));
+        Ok(bytes.len())
+    })?;
+    let mut child = Command::new("node")
+        .arg("web/check-browser.cjs")
+        .stdin(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(session.pairing_url().as_bytes())?;
+    ensure!(child.wait()?.success(), "Browser check failed");
+    ensure!(session.result.recv_timeout(WAIT)?? > 0);
+    Ok(())
+}

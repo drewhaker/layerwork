@@ -43,3 +43,21 @@ try both photo pickers. Check that a retake replaces the preview and that
 only **Send photo to Layerwork** uploads an image. The desktop should show
 one attached still ready to crop. The original link should stop working after success,
 dismissal, or expiry. Keep live QR codes out of logs and screenshots.
+
+## Automated mobile browser check
+
+From the repository root, use Node 22 and the following commands. Chromium
+runs with an isolated profile, one loopback listener and the application
+logo as a synthetic photo. The check exercises both pickers, verifies that
+neither selection uploads anything, and delivers one JPEG on Send.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  npm install --prefix "$work" --ignore-scripts --no-audit --no-fund playwright-core@1.58.2
+  "$work/node_modules/.bin/playwright-core" install chromium --only-shell
+  NODE_PATH="$work/node_modules" cargo test --locked -p layerwork-phone browser_sends_one_jpeg_over_loopback -- --ignored
+)
+```
