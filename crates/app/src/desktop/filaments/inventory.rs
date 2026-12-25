@@ -90,7 +90,12 @@ fn spool_card(
     let profile = &stock.profiles[&row.id];
     let stored = &stock.shelf.spools[&row.filament_id];
     ui.horizontal_wrapped(|ui| {
-        swatch(ui, profile);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(34., 48.), egui::Sense::hover());
+        spool::paint(
+            ui,
+            rect,
+            Color32::from_hex(&profile.color).unwrap_or(Color32::GRAY),
+        );
         ui.strong(&profile.name);
         ui.label(format!(
             "{} · {} · {}",

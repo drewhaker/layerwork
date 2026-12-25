@@ -1,4 +1,5 @@
 mod inventory;
+pub(super) mod spool;
 mod trays;
 use super::*;
 use crate::materials::{example_filaments, Joint, Link, Observation, Process, Properties, SURFACE};
