@@ -104,10 +104,23 @@ impl Meter {
         let now = self.update(ui, active);
         let wide = bounds.width() > 650.;
         let h = bounds.height();
-        let r = hit(ui, "weekly-lookup", bounds, "Weekly ChatGPT usage");
         if let Some(report) = &self.report {
             let used = report.used_percent;
-            let w = (bounds.width() - if wide { 366. } else { 111. }).max(32.);
+            let (used_label, left_label) = percentages(used);
+            let r = hit(
+                ui,
+                "weekly-lookup",
+                bounds,
+                &format!("Weekly ChatGPT usage, {used_label} used, {left_label} left"),
+            );
+            let reset_width = if wide && report.resets_at.is_some() {
+                234.
+            } else {
+                0.
+            };
+            let label_width = if wide { 134. } else { 110. };
+            let label_x = bounds.width() - reset_width - label_width;
+            let w = (label_x - if wide { 20. } else { 10. }).max(0.);
             let height = if wide { 17. } else { 9. };
             let bar = rect(bounds, 0., (h - height) / 2., w, height);
             ui.painter().rect_filled(bar, 10., MINT);
@@ -122,9 +135,9 @@ impl Meter {
             }
             text(
                 ui,
-                rect(bounds, w + if wide { 20. } else { 10. }, 0., 112., h),
+                rect(bounds, label_x, 0., label_width, h),
                 Align::Min,
-                &format!("{} used", percent(used)),
+                &format!("{used_label} used"),
                 regular(if wide { 21. } else { 17. }),
                 INK,
             );
@@ -133,7 +146,8 @@ impl Meter {
                 ui.ctx()
                     .request_repaint_after(Duration::from_secs(remaining.min(30)));
                 if wide {
-                    let x = bounds.left() + w + 143.;
+                    let reset_x = bounds.width() - reset_width;
+                    let x = bounds.left() + reset_x + 11.;
                     ui.painter().vline(
                         x,
                         bar.top() - 3. ..=bar.bottom() + 3.,
@@ -141,7 +155,7 @@ impl Meter {
                     );
                     text(
                         ui,
-                        rect(bounds, w + 170., 0., 190., h),
+                        rect(bounds, reset_x + 38., 0., 190., h),
                         Align::Min,
                         &format!("Resets in {}", countdown(remaining)),
                         regular(20.),
@@ -167,6 +181,12 @@ impl Meter {
         } else {
             ("refresh-cw", "Check via Codex")
         };
+        let r = hit(
+            ui,
+            "weekly-lookup",
+            bounds,
+            &format!("Weekly ChatGPT usage, {label}"),
+        );
         let color = if self.error.is_some() {
             ui.visuals().error_fg_color
         } else {
@@ -220,6 +240,7 @@ impl Meter {
             }
         });
         if let Some(r) = &self.report {
+            let (used, left) = percentages(r.used_percent);
             let color = if r.used_percent >= 90. {
                 Color32::from_rgb(165, 75, 17)
             } else {
@@ -232,7 +253,7 @@ impl Meter {
                 ui.horizontal_wrapped(|ui| {
                     ui.colored_label(
                         color,
-                        RichText::new(percentages(r.used_percent))
+                        RichText::new(format!("{used} used · {left} left"))
                             .size(18.)
                             .strong(),
                     );
@@ -278,15 +299,17 @@ impl Meter {
         }
     }
 }
-fn percent(p: f64) -> String {
-    if p.fract() == 0. {
-        format!("{p:.0}%")
-    } else {
-        format!("{p:.1}%")
+fn percentages(used: f64) -> (String, String) {
+    // Only an exact endpoint should imply an untouched or exhausted allowance.
+    if used > 0. && used < 0.1 {
+        return ("<0.1%".into(), ">99.9%".into());
     }
-}
-fn percentages(p: f64) -> String {
-    format!("{} used · {} left", percent(p), percent(100. - p))
+    if used > 99.9 && used < 100. {
+        return (">99.9%".into(), "<0.1%".into());
+    }
+    let tenths = (used * 10.).round() as u32;
+    let percent = |n: u32| format!("{}%", n as f64 / 10.);
+    (percent(tenths), percent(1000 - tenths))
 }
 fn countdown(seconds: u64) -> String {
     let minutes = seconds.div_ceil(60);
@@ -317,7 +340,7 @@ mod tests {
         m.poll(219);
         assert_eq!(
             percentages(m.report.as_ref().unwrap().used_percent),
-            "32.5% used · 67.5% left"
+            ("32.5%".into(), "67.5%".into())
         );
         m.poll(220);
         assert!(m.report.is_none());
@@ -332,19 +355,36 @@ mod tests {
         m.poll(210);
         assert!(!m.refresh);
         assert!(m.report.is_none() && m.check.is_none() && m.error.is_some());
-        assert_eq!(percentages(100.), "100% used · 0% left");
         assert_eq!(countdown(1), "1m");
         assert_eq!(countdown(90000), "1d 1h");
+    }
+    #[test]
+    fn rounding_preserves_the_last_fraction_of_the_allowance() {
+        for (reading, used, left) in [
+            (0., "0%", "100%"),
+            (0.01, "<0.1%", ">99.9%"),
+            (37.25, "37.3%", "62.7%"),
+            (99.9, "99.9%", "0.1%"),
+            (99.99, ">99.9%", "<0.1%"),
+            (100., "100%", "0%"),
+        ] {
+            assert_eq!(percentages(reading), (used.into(), left.into()));
+        }
     }
     #[test]
     fn the_conversation_strip_renders_the_live_value_without_scrolling() {
         let ctx = egui::Context::default();
         crate::skin::install(&ctx);
-        for width in [170., 249., 865.] {
+        for (width, used_percent, label) in [
+            (170., 99.99, ">99.9% used"),
+            (249., 32.5, "32.5% used"),
+            (865., 99.99, ">99.9% used"),
+        ] {
             let mut meter = Meter::default();
             let now = chat::unix_now();
             meter.response(chat::WeeklyUsage {
                 checked_at: now,
+                used_percent,
                 resets_at: Some(now + 7500),
                 ..value()
             });
@@ -356,7 +396,7 @@ mod tests {
                 });
             });
             assert!(frame.shapes.iter().any(
-                |shape| matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text()=="32.5% used")
+                |shape| matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text()==label && !t.galley.elided)
             ));
             assert!(meter.check.is_none());
         }
