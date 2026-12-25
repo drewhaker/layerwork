@@ -150,16 +150,13 @@ impl App {
         if item(ui, "circle-plus", "Create new project", false) {
             self.navigate(Panel::Create);
         }
-        if item(ui, "folder-open", "Open project…", false) {
-            self.pick(ui.ctx(), Pick::OpenProject);
-        }
-        if item(ui, "folders", "Manage projects", false) {
+        if item(ui, "folders", "Open & manage projects", false) {
             self.navigate(Panel::Projects);
         }
         if item(ui, "boxes", "Create Spice rack sample", false) {
             self.spice_sample();
         }
-        let current = self.view.as_ref().map(|v| v.project_id.as_str());
+        let current = self.view.as_ref().map(|v| &v.root);
         let mut chosen = None;
         for (i, row) in self
             .projects
@@ -173,7 +170,7 @@ impl App {
                 ui.separator();
                 ui.weak("Recent projects");
             }
-            let active = Some(row.id.as_str()) == current;
+            let active = Some(&row.root) == current;
             if item(
                 ui,
                 if active { "check" } else { "folder" },
@@ -185,8 +182,7 @@ impl App {
             }
         }
         if let Some(path) = chosen {
-            self.path = path.display().to_string();
-            self.open();
+            self.open(path);
         }
         if self.view.is_some() {
             ui.separator();

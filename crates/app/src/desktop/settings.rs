@@ -341,11 +341,15 @@ impl App {
                 if action(&mut controls, "Save changes", "", width, 55., true).clicked() {
                     match self.settings.save() {
                         Ok(()) => {
+                            let changed = self.defaults.directory != self.settings.directory;
                             self.defaults = self.settings.clone();
                             self.setup.printer = self.defaults.printer;
                             self.assistant.default_profiles(self.defaults.profiles);
                             self.error = false;
                             self.status = "Settings saved".into();
+                            if changed {
+                                self.submit(Box::new(|_| projects::recent("Settings saved")));
+                            }
                         }
                         Err(e) => {
                             self.error = true;

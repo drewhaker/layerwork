@@ -54,19 +54,6 @@ impl Defaults {
         Ok(path)
     }
 
-    pub(super) fn project(&self, name: &str) -> Result<PathBuf> {
-        let name = name.trim();
-        ensure!(
-            !name.is_empty()
-                && name.len() <= 255
-                && !name.chars().any(char::is_control)
-                && !name.contains(['/', '\\'])
-                && !matches!(name, "." | ".." | ".git"),
-            "Choose a project name without folder separators"
-        );
-        Ok(self.directory()?.join(name))
-    }
-
     pub(super) fn load() -> Result<Self> {
         Self::read(&location()?)
     }
@@ -118,12 +105,7 @@ mod tests {
         defaults.profiles = true;
         defaults.write(&config)?;
         assert_eq!(defaults, Defaults::read(&config)?);
-        for name in [
-            "", "  ", "..", ".", ".git", "/root", "a/b", "a\\b", "one\ntwo",
-        ] {
-            assert!(defaults.project(name).is_err(), "{name}");
-        }
-        let path = defaults.project(" Drawer organizer ")?;
+        let path = defaults.directory()?.join("Drawer organizer");
         let bench = Bench::create_on(&path, false, defaults.printer, home.path())?;
         assert_eq!(bench.design.scene.printer, Printer::A1Mini);
         assert_eq!(bench.project.name(), "Drawer organizer");

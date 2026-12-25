@@ -115,17 +115,14 @@ impl App {
             .wrap()
             .show_ui(ui, |ui| {
                 for row in self.projects.recent.iter().filter(|r| !r.archived) {
-                    if ui
-                        .selectable_label(row.id == v.project_id, &row.name)
-                        .clicked()
-                        && row.id != v.project_id
+                    if ui.selectable_label(row.root == v.root, &row.name).clicked()
+                        && row.root != v.root
                     {
                         choice = Some(row.root.clone());
                     }
                 }
             });
         if let Some(path) = choice {
-            self.path = path.display().to_string();
             self.submit(Box::new(move |b| {
                 *b = Some(Bench::open(&path, &data_dir()?)?);
                 Ok(Notice {

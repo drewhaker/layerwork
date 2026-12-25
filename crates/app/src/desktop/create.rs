@@ -320,7 +320,7 @@ impl App {
                         .hint_text("Drawer organizer")
                         .font(regular(22.))
                         .vertical_align(Align::Center)
-                        .char_limit(255)
+                        .char_limit(240)
                         .margin(egui::Margin::symmetric(18, 0)),
                 );
                 if entry.changed() {
@@ -408,14 +408,6 @@ impl App {
                     regular(if narrow { 16. } else { 18. }),
                     color,
                 );
-                if let Ok(dest) = self.defaults.project(&self.setup.name) {
-                    ui.interact(
-                        note,
-                        ui.make_persistent_id("destination"),
-                        egui::Sense::hover(),
-                    )
-                    .on_hover_text(dest.display().to_string());
-                }
                 let primary = width.min(217.).min(width * 0.62);
                 let secondary = (width - primary - 12.).min(120.);
                 let mut cancel = zone(
@@ -526,7 +518,7 @@ impl App {
                 }
             }
             for row in &self.projects.recent {
-                if self.view.as_ref().is_some_and(|v| v.project_id == row.id) {
+                if self.view.as_ref().is_some_and(|v| v.root == row.root) {
                     continue;
                 }
                 if item(
@@ -564,7 +556,7 @@ impl App {
         if name.is_empty() {
             return Err(anyhow!("Enter a project name"));
         }
-        let path = self.defaults.project(&name)?;
+        let directory = self.defaults.directory()?;
         let choice = form.choice;
         let source = form.source.clone();
         let rev = form.checkpoint.trim().to_owned();
@@ -591,11 +583,9 @@ impl App {
                 } else {
                     &b.as_ref().context("Choose a source project")?.project
                 };
-                std::fs::create_dir_all(path.parent().context("Choose a project location")?)?;
-                drop(src.duplicate(&path, &name, &rev)?);
-                Bench::open(&path, &data)?
+                projects::managed::duplicate(src, &directory, &name, &rev, &data)?
             } else {
-                Bench::create_on(&path, false, printer, &data)?
+                projects::managed::create(&directory, &name, printer, false, &data)?
             };
             if choice == Start::Copy && bench.design.scene.printer != printer {
                 let mut draft = bench.design.clone();
@@ -618,17 +608,15 @@ impl App {
         Ok(())
     }
     pub(super) fn spice_sample(&mut self) {
-        let path = self.defaults.project("Spice rack");
+        let directory = self.defaults.directory();
         self.submit(Box::new(move |b| {
-            let mut path = path?;
-            for n in 2..=1000 {
-                if !path.try_exists()? {
-                    break;
-                }
-                path.set_file_name(format!("Spice rack {n}"));
-            }
-            anyhow::ensure!(!path.try_exists()?, "Choose a different project location");
-            let mut bench = Bench::create(&path, true, &data_dir()?)?;
+            let mut bench = projects::managed::create(
+                &directory?,
+                "Spice rack",
+                Printer::A1,
+                true,
+                &data_dir()?,
+            )?;
             bench.pins()?;
             bench.commit("Five pin sizes")?;
             *b = Some(bench);

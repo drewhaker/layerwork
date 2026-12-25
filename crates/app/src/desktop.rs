@@ -39,7 +39,7 @@ struct Notice {
     show_studio: bool,
     preserve_handoff: bool,
     saved: Option<filaments::Saved>,
-    recent: Option<Vec<layerwork_storage::ProjectRecord>>,
+    recent: Option<projects::Listing>,
     preview: Option<Preview>,
     comparison: Option<Comparison>,
     text: String,
@@ -58,6 +58,7 @@ struct View {
     can_redo: bool,
     readonly: bool,
     project_id: String,
+    root: PathBuf,
     observations: Vec<layerwork_storage::TestObservation>,
     name: String,
     branch: String,
@@ -78,6 +79,7 @@ impl View {
         Ok(Self {
             base: b.base()?,
             project_id: b.project.id().to_owned(),
+            root: b.project.root().to_owned(),
             recovery: b.recovery.clone(),
             can_undo: b.edits.can_undo(),
             can_redo: b.edits.can_redo(),
@@ -123,8 +125,6 @@ enum Pick {
     Photo,
     Label,
     MaterialTest,
-    Project,
-    OpenProject,
     ModelFile,
     Studio,
 }
@@ -151,7 +151,6 @@ struct App {
     error: bool,
     last_status: String,
     hide_at: f64,
-    path: String,
     return_panel: Panel,
     return_focus: ReturnFocus,
     studio_revision: String,
@@ -194,10 +193,6 @@ impl App {
                 repaint.request_repaint();
             }
         });
-        let default = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default()
-            .join("Spice rack");
         let icon =
             eframe::icon_data::from_png_bytes(include_bytes!("../../../packaging/layerwork.png"))
                 .expect("embedded logo");
@@ -237,7 +232,6 @@ impl App {
             error: false,
             last_status: String::new(),
             hide_at: 0.,
-            path: path.clone().unwrap_or(default).display().to_string(),
             return_panel: Panel::Model,
             return_focus: ReturnFocus::None,
             studio_revision: "HEAD".into(),
@@ -264,8 +258,8 @@ impl App {
             app.error = true;
             app.status = warning;
         }
-        if path.is_some() {
-            app.open();
+        if let Some(path) = path {
+            app.open(path);
         } else {
             app.submit(Box::new(|_| projects::recent("")));
         }
@@ -282,9 +276,6 @@ impl App {
             let mut cmd = std::process::Command::new("zenity");
             cmd.arg("--file-selection");
             match kind {
-                Pick::Project | Pick::OpenProject => {
-                    cmd.args(["--directory", "--title=Choose a project folder"]);
-                }
                 Pick::ModelFile => {
                     cmd.args([
                         "--file-filter=Models | *.stl *.STL *.3mf *.3MF *.step *.STEP *.stp *.STP",
@@ -342,8 +333,7 @@ impl App {
             op(b.as_mut().context("Open a project")?)
         }))
     }
-    fn open(&mut self) {
-        let path = PathBuf::from(self.path.trim());
+    fn open(&mut self, path: PathBuf) {
         self.submit(Box::new(move |b| {
             let data = data_dir()?;
             *b = Some(Bench::open(&path, &data)?);
@@ -357,11 +347,6 @@ impl App {
                 Ok((kind, Some(path))) => match kind {
                     Pick::AiVideo => self.assistant.media.clip_path = path,
                     Pick::AiPhoto => self.assistant.media.path = path,
-                    Pick::Project => self.path = path,
-                    Pick::OpenProject => {
-                        self.path = path;
-                        self.open();
-                    }
                     Pick::ModelFile => self.model_path = path,
                     Pick::Photo => self.photo = path,
                     Pick::Label => self.filaments.labels.push(path.into()),
@@ -397,7 +382,9 @@ impl App {
             match view {
                 Ok(v) => {
                     let changed = match (&self.view, &v) {
-                        (Some(a), Some(b)) => a.project_id != b.project_id || a.branch != b.branch,
+                        (Some(a), Some(b)) => {
+                            a.project_id != b.project_id || a.root != b.root || a.branch != b.branch
+                        }
                         (None, None) => false,
                         _ => true,
                     };
@@ -461,7 +448,12 @@ impl App {
                         self.photo.clear();
                     }
                     if let Some(recent) = n.recent {
-                        self.projects.recent = recent;
+                        self.projects.update(recent);
+                    }
+                    if n.text == "Project renamed" {
+                        if let Some(v) = &self.view {
+                            self.projects.reset(&v.name);
+                        }
                     }
                     if n.text.starts_with("Committed ") {
                         self.message.clear();
