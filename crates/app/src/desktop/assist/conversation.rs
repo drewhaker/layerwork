@@ -1,5 +1,5 @@
-//! Keep the model on screen while composing. Only the local request review
-//! can call the provider, and only a second, explicit action can apply edits.
+//! Keep the model on screen while composing. Enter and the arrow send the
+//! message directly. Applying any proposed edits remains a separate action.
 use super::*;
 use crate::{
     desktop::widgets::{hit, item, popup, preview_action, rect, text, zone},
@@ -11,7 +11,6 @@ use egui::{vec2, Align, Rect, Sense, Stroke, StrokeKind, Ui};
 pub(super) enum Dialog {
     Context,
     Attachments,
-    Review,
     Approval,
     Names,
 }
@@ -25,6 +24,36 @@ const INTENTS: &[(Intent, &str, &str)] = &[
     (Intent::Label, "Scan label", "scan-barcode"),
     (Intent::Export, "Handoff", "printer"),
 ];
+
+/// Keep the inclusion notice visible at the send control, including when
+/// the conversation has scrolled. The tooltip spells out the full scope.
+fn send_note(ui: &Ui, bounds: Rect, historical: bool, attached: usize, compact: bool) {
+    let scope = if historical { "checkpoint" } else { "project" };
+    let mut label = format!("Sends chat and {scope}");
+    if !compact {
+        label.push_str(" details");
+    }
+    if attached > 0 {
+        let unit = if attached == 1 { "still" } else { "stills" };
+        label.push_str(&format!(" · {attached} {unit}"));
+    }
+    paint_icon(ui, bounds.left_center() + vec2(12., 0.), "info", 16., MUTED);
+    text(
+        ui,
+        rect(bounds, 26., 0., bounds.width() - 26., bounds.height()),
+        Align::Min,
+        &label,
+        regular(if compact { 14. } else { 15. }),
+        MUTED,
+    );
+    let info = ui.interact(bounds, ui.id().with("message-scope"), Sense::hover());
+    info.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label));
+    info.on_hover_text(if historical {
+        "ChatGPT gets this chat, all saved plates at the selected checkpoint, material assignments, settings, available filaments, history, test notes and every attached still."
+    } else {
+        "ChatGPT gets this chat, all project plates, material assignments, settings, available filaments, history, test notes and every attached still."
+    });
+}
 
 fn bubble(ui: &mut Ui, logo: &egui::TextureHandle, user: bool, message: &str) {
     if message.is_empty() {
@@ -140,7 +169,7 @@ impl App {
         let h = bounds.height();
         let compact = w < 326. || h < 530.;
         let head = if compact { 63. } else { 87. };
-        let footer = if compact { 135. } else { 171. };
+        let footer = if compact { 148. } else { 176. };
         let area = rect(
             bounds,
             if compact { 0. } else { 10. },
@@ -242,7 +271,7 @@ impl App {
                 }
             });
         let mut footer = zone(ui, "composer", rect(bounds, 0., h - footer, w, footer));
-        self.composer(&mut footer, v, compact);
+        self.composer(&mut footer, compact);
         self.conversation_dialog(ui.ctx(), v);
     }
 
@@ -285,27 +314,10 @@ impl App {
             }
             return;
         }
-        if a.packet.is_some() {
-            ui.label(strong("Ready for review", 23.));
-            ui.label("Check what to share before sending.");
-            if action(
-                ui,
-                "Review request",
-                "scan",
-                ui.available_width(),
-                49.,
-                true,
-            )
-            .clicked()
-            {
-                self.assistant.dialog = Some(Dialog::Review);
-            }
-            return;
-        }
         if !a.answer.is_empty() {
             bubble(ui, &self.logo, false, &a.answer);
             if ui.link("Clear conversation").clicked() {
-                self.assistant.invalidate();
+                self.assistant.clear_conversation();
             }
             return;
         }
@@ -347,12 +359,12 @@ impl App {
         let intro=match self.assistant.input.intent {
             Intent::Design if pin.is_some()=>"Describe a change to the pin or try a few sizes side by side.",
             Intent::Design if part.is_some()=>"Describe a change to this part. You can also choose colors from your filament inventory.",
-            Intent::Design=>"What would you like to make? Include a measurement to set the scale.",
-            Intent::Reference=>"Add a photo, mark the stills to share and include one real measurement.",
+            Intent::Design=>"What would you like to make? Describe a part or tell me what it should do.",
+            Intent::Reference=>"Attach a photo and enter one real measurement to set the scale.",
             Intent::Inspect=>"Ask about this plate, its dimensions or a fit issue.",
             Intent::History=>"Ask for a branch or a tag at this checkpoint, or a checkpoint for your draft.",
             Intent::Test=>"Describe your test and the result for this part.",
-            Intent::Label=>"Choose a label photo. Review the printed information before saving a profile.",
+            Intent::Label=>"Attach a label photo. Check the printed information before saving a profile.",
             Intent::Export=>"Ask to prepare a Studio handoff. You’ll review the file and materials separately.",
         };
         bubble(ui, &self.logo, false, intro);
@@ -391,9 +403,15 @@ impl App {
                 ui.weak("Local preview · No request sent");
             }
             if part.is_some()
-                && action(ui, "Work with filament colors", "palette", w, 45., false).clicked()
+                && action(ui, "Work with filament colors", "palette", w, 45., false)
+                    .on_hover_text("Draft a question about your in-stock colors")
+                    .clicked()
             {
-                self.assistant.dialog = Some(Dialog::Context);
+                let a = &mut self.assistant;
+                if a.input.prompt.trim().is_empty() {
+                    a.input.prompt = "Which colors in my inventory can I use for this part?".into();
+                }
+                a.focus_prompt = true;
             }
         }
         ui.add_space(12.);
@@ -401,16 +419,20 @@ impl App {
             if action(ui, "Connect ChatGPT", "message-circle", w, 48., true).clicked() {
                 self.manage_account = true;
             }
-            ui.label(RichText::new("You can prepare a request offline. Sending it uses your ChatGPT plan or credits.").font(regular(16.5)).color(MUTED));
+            ui.label(
+                RichText::new("Sending a message uses your ChatGPT plan or credits.")
+                    .font(regular(16.5))
+                    .color(MUTED),
+            );
         } else if let Some(model) = &self.assistant.model {
             ui.label(RichText::new(format!("ChatGPT · {}", model.display_name)).color(MUTED));
         }
     }
 
-    fn composer(&mut self, ui: &mut Ui, v: &View, compact: bool) {
+    fn composer(&mut self, ui: &mut Ui, compact: bool) {
         let bounds = ui.max_rect();
         let w = bounds.width();
-        let header = if compact { 33. } else { 42. };
+        let header = if compact { 31. } else { 39. };
         let name_width = if w < 320. { 81. } else { 137. };
         text(
             ui,
@@ -426,7 +448,7 @@ impl App {
         {
             self.manage_account = true;
         }
-        let height = if compact { 56. } else { 70. };
+        let height = if compact { 53. } else { 68. };
         let input = rect(bounds, 0., header + 1., w, height);
         let side = if compact { 44. } else { 58. };
         let blocked =
@@ -456,7 +478,9 @@ impl App {
             editor.request_focus();
             editor.scroll_to_me(None);
         }
-        let submit = editor.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let submit = a.dialog.is_none()
+            && editor.lost_focus()
+            && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.painter().rect_stroke(
             input,
             12,
@@ -470,25 +494,26 @@ impl App {
             ),
             StrokeKind::Inside,
         );
+        let attached = a.media.count();
         let clip = hit(
             ui,
             "attachments",
             rect(input, 1., 0., side - 1., height),
-            "Local attachments",
+            "Attach photos or video frames",
         );
         paint_icon(
             ui,
             clip.rect.center(),
             "paperclip",
             if compact { 22. } else { 27. },
-            if clip.hovered() || clip.has_focus() {
+            if attached > 0 || clip.hovered() || clip.has_focus() {
                 TEAL
             } else {
                 MUTED
             },
         );
         if clip
-            .on_hover_text("Prepare a photo or video frame for review")
+            .on_hover_text("Attach photos or video frames to your message")
             .clicked()
             && !blocked
         {
@@ -497,56 +522,91 @@ impl App {
         let size = if compact { 39. } else { 48. };
         let send = hit(
             ui,
-            "prepare",
+            "send",
             rect(input, w - size - 10., (height - size) / 2., size, size),
-            "Review request",
+            "Send message",
         );
-        let fill = if send.hovered() || send.has_focus() {
+        let fill = if blocked {
+            MUTED
+        } else if send.hovered() || send.has_focus() {
             Color32::from_rgb(0, 118, 102)
         } else {
             TEAL
         };
         ui.painter().rect_filled(send.rect, 9, fill);
         paint_icon(ui, send.rect.center(), "send", 25., PAPER);
+        let blocked_reason = if a.flight.is_some() {
+            "Finish or cancel the current request first"
+        } else {
+            "Apply or discard the proposed changes first"
+        };
         let next = send
             .on_hover_text(if blocked {
-                "Finish the current review first"
+                blocked_reason
             } else {
-                "Prepare request for local review"
+                "Send to ChatGPT (Enter)"
             })
             .clicked()
             || submit;
-        let y = header + height + 5.;
-        let link = hit(
-            ui,
-            "settings",
-            rect(bounds, 2., y, 176., 43.),
-            "Review context",
+        let note = rect(
+            bounds,
+            0.,
+            header + height + 3.,
+            w,
+            if compact { 23. } else { 26. },
         );
+        send_note(ui, note, a.checkpoint.is_some(), attached, compact);
+
+        let y = note.bottom() - bounds.top();
+        let row = bounds.height() - y;
+        let left = (w - 164.).max(if compact { 119. } else { 165. });
+        let label = if a.approval.is_some() {
+            if compact {
+                "Review"
+            } else {
+                "Review changes"
+            }
+        } else if self.preview.is_some() {
+            "Preview"
+        } else {
+            "Expand"
+        };
+        let link = hit(ui, "expand", rect(bounds, 2., y, left - 6., row), label);
+        let color = if a.flight.is_some() { MUTED } else { TEAL };
         paint_icon(
             ui,
             link.rect.left_center() + vec2(14., 0.),
             "square-arrow-out-up-right",
             19.,
-            TEAL,
+            color,
         );
-        let tip = rect(link.rect, 34., 0., 135., 43.);
-        text(ui, tip, Align::Min, "Review context", bold(17.5), TEAL);
+        let tip = rect(link.rect, 31., 0., link.rect.width() - 31., row);
+        let font = bold(17.5);
+        let length = ui.fonts(|f| f.layout_no_wrap(label.into(), font.clone(), color).size().x);
+        text(ui, tip, Align::Min, label, font, color);
         let base = tip.left_center() + vec2(0., 11.);
-        ui.painter()
-            .line_segment([base, base + vec2(117., 0.)], Stroke::new(1., TEAL));
-        if link.clicked() {
+        ui.painter().line_segment(
+            [base, base + vec2(length.min(tip.width()), 0.)],
+            Stroke::new(1., color),
+        );
+        if link
+            .on_hover_text(if blocked {
+                label
+            } else {
+                "Edit a longer message, add a measurement or compare revisions"
+            })
+            .clicked()
+            && a.flight.is_none()
+        {
             if a.approval.is_some() {
                 a.dialog = Some(Dialog::Approval);
-            } else if a.packet.is_some() {
-                a.dialog = Some(Dialog::Review);
             } else if self.preview.is_some() {
                 self.panel = Panel::Model;
             } else {
                 a.dialog = Some(Dialog::Context);
+                a.focus_prompt = true;
             }
         }
-        let left = (w - 170.).max(181.);
         let label = INTENTS
             .iter()
             .find(|(i, _, _)| *i == a.input.intent)
@@ -554,12 +614,12 @@ impl App {
         let menu = hit(
             ui,
             "intent",
-            rect(bounds, left, y, w - left, 43.),
+            rect(bounds, left, y, w - left, row),
             "Request type",
         );
         text(
             ui,
-            rect(menu.rect, 0., 0., menu.rect.width() - 24., 43.),
+            rect(menu.rect, 0., 0., menu.rect.width() - 24., row),
             Align::Max,
             label,
             regular(17.),
@@ -590,20 +650,10 @@ impl App {
             });
         }
         if next && blocked {
-            self.status = "Finish the current review first.".into();
+            self.status = blocked_reason.into();
             self.error = false;
         } else if next {
-            let needs_measurement = a.input.intent == Intent::Reference
-                || (a.input.intent == Intent::Design && v.design.scene.parts.is_empty());
-            if needs_measurement
-                && (a.input.reference_mm <= 0.
-                    || a.input.hidden.trim().is_empty()
-                    || a.input.tolerance.trim().is_empty())
-            {
-                a.dialog = Some(Dialog::Context);
-            } else {
-                self.submit_request();
-            }
+            self.submit_request();
         }
     }
 
@@ -618,12 +668,11 @@ impl App {
         let size = ctx.screen_rect().size();
         let title = match dialog {
             Dialog::Attachments => "Photos and video",
-            Dialog::Context => "Review context",
+            Dialog::Context => "Message details",
             Dialog::Approval => "Review changes",
             Dialog::Names => "Create branch and tag",
-            Dialog::Review => "Review request",
         };
-        let wide = dialog == Dialog::Context || dialog == Dialog::Review;
+        let wide = dialog == Dialog::Context;
         let id = egui::Id::new(("request", dialog));
         let response = egui::Modal::new(id)
             .area(egui::Modal::default_area(id).default_height(size.y - 30.))
@@ -653,22 +702,35 @@ impl App {
                     .show(ui, |ui| match dialog {
                         Dialog::Attachments => {
                             self.attachment_controls(ui);
-                            if action(
-                                ui,
-                                "Review context",
-                                "arrow-right",
-                                ui.available_width(),
-                                48.,
-                                true,
-                            )
-                            .clicked()
+                            let a = &mut self.assistant;
+                            let measure =
+                                a.input.intent == Intent::Reference && a.input.reference_mm <= 0.;
+                            if a.flight.is_none()
+                                && action(
+                                    ui,
+                                    if measure {
+                                        "Add reference size"
+                                    } else {
+                                        "Done"
+                                    },
+                                    if measure { "ruler" } else { "check" },
+                                    ui.available_width(),
+                                    48.,
+                                    true,
+                                )
+                                .clicked()
                             {
-                                self.assistant.dialog = Some(Dialog::Context);
+                                if measure {
+                                    a.dialog = Some(Dialog::Context);
+                                } else {
+                                    a.focus_prompt = true;
+                                    close = true;
+                                }
                             }
                         }
                         Dialog::Context => {
                             self.assistant.progress(ui);
-                            let prepare = self.assistant.compose(
+                            let send = self.assistant.compose(
                                 ui,
                                 v,
                                 self.selected,
@@ -679,18 +741,8 @@ impl App {
                             {
                                 self.assistant.dialog = Some(Dialog::Attachments);
                             }
-                            if prepare {
+                            if send {
                                 self.submit_request();
-                            }
-                        }
-                        Dialog::Review => {
-                            self.assistant.account_and_usage(ui);
-                            ui.separator();
-                            if self.assistant.flight.is_none() && self.assistant.packet.is_some() {
-                                self.assistant.review(ui, v);
-                            }
-                            if self.assistant.packet.is_none() {
-                                self.assistant.dialog = Some(Dialog::Context);
                             }
                         }
                         Dialog::Approval => self.approval_ui(ui),
@@ -699,7 +751,6 @@ impl App {
             });
         if !self.busy && self.picker.is_none() && (close || response.should_close()) {
             self.assistant.dialog = None;
-            self.assistant.confirmed = false;
         }
     }
 }
