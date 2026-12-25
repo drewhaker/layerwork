@@ -172,7 +172,20 @@ fn insert_printer(db: &Connection, p: &PrinterRevision, time: &str) -> Result<()
     Ok(())
 }
 
-pub(super) fn seed(db: &Connection) -> Result<()> {
+pub(super) fn seed(db: &Connection, records: Option<&[PrinterRecord]>) -> Result<()> {
+    if let Some(records) = records {
+        for record in records {
+            insert_printer(db, &record.snapshot, &record.created_at)?;
+        }
+        for machine in MACHINES {
+            let nominal = PrinterRevision::nominal(machine)?;
+            ensure!(
+                fetch_printer(db, &nominal.revision_id)?.is_some(),
+                "Missing nominal printer revision for {machine}"
+            );
+        }
+        return Ok(());
+    }
     let now = timestamp(db)?;
     for machine in MACHINES {
         insert_printer(db, &PrinterRevision::nominal(machine)?, &now)?;
@@ -250,7 +263,7 @@ impl SlotConfirmation {
         canonical(&serde_json::to_vec(&plan)?)
     }
 
-    fn insert(&self, db: &Connection) -> Result<()> {
+    pub(super) fn insert(&self, db: &Connection) -> Result<()> {
         let plan = self.plan(db)?;
         db.execute("INSERT INTO slot_plan(printer_id,plan,confirmed_at,printer_revision_id) VALUES(?,?,?,?)",
             params![self.printer_id,plan,self.confirmed_at,self.printer_revision_id])?;

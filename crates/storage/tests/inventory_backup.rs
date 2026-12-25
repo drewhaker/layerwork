@@ -65,7 +65,7 @@ fn restores_exact_inventory_and_excludes_unrelated_credential_storage() -> Resul
     fs::write(root.join("session.token"), secret)?;
     drop(external);
     let manifest = archive(root, &db)?;
-    assert_eq!(manifest["version"], 3);
+    assert_eq!(manifest["version"], 4);
     assert_eq!(
         manifest["materials"]["inventory"].as_array().unwrap().len(),
         3
@@ -94,6 +94,11 @@ fn legacy_backups_initialize_stock_without_losing_revision_history() -> Result<(
     let root = temp.path();
     let db = seed(root)?;
     let mut manifest = archive(root, &db)?;
+    manifest.as_object_mut().unwrap().remove("printers");
+    manifest["version"] = 3.into();
+    let copy = restore_manifest(root, &manifest, "v3")?;
+    assert_eq!(copy.inventory()?, db.inventory()?);
+    assert_eq!(copy.printer_revisions()?.len(), 2);
     manifest["version"] = 2.into();
     manifest["materials"]
         .as_object_mut()

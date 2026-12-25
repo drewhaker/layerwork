@@ -79,6 +79,7 @@ fn old_portable_profiles_remain_available_as_root_revisions() -> Result<()> {
     let file = root.join("old/backup.json");
     let mut old: serde_json::Value = serde_json::from_slice(&std::fs::read(&file)?)?;
     old["version"] = 1.into();
+    old.as_object_mut().unwrap().remove("printers");
     old.as_object_mut().unwrap().remove("materials");
     old.as_object_mut().unwrap().remove("archived");
     old["profiles"] = serde_json::json!([["example", b"{}", "2026-12-24 12:34:56"]]);

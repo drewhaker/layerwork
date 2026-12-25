@@ -42,7 +42,11 @@ fn backup_before_upgrade(path: &Path, old_version: usize) -> Result<()> {
 }
 
 /// Return the effective read-only state, including libraries from later releases.
-pub(super) fn migrate(connection: &mut Connection, path: &Path) -> Result<bool> {
+pub(super) fn migrate(
+    connection: &mut Connection,
+    path: &Path,
+    records: Option<&[crate::PrinterRecord]>,
+) -> Result<bool> {
     let found = version(connection)?;
     if found > MIGRATIONS.len() || connection.is_readonly(DatabaseName::Main)? {
         connection.pragma_update(None, "query_only", true)?;
@@ -76,7 +80,7 @@ pub(super) fn migrate(connection: &mut Connection, path: &Path) -> Result<bool> 
     for (i, migration) in MIGRATIONS.iter().enumerate().skip(from) {
         tx.execute_batch(migration)?;
         if i + 1 == 6 {
-            crate::printers::seed(&tx)?;
+            crate::printers::seed(&tx, records)?;
         }
         ensure!(version(&tx)? == i + 1, "Unexpected schema after migration");
     }

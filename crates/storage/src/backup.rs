@@ -6,8 +6,8 @@ use crate::{
     git, line,
     material_evidence::{insert_observation, insert_photo},
     materials::insert_members,
-    write_atomic, FilamentStock, Library, LinkedRecord, MaterialObservation, ProfileRecord,
-    Project,
+    write_atomic, FilamentStock, Library, LinkedRecord, MaterialObservation, PrinterRecord,
+    ProfileRecord, Project, SlotConfirmation,
 };
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, OptionalExtension};
@@ -50,6 +50,12 @@ struct Materials {
     media: Vec<String>,
 }
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrinterRegistry {
+    revisions: Vec<PrinterRecord>,
+    confirmations: Vec<SlotConfirmation>,
+}
+#[derive(Serialize, Deserialize)]
 struct Manifest {
     version: u32,
     project: String,
@@ -61,7 +67,8 @@ struct Manifest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     profiles: Vec<(String, Vec<u8>, String)>, // backup format 1
     materials: Option<Materials>,
-    slots: Vec<(String, Vec<u8>, String)>,
+    slots: Vec<(String, Vec<u8>, String)>, // legacy plans with no hardware revision
+    printers: Option<PrinterRegistry>,     // required since backup format 4
     exports: Vec<Export>,
 }
 
@@ -228,7 +235,21 @@ impl Library {
                 tests: self.material_tests()?,
                 media,
             };
-            let slots = triples("SELECT printer_id,plan,confirmed_at FROM slot_plan")?;
+            let mut slots = vec![];
+            let mut confirmations = vec![];
+            for row in
+                triples("SELECT printer_id,plan,confirmed_at FROM slot_plan ORDER BY printer_id")?
+            {
+                if let Some(confirmation) = self.slot_confirmation(&row.0)? {
+                    confirmations.push(confirmation);
+                } else {
+                    slots.push(row);
+                }
+            }
+            let printers = PrinterRegistry {
+                revisions: self.printer_revisions()?,
+                confirmations,
+            };
             let mut exports = vec![];
             for record in self.exports(project.id())? {
                 let artifact = store_file(&store, &record.path)?;
@@ -262,7 +283,7 @@ impl Library {
                 .unwrap_or(false);
             tx.commit()?;
             let manifest = Manifest {
-                version: 3,
+                version: 4,
                 project: project.id().into(),
                 archived,
                 branch: project.branch()?,
@@ -271,6 +292,7 @@ impl Library {
                 profiles: Vec::new(),
                 materials: Some(materials),
                 slots,
+                printers: Some(printers),
                 exports,
             };
             let bytes = serde_json::to_vec(&manifest)?;
@@ -292,14 +314,18 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
             "Backup manifest exceeds 64 MiB"
         );
         let m: Manifest = serde_json::from_reader(manifest)?;
-        ensure!(matches!(m.version, 1..=3), "Unknown backup version");
+        ensure!(matches!(m.version, 1..=4), "Unknown backup version");
         ensure!(
             m.materials.is_some() == (m.version >= 2) && (m.version == 1 || m.profiles.is_empty()),
             "Missing or incompatible material data"
         );
         ensure!(
-            m.materials.as_ref().is_some_and(|m| m.inventory.is_some()) == (m.version == 3),
+            m.materials.as_ref().is_some_and(|m| m.inventory.is_some()) == (m.version >= 3),
             "Missing or incompatible inventory data"
+        );
+        ensure!(
+            m.printers.is_some() == (m.version == 4),
+            "Missing or incompatible printer registry"
         );
         let store = source.join("objects");
         ensure!(
@@ -366,7 +392,10 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
         ensure!(p.id() == m.project, "Project identity mismatch");
         let relative = Path::new("data-home/layerwork");
         let data = stage.join(relative);
-        let library = Library::open(&data.join("library.sqlite3"))?;
+        let library = Library::open_with_printers(
+            &data.join("library.sqlite3"),
+            m.printers.as_ref().map(|p| p.revisions.as_slice()),
+        )?;
         let tx = library.connection.unchecked_transaction()?;
         let materials = m.materials.unwrap_or_else(|| Materials {
             inventory: None,
@@ -445,6 +474,13 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
                 "INSERT INTO slot_plan(printer_id,plan,confirmed_at) VALUES(?,?,?)",
                 params![printer, plan, time],
             )?;
+        }
+        if let Some(printers) = m.printers {
+            for confirmation in printers.confirmations {
+                confirmation
+                    .insert(&tx)
+                    .context("Invalid printer, color or slot assignment in backup")?;
+            }
         }
         fs::create_dir(data.join("exports"))?;
         for e in m.exports.into_iter().rev() {

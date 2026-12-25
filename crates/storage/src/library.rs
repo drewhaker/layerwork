@@ -68,13 +68,21 @@ impl ExportRecord {
 }
 impl Library {
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_with_printers(path, None)
+    }
+    // A restore starts with an empty staged database. Install its original
+    // immutable records inside the migration instead of overwriting the seeds.
+    pub(super) fn open_with_printers(
+        path: &Path,
+        records: Option<&[crate::PrinterRecord]>,
+    ) -> Result<Self> {
         if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(dir)?;
         }
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(Duration::from_secs(5))?;
         connection.execute_batch("PRAGMA foreign_keys=ON;")?;
-        let read_only = migration::migrate(&mut connection, path)?;
+        let read_only = migration::migrate(&mut connection, path, records)?;
         Ok(Self {
             connection,
             read_only,
