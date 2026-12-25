@@ -1,8 +1,9 @@
 //! A project library, not a directory picker. Paths stay on the worker side
 //! of the interface and are never reconstructed from a display string.
+use super::widgets::{hit, rect, surface, text, zone};
 use super::*;
-use crate::skin::{action, paint_icon, regular, strong, MINT, MUTED, PAPER};
-use egui::{vec2, Ui};
+use crate::skin::{action, bold, paint_icon, regular, strong, MINT, MUTED, PAPER};
+use egui::{vec2, Align, Sense, Ui};
 use layerwork_storage::{Library, ProjectRecord};
 use std::fs;
 pub(super) mod managed;
@@ -180,93 +181,370 @@ fn label(p: &Path) -> String {
 
 impl App {
     pub(super) fn project_library(&mut self, ui: &mut Ui, current: Option<&View>) {
-        let width = ui.available_width().min(1160.);
-        let margin = ((ui.available_width() - width) / 2.).round() as i8;
-        egui::Frame::NONE.inner_margin(egui::Margin::symmetric(margin.max(0),16)).show(ui,|ui|{
-            ui.set_width(width);
-            ui.horizontal_wrapped(|ui|{
-                ui.label(strong("Projects",42.));
-                if action(ui,"Create new","circle-plus",0.,47.,true).clicked(){self.panel=Panel::Create;}
-                if action(ui,"Create Spice rack sample","boxes",0.,47.,false).clicked(){self.spice_sample();}
-                if action(ui,"Refresh","refresh-cw",0.,47.,false).clicked(){self.submit(Box::new(|_|recent("")));}
-            });
-            ui.add_space(12.);
-            ui.horizontal_wrapped(|ui|{
-                let w=ui.available_width().min(480.);
-                ui.add(line(&mut self.projects.search,w).hint_text("Search projects…").margin(egui::Margin::symmetric(13,0)));
-                ui.checkbox(&mut self.projects.archived,"Show archived");
-            });
-            let query=self.projects.search.trim().to_lowercase();
-            let mut choice=None;
-            let mut archive=None;
-            let mut count=0;
-            for row in &self.projects.recent{
-                if row.archived&&!self.projects.archived || !row.name.to_lowercase().contains(&query) {continue;}
-                count+=1;
-                let active=current.is_some_and(|v|v.root==row.root);
-                egui::Frame::new().inner_margin(11).corner_radius(10).fill(if active{MINT}else{PAPER})
-                    .stroke(egui::Stroke::new(1.,crate::skin::LINE)).show(ui,|ui|{
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal_wrapped(|ui|{
-                        let width=(ui.available_width()-if ui.available_width()>600.{355.}else{0.}).max(120.);
-                        let (bounds,r)=ui.allocate_exact_size(vec2(width,45.),egui::Sense::click());
-                        paint_icon(ui,bounds.left_center()+vec2(18.,0.),if active{"folder-open"}else{"folder"},26.,TEAL);
-                        widgets::text(ui,widgets::rect(bounds,46.,0.,width-49.,45.),egui::Align::Min,&row.name,crate::skin::bold(22.),INK);
-                        r.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,ui.is_enabled(),&row.name));
-                        let open=r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&row.name).clicked();
-                        if action(ui,if active{"Resume"}else{"Open"},"",106.,43.,false).clicked() || open {
-                            if active {self.panel=Panel::Model;}else{choice=Some(row.root.clone());}
-                        }
-                        if ui.button(if row.archived{"Unarchive"}else{"Archive"}).clicked(){
-                            archive=Some((row.clone(),!row.archived));
-                        }
-                    });
-                });
-            }
-            if count==0 {
-                ui.label(if self.projects.recent.is_empty(){"Create a project or try the Spice rack sample. Your projects will appear here."}else{"No matching projects."});
-            }
-            if let Some(path)=choice {self.open(path);}
-            if let Some((row,archived))=archive {
-                self.submit(Box::new(move |_|{
-                    let lib=Library::open(&data_dir()?.join("library.sqlite3"))?;
-                    lib.set_listed_archived(&row,archived)?;
-                    recent(if archived{"Project archived"}else{"Project restored to the list"})
-                }));
-            }
-            if let Some(v)=current.filter(|v|!v.readonly) {
-                ui.add_space(15.);
+        let width = ui.available_width().min(1220.);
+        let wide = width >= 980. && current.is_some_and(|v| !v.readonly);
+        ui.add_space(14.);
+        ui.vertical_centered(|ui| {
+            ui.allocate_ui_with_layout(vec2(width, 0.), egui::Layout::top_down(Align::Min), |ui| {
+                ui.set_width(width);
+                self.projects_header(ui);
+                ui.add_space(13.);
                 ui.separator();
-                ui.label(strong(format!("Manage {}",v.name),28.));
-                self.manage_project(ui);
-            }
-            self.recovery_list(ui);
+                ui.add_space(13.);
+                if wide {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 30.;
+                        ui.allocate_ui_with_layout(
+                            vec2(width - 454., 0.),
+                            egui::Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = 10.;
+                                self.project_list(ui, current);
+                            },
+                        );
+                        ui.allocate_ui_with_layout(
+                            vec2(424., 0.),
+                            egui::Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = 10.;
+                                self.project_actions(ui, current);
+                            },
+                        );
+                    });
+                } else {
+                    self.project_list(ui, current);
+                    ui.add_space(18.);
+                    self.project_actions(ui, current);
+                }
+            });
         });
     }
 
-    fn manage_project(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            let width = ui.available_width().min(440.);
-            ui.add(
-                line(&mut self.projects.name, width)
-                    .hint_text("Project name")
-                    .margin(egui::Margin::symmetric(12, 0)),
-            );
-            if action(ui, "Rename", "pencil", 0., 45., false).clicked() {
-                let name = self.projects.name.clone();
-                let base = self.defaults.directory();
-                self.act(move |b| {
-                    managed::rename(b, &base?, &name)?;
-                    let mut reply = recent("Project renamed")?;
-                    reply.destination = Some(Panel::Projects);
-                    Ok(reply)
-                });
+    fn projects_header(&mut self, ui: &mut Ui) {
+        let width = ui.available_width();
+        let compact = width < 740.;
+        let (row, _) = ui.allocate_exact_size(
+            vec2(width, if compact { 112. } else { 58. }),
+            Sense::hover(),
+        );
+        text(
+            ui,
+            rect(row, 0., 0., width, 58.),
+            Align::Min,
+            "Projects",
+            bold(if compact { 36. } else { 45. }),
+            INK,
+        );
+        let top = if compact { 62. } else { 5. };
+        let create_width = if width < 470. { 147. } else { 189. };
+        let sample_width = (width - create_width - 12.).min(268.);
+        let mut sample = zone(
+            ui,
+            "sample",
+            rect(
+                row,
+                width - create_width - sample_width - 12.,
+                top,
+                sample_width,
+                50.,
+            ),
+        );
+        if action(
+            &mut sample,
+            if sample_width < 250. {
+                "Spice rack"
+            } else {
+                "Spice rack sample"
+            },
+            "boxes",
+            sample_width,
+            48.,
+            false,
+        )
+        .on_hover_text("Create an editable Spice rack sample")
+        .clicked()
+        {
+            self.spice_sample();
+        }
+        let mut create = zone(
+            ui,
+            "new",
+            rect(row, width - create_width, top, create_width, 50.),
+        );
+        if action(
+            &mut create,
+            if width < 470. { "Create" } else { "Create new" },
+            "circle-plus",
+            create_width,
+            48.,
+            true,
+        )
+        .clicked()
+        {
+            self.panel = Panel::Create;
+        }
+    }
+
+    fn project_list(&mut self, ui: &mut Ui, current: Option<&View>) {
+        let width = ui.available_width();
+        let narrow = width < 535.;
+        let (top, _) =
+            ui.allocate_exact_size(vec2(width, if narrow { 100. } else { 51. }), Sense::hover());
+        let search = rect(top, 1., 1., width - if narrow { 62. } else { 233. }, 48.);
+        let mut field = zone(ui, "find projects", search.expand(1.));
+        field.put(
+            search,
+            line(&mut self.projects.search, search.width())
+                .hint_text("Search projects…")
+                .margin(egui::Margin::symmetric(14, 0)),
+        );
+        let mut show = zone(
+            ui,
+            "archived",
+            rect(
+                top,
+                if narrow { 0. } else { width - 218. },
+                if narrow { 56. } else { 3. },
+                165.,
+                44.,
+            ),
+        );
+        show.checkbox(&mut self.projects.archived, "Show archived");
+        let refresh = hit(
+            ui,
+            "refresh projects",
+            rect(top, width - 49., 1., 48., 48.),
+            "Refresh projects",
+        );
+        surface(ui, &refresh, false);
+        paint_icon(ui, refresh.rect.center(), "refresh-cw", 22., INK);
+        if refresh.on_hover_text("Refresh projects").clicked() {
+            self.submit(Box::new(|_| recent("")));
+        }
+        let query = self.projects.search.trim().to_lowercase();
+        let mut chosen = None;
+        let mut archive = None;
+        let mut count = 0;
+        ui.add_space(5.);
+        for row in &self.projects.recent {
+            if row.archived && !self.projects.archived || !row.name.to_lowercase().contains(&query)
+            {
+                continue;
             }
-        });
+            count += 1;
+            let active = current.is_some_and(|v| v.root == row.root);
+            let (bounds, _) = ui.allocate_exact_size(vec2(width, 76.), Sense::hover());
+            if !ui.is_rect_visible(bounds) {
+                continue;
+            }
+            let small = width < 480.;
+            let end = if small { 62. } else { 161. };
+            let open = hit(
+                ui,
+                ("open project", &row.root),
+                rect(bounds, 0., 0., width - end, 76.),
+                &row.name,
+            );
+            let focus = open.has_focus() || open.hovered();
+            ui.painter().rect(
+                bounds,
+                11,
+                if active { MINT } else { PAPER },
+                egui::Stroke::new(1.3, if focus { TEAL } else { crate::skin::LINE }),
+                egui::StrokeKind::Inside,
+            );
+            let left = if small { 52. } else { 62. };
+            paint_icon(
+                ui,
+                bounds.left_center() + vec2(left / 2., 0.),
+                if active { "folder-open" } else { "folder" },
+                26.,
+                TEAL,
+            );
+            let w = width - end - left - 32.;
+            text(
+                ui,
+                rect(bounds, left, 10., w, 31.),
+                Align::Min,
+                &row.name,
+                bold(if small { 20. } else { 22. }),
+                INK,
+            );
+            let subtitle = match (active, row.archived) {
+                (true, true) => "Open · Archived",
+                (true, false) => "Current project",
+                (false, true) => "Archived",
+                _ => "Open project",
+            };
+            text(
+                ui,
+                rect(bounds, left, 40., w, 23.),
+                Align::Min,
+                subtitle,
+                regular(16.),
+                if active { TEAL } else { MUTED },
+            );
+            paint_icon(
+                ui,
+                open.rect.right_center() - vec2(17., 0.),
+                "chevron-right",
+                22.,
+                TEAL,
+            );
+            if open.on_hover_text(&row.name).clicked() {
+                if active {
+                    self.panel = Panel::Model;
+                } else {
+                    chosen = Some(row.root.clone());
+                }
+            }
+            let label = if row.archived { "Unarchive" } else { "Archive" };
+            let r = hit(
+                ui,
+                ("archive project", &row.root),
+                rect(bounds, width - end + 2., 15., end - 14., 46.),
+                label,
+            );
+            surface(ui, &r, false);
+            paint_icon(
+                ui,
+                if small {
+                    r.rect.center()
+                } else {
+                    r.rect.left_center() + vec2(23., 0.)
+                },
+                if row.archived {
+                    "archive-restore"
+                } else {
+                    "archive"
+                },
+                22.,
+                MUTED,
+            );
+            if !small {
+                text(
+                    ui,
+                    rect(r.rect, 43., 0., r.rect.width() - 47., 46.),
+                    Align::Min,
+                    label,
+                    regular(18.),
+                    INK,
+                );
+            }
+            if r.on_hover_text(if row.archived {
+                "Restore to recent projects"
+            } else {
+                "Archive · Keep all project files"
+            })
+            .clicked()
+            {
+                archive = Some(row.clone());
+            }
+        }
+        if count == 0 {
+            ui.add_space(14.);
+            ui.label(
+                RichText::new(if self.projects.recent.is_empty() {
+                    "Create a project or try the Spice rack sample. Your projects will appear here."
+                } else if query.is_empty() {
+                    "Select Show archived to see your archived projects."
+                } else {
+                    "No matching projects."
+                })
+                .color(MUTED),
+            );
+        }
+        if let Some(path) = chosen {
+            self.open(path);
+        }
+        if let Some(row) = archive {
+            self.submit(Box::new(move |_| {
+                let lib = Library::open(&data_dir()?.join("library.sqlite3"))?;
+                lib.set_listed_archived(&row, !row.archived)?;
+                recent(if row.archived {
+                    "Project restored to the list"
+                } else {
+                    "Project archived"
+                })
+            }));
+        }
+    }
+
+    fn project_actions(&mut self, ui: &mut Ui, current: Option<&View>) {
+        if let Some(v) = current.filter(|v| !v.readonly) {
+            let width = ui.available_width();
+            let frame = egui::Frame::NONE
+                .fill(PAPER)
+                .inner_margin(19)
+                .stroke(egui::Stroke::new(1.25, crate::skin::LINE))
+                .corner_radius(13);
+            frame.show(ui, |ui| {
+                ui.set_width(width - 41.);
+                ui.label(strong("Current project", 27.));
+                ui.add_space(2.);
+                ui.label(RichText::new("Project name").color(MUTED));
+                self.manage_project(ui, v);
+            });
+        }
+        self.recovery_list(ui);
+    }
+
+    fn manage_project(&mut self, ui: &mut Ui, current: &View) {
+        let width = ui.available_width();
+        let stacked = width < 360.;
+        let (bounds, _) = ui.allocate_exact_size(
+            vec2(width, if stacked { 106. } else { 49. }),
+            Sense::hover(),
+        );
+        let can_name = width - if stacked { 2. } else { 146. };
+        let name = rect(bounds, 1., 1., can_name, 47.);
+        let mut field_ui = zone(ui, "project name", name.expand(1.));
+        let edit = field_ui.put(
+            name,
+            line(&mut self.projects.name, can_name)
+                .char_limit(240)
+                .hint_text("Project name")
+                .margin(egui::Margin::symmetric(12, 0)),
+        );
+        let rw = if stacked { width } else { 134. };
+        let mut rename = zone(
+            ui,
+            "rename",
+            rect(bounds, width - rw, if stacked { 58. } else { 1. }, rw, 48.),
+        );
+        let changed =
+            self.projects.name.trim() != current.name && !self.projects.name.trim().is_empty();
+        if !changed {
+            rename.disable();
+        }
+        let save = action(&mut rename, "Rename", "pencil", rw, 47., true).clicked()
+            || edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if save && changed {
+            let name = self.projects.name.clone();
+            let base = self.defaults.directory();
+            self.act(move |b| {
+                managed::rename(b, &base?, &name)?;
+                let mut reply = recent("Project renamed")?;
+                reply.destination = Some(Panel::Projects);
+                Ok(reply)
+            });
+        }
+        ui.add_space(5.);
+        ui.separator();
+        ui.add_space(3.);
         ui.collapsing("Duplicate a checkpoint", |ui| {
             field(ui, "Branch, tag or checkpoint", &mut self.revision);
             field(ui, "New project name", &mut self.projects.copy_name);
-            if action(ui, "Create independent copy", "copy", 0., 46., true).clicked() {
+            if action(
+                ui,
+                "Create independent copy",
+                "copy",
+                ui.available_width(),
+                46.,
+                true,
+            )
+            .clicked()
+            {
                 let revision = self.revision.clone();
                 let name = self.projects.copy_name.clone();
                 let base = self.defaults.directory();
@@ -276,7 +554,16 @@ impl App {
                 });
             }
         });
-        if action(ui, "Back up project and library", "archive", 0., 46., false).clicked() {
+        if action(
+            ui,
+            "Back up project and library",
+            "archive",
+            width,
+            46.,
+            false,
+        )
+        .clicked()
+        {
             self.act(|b| {
                 let root = data_dir()?.join("backups");
                 let title = format!(
@@ -311,7 +598,7 @@ impl App {
                 ui,
                 &format!("Restore {}", label(backup)),
                 "rotate-ccw",
-                0.,
+                ui.available_width(),
                 45.,
                 false,
             )
@@ -331,9 +618,16 @@ impl App {
         }
         let mut chosen = None;
         for recovery in &self.projects.restored {
-            if action(ui, &recovery.name, "folder-open", 0., 45., false)
-                .on_hover_text(&recovery.name)
-                .clicked()
+            if action(
+                ui,
+                &recovery.name,
+                "folder-open",
+                ui.available_width(),
+                45.,
+                false,
+            )
+            .on_hover_text(&recovery.name)
+            .clicked()
             {
                 chosen = Some(recovery.folder.clone());
             }
