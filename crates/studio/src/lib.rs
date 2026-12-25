@@ -92,7 +92,12 @@ fn check(p: &Plate) -> Result<()> {
         "Invalid outer wall speed"
     );
     let mut slots = HashSet::new();
+    let mut revisions = HashSet::new();
     for m in &p.materials {
+        ensure!(
+            revisions.insert(&m.revision),
+            "Use a single slot for each material revision"
+        );
         ensure!(
             [&m.name, &m.family, &m.revision]
                 .iter()

@@ -80,11 +80,6 @@ impl<'a> Project<'a> {
             face_count <= 1_000_000 && vertex_count <= 3_000_000,
             "Project exceeds 1,000,000 triangles or 3,000,000 vertices"
         );
-        let mut distinct = HashSet::new();
-        ensure!(
-            first.materials.iter().all(|m| distinct.insert(&m.revision)),
-            "Use a single slot for each material revision"
-        );
         // Mesh resource IDs come first. Move the initial plate's assembly
         // references beyond all meshes, leaving its component order intact.
         for object in &mut project.objects {

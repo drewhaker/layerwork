@@ -280,6 +280,58 @@ fn multi_plate_groups_reindex_and_keep_local_ids() {
 }
 
 #[test]
+fn one_profile_revision_cannot_map_to_two_slots_on_any_plate() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut p = sample(true);
+    p.materials[1].revision = p.materials[0].revision.clone();
+    let bad = (p, grouped_settings());
+    let valid = (sample(true), grouped_settings());
+    for inputs in [
+        vec![bad.clone()],
+        vec![bad.clone(), valid.clone()],
+        vec![valid, bad],
+    ] {
+        let err = write_plates_tracked(temp.path(), &inputs, |_| {
+            panic!("Ambiguous revision published")
+        })
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("single slot"));
+    }
+    assert_eq!(temp.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn global_material_order_is_independent_of_later_plate_local_order() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut plates = vec![(sample(true), grouped_settings()); 2];
+    // Distinct revisions can have identical display names and colors.
+    for (p, _) in &mut plates {
+        p.materials[1].name = p.materials[0].name.clone();
+        p.materials[1].color = p.materials[0].color.clone();
+    }
+    let original = write_plates_tracked(temp.path(), &plates, |_| Ok(())).unwrap();
+    let (second, settings) = &mut plates[1];
+    second.materials.reverse();
+    settings.filaments.reverse();
+    for part in &mut second.parts {
+        part.material = 1 - part.material;
+    }
+    let reordered = write_plates_tracked(temp.path(), &plates, |_| Ok(())).unwrap();
+    assert_eq!(original.sha256, reordered.sha256);
+    assert_eq!(
+        reordered.manifest["plates"][1]["material_indices"],
+        serde_json::json!([2, 1])
+    );
+    let assignments = reordered.manifest["assignments"].as_array().unwrap();
+    for (index, entry) in assignments.iter().enumerate() {
+        assert_eq!(entry["mesh_id"], index + 1);
+        assert_eq!(entry["object_id"], 5 + index / 2);
+        assert_eq!(entry["material_index"], 1 + index % 2);
+        assert_eq!(entry["plate"], 1 + index / 2);
+    }
+}
+
+#[test]
 fn only_compatible_plates_can_reach_the_publication_hook() {
     let temp = tempfile::tempdir().unwrap();
     for case in 0..13 {
