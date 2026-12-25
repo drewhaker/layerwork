@@ -262,6 +262,103 @@ mod tests {
     }
 
     #[test]
+    fn only_dispatched_text_reaches_the_log_with_the_transport_failure() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let bench = Bench::create(&tmp.path().join("Pin"), true, tmp.path())?;
+        let ctx = egui::Context::default();
+        let mut a = Assistant::default();
+        a.fixture(|body, _| {
+            assert!(body.contains("Previous private turn"));
+            anyhow::bail!("Cannot connect to ChatGPT. Extra private error text")
+        });
+        a.log = diagnostics::Log::new(tmp.path().join("logs"));
+        a.log.set_enabled(true)?;
+        a.input.intent = Intent::Inspect;
+        a.input
+            .conversation
+            .push(("Previous private turn".into(), "Old reply".into()));
+        let prepare = |a: &Assistant| -> Result<Arc<Packet>> {
+            Ok(Arc::new(Packet::prepare(
+                &bench,
+                &a.input,
+                0,
+                &[],
+                None,
+                &AtomicBool::new(false),
+                a.send_trace(),
+            )?))
+        };
+        let stale = a.send_target().unwrap();
+        a.model.as_mut().unwrap().slug = "private-model-name".into();
+        a.input.prompt = "Unsent draft".into();
+        assert!(a.send_packet(&ctx, stale, prepare(&a)?).is_err());
+        a.input.prompt = "What is this pin for?".into();
+        a.send_packet(&ctx, a.send_target().unwrap(), prepare(&a)?)?;
+        wait(&mut a, &ctx);
+        assert!(a.status.contains("Extra private error text"));
+
+        let raw = a.log.read()?;
+        for private in [
+            "Unsent draft",
+            "private",
+            "Old reply",
+            "test-account",
+            "source_sha256",
+        ] {
+            assert!(!raw.contains(private));
+        }
+        let events = raw
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?;
+        let blocked = events.iter().find(|r| r.status == "blocked").unwrap();
+        let sent = events.iter().find(|r| r.chat.is_some()).unwrap();
+        assert_ne!(blocked.id, sent.id);
+        assert!(events
+            .iter()
+            .any(|r| r.id == sent.id && r.action.contains("Ask (read-only)")));
+        assert_eq!(events.iter().filter(|r| r.chat.is_some()).count(), 1);
+        let message = sent.chat.as_ref().unwrap();
+        assert_eq!(message.role, "user");
+        assert_eq!(message.text, a.input.prompt);
+        let failed = events.last().unwrap();
+        assert_eq!(failed.id, sent.id);
+        assert_eq!(failed.status, "failed");
+        assert_eq!(
+            failed.reason.as_deref(),
+            Some("Connection to ChatGPT failed.")
+        );
+        a.send_packet(&ctx, a.send_target().unwrap(), prepare(&a)?)?;
+        a.flight
+            .as_ref()
+            .unwrap()
+            .cancel
+            .store(true, Ordering::Release);
+        wait(&mut a, &ctx);
+        let log = a.log.read()?;
+        let canceled: diagnostics::Record = serde_json::from_str(log.lines().last().unwrap())?;
+        assert_ne!(canceled.id, failed.id);
+        assert_eq!(canceled.status, "canceled");
+        assert!(canceled.reason.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn turning_on_logs_during_preparation_does_not_capture_the_earlier_message() -> Result<()> {
+        let (mut a, p) = setup(|_, _| Ok("Unvalidated backend text".into()))?;
+        let dir = tempfile::tempdir()?;
+        a.log = diagnostics::Log::new(dir.path().join("logs"));
+        a.log.set_enabled(true)?;
+        let ctx = egui::Context::default();
+        a.send_packet(&ctx, a.send_target().unwrap(), p)?;
+        wait(&mut a, &ctx);
+        assert!(a.response.is_some());
+        a.invalidate();
+        assert!(a.log.read()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn clearing_chat_forgets_exchanges_and_unsent_attachments() -> Result<()> {
         let (mut a, _) = setup(|_, _| unreachable!())?;
         a.question = "About that pin".into();

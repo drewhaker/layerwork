@@ -319,6 +319,83 @@ mod tests {
     }
 
     #[test]
+    fn logged_label_reply_excludes_scanned_fields_and_respects_an_interrupted_opt_in() -> Result<()>
+    {
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir()?;
+        let ctx = egui::Context::default();
+        let mut a = Assistant::default();
+        a.log = diagnostics::Log::new(dir.path().join("logs"));
+        a.log.set_enabled(true)?;
+        a.fixture(|body, images| {
+            assert_eq!(images.len(), 1);
+            let request: Value = serde_json::from_str(body)?;
+            Ok(json!({
+                "request_id":request["request_id"],
+                "source_sha256":request["source_sha256"],
+                "rationale":"Review the label carefully.",
+                "assumptions":["The text is blurry."],
+                "affected_ids":[],
+                "operations":[{"tool":"label","fields":{"color":"Private color"}}]
+            })
+            .to_string())
+        });
+        for interrupt in [false, true] {
+            a.log.clear()?;
+            a.begin_scan()?;
+            a.scan.as_mut().unwrap().prompt = "Can you read this label?".into();
+            let photo = layerwork_media::decode_photo(
+                include_bytes!("../../../../../packaging/layerwork.png"),
+                &AtomicBool::new(false),
+            )?;
+            a.attachments()
+                .received(media::Change::Photos(vec![("Photo".into(), photo)]))?;
+            a.send_label(&ctx)?;
+            let until = Instant::now() + Duration::from_secs(10);
+            let mut revoked = false;
+            while a.flight.is_some() {
+                assert!(Instant::now() < until);
+                a.receive(&ctx);
+                if interrupt
+                    && !revoked
+                    && matches!(a.scan.as_ref().unwrap().stage, Stage::Waiting(_))
+                {
+                    // The user changes the opt-in after submission, before
+                    // the response is delivered to the desktop.
+                    a.log.set_enabled(false)?;
+                    a.log.set_enabled(true)?;
+                    revoked = true;
+                }
+                thread::yield_now();
+            }
+            assert_eq!(revoked, interrupt);
+            assert!(!a.error, "{}", a.status);
+            assert!(a.end_scan().and_then(Scan::into_editor).is_some());
+            let raw = a.log.read()?;
+            assert!(!raw.contains("Private color") && !raw.contains("source_sha256"));
+            assert!(!raw.contains("test-account") && !raw.contains("operations"));
+            let records = raw
+                .lines()
+                .map(serde_json::from_str)
+                .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?;
+            assert!(records.iter().all(|r| r.id == records[0].id));
+            let messages = records
+                .iter()
+                .filter_map(|r| r.chat.as_ref())
+                .collect::<Vec<_>>();
+            assert_eq!(messages.len(), if interrupt { 1 } else { 2 });
+            assert_eq!(messages[0].role, "user");
+            assert_eq!(messages[0].text, "Can you read this label?");
+            if !interrupt {
+                assert_eq!(messages[1].role, "assistant");
+                assert!(messages[1].text.contains("Review the label carefully."));
+                assert!(messages[1].text.contains("The text is blurry."));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn standalone_scan_isolates_the_editor_and_sends_attached_stills_once() -> Result<()> {
         let ctx = egui::Context::default();
         let mut a = Assistant::default();
