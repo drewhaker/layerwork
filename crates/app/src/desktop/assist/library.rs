@@ -9,7 +9,7 @@ use egui::{Align, Ui};
 enum Stage {
     #[default]
     Attach,
-    Review(Arc<Packet>),
+    Waiting(Arc<Packet>),
     Read(Arc<Packet>, LabelReading),
 }
 
@@ -22,19 +22,20 @@ pub(super) struct Scan {
 impl Scan {
     pub(super) fn reset(&mut self) {
         self.stage = Stage::Attach;
-        self.media.clear_consent();
     }
 
-    pub(super) fn review(&mut self, packet: Arc<Packet>) {
-        self.stage = Stage::Review(packet);
+    pub(super) fn wait_for(&mut self, packet: Arc<Packet>) {
+        self.stage = Stage::Waiting(packet);
     }
 
     pub(super) fn read(&mut self, text: &str) -> Result<()> {
-        self.media.clear_consent();
-        let Stage::Review(packet) = std::mem::take(&mut self.stage) else {
-            anyhow::bail!("Prepare a fresh label scan");
+        let Stage::Waiting(packet) = std::mem::take(&mut self.stage) else {
+            anyhow::bail!("Start a fresh label scan");
         };
         let reading = packet.request.read_label(text)?;
+        // The sent JPEGs stay with this reading for an optional profile save.
+        // A subsequent scan starts empty. Failed requests keep their inputs.
+        self.media.clear();
         self.stage = Stage::Read(packet, reading);
         Ok(())
     }
@@ -55,6 +56,7 @@ impl Packet {
         photos: &[(String, layerwork_media::Photo)],
         cancel: &AtomicBool,
     ) -> Result<Self> {
+        anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
         let labels: Vec<_> = photos.iter().map(|(label, _)| label.clone()).collect();
         let images = media::encode(photos)?;
         let hashes: Vec<_> = images
@@ -62,14 +64,10 @@ impl Packet {
             .map(|i| layerwork_storage::digest(&i.bytes))
             .collect();
         let request = Request::capture_label(&prompt, &labels, &hashes)?;
-        let thumbnails = Self::thumbnails(&images, cancel)?;
         Ok(Self {
             request,
             images,
-            labels,
-            summary: LABEL_SUMMARY.into(),
             prompt,
-            thumbnails,
         })
     }
 }
@@ -80,8 +78,6 @@ impl Assistant {
             self.flight.is_none() && self.response.is_none() && self.scan.is_none(),
             "Finish or cancel the current assistant request first."
         );
-        self.confirmed = false;
-        self.previews.clear();
         self.status.clear();
         self.error = false;
         self.scan = Some(Scan {
@@ -92,14 +88,30 @@ impl Assistant {
         Ok(())
     }
 
+    fn send_label(&mut self, ctx: &egui::Context) -> Result<()> {
+        anyhow::ensure!(self.flight.is_none(), "Finish the current request first.");
+        let target = self.send_target()?;
+        let scan = self
+            .scan
+            .as_ref()
+            .context("Open the label scanner first.")?;
+        anyhow::ensure!(matches!(scan.stage, Stage::Attach), "Start a fresh scan.");
+        let photos = scan.media.included()?;
+        anyhow::ensure!(!photos.is_empty(), "Attach a label photo first.");
+        let prompt = scan.prompt.clone();
+        self.start(ctx, "Preparing label photos", move |cancel| {
+            let packet = Packet::for_label(prompt, &photos, cancel)?;
+            Ok(ResultData::LabelPacket(Arc::new(packet), target))
+        });
+        Ok(())
+    }
+
     fn end_scan(&mut self) -> Option<Scan> {
         // Do not route an in-flight photo or answer to the project after
         // closing the modal. receive() discards canceled worker replies.
         if let Some(f) = &self.flight {
             f.cancel.store(true, Ordering::Release);
         }
-        self.confirmed = false;
-        self.previews.clear();
         self.status.clear();
         self.error = false;
         self.scan.take()
@@ -123,7 +135,7 @@ impl App {
         }
         let title = match scan.stage {
             Stage::Attach => "Scan a label",
-            Stage::Review(_) => "Review request",
+            Stage::Waiting(_) => "Scanning label",
             Stage::Read(..) => "Printed details",
         };
         let mut close = false;
@@ -155,7 +167,7 @@ impl App {
                         let Some(scan) = &self.assistant.scan else { return };
                         match &scan.stage {
                             Stage::Attach => self.scan_attachments(ui),
-                            Stage::Review(_) => self.review_scan(ui),
+                            Stage::Waiting(_) => self.assistant.progress(ui),
                             Stage::Read(_, reading) => {
                                 ui.label(&reading.description);
                                 ui.separator();
@@ -165,7 +177,7 @@ impl App {
                                     edit = action(ui, label, "check", 0., 47., true).clicked();
                                 }
                                 ui.horizontal_wrapped(|ui| {
-                                    if ui.button("Change photos").clicked() {
+                                    if ui.button("Scan another label").clicked() {
                                         if let Some(scan) = &mut self.assistant.scan {
                                             scan.reset();
                                         }
@@ -191,46 +203,35 @@ impl App {
     }
 
     fn scan_attachments(&mut self, ui: &mut Ui) {
-        ui.label("Add a photo of your filament box. You can review the request before sharing anything with ChatGPT.");
+        self.assistant.account_and_usage(ui);
+        ui.separator();
+        ui.label("Attach a photo of your filament box. ChatGPT will receive this request and the attached stills only.");
         self.attachment_controls(ui);
         ui.separator();
         let a = &mut self.assistant;
+        let ready = a.connected() && a.model.is_some();
         let Some(scan) = &mut a.scan else { return };
-        let review = ui
+        let send = ui
             .add_enabled_ui(a.flight.is_none(), |ui| {
                 field(ui, "Request", &mut scan.prompt);
-                primary(ui, "Review request")
+                let count = scan.media.count();
+                if !ready {
+                    ui.weak("Sign in and choose a model to send.");
+                } else if count == 0 {
+                    ui.weak("Attach a label photo first.");
+                } else {
+                    ui.label(format!("Attached stills · {count}"));
+                }
+                ui.add_enabled_ui(ready && count > 0 && !scan.prompt.trim().is_empty(), |ui| {
+                    primary(ui, "Send to ChatGPT")
+                })
+                .inner
             })
             .inner;
-        if review {
-            let prompt = scan.prompt.clone();
-            let photos = scan.media.approved();
-            a.start(ui.ctx(), "Preparing label photos locally", move |cancel| {
-                Ok(ResultData::LabelPacket(Arc::new(Packet::for_label(
-                    prompt, &photos, cancel,
-                )?)))
-            });
-        }
-    }
-
-    fn review_scan(&mut self, ui: &mut Ui) {
-        let a = &mut self.assistant;
-        a.account_and_usage(ui);
-        ui.separator();
-        // Signing out or changing accounts invalidates the prepared request.
-        if a.flight.is_some() {
-            return;
-        }
-        let Some(Scan {
-            stage: Stage::Review(packet),
-            ..
-        }) = &a.scan
-        else {
-            return;
-        };
-        if a.review_packet(ui, packet.clone(), true) {
-            if let Some(scan) = &mut a.scan {
-                scan.stage = Stage::Attach;
+        if send {
+            if let Err(error) = a.send_label(ui.ctx()) {
+                a.status = error.to_string();
+                a.error = true;
             }
         }
     }
@@ -281,37 +282,67 @@ mod tests {
     }
 
     #[test]
-    fn standalone_scan_keeps_editor_input_private_and_transfers_only_the_reviewed_photo(
-    ) -> Result<()> {
+    fn standalone_scan_isolates_the_editor_and_sends_attached_stills_once() -> Result<()> {
         let ctx = egui::Context::default();
         let mut a = Assistant::default();
         a.input.prompt = "Private project request".into();
         a.input.include_colors = true;
         a.media.path = "/home/example/private.png".into();
-        a.confirmed = true;
         a.begin_scan()?;
-        assert!(!a.confirmed);
         assert!(a.attachments().path.is_empty());
         a.attachments().path = "/home/example/box.jpg".into();
         assert_eq!(a.media.path, "/home/example/private.png");
-        let packet = packet()?;
+        assert!(a.send_label(&ctx).is_err());
+        a.current = Some(Account {
+            id: "test".into(),
+            label: "Test account".into(),
+            signed_in: true,
+            plan_enabled: true,
+            welcome: false,
+        });
+        a.model = Some(Model {
+            slug: "test".into(),
+            display_name: "Test model".into(),
+        });
+        a.models.push(a.model.clone().unwrap());
+        assert!(a.send_label(&ctx).is_err());
+        let photo = layerwork_media::decode_photo(
+            include_bytes!("../../../../../packaging/layerwork.png"),
+            &AtomicBool::new(false),
+        )?;
+        a.attachments().received(media::Change::Photos(vec![
+            ("Photo".into(), photo.clone()),
+            ("Frame at 0 s".into(), photo),
+        ]))?;
+        assert!(a.flight.is_none());
+        a.send_label(&ctx)?;
+        assert!(a.send_label(&ctx).is_err());
+        // Intercept the locally prepared packet before the provider boundary.
+        let prepared = a
+            .flight
+            .take()
+            .unwrap()
+            .receiver
+            .recv_timeout(std::time::Duration::from_secs(10))??;
+        let ResultData::LabelPacket(packet, _) = prepared else {
+            panic!("Expected a prepared scan");
+        };
         assert!(!packet.request.text.contains("Private"));
         assert!(!packet.request.text.contains("/home/"));
-        assert_eq!(packet.thumbnails.len(), 1);
-        assert_eq!(packet.images.len(), 1);
-        queue(&mut a, ResultData::LabelPacket(packet.clone()));
-        a.receive(&ctx);
-        assert!(a.packet.is_none());
+        assert_eq!(packet.images.len(), 2);
+        a.scan.as_mut().unwrap().wait_for(packet.clone());
         queue(&mut a, reply(&packet)?);
         a.receive(&ctx);
         assert!(a.response.is_none());
-        assert!(a.approval.is_none());
+        assert_eq!(a.attachments().count(), 0);
+        assert!(a.attachments().path.is_empty());
         let (fields, images) = a.end_scan().and_then(Scan::into_editor).unwrap();
         assert_eq!(fields.color, "Sky");
         assert_eq!(fields.nozzle, None);
-        assert_eq!(images, vec![packet.images[0].bytes.clone()]);
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[0], packet.images[0].bytes);
+        assert_eq!(images[1], packet.images[1].bytes);
         assert!(a.scan.is_none());
-        assert!(!a.confirmed);
         assert_eq!(a.input.prompt, "Private project request");
         assert!(a.input.include_colors);
         assert_eq!(a.attachments().path, "/home/example/private.png");
@@ -324,24 +355,24 @@ mod tests {
         let mut a = Assistant::default();
         let packet = packet()?;
         a.begin_scan()?;
-        a.scan.as_mut().unwrap().review(packet.clone());
+        a.scan.as_mut().unwrap().wait_for(packet.clone());
         queue(&mut a, reply(&packet)?);
         assert!(a.end_scan().and_then(Scan::into_editor).is_none());
         assert!(a.begin_scan().is_err());
         a.receive(&ctx);
         assert!(a.response.is_none());
         a.begin_scan()?;
-        a.scan.as_mut().unwrap().review(packet.clone());
+        a.scan.as_mut().unwrap().wait_for(packet.clone());
+        a.attachments().path = "/example/keep-for-retry.jpg".into();
         queue(&mut a, ResultData::Answer("broken".into(), None));
         a.receive(&ctx);
         assert!(a.error);
+        assert_eq!(a.attachments().path, "/example/keep-for-retry.jpg");
         assert!(a.response.is_none());
         assert!(a.end_scan().and_then(Scan::into_editor).is_none());
         a.begin_scan()?;
-        a.scan.as_mut().unwrap().review(packet.clone());
-        a.confirmed = true;
+        a.scan.as_mut().unwrap().wait_for(packet.clone());
         a.invalidate();
-        assert!(!a.confirmed);
         assert!(matches!(a.scan.as_ref().unwrap().stage, Stage::Attach));
         Ok(())
     }
