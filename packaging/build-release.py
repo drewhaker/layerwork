@@ -1,6 +1,7 @@
 """Build the native app without embedding the builder's checkout or home in diagnostics."""
 import os
 from pathlib import Path
+import subprocess
 
 root = Path(__file__).resolve().parent.parent
 os.chdir(root)
@@ -22,4 +23,4 @@ for source, destination in (
             flags.append(f"--remap-path-prefix={path}={destination}")
 
 os.environ["CARGO_ENCODED_RUSTFLAGS"] = separator.join(flags)
-os.execvp("cargo", ["cargo", "build", "--locked", "--release", "-p", "layerwork"])
+subprocess.run(["cargo", "build", "--locked", "--release", "-p", "layerwork"], check=True)
