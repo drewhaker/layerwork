@@ -656,6 +656,12 @@ impl App {
             }
         }
         let mut page = zone(&mut page, "contents", body.shrink(20.));
+        // Leave the rightmost controls (refresh, archive and rename) clear
+        // of the scrollbar while a long project list is in use.
+        if self.panel == Panel::Projects {
+            let scroll = &mut page.spacing_mut().scroll;
+            scroll.floating_allocated_width = scroll.bar_width + 6.;
+        }
         let id = (
             v.as_ref().map(|v| &v.project_id),
             self.panel,
