@@ -16,10 +16,12 @@ use std::{
 use uuid::Uuid;
 use zip::{write::FileOptions, CompressionMethod, ZipWriter};
 
+mod discovery;
 mod package;
 mod plan;
 mod settings;
 mod verify;
+pub use discovery::default_executable;
 pub use settings::{ExportSettings, FilamentSettings, ProcessSettings};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -307,6 +309,12 @@ fn publish(
     Ok(artifact)
 }
 
+fn launch_command(executable: &Path, project: &Path) -> Result<Command> {
+    let mut command = Command::new(discovery::launch_path(executable)?);
+    command.arg(command_path(project).as_os_str());
+    Ok(command)
+}
+
 pub fn launch(executable: &Path, project: &Path, expected_sha256: &str) -> Result<()> {
     ensure!(
         is_plain_file(project),
@@ -317,8 +325,7 @@ pub fn launch(executable: &Path, project: &Path, expected_sha256: &str) -> Resul
         checksum(&path)? == expected_sha256,
         "Export checksum changed; generate a fresh export"
     );
-    let mut child = Command::new(executable)
-        .arg(command_path(&path).as_os_str())
+    let mut child = launch_command(executable, &path)?
         .spawn()
         .context("Could not launch Studio. Locate the executable and retry the saved export")?;
     thread::sleep(Duration::from_millis(250));
