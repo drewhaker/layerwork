@@ -1,0 +1,82 @@
+//! ChatGPT plan access for the native desktop. Call these blocking entry points
+//! from a worker. They never accept an API key, a URL or a filesystem path.
+use anyhow::{ensure, Context, Result};
+use std::{
+    future::Future,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+use store::{Keyring, Store};
+use tokio::time::sleep;
+
+mod auth;
+mod callback;
+mod http;
+mod store;
+
+pub const USAGE_URL: &str = "https://chatgpt.com/settings/usage";
+
+#[derive(Clone, Debug)]
+pub struct Account {
+    /// Local selector. The OAuth client ID, subject and tokens stay in the adapter.
+    pub id: String,
+    pub label: String,
+    pub signed_in: bool,
+    pub plan_enabled: bool,
+    /// Display the first-use plan notice after this successful sign-in.
+    pub welcome: bool,
+}
+
+fn run<T>(cancel: &AtomicBool, operation: impl Future<Output = Result<T>>) -> Result<T> {
+    ensure!(!cancel.load(Ordering::Relaxed), "Canceled");
+    // Hold through every read / rotate / save and request so two desktop
+    // processes cannot exchange a rotating token or disconnect concurrently.
+    let _lock = store::lock()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .context("Cannot start the ChatGPT worker")?;
+    let result = runtime.block_on(operation);
+    runtime.shutdown_timeout(Duration::from_millis(150));
+    result
+}
+
+async fn interruptible<T>(
+    cancel: &AtomicBool,
+    operation: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::pin!(operation);
+    loop {
+        ensure!(!cancel.load(Ordering::Relaxed), "Canceled");
+        tokio::select! {
+            value = &mut operation => return value,
+            _ = sleep(Duration::from_millis(40)) => {}
+        }
+    }
+}
+
+/// Local-only lookup. The desktop can stay offline until the user chooses a request.
+pub fn accounts(cancel: &AtomicBool) -> Result<Vec<Account>> {
+    run(cancel, async {
+        let vault = interruptible(cancel, Keyring.load()).await?;
+        Ok(vault
+            .entries
+            .iter()
+            .map(|entry| entry.account(false))
+            .collect())
+    })
+}
+
+pub fn sign_in(previous: Option<&str>, cancel: &AtomicBool) -> Result<Account> {
+    run(cancel, async {
+        auth::sign_in(&http::Provider::new()?, &Keyring, previous, cancel).await
+    })
+}
+
+/// False means local credentials were removed but remote revocation could not
+/// be confirmed. In that case, offer the ChatGPT settings link.
+pub fn sign_out(account_id: &str, cancel: &AtomicBool) -> Result<bool> {
+    run(cancel, async {
+        auth::sign_out(&http::Provider::new()?, &Keyring, account_id, cancel).await
+    })
+}
