@@ -14,6 +14,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential libocct-data-exchange-dev pkg-config git python3 dpkg-dev ffmpeg util-linux openssl libgl1 libegl1 libgl1-mesa-dri libxkbcommon-x11-0 libwayland-cursor0
+          sudo apt-get install -y --no-install-recommends dbus-daemon gnome-keyring libsecret-tools
       - name: Build native helper and cache locked crates
         run: |
           rustup show active-toolchain
@@ -26,6 +27,7 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
+          cargo test -p layerwork --locked desktop::assist::accounts::tests::ubuntu_keyring_upgrade -- --ignored --exact
           cargo test -p layerwork-import --locked -- --include-ignored
           ./scripts/smoke-test.sh
           ./scripts/check-link.sh

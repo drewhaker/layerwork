@@ -159,6 +159,7 @@ async fn exchange(
             subject: None,
             email: None,
             session: None,
+            model: None,
         });
         store.save(&vault).await?;
         vault.entries.len() - 1
@@ -200,7 +201,8 @@ async fn exchange(
     let welcome = session.permitted() && !vault.welcomed;
     vault.welcomed |= welcome;
     entry.session = Some(session);
-    let account = entry.account(welcome);
+    vault.selected = Some(entry.id.clone());
+    let account = vault.account(index, welcome);
     store.save(&vault).await?;
     Ok(account)
 }
@@ -217,7 +219,7 @@ pub async fn access(
     let session = entry.session.as_ref().context("Sign in to ChatGPT first")?;
     let disabled = "ChatGPT plan usage is disabled. Continue with ChatGPT to review permissions.";
     ensure!(session.permitted(), disabled);
-    if now()?.saturating_add(60) < session.expires_at {
+    if session.current(now()?) {
         return Ok(session.access.clone());
     }
     let refresh = session
@@ -285,6 +287,9 @@ pub async fn sign_out(
     let index = vault.index(account_id)?;
     let entry = &mut vault.entries[index];
     let refresh = entry.session.take().and_then(|s| s.refresh);
+    if vault.selected.as_deref() == Some(account_id) {
+        vault.selected = None;
+    }
     let confirmed = match refresh {
         Some(token) => interruptible(cancel, revoke(service, &entry.client_id, &token))
             .await

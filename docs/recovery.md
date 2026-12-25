@@ -52,7 +52,21 @@ The backup includes observation records and original photo bytes. To retrieve an
 
 ## Upgrading an existing library
 
-Close other Layerwork windows, especially older releases. Before first opening an existing library with a newer schema, Layerwork saves a verified SQLite snapshot beside the database in `${XDG_DATA_HOME:-~/.local/share}/layerwork`. A 0.1.0 snapshot has a name like `library-v1-<uuid>.sqlite3.bak`. It includes any pending committed SQLite write-ahead log pages. One transaction applies the schema updates. If a migration fails, the previous schema stays available. Resolve the reported cause and reopen the project to retry.
+Close Layerwork, install the update, then reopen it from the same Ubuntu account. The installer replaces the application files. Your saved data lives in the following locations.
+
+| Data | Default location |
+| --- | --- |
+| Projects, checkpoints, drafts and imported sources | `~/Documents/Layerwork` or your chosen project folders, including each hidden `.git` directory |
+| Shared library, stock, tray plans, project index and export history | `~/.local/share/layerwork/library.sqlite3` |
+| Project locations, default printer and material-sharing preference | `~/.config/layerwork/settings.json` |
+| Studio executable saved with **Remember path** | `~/.config/layerwork/studio-path` |
+| ChatGPT registrations, sessions, selected account and model choices | [Ubuntu Secret Service keyring](chatgpt.md#after-an-upgrade) |
+
+If your setup defines absolute `XDG_DATA_HOME` or `XDG_CONFIG_HOME` paths, they replace `~/.local/share` and `~/.config` respectively. A terminal running the temporary demo and the desktop launcher can therefore show different data. Reopen the app with your usual environment before creating a replacement library. Use your own account to launch Layerwork, even when you used `sudo` to install the package.
+
+If Layerwork cannot read `settings.json`, it shows defaults. Saving new settings first preserves the unreadable file as `settings-<uuid>.json.bak` in the same folder. For a new computer, keep a separate copy of the configuration folder alongside your portable project backups and sign in again. Project backups exclude app preferences and account credentials.
+
+Before applying a schema update to an existing library, Layerwork saves a verified SQLite snapshot beside the database. A 0.1.0 snapshot has a name like `library-v1-<uuid>.sqlite3.bak`. It includes any pending committed SQLite write-ahead log pages. One transaction applies the schema updates. If a migration fails, the previous schema stays available. Resolve the reported cause and reopen the project to retry.
 
 To inspect a saved library with the older executable, copy its snapshot into a separate data directory. Replace the example snapshot name with your own.
 

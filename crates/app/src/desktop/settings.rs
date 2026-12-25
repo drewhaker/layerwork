@@ -210,7 +210,9 @@ impl App {
                     INK,
                 );
                 let connected = self.assistant.connected();
-                let status = if connected {
+                let status = if self.assistant.checking_accounts() {
+                    "Checking…"
+                } else if connected {
                     "Connected"
                 } else if tight {
                     "Offline"

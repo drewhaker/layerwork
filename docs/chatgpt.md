@@ -24,6 +24,12 @@ sudo apt install ca-certificates libglib2.0-bin libsecret-tools gnome-keyring
 4. Inspect the proposed changes. Reject the first proposal and verify that the design is unchanged. A second request may consume more usage. Apply only a result you have reviewed and compare the new draft with its starting revision.
 5. Sign out and reopen Layerwork. The account label should remain available for later sign-in. If remote revocation could not be confirmed, disconnect the app in ChatGPT settings as well. [Sessions and revocation](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 
+## After an upgrade
+
+The first time you open **Settings**, **Assistant** or the label scanner, Layerwork checks your local keyring for the last selected account. A single registration from an older release resumes automatically if its session is still usable. For multiple older registrations, open **Settings → Manage account** and choose **Use** beside the account you want. If the keyring was locked, unlock it and choose **Saved accounts** to retry.
+
+Choose **Load models** to pick or change the model for this account. Layerwork remembers each account’s choice and checks availability before sending a request. Restoring a session makes no network request and grants no approval to send anything. If the model is unavailable, choose another one. If the session has expired and cannot refresh, use **Sign in again**. Signing out leaves the registration available and keeps the app signed out on restart.
+
 ## Weekly usage
 
 Choose **Assistant → Check via Codex** above the prompt, or **Settings → Weekly usage → Check via Codex**. The meter shows how much of the ChatGPT account’s **Codex weekly allowance** is used and left, when it resets if reported, and how recently the figure was checked. The percentage used stays above the message field as you scroll the conversation. Click the reading for the remaining allowance, reset time and controls. Other product and model limits can differ. Open [Manage usage](https://chatgpt.com/settings/usage) for account details.
@@ -70,4 +76,4 @@ cargo test --locked --offline -p layerwork-chatgpt
 
 The tests use an in-memory account store, temporary signing keys and a loopback HTTP server. They cover callback validation, changes in issuer metadata, identity and scope checks, saved-account reuse, token rotation, sign-out, model visibility, approved image requests, cancellation, broken streams and quota loss. They do not open a browser or read your desktop keyring.
 
-An additional isolated Ubuntu 24.04 check ran an empty lookup, read a synthetic signed-in profile, signed it out and reopened the retained registration using GNOME Keyring and `secret-tool`.
+The [Ubuntu keyring regression test](testing.md#joint-test-and-upgrades) uses a private D-Bus session and synthetic accounts to exercise the actual GNOME Keyring and `secret-tool` adapter.

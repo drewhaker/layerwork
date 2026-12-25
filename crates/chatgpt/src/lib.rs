@@ -25,6 +25,9 @@ pub struct Account {
     pub label: String,
     pub signed_in: bool,
     pub plan_enabled: bool,
+    /// The saved selection can be restored locally without contacting ChatGPT.
+    pub selected: bool,
+    pub model: Option<Model>,
     /// Display the first-use plan notice after this successful sign-in.
     pub welcome: bool,
 }
@@ -67,11 +70,39 @@ async fn interruptible<T>(
 pub fn accounts(cancel: &AtomicBool) -> Result<Vec<Account>> {
     run(cancel, async {
         let vault = interruptible(cancel, Keyring.load()).await?;
-        Ok(vault
-            .entries
-            .iter()
-            .map(|entry| entry.account(false))
+        Ok((0..vault.entries.len())
+            .map(|i| vault.account(i, false))
             .collect())
+    })
+}
+
+/// Keep account and model choices in the same protected record as the session.
+/// Read it under the normal account lock so a stale window cannot replace a
+/// rotated token or revive a session another window signed out of.
+pub fn select_account(account_id: &str, cancel: &AtomicBool) -> Result<Account> {
+    run(cancel, async {
+        let mut vault = interruptible(cancel, Keyring.load()).await?;
+        let index = vault.index(account_id)?;
+        ensure!(
+            vault.account(index, false).signed_in,
+            "Sign in to ChatGPT again"
+        );
+        vault.selected = Some(account_id.to_owned());
+        Keyring.save(&vault).await?;
+        Ok(vault.account(index, false))
+    })
+}
+
+pub fn remember_model(account_id: &str, model: &Model, cancel: &AtomicBool) -> Result<()> {
+    run(cancel, async {
+        let mut vault = interruptible(cancel, Keyring.load()).await?;
+        let index = vault.index(account_id)?;
+        ensure!(
+            vault.account(index, false).plan_enabled,
+            "Check the saved ChatGPT account"
+        );
+        vault.entries[index].model = Some(model.clone());
+        Keyring.save(&vault).await
     })
 }
 

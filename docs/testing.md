@@ -8,7 +8,7 @@ Start Layerwork from the app menu. You can run these checks offline with no prin
 demo=$(mktemp -d)
 echo "Test data is in $demo"
 start_layerwork_demo() {
-  HOME="$demo" XDG_CONFIG_HOME="$demo/config" XDG_DATA_HOME="$demo/data" XDG_CACHE_HOME="$demo/cache" layerwork
+  HOME="$demo" XDG_CONFIG_HOME="$demo/config" XDG_DATA_HOME="$demo/data" XDG_CACHE_HOME="$demo/cache" DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null layerwork
 }
 start_layerwork_demo
 ```
@@ -75,6 +75,15 @@ Use `layerwork joint-demo /tmp/my-new-pin /tmp/my-output` with a fresh project p
 
 Run `./scripts/check-upgrade.sh /absolute/path/to/previous/layerwork` after building the debug binary to exercise a migration and compare both original and restored files. The script uses disposable library and project directories.
 
+To test [saved preferences](recovery.md#upgrading-an-existing-library) and [ChatGPT account recovery](chatgpt.md#after-an-upgrade), run both commands on Ubuntu with `dbus-daemon`, `gnome-keyring` and `libsecret-tools` installed.
+
+```sh
+cargo test -p layerwork --locked desktop::workflow::upgrade_preferences
+cargo test -p layerwork --locked desktop::assist::accounts::tests::ubuntu_keyring_upgrade -- --ignored --exact
+```
+
+The first test opens a 0.7.0 configuration in a temporary home, changes one preference and restarts the desktop. The second creates a private D-Bus session and keyring, loads two synthetic registrations in the older format, checks the account and model choices across restarts and signs out locally. Both run in Ubuntu CI. Neither needs a real ChatGPT account.
+
 ## Try three build plates
 
 With Layerwork installed, run the following commands in one terminal. The example library, output and project use their own temporary folder. The first export contains a pin, a body with an inlay, and a clip on separate plates. The second exports only the clip and the plain pin, in that order.
@@ -108,7 +117,7 @@ In a source checkout, `./scripts/check-colors.sh` checks each mesh, common bound
 
 ## Verify the Ubuntu package
 
-With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.7.1_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu, removal and retention of your project files. It does not modify the host installation.
+With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.7.1_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
 
 ## Assistant and media checks
 

@@ -29,6 +29,12 @@ If APT previously reported “Download is performed unsandboxed as root,” chec
 
 Install Bambu Studio separately if you want to open plates there. Layerwork can create projects and save 3MF files offline. The tested Studio version is 02.09.02.65. [Studio download and compatibility record](docs/studio.md)
 
+### Upgrading without losing your data
+
+Save any changes in **Settings**, choose **Remember path** for Studio, and close Layerwork. Install the newer package over the existing one, then launch Layerwork as the same Ubuntu user. Keep your usual home folder, XDG directories and desktop keyring. Projects, inventory and saved preferences stay in place.
+
+Open **Settings → Manage account** to check your saved ChatGPT account and model. If an older installation had several accounts, choose one once. [Where your data lives and what to check if something looks missing](docs/recovery.md#upgrading-an-existing-library)
+
 ## Try the spice rack
 
 1. Open **Projects** with **Alt+6** and choose **Spice rack sample**. Layerwork creates your own editable copy. You can try it without a printer, a ChatGPT account or Bambu Studio.

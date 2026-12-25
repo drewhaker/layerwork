@@ -1,7 +1,7 @@
 //! One protected record holds separate profiles and a stable installation ID.
 //! Only the process lock lives on disk. Neither command arguments nor error
 //! reports contain credentials, callback codes or model inputs.
-use crate::Account;
+use crate::{Account, Model};
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -19,6 +19,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
+// This version identifies the keyring record, independent of the app release.
 const ATTRIBUTES: &[&str] = &[
     "application",
     "layerwork",
@@ -36,6 +37,8 @@ pub struct Vault {
     pub host: String,
     pub entries: Vec<Registration>,
     pub welcomed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<String>,
 }
 
 impl Vault {
@@ -44,6 +47,7 @@ impl Vault {
             host: Uuid::new_v4().urn().to_string(),
             entries: vec![],
             welcomed: false,
+            selected: None,
         }
     }
     pub fn index(&self, id: &str) -> Result<usize> {
@@ -51,6 +55,29 @@ impl Vault {
             .iter()
             .position(|r| r.id == id)
             .context("Choose an existing ChatGPT account")
+    }
+
+    pub fn account(&self, index: usize, welcome: bool) -> Account {
+        let entry = &self.entries[index];
+        let label = entry.email.as_deref().unwrap_or("ChatGPT");
+        let session = entry.session.as_ref().filter(|s| {
+            s.current(crate::unix_now()) || s.refresh.as_ref().is_some_and(|r| !r.is_empty())
+        });
+        // Older releases kept the registrations but no active selector.
+        // Never guess between accounts, including after an explicit sign-out.
+        let selected = self
+            .selected
+            .as_ref()
+            .map_or(self.entries.len() == 1, |id| id == &entry.id);
+        Account {
+            id: entry.id.clone(),
+            label: format!("{label} · {}", entry.id.chars().take(8).collect::<String>()),
+            signed_in: session.is_some(),
+            plan_enabled: session.is_some_and(Session::permitted),
+            selected: selected && session.is_some(),
+            model: entry.model.clone(),
+            welcome,
+        }
     }
 }
 
@@ -61,19 +88,8 @@ pub struct Registration {
     pub subject: Option<String>,
     pub email: Option<String>,
     pub session: Option<Session>,
-}
-
-impl Registration {
-    pub fn account(&self, welcome: bool) -> Account {
-        let label = self.email.as_deref().unwrap_or("ChatGPT");
-        Account {
-            id: self.id.clone(),
-            label: format!("{label} · {}", self.id.chars().take(8).collect::<String>()),
-            signed_in: self.session.is_some(),
-            plan_enabled: self.session.as_ref().is_some_and(Session::permitted),
-            welcome,
-        }
-    }
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<Model>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -85,6 +101,11 @@ pub struct Session {
     pub nonce: String,
 }
 impl Session {
+    // Use the same refresh margin for local restoration and online use.
+    pub fn current(&self, now: u64) -> bool {
+        !self.access.is_empty() && now.saturating_add(60) < self.expires_at
+    }
+
     pub fn permitted(&self) -> bool {
         ["resource.invoke", "chatgpt.tokens.use.direct"]
             .iter()

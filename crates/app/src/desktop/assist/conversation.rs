@@ -397,13 +397,17 @@ impl App {
             }
         }
         ui.add_space(12.);
-        if !self.assistant.connected() {
+        if self.assistant.checking_accounts() {
+            ui.weak("Checking saved accounts…");
+        } else if !self.assistant.connected() {
             if action(ui, "Connect ChatGPT", "message-circle", w, 48., true).clicked() {
                 self.manage_account = true;
             }
             ui.label(RichText::new("You can prepare a request offline. Sending it uses your ChatGPT plan or credits.").font(regular(16.5)).color(MUTED));
         } else if let Some(model) = &self.assistant.model {
             ui.label(RichText::new(format!("ChatGPT · {}", model.display_name)).color(MUTED));
+        } else if action(ui, "Choose ChatGPT model", "message-circle", w, 48., true).clicked() {
+            self.manage_account = true;
         }
     }
 

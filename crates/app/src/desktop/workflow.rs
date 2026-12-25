@@ -147,6 +147,7 @@ fn isolated(name: &str, run: fn(PathBuf) -> Result<()>) -> Result<()> {
             .env("HOME", root)
             .env("XDG_CONFIG_HOME", root.join("config"))
             .env("XDG_DATA_HOME", root.join("data"))
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
             .env(CHILD, root)
             .current_dir(root)
             .output()?;
@@ -162,6 +163,41 @@ fn isolated(name: &str, run: fn(PathBuf) -> Result<()>) -> Result<()> {
     assert_eq!(home, env::current_dir()?);
     assert!(home.read_dir()?.next().is_none());
     run(home)
+}
+
+#[test]
+fn upgrade_preferences() -> Result<()> {
+    isolated("upgrade_preferences", |home| {
+        // The 0.7.0 configuration layout, including a separate Studio path.
+        let config = home.join("config/layerwork");
+        std::fs::create_dir_all(&config)?;
+        let studio = "/My applications/Bambu Studio.AppImage";
+        std::fs::write(config.join("studio-path"), studio)?;
+        std::fs::write(
+            config.join("settings.json"),
+            br#"{
+            "directory":"~/Projects", "previous_locations":[],
+            "printer":"A1Mini", "profiles":true
+        }"#,
+        )?;
+        let mut desktop = Desktop::new();
+        assert_eq!(desktop.app.defaults.printer, Printer::A1Mini);
+        assert!(desktop.app.defaults.profiles);
+        assert_eq!(desktop.app.exe, studio);
+        desktop.click("Settings");
+        desktop.replace("~/Projects", "~/New projects");
+        desktop.click("Save changes");
+        drop(desktop);
+
+        let reopened = Desktop::new();
+        let prefs = &reopened.app.defaults;
+        assert_eq!(prefs.directory()?, home.join("New projects"));
+        assert_eq!(prefs.previous_locations, [home.join("Projects")]);
+        assert_eq!(prefs.printer, Printer::A1Mini);
+        assert!(prefs.profiles);
+        assert_eq!(reopened.app.exe, studio);
+        Ok(())
+    })
 }
 
 #[test]

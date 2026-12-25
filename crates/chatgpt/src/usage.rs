@@ -323,6 +323,8 @@ mod tests {
         let mut a = Account {
             id: "1".into(),
             label: "different@example.org · abc123".into(),
+            selected: true,
+            model: None,
             signed_in: true,
             plan_enabled: true,
             welcome: false,
@@ -365,6 +367,8 @@ mod tests {
         let other = Account {
             id: "2".into(),
             label: "other@example.org · 42".into(),
+            selected: true,
+            model: None,
             signed_in: true,
             plan_enabled: true,
             welcome: false,
