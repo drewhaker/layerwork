@@ -22,11 +22,11 @@ pub(crate) fn settings(p: &Plate) -> Value {
     let bed: Vec<_> = p.materials.iter().map(|m| m.bed_c.to_string()).collect();
     let hotend: Vec<_> = p.materials.iter().map(|m| m.nozzle_c.to_string()).collect();
     let edge = if p.printer == "A1" { "256" } else { "180" };
-    json!({"version":"02.09.02.65","printer_model":machine,"printer_settings_id":format!("{machine} 0.4 nozzle"),"printer_variant":"0.4","nozzle_diameter":["0.4"],"print_settings_id":format!("0.20mm Standard @BBL {process}"),"printable_area":["0x0",format!("{edge}x0"),format!("{edge}x{edge}"),format!("0x{edge}")],"printable_height":edge,"curr_bed_type":"Textured PEI Plate","filament_settings_id":names,"filament_ids":vec!["";p.materials.len()],"filament_colour":colors,"filament_type":families,"nozzle_temperature":hotend,"nozzle_temperature_initial_layer":hotend,"textured_plate_temp":bed,"textured_plate_temp_initial_layer":bed,"outer_wall_speed":[p.outer_wall_mm_s.to_string()]})
+    json!({"version":"02.09.02.65","printer_model":machine,"printer_settings_id":format!("{machine} 0.4 nozzle"),"printer_variant":"0.4","nozzle_diameter":["0.4"],"print_settings_id":format!("0.20mm Standard @BBL {process}"),"printable_area":["0x0",format!("{edge}x0"),format!("{edge}x{edge}"),format!("0x{edge}")],"printable_height":edge,"curr_bed_type":"Textured PEI Plate","filament_diameter":vec!["1.75";p.materials.len()],"filament_is_support":vec!["0";p.materials.len()],"filament_settings_id":names,"filament_ids":vec!["";p.materials.len()],"filament_colour":colors,"filament_type":families,"nozzle_temperature":hotend,"nozzle_temperature_initial_layer":hotend,"textured_plate_temp":bed,"textured_plate_temp_initial_layer":bed,"outer_wall_speed":[p.outer_wall_mm_s.to_string()]})
 }
 pub(crate) fn files(p: &Plate) -> Vec<(&'static str, String)> {
     let mut model = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="{CORE}" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">Layerwork-0.1.0</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><resources>"#
+        r#"<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="{CORE}" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">BambuStudio-02.09.02.65</metadata><metadata name="Designer">Layerwork 0.1.0</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><resources>"#
     );
     let mut config = String::from("<config>");
     let mut build = String::from("<build>");
