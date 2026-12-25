@@ -102,6 +102,7 @@ fn long_conversations_keep_the_latest_complete_pairs_with_an_omission_count() ->
     let sent = data["conversation"].as_array().unwrap();
     let omitted = data["conversation_omitted"].as_u64().unwrap() as usize;
     assert!(omitted > 0 && !sent.is_empty());
+    assert_eq!(data["context_limited"], true);
     assert_eq!(sent.len() + omitted, exchanges.len());
     for (turn, (user, assistant)) in sent.iter().zip(&exchanges[omitted..]) {
         assert_eq!(turn["user"], *user);
@@ -205,5 +206,45 @@ fn live_tests_and_trays_share_measurements_without_attachments_or_local_identifi
         materials["confirmed_trays"]["slots"][0]["profile_revision_id"],
         profile
     );
+    Ok(())
+}
+
+#[test]
+fn automatic_context_suppresses_local_paths_without_rejecting_multiline_prompts() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut b = Bench::create(&tmp.path().join("Pin"), true, tmp.path())?;
+    let mut d = b.design.clone();
+    d.scene.parts[0].name = "/scratch/Private/order.step".into();
+    b.draft(d)?;
+    let prompt = "Dimensions:\n4 mm at 30 mm/s".to_owned();
+    let (r, data) = capture(
+        &b,
+        0,
+        Input {
+            prompt: prompt.clone(),
+            ..design()
+        },
+    )?;
+    assert_eq!(data["request"], prompt);
+    assert!(data["project"]["parts"][0]["name"].is_null());
+    assert_eq!(data["context_limited"], true);
+    assert!(!r.text.contains("Private"));
+    for path in [
+        r"C:\secret\order.step",
+        "/scratch/Private/order.step",
+        "~/secret",
+        "password: sensitive",
+    ] {
+        assert!(Request::capture(
+            &b,
+            &Input {
+                prompt: path.into(),
+                ..design()
+            },
+            0,
+            &[]
+        )
+        .is_err());
+    }
     Ok(())
 }

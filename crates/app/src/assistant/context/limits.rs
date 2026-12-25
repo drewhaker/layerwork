@@ -6,13 +6,14 @@ pub(super) const MAX_TEXT: usize = 128 * 1024 - INSTRUCTIONS.len();
 
 /// Notes, imported part names and Git titles are not controlled by Layerwork.
 /// Suppress suspicious optional fields rather than blocking every later chat.
-fn scrub(data: &mut Value) {
+fn scrub(data: &mut Value, limited: &mut bool) {
     match data {
         Value::String(s) if !s.is_empty() && bounded(s, 16 * 1024).is_err() => {
             *data = Value::Null;
+            *limited = true;
         }
-        Value::Object(fields) => fields.values_mut().for_each(scrub),
-        Value::Array(values) => values.iter_mut().for_each(scrub),
+        Value::Object(fields) => fields.values_mut().for_each(|v| scrub(v, limited)),
+        Value::Array(values) => values.iter_mut().for_each(|v| scrub(v, limited)),
         _ => {}
     }
 }
@@ -30,6 +31,10 @@ fn shorten(rows: &mut Value, floor: usize, excess: &mut usize) -> Result<()> {
 }
 
 pub(super) fn fit(data: &mut Value) -> Result<()> {
+    // Initially the omission counter holds the total number of exchanges,
+    // including any too large or unsafe to include in the candidate list.
+    let total = data["conversation_omitted"].as_u64().unwrap();
+    let mut limited = total > data["conversation"].as_array().unwrap().len() as u64;
     for key in [
         "project",
         "materials",
@@ -39,22 +44,23 @@ pub(super) fn fit(data: &mut Value) -> Result<()> {
         "available_colors",
     ] {
         if let Some(value) = data.get_mut(key) {
-            scrub(value);
+            scrub(value, &mut limited);
         }
     }
-    data["context_limited"] = json!(false);
+    data["context_limited"] = json!(limited);
     let mut excess = serde_json::to_vec(data)?.len().saturating_sub(MAX_TEXT);
-    let total = data["conversation_omitted"].as_u64().unwrap();
     if excess > 0 {
         data["context_limited"] = json!(true);
         // Keep the selected part even when it is last on a very large plate.
-        // The index in the returned array has no effect on part identity.
+        // Restore the original relative order when compaction is finished.
         let selected = data["project"]["selected_id"].clone();
         let parts = data["project"]["parts"].as_array_mut().unwrap();
-        if let Some(index) = parts.iter().position(|part| part["id"] == selected) {
+        let position = parts.iter().position(|part| part["id"] == selected);
+        if let Some(index) = position {
             parts[..=index].rotate_right(1);
         }
         data["conversation"].as_array_mut().unwrap().reverse();
+        shorten(&mut data["conversation"], 1, &mut excess)?;
         // First reduce only very long lists. Most projects fit in full.
         // Prefer the active plate to older turns or comparison details.
         for floor in [128, 32, 8, 2, 1, 0] {
@@ -77,10 +83,12 @@ pub(super) fn fit(data: &mut Value) -> Result<()> {
             }
             shorten(&mut data["tests"], floor, &mut excess)?;
             for key in ["tests", "links", "profiles"] {
-                shorten(&mut data["materials"][key], floor, &mut excess)?;
+                if let Some(rows) = data["materials"].get_mut(key) {
+                    shorten(rows, floor, &mut excess)?;
+                }
             }
-            if !data["project"]["read_only"].as_bool().unwrap() {
-                shorten(&mut data["available_colors"], floor, &mut excess)?;
+            if let Some(colors) = data.get_mut("available_colors") {
+                shorten(colors, floor, &mut excess)?;
             }
             for key in ["conflicts", "warnings"] {
                 shorten(&mut data["project"]["fit"][key], floor, &mut excess)?;
@@ -91,6 +99,11 @@ pub(super) fn fit(data: &mut Value) -> Result<()> {
             }
         }
         data["conversation"].as_array_mut().unwrap().reverse();
+        if let Some(index) = position {
+            let parts = data["project"]["parts"].as_array_mut().unwrap();
+            let kept = (index + 1).min(parts.len());
+            parts[..kept].rotate_left(1);
+        }
     }
     data["conversation_omitted"] =
         json!(total.saturating_sub(data["conversation"].as_array().unwrap().len() as u64));

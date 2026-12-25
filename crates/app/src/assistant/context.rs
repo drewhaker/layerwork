@@ -160,7 +160,8 @@ pub(super) fn snapshot(
     project["surface"] = json!(crate::materials::SURFACE);
     project["nozzle_mm"] = json!(0.4);
     project["clearance"] = json!(d.effective_clearance(&d.clearance));
-    project["full_plate"] = json!(true);
+    // Reserve the longer JSON boolean until the transmitted targets are known.
+    project["full_plate"] = json!(false);
     if !pinned {
         project["name"] = json!(b.project.name());
         project["branch"] = json!(b.project.branch()?);

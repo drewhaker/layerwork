@@ -128,37 +128,52 @@ fn bounded(s: &str, max: usize) -> Result<()> {
         "Use plain text up to {max} bytes"
     );
     let lower = s.to_ascii_lowercase();
+    let private_path = lower
+        .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | '[' | '='))
+        .any(|word| {
+            let bytes = word.as_bytes();
+            (word.starts_with('/') && word[1..].contains('/'))
+                || (bytes.len() >= 3
+                    && bytes[0].is_ascii_alphabetic()
+                    && bytes[1] == b':'
+                    && matches!(bytes[2], b'/' | b'\\'))
+        });
     ensure!(
-        ![
-            "/home/",
-            "/root/",
-            "/tmp/",
-            "/etc/",
-            "/mnt/",
-            "/var/",
-            "/opt/",
-            "/media/",
-            "/users/",
-            "~/",
-            ":\\",
-            "file://",
-            "../",
-            "authorization:",
-            "bearer ",
-            "sk-proj-",
-            "sk-live-",
-            "sk-ant-",
-            "password=",
-            "api-key=",
-            "github_pat_",
-            "ghp_",
-            "-----begin ",
-            "api_key=",
-            "access_token=",
-            "refresh_token="
-        ]
-        .iter()
-        .any(|x| lower.contains(x)),
+        !private_path
+            && ![
+                "/home/",
+                "/root/",
+                "/tmp/",
+                "/etc/",
+                "/mnt/",
+                "/var/",
+                "/opt/",
+                "/media/",
+                "/users/",
+                "~/",
+                "file://",
+                "../",
+                "authorization:",
+                "bearer ",
+                "sk-proj-",
+                "sk-live-",
+                "sk-ant-",
+                "password=",
+                "password:",
+                "api-key=",
+                "api-key:",
+                "api_key:",
+                "access_token:",
+                "refresh_token:",
+                "github_pat_",
+                "ghp_",
+                "-----begin ",
+                "api_key=",
+                "access_token=",
+                "refresh_token="
+            ]
+            .iter()
+            .any(|x| lower.contains(x)),
         "Remove file paths or credential-like text before continuing"
     );
     Ok(())
