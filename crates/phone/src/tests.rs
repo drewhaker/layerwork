@@ -1,0 +1,246 @@
+//! Exercise the actual HTTP listener over loopback, with no LAN or camera.
+use super::*;
+use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305, NONCE_LEN};
+use std::{
+    io::{Read, Write},
+    net::{SocketAddr, TcpStream},
+};
+
+const WAIT: Duration = Duration::from_secs(3);
+
+fn loopback() -> Network {
+    Network {
+        name: "test".into(),
+        ip: Ipv4Addr::LOCALHOST,
+        mask: Ipv4Addr::new(255, 0, 0, 0),
+    }
+}
+
+fn listen() -> Session<Vec<u8>> {
+    Session::start(&loopback(), |bytes, _| {
+        ensure!(bytes == b"pixels", "invalid");
+        Ok(bytes.to_vec())
+    })
+    .unwrap()
+}
+
+// Only the browser sees both parts of the QR code. Keep them out of logs.
+struct Browser {
+    address: SocketAddr,
+    path: String,
+    key: LessSafeKey,
+}
+impl Browser {
+    fn scan<T: Send + 'static>(session: &Session<T>) -> Self {
+        let (url, fragment) = session
+            .pairing_url()
+            .strip_prefix("http://")
+            .unwrap()
+            .split_once('#')
+            .unwrap();
+        let (address, token) = url.split_once('/').unwrap();
+        let secret = URL_SAFE_NO_PAD.decode(fragment).unwrap();
+        assert_eq!(URL_SAFE_NO_PAD.decode(token).unwrap().len(), 16);
+        Self {
+            address: address.parse().unwrap(),
+            path: format!("/{token}"),
+            key: LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, &secret).unwrap()),
+        }
+    }
+
+    fn encrypt(&self, photo: &[u8]) -> Vec<u8> {
+        let mut nonce = [0; NONCE_LEN];
+        SystemRandom::new().fill(&mut nonce).unwrap();
+        let mut encrypted = photo.to_vec();
+        self.key
+            .seal_in_place_append_tag(
+                Nonce::assume_unique_for_key(nonce),
+                Aad::empty(),
+                &mut encrypted,
+            )
+            .unwrap();
+        [nonce.as_slice(), &encrypted].concat()
+    }
+
+    fn connect(&self) -> TcpStream {
+        let stream = TcpStream::connect_timeout(&self.address, WAIT).unwrap();
+        stream.set_read_timeout(Some(WAIT)).unwrap();
+        stream.set_write_timeout(Some(WAIT)).unwrap();
+        stream
+    }
+
+    fn request(&self, headers: &str, body: &[u8]) -> String {
+        let mut socket = self.connect();
+        write!(socket, "{headers}\r\n\r\n").unwrap();
+        socket.write_all(body).unwrap();
+        let mut response = String::new();
+        socket.read_to_string(&mut response).unwrap();
+        response
+    }
+
+    fn headers(&self, length: usize) -> String {
+        format!("POST {} HTTP/1.1\r\nHost: {}\r\nOrigin: http://{}\r\nContent-Type: application/octet-stream\r\nContent-Length: {length}", self.path, self.address, self.address)
+    }
+
+    fn post(&self, bytes: &[u8], expected: u16) {
+        let reply = self.request(&self.headers(bytes.len()), bytes);
+        assert!(
+            reply.starts_with(&format!("HTTP/1.1 {expected} ")),
+            "unexpected upload response"
+        );
+    }
+}
+
+#[test]
+fn private_interface_restricts_peers_to_its_subnet() {
+    let network = Network {
+        name: "Wi-Fi".into(),
+        ip: Ipv4Addr::new(192, 168, 12, 1),
+        mask: Ipv4Addr::new(255, 255, 255, 0),
+    };
+    assert!(network.permits("192.168.12.99".parse().unwrap()));
+    for wrong in [
+        "192.168.1.99",
+        "10.0.0.1",
+        "127.0.0.1",
+        "203.0.113.8",
+        "::1",
+    ] {
+        assert!(!network.permits(wrong.parse().unwrap()));
+    }
+}
+
+#[test]
+fn only_the_qr_path_serves_a_self_contained_page() {
+    let session = listen();
+    let browser = Browser::scan(&session);
+    let _preconnect = browser.connect();
+    let get = format!("GET {} HTTP/1.1\r\nHost: {}", browser.path, browser.address);
+    let page = browser.request(&get, &[]);
+    assert!(page.starts_with("HTTP/1.1 200 "));
+    assert!(page.contains("cache-control: no-store"));
+    assert!(page.contains("connect-src 'self'"));
+    assert!(page.contains("capture=\"environment\""));
+    assert!(page.contains("phoneCipher.chacha20poly1305"));
+    assert!(!page.contains("<script src="));
+    assert!(!page.contains(session.pairing_url().split_once('#').unwrap().1));
+    for wrong in [
+        get.replace(&browser.path, "/"),
+        get.replace(&browser.path, "/different"),
+        get.replace(&browser.path, &format!("{}?extra", browser.path)),
+        get.replace(&browser.address.to_string(), "example.invalid"),
+        format!("{get}\r\nHost: example.invalid"),
+    ] {
+        let response = browser.request(&wrong, &[]);
+        assert!(response.starts_with("HTTP/1.1 4"));
+        assert!(!response.contains("Layerwork"));
+    }
+    assert!(session.poll().is_none());
+}
+
+#[test]
+fn invalid_requests_cannot_consume_the_code_or_reach_the_decoder() {
+    let session = Session::start(&loopback(), |_: &[u8], _| -> Result<()> {
+        panic!("decoder called without a valid encrypted payload")
+    })
+    .unwrap();
+    let browser = Browser::scan(&session);
+    let headers = browser.headers(64);
+    for wrong in [
+        headers.replace("POST ", "OPTIONS "),
+        headers.replace("POST ", "PUT "),
+        headers.replace("Origin: http:", "Origin: https:"),
+        headers.replace("Origin:", "Missing:"),
+        headers.replace("application/octet-stream", "text/plain"),
+        headers.replace("Content-Length:", "Extra:"),
+        headers.replace("Content-Length: 64", "Transfer-Encoding: chunked"),
+        format!("{headers}\r\nOrigin: http://example.invalid"),
+        format!("{headers}\r\nContent-Encoding: gzip"),
+    ] {
+        let reply = browser.request(&wrong, &[]);
+        assert!(reply.starts_with("HTTP/1.1 4"));
+        assert!(!reply.contains("access-control-allow-origin"));
+    }
+    for len in [0, 28, 8 * 1024 * 1024 + 29] {
+        let reply = browser.request(&browser.headers(len), &[]);
+        assert!(reply.starts_with("HTTP/1.1 413 "));
+    }
+    let mut modified = browser.encrypt(b"pixels");
+    modified[NONCE_LEN] ^= 1;
+    browser.post(&modified, 403);
+    assert!(session.poll().is_none());
+}
+
+#[test]
+fn one_decoded_photo_then_shutdown_even_with_other_open_connections() {
+    let session = listen();
+    let browser = Browser::scan(&session);
+    let _idle = browser.connect();
+    let other = listen();
+    let other_browser = Browser::scan(&other);
+    assert_ne!(browser.path, other_browser.path);
+    browser.post(&other_browser.encrypt(b"pixels"), 403);
+    browser.post(&browser.encrypt(b"invalid"), 422);
+    let sent = browser.encrypt(b"pixels");
+    browser.post(&sent, 204);
+    assert_eq!(
+        session.result.recv_timeout(WAIT).unwrap().unwrap(),
+        b"pixels"
+    );
+    assert!(TcpStream::connect_timeout(&browser.address, WAIT).is_err());
+    other_browser.post(&sent, 403);
+    assert!(other.poll().is_none());
+}
+
+#[test]
+fn a_second_upload_cannot_replace_the_first() {
+    let session = listen();
+    let browser = Browser::scan(&session);
+    let photo = browser.encrypt(b"pixels");
+    let mut first = browser.connect();
+    write!(
+        first,
+        "{}\r\nExpect: 100-continue\r\n\r\n",
+        browser.headers(photo.len())
+    )
+    .unwrap();
+    let mut interim = [0; 25];
+    first.read_exact(&mut interim).unwrap();
+    assert_eq!(&interim, b"HTTP/1.1 100 Continue\r\n\r\n");
+    let reply = browser.request(&browser.headers(photo.len()), &[]);
+    assert!(reply.starts_with("HTTP/1.1 409 "));
+    first.write_all(&photo).unwrap();
+    let mut reply = String::new();
+    first.read_to_string(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 204 "));
+    assert_eq!(
+        session.result.recv_timeout(WAIT).unwrap().unwrap(),
+        b"pixels"
+    );
+}
+
+#[test]
+fn closing_picker_wakes_an_idle_receiver_and_cancels_partial_uploads() {
+    let session = listen();
+    let browser = Browser::scan(&session);
+    let mut pending = browser.connect();
+    write!(pending, "{}\r\n\r\npartial", browser.headers(200)).unwrap();
+    drop(session);
+    let read = pending.read(&mut [0; 1]);
+    assert!(
+        matches!(read, Ok(0))
+            || read.is_err_and(|e| e.kind() == std::io::ErrorKind::ConnectionReset)
+    );
+    assert!(TcpStream::connect_timeout(&browser.address, WAIT).is_err());
+}
+
+#[test]
+fn deadline_closes_idle_sockets_without_waiting_for_another_frame() {
+    let session = Session::listen(loopback(), Duration::from_millis(100), |_, _| Ok(())).unwrap();
+    let browser = Browser::scan(&session);
+    let _idle = browser.connect();
+    let error = session.result.recv_timeout(WAIT).unwrap().unwrap_err();
+    assert!(error.to_string().contains("expired"));
+    assert!(session.remaining().is_zero());
+    assert!(TcpStream::connect_timeout(&browser.address, WAIT).is_err());
+}

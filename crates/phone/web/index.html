@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Phone camera · Layerwork</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: light; font: 16px/1.45 system-ui, sans-serif; color: #0d1617; background: #f5f8f8 }
+    * { box-sizing: border-box }
+    [hidden] { display: none !important }
+    body { margin: 0; padding: max(22px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)) }
+    main { max-width: 430px; margin: auto }
+    header, .brand, button, .frame { display: flex; align-items: center }
+    header { justify-content: space-between; color: #425350; font-size: .9rem }
+    .brand { gap: 8px; color: #0d1617; font-weight: 720; font-size: 1.18rem; letter-spacing: -.04em }
+    .brand svg { width: 33px; height: 33px }
+    h1 { font-size: clamp(1.65rem, 7.5vw, 2.1rem); line-height: 1.16; letter-spacing: -.045em; margin: 4.5vh 0 10px }
+    p { margin: 0; color: #424a58 }
+    .frame { justify-content: center; margin: 22px 0 18px; border-radius: 18px; overflow: hidden;
+      height: clamp(144px, 32vh, 320px); background: #e3f4ee; border: 1px solid #cce4dc }
+    .frame > svg { height: 85%; max-width: 97% }
+    .frame:has(canvas:not([hidden])) { background: #e9eeef; border-color: #d3d9e1 }
+    canvas { display: block; height: 100%; width: 100%; object-fit: contain }
+    button { font: inherit; font-weight: 640; justify-content: center; gap: 10px; cursor: pointer; width: 100%;
+      border: 1px solid #d3d9e1; color: #005b51; background: white; padding: 14px; border-radius: 13px;
+      margin-top: 10px; min-height: 52px; touch-action: manipulation }
+    button.primary { color: white; background: #005b51; border-color: #005b51 }
+    button:active { transform: translateY(1px) }
+    button:focus-visible { outline: 3px solid #008b78; outline-offset: 3px }
+    button:disabled { cursor: wait; opacity: .62 }
+    #message { font-size: .94rem; color: #005b51; margin: 12px 0 0 }
+    #message:empty { display: none }
+    #message.error { color: #a5221c }
+    footer { font-size: .875rem; line-height: 1.5; color: #536260; text-align: center; margin: 22px 0 0 }
+    @media (max-height: 610px) {
+      h1 { margin-top: 16px } .frame { margin: 14px 0; height: 27vh } button { padding: 10px; min-height: 44px }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header><span class="brand"><!--LOGO-->Layerwork</span><span>Phone camera</span></header>
+    <h1 id="title" tabindex="-1">Take a photo</h1>
+    <p id="hint">Get the whole part or label in focus. You can check the photo before sending.</p>
+    <div id="frame" class="frame">
+      <svg id="guide" viewBox="0 0 280 180" fill="none" aria-hidden="true">
+        <g stroke="#007965" stroke-width="3.5" stroke-linecap="round">
+          <path d="M32 55V33q0-9 9-9h22m154 0h22q9 0 9 9v22m0 70v22q0 9-9 9h-22m-154 0H41q-9 0-9-9v-22"/>
+        </g>
+        <path fill="#c2e8dc" d="m79 130 60 32 74-38-67-30z"/>
+        <path fill="#007965" d="m80 61 60 30v60l-60-30z"/>
+        <path fill="#34b499" d="m140 91 60-30v60l-60 30z"/>
+        <path fill="#89e5c9" d="m80 61 60-30 60 30-60 30z"/>
+        <path stroke="#005b51" opacity=".22" stroke-width="2" d="m80 77 60 30 60-30M80 92l60 30 60-30M80 107l60 30 60-30"/>
+        <path fill="#e7a53b" d="M112 39v20a28 14 0 0 0 56 0V39z"/>
+        <ellipse cx="140" cy="39" rx="28" ry="14" fill="#ffe2a7"/>
+        <ellipse cx="140" cy="39" rx="13" ry="6.5" fill="#ad7024"/>
+      </svg>
+      <canvas id="preview" role="img" aria-label="Photo to send" hidden></canvas>
+    </div>
+    <p id="message" role="status" aria-live="polite"></p>
+    <noscript>Enable JavaScript and scan the code again to use the camera.</noscript>
+    <div id="controls" hidden>
+      <input id="camera" type="file" accept="image/*" capture="environment" hidden>
+      <input id="library" type="file" accept="image/*" hidden>
+      <button id="send" class="primary" hidden>Send photo to Layerwork</button>
+      <button id="take" class="primary">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M3 6h4l2-3h6l2 3h4q2 0 2 2v11q0 2-2 2H3q-2 0-2-2V8q0-2 2-2z"/><circle cx="12" cy="13" r="4"/>
+        </svg>
+        <span id="take-label">Take photo</span>
+      </button>
+      <button id="choose">Choose from library</button>
+    </div>
+    <footer id="privacy">One photo goes directly to your computer.<br>Use a trusted network and keep the code private.</footer>
+  </main>
+  <script>/*CIPHER*/</script>
+  <script>/*CAPTURE*/</script>
+</body>
+</html>

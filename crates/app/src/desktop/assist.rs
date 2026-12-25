@@ -604,6 +604,9 @@ impl App {
         }
     }
     pub(super) fn collect_assistant(&mut self, ctx: &egui::Context) {
+        if self.panel != Panel::Assistant || self.assistant.dialog != Some(Dialog::Attachments) {
+            self.assistant.media.stop_phone();
+        }
         self.assistant
             .checkpoint_changed(self.model_state.past.as_ref());
         self.assistant.receive(ctx);
