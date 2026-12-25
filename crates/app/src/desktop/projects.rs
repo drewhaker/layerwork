@@ -33,6 +33,41 @@ pub(super) fn recent(status: &str) -> Result<Notice> {
 }
 
 impl App {
+    pub(super) fn project_library(&mut self, ui: &mut egui::Ui, current: Option<&View>) {
+        ui.label(crate::skin::strong("Projects", 38.));
+        ui.horizontal_wrapped(|ui| {
+            if crate::skin::action(ui, "Create new", "circle-plus", 0., 47., true).clicked() {
+                self.panel = Panel::Create;
+            }
+            if crate::skin::action(ui, "Open project…", "folder-open", 0., 47., false).clicked() {
+                self.pick(ui.ctx(), Pick::OpenProject);
+            }
+            if crate::skin::action(ui, "Create Spice rack sample", "boxes", 0., 47., false)
+                .clicked()
+            {
+                self.spice_sample();
+            }
+        });
+        ui.collapsing("Open a project by path", |ui| {
+            field(ui, "Project folder", &mut self.path);
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Browse…").clicked() {
+                    self.pick(ui.ctx(), Pick::Project);
+                }
+                if primary(ui, "Open") {
+                    self.open();
+                }
+            });
+        });
+        if let Some(v) = current.filter(|v| !v.readonly) {
+            ui.separator();
+            self.manage_projects(ui, v);
+        } else {
+            self.recent_ui(ui, current.map(|v| v.project_id.as_str()));
+        }
+        self.restore_ui(ui);
+    }
+
     pub(super) fn recent_ui(&mut self, ui: &mut egui::Ui, current: Option<&str>) {
         let mut choice = None;
         let mut archive = None;
@@ -70,7 +105,7 @@ impl App {
         }
         if let Some(path) = choice {
             self.path = path.display().to_string();
-            self.open(None);
+            self.open();
         }
         if let Some((id, archived)) = archive {
             self.submit(Box::new(move |_| {

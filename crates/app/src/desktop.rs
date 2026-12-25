@@ -2,6 +2,7 @@
 mod assist;
 mod catalog;
 mod colors;
+mod create;
 mod filaments;
 mod media;
 mod modeling;
@@ -128,6 +129,7 @@ enum Pick {
 }
 type PickerReply = Result<(Pick, Option<String>)>;
 struct App {
+    setup: create::Setup,
     defaults: preferences::Defaults,
     settings: preferences::Defaults,
     assistant: assist::Assistant,
@@ -212,6 +214,7 @@ impl App {
             .map(|err| format!("Could not read settings. {err}"));
         let defaults = loaded.unwrap_or_default();
         let mut app = Self {
+            setup: create::Setup::new(defaults.printer),
             settings: defaults.clone(),
             defaults,
             assistant: Default::default(),
@@ -259,7 +262,7 @@ impl App {
             app.status = warning;
         }
         if path.is_some() {
-            app.open(None);
+            app.open();
         } else {
             app.submit(Box::new(|_| projects::recent("")));
         }
@@ -336,14 +339,11 @@ impl App {
             op(b.as_mut().context("Open a project")?)
         }))
     }
-    fn open(&mut self, create: Option<bool>) {
+    fn open(&mut self) {
         let path = PathBuf::from(self.path.trim());
         self.submit(Box::new(move |b| {
             let data = data_dir()?;
-            *b = Some(match create {
-                Some(demo) => Bench::create(&path, demo, &data)?,
-                None => Bench::open(&path, &data)?,
-            });
+            *b = Some(Bench::open(&path, &data)?);
             projects::recent("")
         }));
     }
@@ -357,7 +357,7 @@ impl App {
                     Pick::Project => self.path = path,
                     Pick::OpenProject => {
                         self.path = path;
-                        self.open(None);
+                        self.open();
                     }
                     Pick::ModelFile => self.model_path = path,
                     Pick::Photo => self.photo = path,
@@ -400,6 +400,7 @@ impl App {
                     };
                     if changed {
                         self.assistant.reset_project();
+                        self.setup = create::Setup::new(self.defaults.printer);
                         self.picker = None;
                         self.preview = None;
                         self.comparison = None;
@@ -488,49 +489,6 @@ impl App {
                 }
             }
         }
-    }
-    fn welcome(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(55.);
-        ui.heading(RichText::new("Open your workbench").size(32.));
-        ui.label("Create a local project or reopen its folder.");
-        ui.add_space(15.);
-        field(ui, "Project folder", &mut self.path);
-        if ui.button("Browse…").clicked() {
-            self.pick(ui.ctx(), Pick::Project);
-        }
-        ui.horizontal_wrapped(|ui| {
-            if primary(ui, "Create spice rack") {
-                self.open(Some(true));
-            }
-            if ui.button("Create blank project").clicked() {
-                self.open(Some(false));
-            }
-            if ui.button("Open project").clicked() {
-                self.open(None);
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Start from a file").clicked() {
-                self.catalog.site = None;
-                self.start_project(Panel::Catalog);
-            }
-            if ui.button("Find a model").clicked() {
-                self.catalog.site = Some(crate::discovery::Catalog::MakerWorld);
-                self.start_project(Panel::Catalog);
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Start from a description").clicked() {
-                self.start_assisted(crate::assistant::Intent::Design);
-            }
-            if ui.button("Start from a photo").clicked() {
-                self.start_assisted(crate::assistant::Intent::Reference);
-            }
-        });
-        ui.separator();
-        self.assistant.account_ui(ui);
-        self.recent_ui(ui, None);
-        self.restore_ui(ui);
     }
     fn model(&mut self, ui: &mut egui::Ui, v: &View) {
         let display = self.preview.as_ref().map_or(&v.design, |p| p.design());

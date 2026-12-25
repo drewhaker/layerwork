@@ -701,17 +701,6 @@ impl Assistant {
 }
 
 impl App {
-    pub(super) fn start_assisted(&mut self, intent: Intent) {
-        let path = PathBuf::from(self.path.trim());
-        self.submit(Box::new(move |b| {
-            *b = Some(Bench::create(&path, false, &data_dir()?)?);
-            Ok(Notice {
-                assistant: Some(Update::Intent(intent)),
-                destination: Some(Panel::Assistant),
-                ..projects::recent("New local project. Review the request before sending.")?
-            })
-        }));
-    }
     pub(super) fn assistant_update(&mut self, update: Update) {
         let a = &mut self.assistant;
         match update {

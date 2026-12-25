@@ -27,16 +27,6 @@ impl Default for Search {
 }
 
 impl App {
-    pub(super) fn start_project(&mut self, panel: Panel) {
-        let path = PathBuf::from(self.path.trim());
-        self.submit(Box::new(move |b| {
-            *b = Some(Bench::create(&path, false, &data_dir()?)?);
-            Ok(Notice {
-                destination: Some(panel),
-                ..projects::recent("New blank project created")?
-            })
-        }));
-    }
     pub(super) fn catalog_ui(&mut self, ui: &mut egui::Ui) {
         ui.heading("Import a design");
         ui.label("Start with a local model or search a catalog in your browser.");

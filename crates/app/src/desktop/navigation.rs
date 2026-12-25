@@ -18,7 +18,6 @@ pub(super) enum ReturnFocus {
     #[default]
     None,
     Launcher,
-    Review,
 }
 
 pub(super) fn line(text: &mut String, width: f32) -> egui::TextEdit<'_> {
@@ -157,6 +156,9 @@ impl App {
         if item(ui, "folders", "Manage projects", false) {
             self.navigate(Panel::Projects);
         }
+        if item(ui, "boxes", "Create Spice rack sample", false) {
+            self.spice_sample();
+        }
         let current = self.view.as_ref().map(|v| v.project_id.as_str());
         let mut chosen = None;
         for (i, row) in self
@@ -184,7 +186,7 @@ impl App {
         }
         if let Some(path) = chosen {
             self.path = path.display().to_string();
-            self.open(None);
+            self.open();
         }
         if self.view.is_some() {
             ui.separator();
@@ -559,6 +561,12 @@ impl App {
         let body = Rect::from_min_max(bounds.min + vec2(width + 1., top), bounds.max);
         let v = self.view.clone();
         let mut page = zone(ui, ("page", self.panel), body);
+        if self.panel == Panel::Create
+            || v.is_none() && !matches!(self.panel, Panel::Projects | Panel::Settings)
+        {
+            self.new_project(&mut page);
+            return;
+        }
         if let Some(v) = &v {
             if !v.readonly && self.panel == Panel::Materials {
                 self.materials(&mut page, v);
@@ -582,8 +590,8 @@ impl App {
                 self.assistant.account_ui(ui);
                 return;
             }
-            if self.panel==Panel::Create || v.is_none() {
-                self.welcome(ui);
+            if self.panel==Panel::Projects {
+                self.project_library(ui, v.as_deref());
                 return;
             }
             let v=v.as_ref().unwrap();
@@ -598,7 +606,6 @@ impl App {
             }
             match self.panel {
                 Panel::Assistant=>{self.assistant.compact_usage(ui);self.assistant_ui(ui,v);},
-                Panel::Projects=>self.manage_projects(ui,v),
                 Panel::Model=>self.model_workspace(ui,v),
                 Panel::Catalog=>self.catalog_ui(ui),
                 Panel::History=>self.history(ui,v),
