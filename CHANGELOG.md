@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 · 2026-12-24
+
+- Added separate label claims, hardware-specific profile revisions, process revisions, archive controls and test observations. Preserve pending tower candidates until a user confirms a reading.
+- Compare both bed ranges and speed limits, test a linked pin on its own plate and review the body and inlay colors in the viewport.
+- Confirm per-printer slot plans and open validated multipart projects in Studio. Keep local files for retry and reconcile interrupted exports when reopening.
+- Mark process and material overrides for desktop Studio and adjust prime tower placement on both A1 printers. Preserve legacy reproduction for earlier packages.
+
 ## 0.2.0 · 2026-12-24
 
 - Import STEP assemblies and nested 3MF components with unit conversion, retained sources, and a review of conversion losses. STEP conversion runs in a separate, cancellable Open CASCADE process.

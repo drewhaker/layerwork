@@ -1,5 +1,9 @@
 # Release verification
 
+## 0.3.0 · Materials and Studio handoff
+
+A05, A06 and A09 have [a two-material check](../scripts/check-link.sh) and [Studio evidence](studio.md). The 0.16 mm joint test reopened as a single multipart pin with two assigned filaments. Studio desktop saves confirmed the inlay, temperature stages, colors, speeds, flow and cooling on both printer presets. The A1/A3 plan is advisory. Adhesion and physical slot confirmation require a printer. Tests cover rejected bed settings, immutable profile ancestry, archival, preserving an earlier assembly, photo recovery, and interrupted publication. The library uses SQLite schema 4 and the project design uses schema 3. Opening a checkpoint leaves its bytes intact. Back up before upgrading.
+
 ## 0.2.0 · Design and revision tools
 
 On Ubuntu 24.04.5, the workspace suite exercises sketch validation, solid operations, placement, multiple plates, stale edits, source recovery on undo, and migration from the original library. The OCCT helper test imports two inch-based STEP instances and checks their millimeter coordinates. The [import](import.md) and [modeling](modeling.md) notes record the limits. The migration check runs `scripts/check-upgrade.sh /path/to/previous/layerwork` and compares both the direct and portable restored export with the old file. The test uses disposable projects.
