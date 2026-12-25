@@ -1924,6 +1924,7 @@ dependencies = [
  "getrandom 0.3.4",
  "jsonwebtoken",
  "libc",
+ "pkcs8",
  "reqwest",
  "ring",
  "secret-service",

@@ -44,6 +44,7 @@ security-framework-sys = { version = "2.17", default-features = false }
 
 [dev-dependencies]
 libc = "0.2"
+pkcs8 = { version = "0.11", default-features = false }
 ring = "0.17"
 zeroize = "1"
 tempfile = "3"

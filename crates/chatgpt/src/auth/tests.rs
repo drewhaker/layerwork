@@ -115,7 +115,14 @@ impl Signer {
             generated.status.success(),
             "Cannot create the throwaway OIDC fixture"
         );
-        let key = EncodingKey::from_rsa_der(&generated.stdout);
+        // Depending on the OpenSSL version, genpkey emits either PKCS#1 or
+        // a PKCS#8 wrapper. Give the local signing fixture the same PKCS#1
+        // input on every runner, including Git for Windows with OpenSSL 4.
+        let generated = zeroize::Zeroizing::new(generated.stdout);
+        let der = pkcs8::PrivateKeyInfoRef::try_from(generated.as_slice())
+            .map(|info| info.private_key.as_bytes())
+            .unwrap_or(&generated);
+        let key = EncodingKey::from_rsa_der(der);
         let mut jwk = Jwk::from_encoding_key(&key, Algorithm::RS256)?;
         jwk.common.key_id = Some("test".into());
         Ok(Self {
