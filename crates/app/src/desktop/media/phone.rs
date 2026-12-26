@@ -1,6 +1,8 @@
 //! Phone controls live in the shared picker so label scans and design
 //! references go through the same attachment limits, crop and direct send.
 use super::*;
+use crate::skin::{bold, icon, strong, AMBER, LINE};
+use egui::{vec2, Align2, Sense, Stroke, Ui};
 use layerwork_phone::{networks, Network, Session};
 use qrcode::{Color, QrCode};
 use std::time::Duration;
@@ -97,6 +99,9 @@ impl Attachments {
         }
         self.phone_trace = Default::default();
         self.phone = Picker::Off;
+        if self.source == sources::Source::Phone {
+            self.source = sources::Source::Files;
+        }
     }
 
     fn pairing(&self, picker: Result<Picker>) -> Picker {
@@ -165,8 +170,7 @@ impl Attachments {
         }
     }
 
-    /// While pairing, keep the other media controls out of the way and the
-    /// available pixel budget fixed. The receiver never holds an egui handle.
+    /// The receiver never holds an egui handle or sees a desktop project.
     pub(super) fn phone_panel(&mut self, ui: &mut egui::Ui) -> bool {
         match &self.phone {
             Picker::Off | Picker::Error(_) => return false,
@@ -190,48 +194,114 @@ impl Attachments {
             } => {
                 ui.ctx().request_repaint_after(Duration::from_millis(300));
                 let seconds = session.remaining().as_secs_f64().ceil() as u64;
-                let mut stop = false;
-                ui.horizontal_wrapped(|ui| {
-                    stop = ui.button("Stop phone camera").clicked();
-                    ui.label(format!(
-                        "Code expires in {}:{:02}",
-                        seconds / 60,
-                        seconds % 60
-                    ));
-                });
-                if stop {
-                    self.stop_phone();
-                    return true;
-                }
-                let qr = |ui: &mut egui::Ui| {
-                    let modules = code.size_vec2().x;
-                    let scale = (ui.available_width() / modules).floor().clamp(1., 5.);
-                    let size = code.size_vec2() * scale;
-                    ui.image((code.id(), size));
-                };
-                let help = |ui: &mut egui::Ui| {
-                    ui.heading("Scan with your phone");
-                    ui.label("Use the same network as this computer. Open the QR link to take photos or choose them from your library.");
-                    ui.label(if self.slots() == 1 {
-                        "Send one photo to Layerwork.".to_owned()
-                    } else {
-                        format!("Send up to {} photos together.", self.slots())
-                    });
-                    ui.label("Use a trusted network. Keep this code private.");
-                    ui.small(network);
-                };
-                if ui.available_width() >= 485. {
-                    ui.horizontal_top(|ui| {
-                        qr(ui);
-                        ui.vertical(help);
-                    });
-                } else {
-                    ui.vertical_centered(qr);
-                    help(ui);
-                }
+                pairing_guide(ui, code, seconds, self.slots(), network);
             }
         }
         true
+    }
+
+    pub(super) fn transfer_footer(&mut self, ui: &mut Ui) {
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(icon("info", 23.));
+            ui.label("One transfer only");
+            let width = ui.available_width();
+            if width > 260. {
+                ui.add_space(width - 252.);
+            }
+            if action(ui, "Stop phone camera", "", 238., 49., true).clicked() {
+                self.stop_phone();
+            }
+        });
+    }
+}
+
+fn pairing_guide(
+    ui: &mut Ui,
+    code: &egui::TextureHandle,
+    seconds: u64,
+    slots: usize,
+    network: &str,
+) {
+    let wide = ui.available_width() >= 568.;
+    ui.add_space(8.);
+    ui.label(strong("Scan with your phone", if wide { 32. } else { 25. }));
+    ui.add_space(5.);
+    let qr = |ui: &mut Ui| {
+        // Align every module to physical pixels, including at fractional DPI.
+        let modules = code.size_vec2().x;
+        let dpi = ui.ctx().pixels_per_point();
+        let scale = (ui.available_width().min(236.) * dpi / modules)
+            .floor()
+            .max(1.);
+        let size = code.size_vec2() * (scale / dpi);
+        egui::Frame::new()
+            .corner_radius(16)
+            .stroke(Stroke::new(1., LINE))
+            .fill(Color32::WHITE)
+            .inner_margin(6)
+            .show(ui, |ui| {
+                ui.image((code.id(), size));
+            });
+        ui.label(strong(
+            format!(
+                "{}  Expires in {}:{:02}",
+                crate::skin::glyph("clock"),
+                seconds / 60,
+                seconds % 60
+            ),
+            18.,
+        ));
+    };
+    let steps = |ui: &mut Ui| {
+        let tip = if slots == 1 {
+            "Take or choose one photo.".to_owned()
+        } else {
+            format!("Take or choose up to {slots} photos.")
+        };
+        for (i, label) in [
+            "Join the same private network.",
+            "Scan the code and open the link.",
+            &tip,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            ui.horizontal(|ui| {
+                let (marker, _) = ui.allocate_exact_size(vec2(43., 43.), Sense::hover());
+                ui.painter()
+                    .circle_stroke(marker.center(), 19., Stroke::new(3., AMBER));
+                ui.painter().text(
+                    marker.center(),
+                    Align2::CENTER_CENTER,
+                    i + 1,
+                    bold(23.),
+                    INK,
+                );
+                ui.add(
+                    egui::Label::new(RichText::new(label).size(if wide { 20. } else { 17. }))
+                        .wrap(),
+                );
+            });
+        }
+        ui.add_space(5.);
+        ui.weak("Use a trusted network. Keep this code private.");
+        ui.add(egui::Label::new(RichText::new(network).small()).truncate());
+    };
+    if wide {
+        ui.horizontal_top(|ui| {
+            ui.vertical_centered(|ui| {
+                ui.set_width(258.);
+                qr(ui);
+            });
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width());
+                steps(ui);
+            });
+        });
+    } else {
+        ui.vertical_centered(qr);
+        steps(ui);
     }
 }
 

@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicBool;
 mod crop;
 mod phone;
 mod review;
+mod sources;
 
 pub(super) enum Change {
     Photos(Vec<(String, Photo)>),
@@ -27,6 +28,7 @@ fn capture(device: &Path, cancel: &AtomicBool) -> Result<Change> {
 #[derive(Default)]
 pub(super) struct Attachments {
     purpose: Purpose,
+    source: sources::Source,
     photos: Vec<Still>,
     selected: usize,
     scroll_to_selected: bool,
@@ -187,17 +189,20 @@ impl Attachments {
                     self.selected = self.count();
                     self.scroll_to_selected = self.selected != 0;
                     self.adding = false;
+                    self.source = sources::Source::Files;
                 }
                 self.photos
                     .extend(data.into_iter().map(|(label, p)| Still::new(label, p)));
             }
             Change::Video(v) => {
+                self.source = sources::Source::Video;
                 self.start = 0;
                 self.end = v.duration_ms;
                 self.times = "0".into();
                 self.video = Some(v);
             }
             Change::Cameras(devices) => {
+                self.source = sources::Source::Camera;
                 self.devices = devices;
                 anyhow::ensure!(
                     !self.devices.is_empty(),
@@ -214,6 +219,10 @@ impl Attachments {
 
     pub(super) fn reviewing(&self) -> bool {
         self.count() > 0 && !self.adding && !self.phone_active()
+    }
+
+    pub(super) fn add_more(&mut self) {
+        self.adding = true;
     }
 
     /// Take precisely the visible selection. The immutable Photo views share
@@ -239,69 +248,6 @@ impl Attachments {
         };
     }
 
-    fn sources(
-        &mut self,
-        ui: &mut egui::Ui,
-        pick: &mut Option<Pick>,
-        log: &diagnostics::Log,
-    ) -> Option<Task> {
-        let mut work: Option<Task> = None;
-        let count = if cfg!(target_os = "linux") { 3. } else { 2. };
-        let width = (ui.available_width() - ui.spacing().item_spacing.x * (count - 1.)) / count;
-        let mut buttons = |ui: &mut egui::Ui, width: f32| {
-            if action(ui, "Choose photos", "images", width, 43., true).clicked() {
-                self.devices.clear();
-                *pick = Some(Pick::AiPhoto);
-            }
-            if action(ui, "Phone camera", "smartphone", width, 43., false).clicked() {
-                self.devices.clear();
-                self.phone_trace = log.start("Receive phone photos");
-                self.open_phone(ui.ctx());
-            }
-            if cfg!(target_os = "linux")
-                && action(ui, "Take photo", "camera", width, 43., false)
-                    .on_hover_text("Take a photo with a connected camera")
-                    .clicked()
-            {
-                self.devices.clear();
-                work = Some(Box::new(|cancel| {
-                    let devices = media::camera_devices()?;
-                    match devices.as_slice() {
-                        [only] => capture(only, cancel),
-                        _ => Ok(Change::Cameras(devices)),
-                    }
-                }));
-            }
-        };
-        if width >= 190. {
-            ui.horizontal(|ui| buttons(ui, width));
-        } else {
-            buttons(ui, ui.available_width());
-        }
-        if !self.devices.is_empty() {
-            ui.label("Choose a camera to take one photo.");
-            let mut close = false;
-            ui.horizontal_wrapped(|ui| {
-                for (index, path) in self.devices.iter().enumerate() {
-                    if ui
-                        .button(format!("Camera {}", index + 1))
-                        .on_hover_text(path.display().to_string())
-                        .clicked()
-                    {
-                        let device = path.clone();
-                        work = Some(Box::new(move |cancel| capture(&device, cancel)));
-                        close = true;
-                    }
-                }
-                close |= ui.button("Cancel").clicked();
-            });
-            if close {
-                self.devices.clear();
-            }
-        }
-        work
-    }
-
     pub(super) fn ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -313,84 +259,10 @@ impl Attachments {
             self.review_photos(ui);
             return None;
         }
-        if self.phone_panel(ui) {
-            return None;
-        }
-        let available = self.slots() > 0 && self.remaining_pixels() > 0;
-        let mut work = ui
-            .add_enabled_ui(available, |ui| self.sources(ui, pick, log))
-            .inner;
-        if self.phone_active() {
-            ui.ctx().request_repaint();
-            return None;
-        }
-        self.phone.feedback(ui);
-        if cfg!(target_os = "linux") {
-            ui.collapsing("Choose frames from a video", |ui| {
-                if ui.button("Choose video").clicked() {
-                    *pick = Some(Pick::AiVideo);
-                }
-                ui.weak("Only the selected frames are attached. Video and audio stay local.");
-                if let Some(clip) = &self.video {
-                    ui.label(format!(
-                        "{} × {} · {} ms",
-                        clip.width, clip.height, clip.duration_ms
-                    ));
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Start");
-                        ui.add(egui::DragValue::new(&mut self.start).suffix(" ms"));
-                        ui.label("End");
-                        ui.add(egui::DragValue::new(&mut self.end).suffix(" ms"));
-                    });
-                    field(
-                        ui,
-                        "Frame times in ms · up to six, comma-separated",
-                        &mut self.times,
-                    );
-                    if ui
-                        .add_enabled(available, egui::Button::new("Attach selected frames"))
-                        .clicked()
-                    {
-                        let (start, end, times, video) =
-                            (self.start, self.end, self.times.clone(), clip.clone());
-                        work = Some(Box::new(move |cancel| {
-                            let times = times
-                                .split(',')
-                                .map(|s| s.trim().parse().context("Enter whole milliseconds"))
-                                .collect::<Result<Vec<u64>>>()?;
-                            Ok(Change::Photos(
-                                video
-                                    .frames(start, end, &times, cancel)?
-                                    .into_iter()
-                                    .map(|f| {
-                                        (
-                                            format!(
-                                                "Frame at {:.6} s",
-                                                f.timestamp_us as f64 / 1_000_000.
-                                            ),
-                                            f.photo,
-                                        )
-                                    })
-                                    .collect(),
-                            ))
-                        }));
-                    }
-                    if ui.button("Release local clip").clicked() {
-                        self.video = None;
-                    }
-                }
-            });
-        }
-        if self.photos.is_empty() {
-            ui.weak(format!(
-                "Add up to {MAX_PHOTOS} photos. You can crop or remove each one before sending."
-            ));
-        } else if action(ui, "Back to photos", "arrow-left", 0., 44., false).clicked() {
-            self.adding = false;
-        }
-        work
+        self.sources(ui, pick, log)
     }
 }
+
 fn pixels(photo: &Photo) -> u64 {
     let [w, h] = photo.dimensions();
     u64::from(w) * u64::from(h)
