@@ -90,8 +90,8 @@ impl Placement {
         let bed = plate.printer.bed_mm();
         let centered = center_offset(object.bounds, bed);
         let screen = ui.ctx().screen_rect().size();
-        let width = (screen.x - 64.).clamp(260., 760.);
-        ui.set_width(width);
+        let width = ui.available_width();
+        let compact = width < 570. || screen.y < 640.;
         ui.horizontal(|ui| {
             ui.label(strong(if self.copy { "Duplicate" } else { "Move" }, 25.));
             ui.add(
@@ -99,9 +99,14 @@ impl Placement {
                     .truncate(),
             );
         });
-        ui.label("Click to place the part or drag to move it. Scroll or pinch to zoom. Pan with two fingers or the middle button.");
-        let height = (screen.y - if width < 570. { 380. } else { 292. }).clamp(160., 570.);
+        if compact {
+            ui.label("Click or drag to place. Scroll to zoom.");
+        } else {
+            ui.label("Click to place the part or drag to move it. Scroll or pinch to zoom. Pan with two fingers or the middle button.");
+        }
+        let height = (screen.y - if width < 570. { 380. } else { 316. }).clamp(136., 570.);
         ui.allocate_ui(vec2(width, height), |ui| {
+            ui.set_height(height);
             self.map.draw(
                 ui,
                 &plate,
@@ -112,11 +117,17 @@ impl Placement {
             );
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label("Offset");
+            if !compact {
+                ui.label("Offset");
+            }
             for (i, axis) in ["X", "Y"].iter().enumerate() {
                 ui.add(
                     egui::DragValue::new(&mut self.offset[i])
-                        .prefix(format!("{axis}  "))
+                        .prefix(if compact {
+                            format!("Δ{axis} ")
+                        } else {
+                            format!("{axis}  ")
+                        })
                         .speed(0.1)
                         .max_decimals(3)
                         .range(-100_000.0..=100_000.0)
@@ -134,7 +145,11 @@ impl Placement {
         if !within_edges(object.bounds, self.offset, &plate) {
             ui.colored_label(
                 ui.visuals().warn_fg_color,
-                "Outside the printable area. Center the part or adjust its position.",
+                if compact {
+                    "Outside the printable area."
+                } else {
+                    "Outside the printable area. Center the part or adjust its position."
+                },
             );
         } else if plate
             .reserved_areas()
@@ -142,8 +157,17 @@ impl Placement {
         {
             ui.colored_label(
                 ui.visuals().warn_fg_color,
-                "The part may overlap a reserved area. Check its position before applying.",
+                if compact {
+                    "May overlap a reserved area."
+                } else {
+                    "The part may overlap a reserved area. Check its position before applying."
+                },
             );
+        } else if compact {
+            ui.weak(format!(
+                "Center {x:.1}, {y:.1} · {} × {} mm",
+                bed[0], bed[1]
+            ));
         } else {
             ui.weak(format!(
                 "Part center   X {x:.2} mm    Y {y:.2} mm      ·      {} × {} mm plate",
@@ -200,7 +224,18 @@ impl App {
                 if self.busy {
                     ui.disable();
                 }
-                draft.controls(ui, v, self.selected);
+                let screen = ctx.screen_rect().size();
+                ui.set_width((screen.x - 64.).clamp(260., 760.));
+                // Keep Apply and Cancel reachable even when the numeric
+                // controls and clearance warnings wrap on a short display.
+                if screen.y < 640. {
+                    egui::ScrollArea::vertical()
+                        .max_height((screen.y - 128.).max(120.))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| draft.controls(ui, v, self.selected));
+                } else {
+                    draft.controls(ui, v, self.selected);
+                }
                 ui.separator();
                 ui.horizontal(|ui| {
                     cancel = action(ui, "Cancel", "", 100., 44., false).clicked();

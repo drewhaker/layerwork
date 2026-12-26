@@ -14,7 +14,8 @@ pub struct PlacementMap {
 }
 
 fn plan(size: Vec2, camera: &Camera, [width, depth]: [f64; 2]) -> Projection {
-    let usable = (size - Vec2::splat(46.)).max(Vec2::splat(1.));
+    let padding = (size.min_elem() * 0.16).min(46.);
+    let usable = (size - Vec2::splat(padding)).max(Vec2::splat(1.));
     Projection {
         center: [width / 2., depth / 2., 0.],
         offset: size * 0.5 + camera.pan,
@@ -263,13 +264,17 @@ mod tests {
     #[test]
     fn top_view_centers_both_dimensions_without_stretching_the_part() {
         let bed = layerwork_domain::Printer::H2D.bed_mm();
-        for size in [vec2(760., 520.), vec2(300., 600.), vec2(500., 500.)] {
+        for (size, margin) in [
+            (vec2(760., 520.), 23.),
+            (vec2(300., 600.), 23.),
+            (vec2(500., 500.), 23.),
+            (vec2(340., 136.), 10.88),
+        ] {
             let view = plan(size, &Camera::default(), bed);
             let lower = view.project([0.; 3]).0;
             let upper = view.project([bed[0], bed[1], 0.]).0;
             assert!(((lower + upper) - size).length() < 0.001);
-            assert!(lower.x >= 22.99 && upper.y >= 22.99);
-            assert!((lower.x.min(upper.y) - 23.).abs() < 0.001);
+            assert!((lower.x.min(upper.y) - margin).abs() < 0.001);
             let ratio = (upper.x - lower.x) / (lower.y - upper.y);
             assert!((ratio - 350. / 320.).abs() < 0.0001);
         }
