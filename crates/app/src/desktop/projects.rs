@@ -779,13 +779,7 @@ impl App {
                 if let Some(message) = commit {
                     b.commit(&message)?;
                 }
-                let previous = b.project.branch()?;
-                b.project.switch(&branch)?;
-                if let Err(e) = b.reload() {
-                    b.project.switch(&previous)?;
-                    b.reload()?;
-                    return Err(e);
-                }
+                b.switch_branch(&branch)?;
                 Ok(note("Branch opened"))
             },
         );

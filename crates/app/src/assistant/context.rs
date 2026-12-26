@@ -14,6 +14,7 @@ pub(super) struct PlateScope {
 pub(super) struct Snapshot {
     pub text: String,
     pub targets: BTreeSet<String>,
+    pub branches: BTreeSet<String>,
     pub full_plate: bool,
     pub others: Vec<(usize, PlateScope)>,
     pub available_colors: Vec<SharedColor>,
@@ -210,6 +211,13 @@ pub(super) fn snapshot(
     Ok(Snapshot {
         text,
         targets: active.parts,
+        branches: data["history"]["branches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
         full_plate: active.complete,
         others,
         available_colors: colors,

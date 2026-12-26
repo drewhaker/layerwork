@@ -151,3 +151,44 @@ fn fork_before_modeling_saves_all_original_plates_and_imports_only_after_review(
     assert!(b.project.draft()?.is_none());
     Ok(())
 }
+
+#[test]
+fn chat_switches_only_to_reviewed_branches_and_keeps_each_draft() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut b = Bench::create(&temp.path().join("assembly"), true, temp.path())?;
+    let original = b.project.branch()?;
+    let mut design = b.design.clone();
+    design.add_plate()?;
+    b.draft(design)?;
+    let draft = b.design.bytes()?;
+    let request = make_request(&b, Intent::Auto)?;
+    let switch = |name: &str| json!([{"tool":"switch_branch","name":name}]);
+    b.project
+        .create_refs(&b.project.head()?, Some("late"), None)?;
+    for bad in ["HEAD..", "bad/name", &original, "late", "missing"] {
+        assert!(request
+            .interpret(&b, &reply(&request, switch(bad), &[]))
+            .is_err());
+    }
+    let propose = |b: &Bench, name: &str| -> Result<_> {
+        let r = make_request(b, Intent::Auto)?;
+        let Answer::Approval(action) = r.interpret(b, &reply(&r, switch(name), &[]))? else {
+            panic!()
+        };
+        assert!(action.description.contains(name));
+        Ok(action)
+    };
+    let mut stale = propose(&b, "main")?;
+    stale.destination = Some(b.project.head()?);
+    assert!(stale.accept(&mut b).is_err());
+    let approved = propose(&b, "main")?;
+    assert_eq!(b.project.branch()?, original);
+    approved.accept(&mut b)?;
+    assert_eq!(b.project.branch()?, "main");
+    assert!(b.project.draft()?.is_none());
+    propose(&b, &original)?.accept(&mut b)?;
+    assert_eq!(b.project.branch()?, original);
+    assert_eq!(b.design.bytes()?, draft);
+    assert!(b.project.draft()?.is_some());
+    Ok(())
+}

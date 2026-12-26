@@ -102,6 +102,7 @@ pub struct Request {
     available_colors: Vec<SharedColor>,
     has_stills: bool,
     targets: BTreeSet<String>,
+    branches: BTreeSet<String>,
     full_plate: bool,
     plate: usize,
     others: Vec<(usize, context::PlateScope)>,
@@ -245,6 +246,7 @@ impl Request {
             full_plate: false,
             plate: 0,
             others: vec![],
+            branches: BTreeSet::new(),
         })
     }
 
@@ -360,6 +362,7 @@ impl Request {
             full_plate: snapshot.full_plate,
             plate: d.plate(),
             others: snapshot.others,
+            branches: snapshot.branches,
         })
     }
     fn source_sha256(&self) -> &str {
@@ -491,6 +494,9 @@ enum Operation {
     Branch {
         name: String,
     },
+    SwitchBranch {
+        name: String,
+    },
     Tag {
         name: String,
     },
@@ -532,6 +538,7 @@ impl Operation {
             Self::Variants { .. } => "Proposed creating five pin variants",
             Self::Arrange { .. } => "Proposed arranging the plate",
             Self::Branch { .. } => "Proposed creating a branch",
+            Self::SwitchBranch { .. } => "Proposed switching branches",
             Self::Tag { .. } => "Proposed adding a tag",
             Self::BranchAndTag { .. } => "Proposed creating a branch and tag",
             Self::Commit { .. } => "Proposed saving a checkpoint",
@@ -573,6 +580,7 @@ impl Operation {
     fn intent(&self) -> Intent {
         match self {
             Self::Branch { .. }
+            | Self::SwitchBranch { .. }
             | Self::Tag { .. }
             | Self::BranchAndTag { .. }
             | Self::Commit { .. } => Intent::History,
@@ -720,6 +728,7 @@ pub struct Pending {
     reply_end: usize,
     op: Operation,
     fork: Option<NewBranch>,
+    destination: Option<String>,
 }
 
 fn check_name(name: &str) -> Result<()> {
@@ -858,6 +867,14 @@ impl Request {
             bounded(&fields, 8192)?;
             let detail = match op {
                 Operation::Branch { name } => format!("Create branch “{name}”"),
+                Operation::SwitchBranch { name } => {
+                    check_name(name)?;
+                    ensure!(
+                        self.branches.contains(name),
+                        "Choose a branch included in this request"
+                    );
+                    format!("Switch to branch “{name}”")
+                }
                 Operation::Tag { name } => format!("Add tag “{name}”"),
                 Operation::BranchAndTag { branch, tag } => {
                     format!("Create branch “{branch}” and add tag “{tag}” together")
@@ -935,6 +952,7 @@ impl Request {
             progress(operation.proposal());
         }
         let mut fork = None;
+        let mut destination = None;
         if operations.len() > 1 {
             if let Operation::Branch { name } = &operations[0] {
                 check_name(name)?;
@@ -1018,6 +1036,16 @@ impl Request {
                     explain.push_str(&format!("\nUses checkpoint {checkpoint} and every saved plate. Any draft stays on its original branch."));
                 }
             }
+            Operation::SwitchBranch { name } => {
+                ensure!(name != &base.branch, "You already have that branch open");
+                let tip = b.project.resolve(&format!("refs/heads/{name}"))?;
+                explain.push_str(&format!(
+                    "\nOpen {} with its own draft. Any unsaved work stays on {}.",
+                    &tip[..8],
+                    base.branch
+                ));
+                destination = Some(tip);
+            }
             Operation::Commit { message } => {
                 ensure!(b.project.draft()?.is_some(), "There is no draft to commit");
                 bounded(message, 256)?;
@@ -1053,6 +1081,7 @@ impl Request {
             reply_end,
             op,
             fork,
+            destination,
         })))
     }
 }
@@ -1091,6 +1120,7 @@ impl Pending {
             description:format!("Create branch “{branch}” and tag “{tag}” at {revision}. Both will include every plate and part. Your current branch and its draft will stay in place."),
             op: Operation::BranchAndTag {branch:branch.into(),tag:tag.into()},
             fork: None,
+            destination: None,
         })
     }
 
@@ -1144,6 +1174,15 @@ impl Pending {
                     (None, Some(name)) => format!("Added tag {name}"),
                     (None, None) => unreachable!(),
                 }
+            }
+            Operation::SwitchBranch { name } => {
+                let tip = b.project.resolve(&format!("refs/heads/{name}"))?;
+                ensure!(
+                    self.destination.as_ref() == Some(&tip),
+                    "The destination changed. Review the switch again."
+                );
+                b.switch_branch(&name)?;
+                format!("Opened branch {name}")
             }
             Operation::Commit { message } => format!("Committed {}", b.commit(&message)?),
             Operation::RecordTest { id, outcome, notes } => {

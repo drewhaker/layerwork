@@ -229,6 +229,18 @@ impl Bench {
         self.edits.reset();
         self.refresh_index()
     }
+    /// Both manual and Assistant-approved switches reopen the destination's
+    /// own draft. Restore the previous view if that draft cannot be loaded.
+    pub fn switch_branch(&mut self, branch: &str) -> Result<()> {
+        let previous = self.project.branch()?;
+        self.project.switch(branch)?;
+        if let Err(e) = self.reload() {
+            self.project.switch(&previous)?;
+            self.reload()?;
+            return Err(e);
+        }
+        Ok(())
+    }
     pub fn commit(&mut self, message: &str) -> Result<String> {
         ensure!(!message.trim().is_empty(), "Enter a checkpoint message");
         self.writable()?;
