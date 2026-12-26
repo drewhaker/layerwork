@@ -1,9 +1,9 @@
-//! The floor, millimetre scales and annotations share the solid camera.
+//! The build surface and annotations share the solid camera.
 use super::{egui, pos2, vec2, Color32, Object, Pos2, Projection, Rect, Stroke, Vec2};
 use crate::skin;
-use egui::{Align2, Mesh, Painter};
+use egui::{Align2, Mesh, Painter, Shape};
 
-const INK: Color32 = Color32::from_rgb(39, 48, 61);
+use super::Plate;
 
 /// Choose the smallest 1-2-5 interval at least as big as the requested span.
 fn interval(minimum: f32) -> f32 {
@@ -25,69 +25,114 @@ fn gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32) {
     painter.add(mesh);
 }
 
-pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, bed: f64) {
-    let sky = Color32::from_rgb(239, 244, 249);
-    gradient(painter, rect, sky, Color32::from_rgb(232, 238, 245));
-
-    // All ticks stay registered to the lower-left print origin. Continue
-    // the same grid more faintly outside the plate to avoid a hard cut
-    // through the scene, while the printer's actual perimeter stays visible.
-    let spacing = interval((38. / view.scale).max(bed as f32 / 500.)) as f64;
+pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plate) {
+    gradient(
+        painter,
+        rect,
+        Color32::from_rgb(239, 244, 249),
+        Color32::from_rgb(226, 234, 243),
+    );
     let project = |x, y| rect.min + view.project([x, y, 0.]).0;
-    let opacity = (view.pitch.0.abs() * 5.).min(1.);
-    let overscan = ((rect.size().max_elem() / view.scale) as f64 / spacing)
-        .ceil()
-        .clamp(4., 64.) as i32;
-    let margin = overscan as f64 * spacing;
-    let last = (bed / spacing).floor() as i32;
-    for n in -overscan..=last + overscan {
-        let p = n as f64 * spacing;
-        let outside = (-p).max(p - bed).max(0.);
-        let fade = (1. - outside / margin).clamp(0., 1.) as f32;
-        let ink = if n % 5 == 0 {
-            Color32::from_rgb(188, 201, 216)
-        } else {
-            Color32::from_rgb(199, 210, 222)
-        };
-        let line = Stroke::new(0.87, ink.gamma_multiply(opacity * fade));
-        painter.line_segment([project(-margin, p), project(bed + margin, p)], line);
-        painter.line_segment([project(p, -margin), project(p, bed + margin)], line);
+    let bed = plate.size_mm;
+    let edges = |lo: [f64; 2], hi: [f64; 2]| {
+        [
+            project(lo[0], lo[1]),
+            project(hi[0], lo[1]),
+            project(hi[0], hi[1]),
+            project(lo[0], hi[1]),
+        ]
+    };
+    let corners = edges([0.; 2], [bed; 2]);
+    let tilt = view.pitch.0.abs();
+    let rim = Color32::from_rgb(95, 119, 130);
+    if tilt < 0.01 {
+        painter.add(Shape::closed_line(corners.to_vec(), Stroke::new(2., rim)));
+        return;
     }
-    let perimeter = [
-        project(0., 0.),
-        project(bed, 0.),
-        project(bed, bed),
-        project(0., bed),
-    ];
-    painter.add(egui::Shape::closed_line(
-        perimeter.to_vec(),
-        Stroke::new(
-            0.8,
-            Color32::from_rgb(186, 201, 216).gamma_multiply(opacity * 0.65),
-        ),
-    ));
-    // Haze over the far edge leaves room for the controls over the scene.
-    let y = |fraction| rect.top() + rect.height() * fraction;
-    painter.rect_filled(rect.with_max_y(y(0.16)), 0., sky);
-    gradient(
-        painter,
-        rect.with_min_y(y(0.16)).with_max_y(y(0.51)),
-        sky,
-        Color32::TRANSPARENT,
-    );
-    gradient(
-        painter,
-        rect.with_min_y(y(0.70)).with_max_y(y(0.87)),
-        Color32::TRANSPARENT,
-        sky,
-    );
-    painter.rect_filled(rect.with_min_y(y(0.87)), 0., sky);
-    if rect.width() >= 320. && rect.height() >= 300. {
-        rulers(painter, rect, view);
+    // The plate is an opaque sheet with a visible lip. There is deliberately
+    // no grid outside its bounds. Keep the shape in printer coordinates so
+    // panning, zooming and switching printers all use the same scale.
+    let thickness = (view.scale * 2.5).clamp(2., 6.) * view.pitch.1.abs();
+    for (dy, color) in [
+        (thickness + 5., Color32::from_black_alpha(10)),
+        (thickness + 2., Color32::from_black_alpha(16)),
+        (thickness, Color32::from_rgb(123, 143, 153)),
+        (0., Color32::from_rgb(248, 251, 252)),
+    ] {
+        painter.add(Shape::convex_polygon(
+            corners.map(|p| p + vec2(0., dy)).to_vec(),
+            color,
+            Stroke::NONE,
+        ));
+    }
+    let spacing = f64::from(interval((11. / view.scale).max(bed as f32 / 400.)));
+    for n in 1..(bed / spacing).ceil() as i32 {
+        let mm = f64::from(n) * spacing;
+        let ink = if n % 5 == 0 {
+            Color32::from_rgb(175, 194, 203)
+        } else {
+            Color32::from_rgb(213, 225, 232)
+        };
+        let line = Stroke::new(0.95, ink.gamma_multiply((tilt * 5.).min(1.)));
+        painter.line_segment([project(0., mm), project(bed, mm)], line);
+        painter.line_segment([project(mm, 0.), project(mm, bed)], line);
+    }
+
+    let warning = Color32::from_rgb(197, 118, 27);
+    let margin = plate.clearance.brim_mm;
+    if margin > 0. && margin * 2. < bed {
+        painter.add(Shape::closed_line(
+            edges([margin; 2], [bed - margin; 2]).to_vec(),
+            Stroke::new(1., warning),
+        ));
+    }
+    for &(lo, hi) in &plate.clearance.reserved {
+        let lo = lo.map(|v| v.max(0.));
+        let hi = hi.map(|v| v.min(bed));
+        if lo[0] < hi[0] && lo[1] < hi[1] {
+            let area = edges(lo, hi);
+            painter.add(Shape::convex_polygon(
+                area.to_vec(),
+                Color32::from_rgba_unmultiplied(240, 164, 55, 70),
+                Stroke::new(1.3, warning),
+            ));
+            for i in 0..2 {
+                painter.line_segment([area[i], area[i + 2]], Stroke::new(1., warning));
+            }
+        }
+    }
+    painter.add(Shape::closed_line(corners.to_vec(), Stroke::new(1.65, rim)));
+    // Mark the actual (0,0) corner with short X/Y guides.
+    let origin = corners[0];
+    if rect.shrink(20.).contains(origin) && tilt > 0.25 {
+        for (point, label, color) in [
+            (corners[1], "X", Color32::from_rgb(181, 66, 56)),
+            (corners[3], "Y", skin::TEAL),
+        ] {
+            let edge = point - origin;
+            if edge.length() < 70. {
+                continue;
+            }
+            let axis = edge.normalized();
+            let tip = origin + axis * 32.;
+            painter.line_segment([origin, tip], Stroke::new(3., color));
+            let mut normal = axis.rot90();
+            if normal.dot(corners[2] - origin) > 0. {
+                normal = -normal;
+            }
+            painter.text(
+                tip + normal * 12.,
+                Align2::CENTER_CENTER,
+                label,
+                skin::bold(15.),
+                color,
+            );
+        }
+        painter.circle_filled(origin, 3., skin::INK);
     }
 }
 
-/// Reserve a fixed amount for tick labels in shallow comparison views.
+/// Leave room for the front edge and its XY guides.
 pub(super) fn baseline(size: Vec2, ortho: bool) -> f32 {
     if size.x < 320. || size.y < 300. {
         return size.y;
@@ -96,99 +141,6 @@ pub(super) fn baseline(size: Vec2, ortho: bool) -> f32 {
         return size.y * 0.88;
     }
     size.y * (0.85 + 0.055 * ((600. - size.y) / 260.).clamp(0., 1.))
-}
-
-fn rulers(painter: &Painter, rect: Rect, view: Projection) {
-    let size = rect.size();
-    let scale = (size.y / 720.).min(size.x / 790.).clamp(0.72, 1.);
-    let axis = Stroke::new(1., Color32::from_rgb(114, 124, 138));
-    let at = |x, y| rect.min + vec2(x, y) * size;
-    let ortho = view.perspective == 0.;
-    let compact = (size.x / size.y - 1.3).clamp(0., 1.);
-    let origin = rect.min
-        + vec2(
-            if ortho { 0.068 } else { 0.18 - 0.055 * compact } * size.x,
-            baseline(size, ortho),
-        );
-    let inset = (48. * scale / size.x).max(0.064);
-    let corner = if ortho { origin } else { at(inset, 0.605) };
-    let x_end = pos2(rect.right() - 69. * scale, origin.y);
-    let z_end = if ortho {
-        at(0.068, 0.21)
-    } else {
-        at(inset, 0.265)
-    };
-    let horizontal = if ortho && view.yaw.0 > 0.99 {
-        "Y (mm)"
-    } else {
-        "X (mm)"
-    };
-    let vertical = if ortho && view.pitch.0 > 0.99 {
-        "Y (mm)"
-    } else {
-        "Z (mm)"
-    };
-    let label = |p, align, s| painter.text(p, align, s, skin::regular(15.5 * scale), INK);
-    let home = view.project(view.center).0;
-    let y_title = at((61. * scale / size.x).max(0.083 - 0.03 * compact), 0.765);
-    // These are scale rulers, so a millimetre on a receding axis is
-    // measured at the target plane, where the camera is focused.
-    let pixels_per_mm = |i: usize| {
-        let mut point = view.center;
-        point[i] += 1.;
-        (view.project(point).0 - home).length()
-    };
-
-    for (i, start, end, normal, align) in [
-        (0, origin, x_end, vec2(0., 1.), Align2::CENTER_TOP),
-        (1, origin, corner, vec2(-1., 0.), Align2::RIGHT_CENTER),
-        (2, corner, z_end, vec2(-1., 0.), Align2::RIGHT_CENTER),
-    ] {
-        if ortho && i == 1 {
-            continue;
-        }
-        let mm = if ortho { view.scale } else { pixels_per_mm(i) };
-        if mm < 0.02 * view.scale {
-            continue;
-        }
-        let gap = if i == 0 { 46. } else { 40. };
-        let step = interval(gap * scale / mm);
-        let direction = (end - start).normalized();
-        let length = start.distance(end);
-        let count = (length / (step * mm)) as usize;
-        painter.line_segment([start, end], axis);
-        for n in 0..=count {
-            let value = step * n as f32;
-            if (n == 0 && (i == 1 || (ortho && i == 2)))
-                || (i == 0 && length - mm * value < 17. * scale)
-                || (i == 1 && length - mm * value < 22. * scale)
-            {
-                continue;
-            }
-            let a = start + direction * mm * value;
-            painter.line_segment([a, a + normal * 7. * scale], axis);
-            let text = format!("{value:.3}")
-                .trim_end_matches('0')
-                .trim_end_matches('.')
-                .to_string();
-            if i != 1 || (a.y - y_title.y).abs() > 17. * scale || a.x - y_title.x > 40. * scale {
-                label(a + normal * 12. * scale, align, text);
-            }
-        }
-        match i {
-            0 => label(
-                end + vec2(5., 10.) * scale,
-                Align2::LEFT_TOP,
-                horizontal.to_string(),
-            ),
-            1 => label(y_title, Align2::RIGHT_CENTER, "Y (mm)".to_string()),
-            _ => label(
-                end + vec2(10., -13.) * scale,
-                Align2::CENTER_BOTTOM,
-                vertical.to_string(),
-            ),
-        };
-    }
 }
 
 /// Pick a point on the upper platform rather than the void in its slot.

@@ -272,7 +272,10 @@ impl App {
             &mut scene,
             sheet.objects,
             &mut self.selected,
-            design.scene.printer.limit_mm(),
+            &crate::viewport::Plate {
+                size_mm: design.scene.printer.limit_mm(),
+                clearance: design.effective_clearance(&design.clearance),
+            },
             floor.height(),
             pin,
         );

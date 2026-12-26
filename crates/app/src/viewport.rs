@@ -11,6 +11,12 @@ use layerwork_domain::Mesh;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// Printer-space constraints shared by the angled view and the placement tool.
+pub struct Plate {
+    pub size_mm: f64,
+    pub clearance: layerwork_domain::FitOptions,
+}
+
 fn filament_color(s: &str) -> Option<Color32> {
     let hex = s.strip_prefix('#')?;
     if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -455,15 +461,32 @@ impl Camera {
         bed: f64,
         height: f32,
     ) {
-        self.draw_workspace(ui, objects, selected, bed, height, None);
+        self.draw_workspace(
+            ui,
+            objects,
+            selected,
+            &Plate {
+                size_mm: bed,
+                clearance: Default::default(),
+            },
+            height,
+            None,
+        );
     }
 
     fn projection(&self, size: Vec2, objects: &[Object], bed: f64) -> Projection {
         let mut visible = objects.iter().filter(|o| o.visible);
-        let scene = Bounds::of(visible.clone()).unwrap_or(Bounds {
+        let mut scene = Bounds::of(visible.clone()).unwrap_or(Bounds {
             low: [0.; 3],
             high: [bed, bed, 0.],
         });
+        // Home is a stable view of the physical bed. Moving one part must not
+        // recenter the camera on it and make the change appear to do nothing.
+        // Keep out-of-bounds geometry visible so it can be recovered.
+        for i in 0..3 {
+            scene.low[i] = scene.low[i].min(0.);
+            scene.high[i] = scene.high[i].max(if i < 2 { bed } else { 0. });
+        }
         let focus = self
             .focused
             .as_ref()
@@ -515,7 +538,13 @@ impl Camera {
         let right_depth = ((d * c - w * s) * cp + h * sp) * 0.5;
         let safe_width =
             (size.x - 2. * (bias_x + bias_x.min(10.))) * (1. - perspective * right_depth);
-        let span = (size.x * (0.90 - tilt * 0.88)).min(safe_width);
+        let span = (size.x
+            * if focus.is_some() {
+                0.90 - tilt * 0.88
+            } else {
+                0.88
+            })
+        .min(safe_width);
         let scale = (span / width.max(0.001)).min(vertical / height.max(0.001));
         let bias_y = (size.y * 0.034).min(bottom - height * scale * 0.53 - size.y * 0.5);
         Projection {
@@ -536,7 +565,7 @@ impl Camera {
         ui: &mut egui::Ui,
         objects: &[Object],
         selected: &mut usize,
-        bed: f64,
+        plate: &Plate,
         height: f32,
         pin_diameter_mm: Option<f64>,
     ) -> egui::Response {
@@ -556,8 +585,8 @@ impl Camera {
         if self.axis.is_none() && previous != (self.yaw, self.pitch, self.zoom, self.pan) {
             self.raster.motion(ui.ctx());
         }
-        let view = self.projection(rect.size(), objects, bed);
-        environment::draw(&painter, rect, view, bed);
+        let view = self.projection(rect.size(), objects, plate.size_mm);
+        environment::draw(&painter, rect, view, plate);
         self.raster
             .draw(&painter, rect, view, objects, selected, click);
         if let (Some(diameter), Some(object)) = (
@@ -741,6 +770,38 @@ mod tests {
         press(&mut camera, Key::Home, Modifiers::NONE);
         assert!(camera.focused.is_none());
         assert_eq!(objects[0].mesh, before);
+    }
+
+    #[test]
+    fn home_includes_the_real_plate_and_keeps_it_still_as_a_part_moves() {
+        for bed in [180., 256.] {
+            let part = |x| {
+                Object::new(
+                    "Part".into(),
+                    "part".into(),
+                    Mesh {
+                        vertices: vec![[x, 3., 0.], [x + 5., 3., 0.], [x, 10., 14.]],
+                        triangles: vec![[0, 1, 2]],
+                    },
+                )
+            };
+            for size in [vec2(814., 732.), vec2(405., 700.), vec2(750., 300.)] {
+                let mut camera = Camera::default();
+                for top in [false, true] {
+                    if top {
+                        camera.align(cube::Axis::Z);
+                    }
+                    let view = camera.projection(size, &[part(2.)], bed);
+                    let moved = camera.projection(size, &[part(bed - 6.)], bed);
+                    let inside = Rect::from_min_size(Pos2::ZERO, size).shrink(5.);
+                    for corner in [[0., 0., 0.], [bed, 0., 0.], [bed, bed, 0.], [0., bed, 0.]] {
+                        let xy = view.project(corner).0;
+                        assert!(inside.contains(xy.to_pos2()), "{size:?} {xy:?}");
+                        assert_eq!(xy, moved.project(corner).0);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

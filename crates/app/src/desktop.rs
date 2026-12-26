@@ -570,7 +570,7 @@ impl App {
                         self.catalog.plate = None;
                         if let Some(index) = v.objects.iter().position(|obj| obj.id == id) {
                             self.selected = index;
-                            self.camera.fit(v.objects.get(index));
+                            self.camera.fit(None);
                             self.model_state.added = Some(workspace::ImportNotice {
                                 id,
                                 label: format!(
@@ -609,7 +609,7 @@ impl App {
                                 .and_then(|id| preview.objects.iter().position(|o| o.id == id))
                             {
                                 self.selected = index;
-                                self.camera.fit(preview.objects.get(index));
+                                self.camera.fit(None);
                             } else if design.plate() != v.design.plate()
                                 || design.scene.parts.len() != v.design.scene.parts.len()
                             {
