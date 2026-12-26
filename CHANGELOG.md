@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.20.2 · 2026-12-26
+
+- Photo requests in Assistant and Filaments now use ChatGPT’s final answer separately from progress messages. You can send several views together and review one result.
+- Label scans keep readable values when ChatGPT marks other text as unknown. If a reply is incomplete or contains unsupported fields, Layerwork keeps the photos available for a manual retry.
+
 ## 0.20.1 · 2026-12-26
 
 - Find sample projects and print-test history under `layerwork test --help`. Existing print-history scripts using `tests` or `record-test` continue to work.

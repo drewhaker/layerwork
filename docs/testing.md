@@ -93,6 +93,10 @@ For an optional live check, start a disposable project and add a slotted part to
 4. From a source checkout, run `cargo test --locked -p layerwork desktop::workflow::send_chat_once` to test Enter and the send arrow with offline replies. It checks the chat text, action IDs, proposal, discard and exclusion of automatic project context. It also clears the conversation and verifies that saved messages stay in the log and out of both a backup and its restored copy.
 5. Run `cargo test --locked -p layerwork desktop::workflow::explain_rejected_chat_edit` to check how the log explains a proposed edit to a part missing from the target plate. This test checks that a previous message only present in the logs stays out of the request. [Reading a real exchange](debug-logs.md)
 
+## Check photo replies offline
+
+Run `cargo test --locked -p layerwork-chatgpt response::tests` for ordered images, progress messages and final answers. Run `cargo test --locked -p layerwork desktop::assist::library` for the standalone scanner, two crops in both scan paths and a rejected reply. The tests use synthetic replies and local fixtures. They need no ChatGPT account.
+
 ## Check the shared filament library
 
 1. In a fresh temporary home, press **Alt+2** before opening a project and verify the shelf and inventory are empty. Under **Settings → Printer defaults**, save A1 with a 0.2 mm nozzle and Cool Plate SuperTack. Give A1 mini a 0.6 mm nozzle and Textured PEI Plate. Switch back to A1 and check that its settings survived. Choose [**Filaments → Add new**](evidence/kiln-method.png), then **Enter manually → Enter details**. Enter a name and color. Enable both temperature ranges, enter a target inside each range and set **Print settings → Maximum printing speed**. Choose **Review filament → Save filament**. The spool should appear on the shelf immediately. Confirm that the shelf has Details and Linked profiles and no Print tests option.
@@ -211,7 +215,7 @@ In a source checkout, `./scripts/check-colors.sh` checks each mesh, common bound
 
 ## Verify the Ubuntu package
 
-With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.20.1_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
+With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.20.2_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
 
 ## Assistant and media checks
 
