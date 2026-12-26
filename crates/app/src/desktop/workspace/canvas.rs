@@ -230,6 +230,39 @@ fn camera_bar(ui: &Ui, rect: Rect, camera: &mut Camera, selected: Option<&Object
 }
 
 impl App {
+    /// Navigation acts on the visible version only. A checkpoint stays pinned
+    /// and an assistant proposal stays separate from the working draft.
+    pub(super) fn select_plate(&mut self, number: usize) {
+        if self.busy {
+            return;
+        }
+        if let Some(past) = &self.model_state.past {
+            if past.design.plate() != number {
+                self.view_checkpoint(past.rev.clone(), number);
+            }
+        } else if let Some(preview) = self.preview.as_mut() {
+            if !preview.assisted || preview.design().plate() == number {
+                return;
+            }
+            if let Err(error) = preview.show_plate(number) {
+                self.status = error.to_string();
+                self.error = true;
+            } else {
+                self.selected = super::initial(preview.design());
+                self.camera.fit_parts();
+            }
+        } else if self
+            .view
+            .as_ref()
+            .is_some_and(|v| v.design.plate() != number)
+        {
+            self.act("Select build plate", move |b| {
+                b.design.select(number)?;
+                Ok(Notice::default())
+            });
+        }
+    }
+
     pub(super) fn canvas(&mut self, ui: &mut Ui, v: &View) {
         let bounds = ui.max_rect();
         let past = self.model_state.past.as_ref();
@@ -345,8 +378,12 @@ impl App {
         );
         let mut switch = None;
         let mut manage = false;
-        if self.preview.as_ref().is_none_or(|p| p.assisted) {
+        let can_switch = self.preview.as_ref().is_none_or(|p| p.assisted);
+        let mut overview = false;
+        if can_switch {
             popup(ui, &picker, 243., |ui| {
+                overview = item(ui, "layout-grid", "View all plates", false);
+                ui.separator();
                 for n in 1..=design.count() {
                     if item(ui, "layers", &format!("Plate {n}"), n == design.plate())
                         && n != design.plate()
@@ -364,45 +401,81 @@ impl App {
         } else {
             picker.on_hover_text("Review or discard the preview before switching plates");
         }
-        let plus = hit(
-            ui,
-            "add plate",
-            rect(floor, x + choice.width() + 13., y, 40., 40.),
-            "Add plate",
-        );
-        let add = can_edit && plus.clicked();
-        surface(ui, &plus, false);
-        paint_icon(
-            ui,
-            plus.rect.center(),
-            "plus",
-            24.,
-            if can_edit { INK } else { Color32::GRAY },
-        );
-        plus.on_hover_text(if can_edit {
-            "Add build plate"
-        } else {
-            "Return to the current design to add plates"
-        });
+        let mut at = x + choice.width() + 20.;
+        let mut add = false;
+        if can_edit {
+            let plus = hit(
+                ui,
+                "add plate",
+                rect(floor, at - 7., y, 40., 40.),
+                "Add plate",
+            );
+            surface(ui, &plus, false);
+            paint_icon(ui, plus.rect.center(), "plus", 24., INK);
+            add = plus.on_hover_text("Add build plate").clicked();
+            at += 52.;
+        }
+        // Reserve the view cube and enough space for the camera toolbar
+        // before choosing between a full label and the compact grid button.
+        let right = if compact { w - 80. } else { w - 297. };
+        if design.count() > 1 && can_switch {
+            let start = at - 8.;
+            let width = if right - start >= 298. { 169. } else { 40. };
+            let button = rect(floor, start, y, width, 40.);
+            let r =
+                hit(ui, "all plates", button, "View all plates").on_hover_text("View all plates");
+            surface(ui, &r, false);
+            paint_icon(
+                ui,
+                button.left_center() + vec2(20., 0.),
+                "layout-grid",
+                22.,
+                INK,
+            );
+            if width > 40. {
+                text(
+                    ui,
+                    rect(button, 39., 0., width - 45., 40.),
+                    Align::Min,
+                    "View all plates",
+                    bold(18.),
+                    INK,
+                );
+            }
+            overview |= r.clicked();
+            at = start + width + 15.;
+        }
+        if overview {
+            self.model_state.overview = Some(plates::Overview::new(
+                ui.ctx(),
+                v,
+                design,
+                past,
+                self.preview.is_some(),
+            ));
+            self.log
+                .start("View all plates")
+                .succeed("Opened the plate overview");
+        }
         let empty = sheet.objects.is_empty();
         let fit = sheet.errors.is_empty();
         let warning = if fit { "Fits" } else { "Check" };
         let printer = printer_name(&design.scene.printer);
         let status = if empty {
-            "Empty".to_string()
-        } else if compact && w < 393. {
-            warning.to_string()
+            "Empty".to_owned()
         } else {
             format!("{warning} {printer}")
         };
-        let at = x + choice.width() + 72.;
-        let status_area = rect(
-            floor,
-            at,
-            y,
-            (w - at - if compact { 80. } else { 0. }).clamp(24., 159.),
-            40.,
-        );
+        let slot = (right - at).max(24.);
+        let measure =
+            |label: &str| ui.fonts(|f| f.layout_no_wrap(label.into(), regular(20.), INK).size().x);
+        let label = if !empty && measure(&status) + 35. > slot {
+            warning
+        } else {
+            &status
+        };
+        let status_width = measure(label);
+        let status_area = rect(floor, at, y, (status_width + 43.).min(slot), 40.);
         let good = if empty {
             MUTED
         } else if fit {
@@ -425,15 +498,18 @@ impl App {
             17.,
             PAPER,
         );
-        text(
-            ui,
-            rect(status_area, 35., 0., status_area.width() - 35., 40.),
-            Align::Min,
-            &status,
-            regular(20.),
-            if fit { INK } else { good },
-        );
-        let health = hit(ui, "check fit", status_area, "Check print volume");
+        if status_area.width() >= status_width + 35. {
+            text(
+                ui,
+                rect(status_area, 35., 0., status_area.width() - 35., 40.),
+                Align::Min,
+                label,
+                regular(20.),
+                if fit { INK } else { good },
+            );
+        }
+        let health = hit(ui, "check fit", status_area, "Check print volume")
+            .on_hover_text(format!("{status} · Check print volume"));
         popup(ui, &health, 335., |ui| {
             ui.label(strong("Build volume", 21.));
             ui.label(format!(
@@ -461,7 +537,9 @@ impl App {
                 38.,
             )
         } else {
-            let left = (w * 0.47).clamp(297., 410.);
+            let left = (w * 0.47)
+                .clamp(297., 410.)
+                .max(at + status_area.width() + 12.);
             rect(
                 floor,
                 left,
@@ -476,8 +554,7 @@ impl App {
             &mut self.camera,
             sheet.objects.get(self.selected),
         );
-        let rev = past.map(|p| p.rev.clone());
-        if let Some(rev) = &rev {
+        if let Some(rev) = past.map(|p| &p.rev) {
             let strip = rect(bounds, 12., if compact { 5. } else { 18. }, w - 24., 43.);
             ui.painter().rect(
                 strip,
@@ -541,22 +618,7 @@ impl App {
             }
         }
         if let Some(n) = switch {
-            if let Some(p) = self.preview.as_mut() {
-                if let Err(error) = p.show_plate(n) {
-                    self.status = error.to_string();
-                    self.error = true;
-                } else {
-                    self.selected = super::initial(p.design());
-                    self.camera.fit_parts();
-                }
-            } else if let Some(rev) = rev {
-                self.view_checkpoint(rev, n);
-            } else {
-                self.act("Select build plate", move |b| {
-                    b.design.select(n)?;
-                    Ok(Notice::default())
-                });
-            }
+            self.select_plate(n);
         }
         if add {
             self.act("Add build plate", |b| {

@@ -16,11 +16,11 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 - **Try a different design.** Branch a checkpoint to experiment with every part and plate while keeping the original.
 - **Plan colors from your shelf.** Use the same inventory across projects. Assign a spool to a part, split it into color bands or add an inlay.
 - **Ask for an edit.** The optional Assistant can propose changes using the selected model and your project context. [See what goes with a message](docs/chatgpt.md#what-leaves-the-computer) before sending.
-- **Prepare multiple plates.** Review fit and AMS Lite slots together, then open a single editable 3MF in Bambu Studio for slicing.
+- **Prepare multiple plates.** Check the fit, parts and colors on all your plates together. Choose which plates to include in one editable 3MF for Bambu Studio.
 
-| Shared filament library | Two plates ready for Studio |
+| Shared filament library | View all plates |
 | --- | --- |
-| [![A spool with nozzle and bed ranges](docs/evidence/kiln-shelf.png)](docs/evidence/kiln-shelf.png) | [![Pins, clips and AMS Lite assignments in Studio review](docs/evidence/kiln-studio.png)](docs/evidence/kiln-studio.png) |
+| [![A spool with nozzle and bed temperatures](docs/evidence/kiln-shelf.png)](docs/evidence/kiln-shelf.png) | [![The build plate overview with a four-color pencil cup and a separate tray](docs/evidence/plate-overview.png)](docs/evidence/plate-overview.png) |
 
 [Create a project](docs/evidence/kiln-create.png) · [Compare models](docs/evidence/kiln-import.png) · [Preview an Assistant edit](docs/evidence/kiln-assistant.png) · [Set printer defaults](docs/evidence/kiln-settings.png)
 
@@ -37,9 +37,10 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 - **Inspect the model.** Drag to orbit, middle-drag to pan and scroll to zoom. Click the view cube for a straight-on view. With the view focused, press **F** for the selection, **Shift+F** for all visible parts or **Home** for the entire plate.
 - **Arrange parts.** Select a part and choose **Move**, **Duplicate** or **Delete**. Drag in the top view to place the part. Change **Scale** to resize it uniformly. Fold **Dimensions** to leave just the percentage visible. [Placement and scaling](docs/modeling.md#place-and-scale-a-part)
 - **Add a plate.** Choose **+** beside the plate selector. To move a part, return to its plate, select it and choose **Plate → Manage plates → Move selection to plate 2**. [Try three plates](docs/testing.md#try-three-build-plates)
+- **See every plate.** Choose [**View all plates**](docs/evidence/plate-overview.png) in Models or in the plate menu. Select a card to open it, or press **Esc** to stay on the current plate. Each preview is sized to show its parts. Check the fit indicator for the actual printer.
 - **Branch the whole project.** Use **+** beside **Branches**. If you have a draft, Layerwork [offers to save a checkpoint first](docs/evidence/branch-from-draft.png). The new branch starts with every plate, part and color from that checkpoint. Select an earlier checkpoint to inspect it, then **Back to latest** to resume your work.
 - **Bring work back to main.** Right-click a branch or open its **…** menu and choose **Merge into main**. Resolve any conflicts, check each plate, then confirm. You can [delete and restore branches](docs/recovery.md#merge-delete-or-restore-a-branch) from the same project.
-- **Export together.** In **Open in Studio**, toggle individual plates or choose **Select all**. Combine up to 36 populated plates with one printer, compatible settings and up to four filament revisions. A single material can use the external spool.
+- **Export together.** In [**Open in Studio**](docs/evidence/kiln-studio.png), toggle individual plates or choose **Select all**. Combine up to 36 populated plates with one printer, compatible settings and up to four filament revisions. A single material can use the external spool.
 
 ## Use your own filaments
 

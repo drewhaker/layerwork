@@ -1213,6 +1213,77 @@ fn branch_prompt_keeps_the_draft_until_confirmed() -> Result<()> {
 }
 
 #[test]
+fn plate_overview_keeps_the_draft_and_checkpoint_separate() -> Result<()> {
+    isolated(
+        "plate_overview_keeps_the_draft_and_checkpoint_separate",
+        |_| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num6);
+            d.open_legacy_project()?;
+            let head = d.view().head.clone();
+            let parts = d
+                .view()
+                .design
+                .plates()
+                .map(|s| s.parts.len())
+                .collect::<Vec<_>>();
+            assert_eq!(parts.len(), 2);
+            d.app.act("Add build plate", |b| {
+                let mut design = b.design.clone();
+                design.add_plate()?;
+                b.draft(design)?;
+                Ok(Notice::default())
+            });
+            d.draw(vec![]);
+            let draft = d.view().design.bytes()?;
+            let base = d.view().base.clone();
+            assert!(d.view().dirty);
+            d.click("View all plates");
+            for label in [
+                "Build plates",
+                "Plate 1",
+                "Plate 2",
+                "Plate 3",
+                "Current",
+                "Empty",
+                "0 parts",
+            ] {
+                assert!(d.targets.contains_key(label), "Missing {label}");
+            }
+            d.click("Back to Plate 3");
+            assert!(d.view().base == base);
+            d.click("View all plates");
+            d.click("Plate 1");
+            assert_eq!(d.view().design.plate(), 1);
+            assert_eq!(d.view().design.scene.parts.len(), parts[0]);
+            assert!(d.view().base.same_revision(&base));
+            d.click("Plate 1");
+            d.click("View all plates");
+            assert!(d.targets.contains_key("Build plates"));
+            d.click("Plate 3");
+            assert_eq!(d.view().design.bytes()?, draft);
+            let title = d.view().history[0].title.clone();
+            d.click(&title);
+            let active = d.app.model_state.past.as_ref().unwrap().design.plate();
+            d.click("View all plates");
+            assert!(d.targets.keys().any(|text| text.starts_with("Read only")));
+            assert!(!d.targets.contains_key("Plate 3"));
+            let other = 3 - active;
+            d.click(&format!("Plate {other}"));
+            let past = d.app.model_state.past.as_ref().unwrap();
+            assert_eq!(past.rev, head);
+            assert_eq!(past.design.plate(), other);
+            d.click("Back to latest");
+            assert_eq!(d.view().design.bytes()?, draft);
+            assert!(d.view().base == base);
+            assert_eq!(d.view().head, head);
+            assert!(d.view().dirty);
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn chat_follows_navigation_without_retargeting_a_pending_edit() -> Result<()> {
     isolated(
         "chat_follows_navigation_without_retargeting_a_pending_edit",
@@ -1253,12 +1324,10 @@ fn chat_follows_navigation_without_retargeting_a_pending_edit() -> Result<()> {
                     .unwrap()
                     .is_empty()
             );
-            d.app.act("Select build plate", |b| {
-                b.design.select(2)?;
-                Ok(Notice::default())
-            });
-            d.draw(vec![]);
+            d.click("View all plates");
+            d.click("Plate 2");
             assert_eq!(d.view().design.plate(), 2);
+            d.click("View all plates");
             release.send(())?;
             let until = Instant::now() + Duration::from_secs(8);
             // A worker can publish the preview after egui has painted the
@@ -1270,6 +1339,16 @@ fn chat_follows_navigation_without_retargeting_a_pending_edit() -> Result<()> {
             let preview = d.app.preview.as_ref().unwrap().design();
             assert_eq!(preview.plate(), 1);
             assert_eq!(preview.nonempty_plates(), [1]);
+            assert!(!d.targets.contains_key("Build plates"));
+            d.click("View all plates");
+            assert!(d.targets.keys().any(|s| s.starts_with("Assistant preview")));
+            d.click("Plate 2");
+            assert_eq!(d.app.preview.as_ref().unwrap().design().plate(), 2);
+            d.click("View all plates");
+            d.click("Plate 1");
+            assert_eq!(d.app.preview.as_ref().unwrap().design().plate(), 1);
+            assert_eq!(d.view().design.plate(), 2);
+            assert!(d.view().design.nonempty_plates().is_empty());
             d.click("Discard");
             d.replace("Ask about this plate…", "Try that again");
             d.app.switch_to("main".into(), None);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.0 · 2026-12-26
+
+- Choose **View all plates** in Models or the plate menu to see every plate in a single grid. Each card shows the parts, assigned filament colors and fit status. Select a plate to open it.
+- Browse a draft, a checkpoint or an Assistant proposal without leaving that version. The overview keeps the current plate visible as you resize the window, and Assistant replies can arrive while it is open.
+
 ## 0.17.0 · 2026-12-26
 
 - Scan a spool or a color swatch to suggest an editable filament color. A printed color code or recognized name takes priority over a photo estimate. Review the source and change the shade before saving.
