@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.0 · 2026-12-26
+
+- Introduce the Kiln theme across the desktop, launcher and phone. Burgundy headers, ivory panels, peach selections and terracotta actions keep the colors of your filament and parts visible.
+- Open a plate with its visible parts framed together. Press **F** to inspect the selection, **Shift+F** to fit all visible parts or **Home** to see the whole plate. The scale and boundaries follow the camera.
+- Keep project setup actions in reach on smaller screens. Compare previews of several local or downloaded models in the import gallery, choose a destination plate and review one model before applying it.
+- Add a filament by scanning a label or entering details. Check the color, print settings and stock status together before saving. Linked profiles share one bed control when the values and printed ranges match.
+- Review phone photos before transferring them. Crop, remove or add photos on the computer without losing the Assistant draft. The same picker works for filament labels.
+
 ## 0.15.0 · 2026-12-25
 
 - Start with your own projects and an empty filament library. Remove sample project and spool shortcuts, the sample observation and the unused starter spool from the shelf. Keep existing projects, user-managed spools, saved revisions, tray assignments and old export receipts.

@@ -3,7 +3,7 @@
 Use [Homebrew](https://brew.sh/) on an Apple Silicon Mac running macOS 15 or later, or on an x86-64 Linux desktop. The first command checks that Git can read the release tag. If Git prompts for credentials, check your repository access before continuing.
 
 ```sh
-git ls-remote https://github.com/drewhaker/layerwork.git refs/tags/0.15.0
+git ls-remote https://github.com/drewhaker/layerwork.git refs/tags/0.16.0
 brew tap drewhaker/layerwork https://github.com/drewhaker/layerwork.git
 brew trust --formula drewhaker/layerwork/layerwork
 brew install drewhaker/layerwork/layerwork
