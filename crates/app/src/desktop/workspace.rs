@@ -132,6 +132,15 @@ impl App {
             self.canvas(&mut zone(ui, "plate", canvas), v);
             self.side(&mut zone(ui, "inspector", inspector), v);
             rule(ui, inspector.left_top(), inspector.left_bottom());
+        } else if assistant && body.height() >= 550. {
+            // The conversation scrolls on its own. Keep the composer and
+            // a live view of the proposed plate together on narrow windows.
+            let h = (body.height() * 0.38).min(body.height() - 386.).min(410.);
+            let scene = rect(body, 0., 0., body.width(), h);
+            let chat = rect(body, 0., h, body.width(), body.height() - h);
+            self.canvas(&mut zone(ui, "plate", scene), v);
+            self.side(&mut zone(ui, "inspector", chat), v);
+            rule(ui, chat.left_top(), chat.right_top());
         } else {
             // In portrait keep the orbit target separate from the scrollbar.
             // The inspector can slide entirely above the canvas on a short window.

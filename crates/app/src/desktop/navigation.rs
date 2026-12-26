@@ -751,10 +751,18 @@ impl App {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(self.hide_at - now));
         }
         let max = (ctx.screen_rect().width() - 60.).clamp(200., 630.);
+        // A bottom-centered notice can intercept typing or sending when
+        // the composer spans the whole window.
+        let (corner, offset) =
+            if self.panel == Panel::Assistant && ctx.screen_rect().width() < 1050. {
+                (Align2::CENTER_TOP, vec2(0., 116.))
+            } else {
+                (Align2::CENTER_BOTTOM, vec2(0., -23.))
+            };
         let notice = egui::Area::new(egui::Id::new("notification"))
             .order(egui::Order::Foreground)
             .movable(false)
-            .anchor(Align2::CENTER_BOTTOM, vec2(0., -23.))
+            .anchor(corner, offset)
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style())
                     .inner_margin(egui::Margin::symmetric(14, 7))

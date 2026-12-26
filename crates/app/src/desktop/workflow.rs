@@ -13,6 +13,7 @@ mod holder;
 
 struct Desktop {
     app: App,
+    size: egui::Vec2,
     ctx: egui::Context,
     time: f64,
     targets: BTreeMap<String, Pos2>,
@@ -37,6 +38,7 @@ impl Desktop {
         app.assistant.use_offline_fixture();
         let mut d = Self {
             app,
+            size: vec2(1586., 992.),
             ctx,
             time: 0.,
             targets: Default::default(),
@@ -50,7 +52,7 @@ impl Desktop {
     }
 
     fn try_draw(&mut self, events: Vec<Event>) -> Result<()> {
-        let bounds = Rect::from_min_size(Pos2::ZERO, vec2(1586., 992.));
+        let bounds = Rect::from_min_size(Pos2::ZERO, self.size);
         let mut events = events;
         let deadline = Instant::now() + Duration::from_secs(30);
         // Repaint after a click or worker reply so hit targets match the
@@ -1198,6 +1200,28 @@ fn folding_dimensions_retains_unapplied_input() -> Result<()> {
         );
         Ok(())
     })
+}
+
+#[test]
+fn narrow_workspace_keeps_the_plate_and_chat_draft_together() -> Result<()> {
+    isolated(
+        "narrow_workspace_keeps_the_plate_and_chat_draft_together",
+        |_| {
+            let mut d = project_with_box();
+            d.alt(Key::Num3);
+            d.size = vec2(460., 720.);
+            d.draw(vec![]);
+            assert!(d.targets.contains_key("Plate 1"));
+            assert!(d.targets.contains_key("ChatGPT weekly"));
+            assert!(!d.targets.contains_key("Create a part"));
+            d.replace("Ask about this part…", "Move it to the left");
+            assert!(d.targets.contains_key("Move it to the left"));
+            d.size = vec2(1366., 768.);
+            d.draw(vec![]);
+            assert!(d.targets.contains_key("Move it to the left"));
+            Ok(())
+        },
+    )
 }
 
 #[test]

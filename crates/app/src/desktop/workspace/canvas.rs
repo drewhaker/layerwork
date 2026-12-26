@@ -239,7 +239,8 @@ impl App {
         let design = sheet.design;
         let w = bounds.width();
         let compact = w < 607. || bounds.height() < 560.;
-        let cards = if sheet.objects.is_empty() {
+        let short_chat = self.panel == Panel::Assistant && bounds.height() < 365.;
+        let cards = if sheet.objects.is_empty() || short_chat {
             0.
         } else if compact {
             109.
@@ -288,7 +289,7 @@ impl App {
             if let Some(i) = gallery(&mut gallery_ui, &sheet, &mut self.selected) {
                 self.camera.fit(sheet.objects.get(i));
             }
-        } else if can_edit {
+        } else if can_edit && sheet.objects.is_empty() && !short_chat {
             let r = Rect::from_center_size(floor.center(), vec2(w.min(347.), 124.));
             ui.painter()
                 .rect_filled(r, 14, Color32::from_rgba_premultiplied(248, 250, 252, 252));
