@@ -43,15 +43,16 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 
 ## Use your own filaments
 
-Press [**Alt+2**](docs/evidence/kiln-shelf.png) on the start screen or in any project. Your spools, labels, print tests and AMS Lite tray plans are shared across projects for your desktop account. Changing the project location, switching branches or opening a recovery keeps the same shelf. Saved designs keep their original colors.
+Press [**Alt+2**](docs/evidence/kiln-shelf.png) on the start screen or in any project. Your spools, labels and AMS Lite tray plans are shared across projects for your desktop account. Changing the project location, switching branches or opening a recovery keeps the same shelf. Saved designs keep their original colors.
 
 1. Open [**Filaments → Add new**](docs/evidence/kiln-method.png). Choose **Enter manually → Enter details** or **Scan a label → Add photos**. The [label scanner](docs/evidence/kiln-scan.png) uses ChatGPT. Manual entry works offline.
-2. Check the [spool color and temperatures](docs/evidence/kiln-details.png). Use **Range** to enter printed limits and expand **Print settings** for maximum printing speed and flow. On [**Review filament**](docs/evidence/kiln-stock.png), check **In stock** and choose **Save filament**. You can change availability later in **Inventory** or record which spools are loaded under **AMS Lite trays**.
-3. In **Models**, select a part and open its material menu for a single color. For stripes, choose **Parts on plate → … → Split into colors**. Check the preview, choose **Apply preview**, then save a checkpoint.
+2. Check the [spool color and temperatures](docs/evidence/kiln-details.png). Use **Range** to enter printed limits and expand **Print settings** for maximum printing speed and flow. If you scanned a label, check the suggested color. A printed code or recognized name takes priority. When a photo shows filament or a swatch, Layerwork can estimate the shade from that area. You can edit the color before saving.
+3. Choose [**Review filament**](docs/evidence/kiln-stock.png) → **Save filament**. New spools appear on your shelf immediately. Use **Inventory** for labels and **AMS Lite trays** for loaded spools.
+4. In **Models**, select a part and open its material menu for a single color. For stripes, choose **Parts on plate → … → Split into colors**. Check the preview, choose **Apply preview**, then save a checkpoint.
 
-If a spool is missing from the shelf, check **Inventory** for out-of-stock and archived spools. You can also [recover missing filaments from a backup](docs/recovery.md#back-up-and-restore-in-layerwork).
+If a spool is missing from the shelf, choose **Inventory → Show archived spools → Restore spool**. You can also [recover missing filaments from a backup](docs/recovery.md#back-up-and-restore-in-layerwork).
 
-[Check stock and archived spools](docs/recovery.md#filament-availability) · [Link two filaments for a pin](docs/modeling.md#number-a-pin-or-add-a-ring) · [Color a part](docs/modeling.md#color-a-part)
+[Manage the shelf and archived spools](docs/recovery.md#filament-availability) · [Link two filaments for a pin](docs/modeling.md#number-a-pin-or-add-a-ring) · [Color a part](docs/modeling.md#color-a-part)
 
 ## Add photos from your phone
 

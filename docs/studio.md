@@ -16,7 +16,7 @@ In **Settings → Printer defaults**, select a printer, choose the nozzle diamet
 | [Bambu Lab A1](https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1.json) | 0.2, 0.4, 0.6, 0.8 | Textured PEI, Smooth PEI / High Temp, Cool Plate SuperTack, Cool Plate, Engineering Plate |
 | [Bambu Lab A1 mini](https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1%20mini.json) | 0.2, 0.4, 0.6, 0.8 | Textured PEI, Smooth PEI / High Temp, Cool Plate SuperTack |
 
-The menu shows unavailable surfaces in gray. This includes the 3D Effect Plate for both printers. Check the physical nozzle and plate before slicing. When linking filaments or recording print tests, use a saved process with the same hardware.
+The menu shows unavailable surfaces in gray. This includes the 3D Effect Plate for both printers. Check the physical nozzle and plate before slicing. When linking filaments, use a saved process with the same hardware.
 
 ## Two plates from the Spice rack sample
 

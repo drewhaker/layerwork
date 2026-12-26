@@ -13,7 +13,11 @@ Select a thumbnail in **Review photos**. Choose **Crop** and drag across the are
 
 In a project, type your question below the photos. **Send to ChatGPT** submits your message with the selected crops and [project details](chatgpt.md#what-leaves-the-computer). **Back** takes the message and attachments back to the Assistant, where **Enter** or the send arrow submits them immediately.
 
-In the [filament scanner](evidence/kiln-scan.png), **Send to ChatGPT** sends the selected crops and scan instructions separately from your project. Check the printed values on the [review screen](evidence/kiln-stock.png) before saving. Manage the account and model in **Settings**.
+In the [filament scanner](evidence/kiln-scan.png), **Send to ChatGPT** sends the selected crops and scan instructions separately from your project. Check the printed values on the [review screen](evidence/kiln-stock.png) before saving.
+
+For a color estimate, include a clear view of the filament or its swatch. A printed hex code takes priority, followed by a recognized color name. Otherwise ChatGPT can point to the filament or swatch in one of the crops. Layerwork checks the nearby pixels locally and shows the photo number beside the estimate. The box background can mislead the scanner, and lighting can change the result. Correct the color with the swatches or hex field before saving. The estimate stays separate from the printed claims.
+
+Manage the account and model in **Settings**.
 
 Layerwork prepares media locally. Opening a file, taking a webcam photo or selecting
 a frame makes no network request. **Phone camera** starts a temporary
