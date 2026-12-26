@@ -8,15 +8,22 @@ use quick_xml::{
     name::ResolveResult,
     NsReader, Writer, XmlVersion,
 };
-use std::{collections::BTreeMap, io::BufRead, str::FromStr};
+use std::{
+    collections::BTreeMap,
+    io::{BufRead, BufReader, Read},
+    str::FromStr,
+};
 
 const CORE: &[u8] = b"http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const MAX_TOKEN_BYTES: u64 = 1024 * 1024;
-const TOO_DETAILED: &str = "This 3MF exceeds 1,000,000 triangles. Export a lower-detail model or import fewer parts at once.";
+pub const TOO_DETAILED: &str = "This 3MF exceeds 1,000,000 triangles. Export a lower-detail model or import fewer parts at once.";
 
 /// Only geometric data can consume the additional expansion allowance.
 pub const MAX_EXPANDED_BYTES: u64 = 384 * 1024 * 1024;
-pub const MAX_METADATA_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_METADATA_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+pub const TOO_LARGE: &str =
+    "3MF expands beyond 384 MiB. Export fewer parts at once or simplify the model.";
 
 pub struct Model {
     pub xml: String,
@@ -27,6 +34,8 @@ pub struct Model {
 
 /// One budget per archive, shared by every model resource.
 pub struct Budget {
+    expanded: u64,
+    tables: usize,
     triangles: usize,
     vertices: usize,
     metadata: u64,
@@ -70,15 +79,28 @@ fn row<T: FromStr + Copy>(
 }
 
 impl Budget {
-    pub fn new(max_triangles: usize) -> Self {
-        Self {
+    pub fn new(max_triangles: usize, archive_bytes: u64) -> Result<Self> {
+        ensure!(
+            archive_bytes <= MAX_ARCHIVE_BYTES,
+            "3MF exceeds 64 MiB. Export fewer parts at once or simplify the model."
+        );
+        Ok(Self {
+            expanded: MAX_EXPANDED_BYTES,
+            // A vertex and a triangle table for each of 8,192 resources.
+            tables: 16_384,
             triangles: max_triangles,
             vertices: max_triangles.saturating_mul(3),
             metadata: MAX_METADATA_BYTES,
-        }
+        })
     }
 
-    pub fn include_metadata(&mut self, bytes: u64) -> Result<()> {
+    /// Include every non-model entry, even if its contents are ignored.
+    pub fn include_file(&mut self, bytes: u64) -> Result<()> {
+        self.expanded = self.expanded.checked_sub(bytes).context(TOO_LARGE)?;
+        self.include_metadata(bytes)
+    }
+
+    fn include_metadata(&mut self, bytes: u64) -> Result<()> {
         self.metadata = self
             .metadata
             .checked_sub(bytes)
@@ -86,7 +108,18 @@ impl Budget {
         Ok(())
     }
 
-    pub fn read(&mut self, source: impl BufRead) -> Result<Model> {
+    pub fn read_model(&mut self, source: impl Read, size: u64) -> Result<Model> {
+        self.expanded = self.expanded.checked_sub(size).context(TOO_LARGE)?;
+        let mut input = BufReader::new(source.take(size + 1));
+        let model = self.read(&mut input)?;
+        ensure!(
+            input.get_ref().limit() == 1 && input.buffer().is_empty(),
+            "3MF expanded size mismatch"
+        );
+        Ok(model)
+    }
+
+    fn read(&mut self, source: impl BufRead) -> Result<Model> {
         // An unterminated attribute or comment must not allocate the full
         // uncompressed entry before a parser event reaches the budget checks.
         let mut reader = NsReader::from_reader(source.take(MAX_TOKEN_BYTES + 1));
@@ -139,10 +172,10 @@ impl Budget {
                     }
                     if core {
                         if matches!(local.as_ref(), b"vertices" | b"triangles") {
-                            ensure!(
-                                vertices.len() + triangles.len() < 16_384,
-                                "Too many 3MF geometry tables"
-                            );
+                            self.tables = self
+                                .tables
+                                .checked_sub(1)
+                                .context("Too many 3MF geometry tables")?;
                         }
                         let offset = structure.get_ref().len();
                         table = match local.as_ref() {
@@ -211,7 +244,7 @@ mod tests {
             <vertices><vertex x="1" y="0" z="3"/></vertices>"#,
             std::str::from_utf8(CORE).unwrap()
         ));
-        let parsed = Budget::new(5).read(xml.as_bytes()).unwrap();
+        let parsed = Budget::new(5, 0).unwrap().read(xml.as_bytes()).unwrap();
         let doc = roxmltree::Document::parse(&parsed.xml).unwrap();
         let positions = |tag: &str| {
             doc.descendants()
@@ -240,26 +273,50 @@ mod tests {
             "garbage",
         ] {
             let xml = document(&format!("<vertices>{row}</vertices>"));
-            assert!(Budget::new(5).read(xml.as_bytes()).is_err(), "{row}");
+            assert!(
+                Budget::new(5, 0).unwrap().read(xml.as_bytes()).is_err(),
+                "{row}"
+            );
         }
-        assert!(Budget::new(5)
+        assert!(Budget::new(5, 0)
+            .unwrap()
             .read(&b"<!DOCTYPE model><model/>"[..])
             .is_err());
         let xml = document(&format!("<!--{}-->", "x".repeat(MAX_TOKEN_BYTES as usize)));
-        assert!(Budget::new(5).read(xml.as_bytes()).is_err());
+        assert!(Budget::new(5, 0).unwrap().read(xml.as_bytes()).is_err());
     }
 
     #[test]
     fn all_models_and_ancillary_entries_share_one_archive_budget() {
         let xml = document(r#"<triangles><triangle v1="2" v2="1" v3="0"/></triangles>"#);
-        let mut budget = Budget::new(1);
+        let mut budget = Budget::new(1, 0).unwrap();
+        budget.tables = 1;
         budget.read(xml.as_bytes()).unwrap();
+        assert!(budget.read(document("<vertices/>").as_bytes()).is_err());
+        budget.tables = 1;
         assert!(budget.read(xml.as_bytes()).is_err());
         assert!(budget.include_metadata(MAX_METADATA_BYTES).is_err());
         let xml = document(&format!(
             "<vertices>{}</vertices>",
             r#"<vertex x="0" y="1" z="2"/>"#.repeat(4)
         ));
-        assert!(Budget::new(1).read(xml.as_bytes()).is_err());
+        assert!(Budget::new(1, 0).unwrap().read(xml.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn archive_entry_totals_and_actual_sizes_must_agree() {
+        let xml = document("");
+        let size = xml.len() as u64;
+        assert!(Budget::new(1, MAX_ARCHIVE_BYTES + 1).is_err());
+        let mut budget = Budget::new(1, MAX_ARCHIVE_BYTES).unwrap();
+        budget.read_model(xml.as_bytes(), size).unwrap();
+        assert!(budget
+            .read_model(xml.as_bytes(), MAX_EXPANDED_BYTES)
+            .is_err());
+        assert!(budget.include_file(MAX_METADATA_BYTES).is_err());
+        for wrong in [size - 1, size + 1] {
+            let mut budget = Budget::new(1, 0).unwrap();
+            assert!(budget.read_model(xml.as_bytes(), wrong).is_err());
+        }
     }
 }

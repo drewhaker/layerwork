@@ -234,7 +234,7 @@ fn publish(
     let name = format!("plate-{id}.3mf");
     let staging = temp.path().join(&name);
     let mut zip = ZipWriter::new(File::create_new(&staging)?);
-    for (name, data) in package::files(&project) {
+    for (name, data) in package::files(&project)? {
         zip.start_file(
             name,
             // The original exporter wrote Unix metadata on every host.

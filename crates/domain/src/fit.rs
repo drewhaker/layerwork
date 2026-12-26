@@ -194,7 +194,8 @@ impl Scene {
             total_faces += mesh.triangles.len();
             if total_faces > super::MAX_PLATE_FACES {
                 report.errors.push(
-                    "Plate exceeds one million triangles. Move parts to another plate.".into(),
+                    "Plate exceeds one million triangles. Remove parts or use a separate project."
+                        .into(),
                 );
                 break;
             }

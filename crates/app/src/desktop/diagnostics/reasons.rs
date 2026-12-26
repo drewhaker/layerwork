@@ -219,7 +219,12 @@ fn known(message: &str) -> Option<&'static str> {
         | "Another project now occupies that folder" => "The project location changed. Refresh Projects.",
         "branch or checkpoint changed externally; reopen the project" =>
             "The branch or checkpoint changed externally. Reopen the project.",
-        "Model exceeds 64 MiB" | "Source exceeds 64 MiB" => "The file exceeds the 64 MiB limit.",
+        "Model exceeds 64 MiB" | "Source exceeds 64 MiB" | "3MF exceeds 64 MiB" =>
+            "The file exceeds the 64 MiB limit.",
+        "3MF expands beyond 384 MiB" | "3MF metadata exceeds 64 MiB" =>
+            "The expanded 3MF exceeds 384 MiB or its metadata exceeds 64 MiB. Export fewer parts.",
+        "3MF XML token exceeds 1 MiB" | "3MF expanded size mismatch" =>
+            "The 3MF contains invalid or oversized data.",
         "This STL exceeds 1,000,000 triangles" | "This 3MF exceeds 1,000,000 triangles"
         | "This STEP exceeds 1,000,000 triangles" =>
             "The import exceeds 1,000,000 triangles. Simplify the model or import fewer parts.",

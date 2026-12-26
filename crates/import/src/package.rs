@@ -1,11 +1,11 @@
 //! Read a bounded subset of Open Packaging Conventions into memory.
 //! No archive path is ever resolved against the filesystem.
 use anyhow::{ensure, Context, Result};
-use layerwork_mesh_xml::{Budget, Model, MAX_EXPANDED_BYTES};
+use layerwork_mesh_xml::{Budget, Model};
 use roxmltree::{Document, ParsingOptions};
 use std::{
     collections::{BTreeMap, HashSet},
-    io::{BufReader, Cursor, Read},
+    io::{Cursor, Read},
 };
 use zip::ZipArchive;
 
@@ -72,8 +72,7 @@ impl Package {
         let mut settings = None;
         let mut root = None;
         let mut content_types = false;
-        let mut remaining = MAX_EXPANDED_BYTES;
-        let mut budget = Budget::new(layerwork_domain::MAX_TRIANGLES);
+        let mut budget = Budget::new(layerwork_domain::MAX_TRIANGLES, bytes.len() as u64)?;
         let mut ignored = false;
 
         for index in 0..zip.len() {
@@ -90,21 +89,12 @@ impl Package {
                 "3MF contains a link or special file"
             );
             let size = entry.size();
-            remaining = remaining
-                .checked_sub(size)
-                .context("3MF expands beyond 384 MiB")?;
-
             if name.ends_with(".model") {
-                let mut input = BufReader::new(entry.take(size + 1));
-                let model = budget.read(&mut input)?;
-                ensure!(
-                    input.get_ref().limit() == 1 && input.buffer().is_empty(),
-                    "3MF expanded size mismatch"
-                );
+                let model = budget.read_model(entry, size)?;
                 models.insert(name, model);
                 continue;
             }
-            budget.include_metadata(size)?;
+            budget.include_file(size)?;
             if !matches!(
                 name.as_str(),
                 "_rels/.rels" | "[Content_Types].xml" | "Metadata/model_settings.config"

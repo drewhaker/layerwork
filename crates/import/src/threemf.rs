@@ -4,6 +4,7 @@ use crate::{
 };
 use anyhow::{bail, ensure, Context, Result};
 use layerwork_domain::{Mesh, MAX_TRIANGLES};
+use layerwork_mesh_xml::TOO_DETAILED;
 use roxmltree::Node;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +12,6 @@ const CORE: &str = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const PRODUCTION: &str = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06";
 const MAX_REFERENCES: usize = 8192;
 const MAX_DEPTH: usize = 24;
-const TOO_DETAILED: &str = "This 3MF exceeds 1,000,000 triangles. Export a lower-detail model or import fewer parts at once.";
 type Key = (String, u32);
 
 struct Instance {

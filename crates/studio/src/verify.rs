@@ -22,13 +22,18 @@ fn meta(n: Node<'_, '_>, key: &str) -> Option<String> {
 }
 pub fn read_back(path: &Path, p: &plan::Project<'_>) -> Result<()> {
     let plan = &p.objects;
-    let mut z = ZipArchive::new(open_regular(path)?)?;
+    let file = open_regular(path)?;
+    let mut budget = layerwork_mesh_xml::Budget::new(1_000_000, file.metadata()?.len())?;
+    let mut z = ZipArchive::new(file)?;
     ensure!(z.len() == 5, "Unexpected package entries");
-    let mut tables = layerwork_mesh_xml::Budget::new(1_000_000)
-        .read(std::io::BufReader::new(z.by_name("3D/3dmodel.model")?))?;
+    let entry = z.by_name("3D/3dmodel.model")?;
+    let size = entry.size();
+    let mut tables = budget.read_model(entry, size)?;
     let mut read = |name: &str| -> Result<String> {
         let mut s = String::new();
-        z.by_name(name)?.read_to_string(&mut s)?;
+        let mut entry = z.by_name(name)?;
+        budget.include_file(entry.size())?;
+        entry.read_to_string(&mut s)?;
         Ok(s)
     };
     let types = read("[Content_Types].xml")?;

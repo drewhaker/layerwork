@@ -106,7 +106,7 @@ pub(crate) fn settings(p: &Project<'_>) -> Value {
     settings
 }
 
-pub(crate) fn files(p: &Project<'_>) -> Vec<(&'static str, String)> {
+pub(crate) fn files(p: &Project<'_>) -> Result<Vec<(&'static str, String)>> {
     let designer = if p.settings.is_some() {
         "Layerwork"
     } else {
@@ -142,10 +142,20 @@ pub(crate) fn files(p: &Project<'_>) -> Vec<(&'static str, String)> {
         .unwrap();
         for [x, y, z] in &part.vertices {
             write!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#).unwrap();
+            // Very small floating point values can take hundreds of decimal
+            // digits. Check while building the XML, before allocating more.
+            ensure!(
+                model.len() as u64 <= layerwork_mesh_xml::MAX_EXPANDED_BYTES,
+                layerwork_mesh_xml::TOO_LARGE
+            );
         }
         model.push_str("</vertices><triangles>");
         for [a, b, c] in &part.triangles {
             write!(model, r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#).unwrap();
+            ensure!(
+                model.len() as u64 <= layerwork_mesh_xml::MAX_EXPANDED_BYTES,
+                layerwork_mesh_xml::TOO_LARGE
+            );
         }
         model.push_str("</triangles></mesh></object>");
     }
@@ -210,11 +220,11 @@ pub(crate) fn files(p: &Project<'_>) -> Vec<(&'static str, String)> {
         config.push_str("</plate>");
     }
     config.push_str("</config>");
-    vec![
+    Ok(vec![
         ("[Content_Types].xml",r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Override PartName="/Metadata/model_settings.config" ContentType="application/xml"/><Override PartName="/Metadata/project_settings.config" ContentType="application/json"/></Types>"#.into()),
         ("_rels/.rels",format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="model" Target="/3D/3dmodel.model" Type="{REL}"/></Relationships>"#)),
         ("3D/3dmodel.model",model),
         ("Metadata/model_settings.config",config),
         ("Metadata/project_settings.config",settings(p).to_string())
-    ]
+    ])
 }
