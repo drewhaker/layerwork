@@ -11,6 +11,7 @@ use std::{
 
 mod branch_chat;
 mod holder;
+mod tutorial;
 
 struct Desktop {
     app: App,
@@ -234,7 +235,7 @@ fn assistant_navigation_keeps_the_full_action_names() -> Result<()> {
                 ..Default::default()
             };
             let frame = d.ctx.run(input, |ctx| d.app.frame(ctx));
-            for label in ["Models", "Filaments", "Create new", "Settings"] {
+            for label in ["Models", "Filaments", "Create new", "Help", "Settings"] {
                 assert!(
                     frame.shapes.iter().any(|s| matches!(&s.shape,
                         egui::Shape::Text(t) if t.pos.x < 150. && t.galley.text() == label && !t.galley.elided)),

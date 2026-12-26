@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.0 · 2026-12-26
+
+- Choose **Help** above **Settings** or press **F1** for an illustrated tutorial. Learn how to make a part, save a checkpoint and export a 3MF. Close the tutorial to try a step and reopen it where you left off during the same session.
+
 ## 0.20.3 · 2026-12-26
 
 - Edit filament temperature ranges without an additional single-temperature field. Existing calibrated targets and first-layer overrides are retained where possible.
