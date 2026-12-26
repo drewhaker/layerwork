@@ -207,6 +207,68 @@ mod tests {
     use super::*;
 
     #[test]
+    fn towers_and_links_only_use_saved_processes_for_the_tested_hardware() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let b = Bench::create(&home.path().join("small-nozzle"), false, home.path())?;
+        let [a, c] = example_filaments();
+        let members = [b.save_profile(a)?, b.save_profile(c)?];
+        let setup = Hardware {
+            nozzle: layerwork_domain::Nozzle::Mm02,
+            surface: BuildSurface::SuperTack,
+        };
+        let stock = Stock::read(&b)?;
+        let draft = stock.process_for(setup, Some(&Process::default()));
+        assert_eq!(draft.settings.layer_height_mm, 0.1);
+        assert!(!stock.processes.contains(&draft));
+        let mut test = MaterialTest {
+            profile_id: Some(members[0].clone()),
+            link_id: None,
+            process_id: draft.id.clone(),
+            printer: "A1".into(),
+            nozzle_mm: setup.nozzle.mm(),
+            surface: setup.surface.into(),
+            outcome: "success".into(),
+            notes: "Clean finish".into(),
+            details: serde_json::to_vec(&Observation {
+                author: "Maker".into(),
+                ..Default::default()
+            })?,
+        };
+        let store = b.materials();
+        let link = |process| Link {
+            members: members.clone(),
+            process,
+            rationale: "Tested together".into(),
+            confirmed: true,
+            ..Link::default()
+        };
+        for incompatible in [
+            Process::default(),
+            draft.clone(),
+            b.save_process(Process {
+                surface: SURFACE.into(),
+                ..draft.clone()
+            })?,
+        ] {
+            test.process_id.clone_from(&incompatible.id);
+            assert!(store.record_test(&test, &incompatible, None).is_err());
+            assert!(store.save_link(link(incompatible), setup).is_err());
+        }
+        assert!(store.lib.material_tests()?.is_empty());
+        assert!(store.lib.links()?.is_empty());
+        let process = b.save_process(draft)?;
+        let stock = Stock::read(&b)?;
+        assert_eq!(stock.process_for(setup, None), process);
+        assert_eq!(stock.process_for(setup, Some(&Process::default())), process);
+        test.process_id.clone_from(&process.id);
+        store.record_test(&test, &process, None)?;
+        let saved = store.save_link(link(process.clone()), setup)?;
+        assert_eq!(saved.process, process);
+        assert_eq!(store.lib.material_tests()?[0].test, test);
+        Ok(())
+    }
+
+    #[test]
     fn reviewing_an_observation_keeps_the_test_revision_and_unresolved_candidates() -> Result<()> {
         let home = tempfile::tempdir()?;
         let b = Bench::create(&home.path().join("tower"), true, home.path())?;

@@ -543,12 +543,19 @@ impl App {
             .is_some_and(|p| matches!(p.shape, Shape::Pin(_)));
         let available = link.members.iter().all(|id| v.stock.is_available(id));
         let matches = v.printer == link.printer;
-        let valid = available && matches;
+        let compatible = link
+            .process
+            .validate_for(v.hardware.get(link.printer))
+            .is_ok()
+            && v.stock.processes.contains(&link.process);
+        let valid = available && matches && compatible;
         let pass = valid && pin && outcome.is_some_and(|o| o.test.outcome == "success");
         let note = if !available {
             "Choose current in-stock revisions before applying this link."
         } else if !matches {
             "Switch to the printer saved with this link."
+        } else if !compatible {
+            "Choose a saved process for this nozzle and build plate."
         } else if !pin {
             "Select a pin in Models to prepare a test."
         } else if pass {
@@ -562,7 +569,7 @@ impl App {
                 for (label, action, enabled) in [
                     ("Apply to selected", Command::Selected, valid && pin),
                     ("Apply to all pins", Command::AllPins, valid),
-                    ("Record result", Command::Record, true),
+                    ("Record result", Command::Record, matches && compatible),
                 ] {
                     if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                         command = Some(action);

@@ -119,19 +119,48 @@ impl Stock {
             ui.label("Choose a current revision from an available spool.");
         }
     }
-    fn choose_process(&self, ui: &mut egui::Ui, process: &mut Process) {
+    /// A template is editable but cannot be recorded as the seed revision.
+    pub(super) fn process_for(&self, hardware: Hardware, pinned: Option<&Process>) -> Process {
+        let template = Process::template(hardware);
+        pinned
+            .filter(|p| self.processes.contains(p) && p.validate_for(hardware).is_ok())
+            .or_else(|| self.processes.iter().find(|p| **p == template))
+            .or_else(|| {
+                self.processes
+                    .iter()
+                    .find(|p| p.validate_for(hardware).is_ok())
+            })
+            .cloned()
+            .unwrap_or(template)
+    }
+
+    fn choose_process(&self, ui: &mut egui::Ui, process: &mut Process, hardware: Hardware) {
         ui.label("Process revision");
+        let revision = if self.processes.contains(process) {
+            short(&process.id)
+        } else {
+            "Unsaved"
+        };
         egui::ComboBox::from_id_salt("choose-process")
             .width(ui.available_width().min(319.))
             .wrap()
-            .selected_text(format!("{} · {}", process.name, short(&process.id)))
+            .selected_text(format!("{} · {revision}", process.name))
             .show_ui(ui, |ui| {
-                for p in &self.processes {
+                for p in self
+                    .processes
+                    .iter()
+                    .filter(|p| p.validate_for(hardware).is_ok())
+                {
                     ui.selectable_value(
                         process,
                         p.clone(),
                         format!("{} · {}", p.name, short(&p.id)),
                     );
+                }
+                let template = Process::template(hardware);
+                if !self.processes.contains(&template) {
+                    let label = format!("{} · New", template.name);
+                    ui.selectable_value(process, template, label);
                 }
             });
     }
@@ -349,9 +378,10 @@ impl LibraryView<'_> {
     }
 
     fn process(&self) -> Process {
-        self.design
-            .and_then(|d| d.process.clone())
-            .unwrap_or_default()
+        self.stock.process_for(
+            self.hardware.get(self.printer),
+            self.design.and_then(|d| d.process.as_ref()),
+        )
     }
 }
 
@@ -699,6 +729,7 @@ impl App {
         let mut show = None;
         let mut choose = false;
         let mut record = None;
+        let mut save_process = None;
         let e = &mut self.filaments;
         two_cards(ui, |ui, right| {
             if right {
@@ -797,7 +828,7 @@ impl App {
                 hardware.nozzle.mm(),
                 hardware.surface.label()
             ));
-            let (profile_id, link_id, process_id) = if let Some(id) = &e.test_link {
+            let (profile_id, link_id, process) = if let Some(id) = &e.test_link {
                 let Some(link) = attached.filter(|l| {
                     &l.id == id
                         && Some(&l.process) == v.design.and_then(|d| d.process.as_ref())
@@ -819,10 +850,10 @@ impl App {
                     joint: current.and_then(|p| Joint::from_part(p, v.design?.number(p)).ok()),
                     ..Default::default()
                 };
-                (None, Some(id.clone()), link.process.id.clone())
+                (None, Some(id.clone()), link.process.clone())
             } else {
                 stock.choose(ui, "Tested profile", &mut e.test_profile, false);
-                stock.choose_process(ui, &mut e.test_process);
+                stock.choose_process(ui, &mut e.test_process, hardware);
                 field(ui, "Tower band map", &mut e.observation.band_map);
                 field(
                     ui,
@@ -853,12 +884,18 @@ impl App {
                 ui.weak("Confirming a reading records evidence. Revise your profile separately to use it.");
                 details = e.observation.clone();
                 details.candidates_c = values;
-                (
-                    Some(e.test_profile.clone()),
-                    None,
-                    e.test_process.id.clone(),
-                )
+                (Some(e.test_profile.clone()), None, e.test_process.clone())
             };
+            let compatible = process.validate_for(hardware);
+            let saved = stock.processes.contains(&process);
+            if let Err(err) = &compatible {
+                ui.colored_label(ui.visuals().warn_fg_color, err.to_string());
+            } else if !saved {
+                ui.label("Save this process before recording a test.");
+                if ui.button("Save process revision").clicked() {
+                    save_process = Some((process.clone(), hardware));
+                }
+            }
             field(ui, "Observer", &mut e.observation.author);
             details.author = e.observation.author.clone();
             if e.outcome.is_empty() {
@@ -874,11 +911,16 @@ impl App {
             if ui.button("Choose test photo").clicked() {
                 choose = true;
             }
-            if primary(ui, "Save observation") {
+            if ui
+                .add_enabled_ui(saved && compatible.is_ok(), |ui| {
+                    primary(ui, "Save observation")
+                })
+                .inner
+            {
                 let test = MaterialTest {
                     profile_id,
                     link_id,
-                    process_id,
+                    process_id: process.id.clone(),
                     printer: printer_name(&printer).into(),
                     nozzle_mm: hardware.nozzle.mm(),
                     surface: hardware.surface.into(),
@@ -888,6 +930,7 @@ impl App {
                 };
                 record = Some((
                     test,
+                    process,
                     details,
                     (!e.photo.trim().is_empty()).then(|| PathBuf::from(&e.photo)),
                 ));
@@ -899,19 +942,31 @@ impl App {
         if choose {
             self.pick(ui.ctx(), Pick::MaterialTest);
         }
-        if let Some((mut test, details, photo)) = record {
+        if let Some((process, hardware)) = save_process {
+            self.save_process_revision(process, hardware);
+        } else if let Some((mut test, process, details, photo)) = record {
             self.library_job("Record material test", move |b| {
                 details.validate()?;
                 if let Some(id) = &test.profile_id {
                     anyhow::ensure!(!id.is_empty(), "Choose the tested profile");
                 }
                 test.details = serde_json::to_vec(&details)?;
-                b.lib.record_material_test(&test, photo.as_deref())?;
+                b.record_test(&test, &process, photo.as_deref())?;
                 Ok(Notice {
                     saved: Some(Saved::Observation),
                     ..note("Recorded this result with its test conditions")
                 })
             });
         }
+    }
+
+    fn save_process_revision(&mut self, process: Process, hardware: Hardware) {
+        self.library_job("Save print process", move |b| {
+            process.validate_for(hardware)?;
+            Ok(Notice {
+                saved: Some(Saved::Process(b.save_process(process)?)),
+                ..note("New process revision saved")
+            })
+        });
     }
 }

@@ -82,12 +82,15 @@ mod tests {
         live.save_stock(&existing)?;
         let [a, b] = example_filaments();
         let ids = [old_store.save_profile(a)?, old_store.save_profile(b)?];
-        let link = old_store.save_link(Link {
-            members: ids.clone(),
-            confirmed: true,
-            rationale: "Tested on PLA".into(),
-            ..Default::default()
-        })?;
+        let link = old_store.save_link(
+            Link {
+                members: ids.clone(),
+                confirmed: true,
+                rationale: "Tested on PLA".into(),
+                ..Default::default()
+            },
+            Default::default(),
+        )?;
         assert_eq!(store.import_missing(&old)?, 2);
         assert_eq!(store.import_missing(&old)?, 0);
         assert_eq!(live.stock(&existing.filament_id)?, existing);

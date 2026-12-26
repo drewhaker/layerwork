@@ -366,7 +366,10 @@ impl App {
                     self.filaments.start_link(
                         id,
                         v.design.scene.printer,
-                        v.design.process.clone().unwrap_or_default(),
+                        v.stock.process_for(
+                            v.design.hardware.get(v.design.scene.printer),
+                            v.design.process.as_ref(),
+                        ),
                     );
                     self.panel = Panel::Materials;
                 }

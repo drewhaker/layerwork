@@ -388,6 +388,16 @@ fn printer_defaults_are_per_model_and_only_apply_to_new_projects() -> Result<()>
                 profile.properties().surface,
                 BuildSurface::SuperTack.studio_name()
             );
+            d.click("Add test");
+            assert!(d.targets.contains_key("Standard · 0.10 mm · Unsaved"));
+            d.click("Save process revision");
+            assert!(!d.targets.contains_key("Save process revision"));
+            let store = crate::materials::open_library(&data_dir()?)?;
+            let (_, bytes) = store.processes()?.remove(0);
+            let process: crate::materials::Process = serde_json::from_slice(&bytes)?;
+            process.validate_for(saved.a1_mini)?;
+            assert_eq!(process.settings.layer_height_mm, 0.1);
+            assert!(store.material_tests()?.is_empty());
             Ok(())
         },
     )

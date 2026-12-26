@@ -180,7 +180,7 @@ impl App {
                             if tab == Tab::Profile && scan_button(ui).clicked() {
                                 self.start_library_scan();
                             }
-                            self.tools_menu(ui);
+                            self.tools_menu(ui, v);
                         });
                         ui.separator();
                     }
@@ -203,7 +203,7 @@ impl App {
         });
     }
 
-    fn tools_menu(&mut self, ui: &mut Ui) {
+    fn tools_menu(&mut self, ui: &mut Ui, v: &LibraryView<'_>) {
         ui.menu_button(skin::icon("ellipsis", 24.), |ui| {
             for (tab, title) in [
                 (Tab::Inventory, "Inventory & AMS Lite"),
@@ -213,7 +213,16 @@ impl App {
                 (Tab::Tests, "Print tests"),
             ] {
                 if ui.button(title).clicked() {
-                    self.filaments.tab = tab;
+                    let editor = &mut self.filaments;
+                    if tab == Tab::Pair && editor.link.members.iter().all(String::is_empty) {
+                        editor.start_link("", v.printer, v.process());
+                    } else if tab == Tab::Tests
+                        && editor.test_profile.is_empty()
+                        && editor.test_link.is_none()
+                    {
+                        editor.test_process = v.process();
+                    }
+                    editor.tab = tab;
                     ui.close_menu();
                 }
             }
@@ -226,7 +235,7 @@ impl App {
         .on_hover_text("Filament tools and history");
     }
 
-    fn library_header(&mut self, ui: &mut Ui) {
+    fn library_header(&mut self, ui: &mut Ui, v: &LibraryView<'_>) {
         let width = ui.available_width();
         let wide = width >= 880.;
         ui.horizontal(|ui| {
@@ -236,7 +245,7 @@ impl App {
                 self.library_filter(ui, (width - 686.).clamp(175., 336.));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                self.tools_menu(ui);
+                self.tools_menu(ui, v);
                 if width > 375. && skin::action(ui, "Inventory", "boxes", 0., 44., false).clicked()
                 {
                     self.filaments.tab = Tab::Inventory;
@@ -274,7 +283,7 @@ impl App {
     }
 
     fn library_ui(&mut self, ui: &mut Ui, v: &LibraryView<'_>) {
-        self.library_header(ui);
+        self.library_header(ui, v);
         let b = &mut self.filaments.browser;
         let rows = b.visible(v.stock);
         if !rows.iter().any(|f| f.id == b.selected) {

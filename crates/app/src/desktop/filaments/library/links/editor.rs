@@ -146,7 +146,7 @@ impl App {
             if skin::action(ui, "Scan", "camera", w - 60., 48., false).clicked() {
                 self.start_library_scan();
             }
-            self.tools_menu(ui);
+            self.tools_menu(ui, v);
         });
     }
 
@@ -330,18 +330,24 @@ impl App {
             });
         });
         if width < 630. {
-            v.stock.choose_process(ui, &mut l.process);
+            v.stock
+                .choose_process(ui, &mut l.process, v.hardware.get(l.printer));
             printer_picker(ui, &mut l.printer);
         } else {
             ui.horizontal(|ui| {
-                v.stock.choose_process(ui, &mut l.process);
+                v.stock
+                    .choose_process(ui, &mut l.process, v.hardware.get(l.printer));
                 printer_picker(ui, &mut l.printer);
             });
         }
+        let hardware = v.hardware.get(l.printer);
+        let compatible = l.process.validate_for(hardware);
         let new_process = !v.stock.processes.contains(&l.process);
         let mut save_process = None;
-        if new_process {
-            ui.label("Save the changed speed as a new process revision before saving this link.");
+        if let Err(err) = &compatible {
+            ui.colored_label(ui.visuals().warn_fg_color, err.to_string());
+        } else if new_process {
+            ui.label("Save this process revision before saving the link.");
             if ui.button("Save process revision").clicked() {
                 save_process = Some(l.process.clone());
             }
@@ -369,21 +375,17 @@ impl App {
             }
         }
         let save = ui
-            .add_enabled_ui(active && validation.is_ok() && !new_process, |ui| {
-                skin::action(ui, "Save linked profile", "save", 0., 50., true)
-            })
+            .add_enabled_ui(
+                active && validation.is_ok() && compatible.is_ok() && !new_process,
+                |ui| skin::action(ui, "Save linked profile", "save", 0., 50., true),
+            )
             .inner
             .clicked();
         if let Some(process) = save_process {
-            self.library_job("Save print process", move |b| {
-                Ok(Notice {
-                    saved: Some(Saved::Process(b.save_process(process)?)),
-                    ..note("New process revision saved")
-                })
-            });
+            self.save_process_revision(process, hardware);
         } else if save {
             let link = l.clone();
-            self.library_job("Save filament link", move |b| save_link(b, link));
+            self.library_job("Save filament link", move |b| save_link(b, link, hardware));
         } else {
             ui.label("Save the linked profile to prepare a one-pin test.");
         }
@@ -407,14 +409,14 @@ fn setting<T: egui::emath::Numeric>(ui: &mut Ui, label: &str, value: &mut T, uni
     ui.label(unit);
 }
 
-fn save_link(b: MaterialStore<'_>, link: Link) -> Result<Notice> {
+fn save_link(b: MaterialStore<'_>, link: Link, hardware: Hardware) -> Result<Notice> {
     let current = Stock::load(b)?;
     anyhow::ensure!(
         link.members.iter().all(|id| current.is_available(id)),
         "The selected stock changed. Choose current revisions."
     );
     Ok(Notice {
-        saved: Some(Saved::Link(b.save_link(link)?)),
+        saved: Some(Saved::Link(b.save_link(link, hardware)?)),
         ..note("Linked profile saved. Test adhesion before using it.")
     })
 }
@@ -441,15 +443,15 @@ mod tests {
         assert_eq!(on_file(&stock, &edit), Some(&first));
         edit.process.outer_mm_s = 36.;
         assert!(on_file(&stock, &edit).is_none());
-        assert!(save_link(b.materials(), edit.clone()).is_err());
+        assert!(save_link(b.materials(), edit.clone(), Hardware::default()).is_err());
         edit.confirmed = true;
-        assert!(save_link(b.materials(), edit.clone()).is_err());
+        assert!(save_link(b.materials(), edit.clone(), Hardware::default()).is_err());
         edit.process = b.save_process(edit.process)?;
         b.lib.set_profile_archived(&edit.members[0], true)?;
-        assert!(save_link(b.materials(), edit.clone()).is_err());
+        assert!(save_link(b.materials(), edit.clone(), Hardware::default()).is_err());
         assert_eq!(Stock::read(&b)?.links(), std::slice::from_ref(&first));
         b.lib.set_profile_archived(&edit.members[0], false)?;
-        save_link(b.materials(), edit)?;
+        save_link(b.materials(), edit, Hardware::default())?;
         let updated = Stock::read(&b)?;
         assert_eq!(updated.links().len(), 2);
         assert!(updated.links().contains(&first));

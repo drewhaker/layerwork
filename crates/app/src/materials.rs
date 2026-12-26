@@ -250,6 +250,11 @@ impl Process {
             range.start(),
             range.end()
         );
+        ensure!(
+            self.surface == hardware.surface.studio_name(),
+            "Choose a process saved for {}.",
+            hardware.surface.label()
+        );
         Ok(())
     }
 
@@ -544,17 +549,48 @@ impl MaterialStore<'_> {
             .save_process(&process.id, &serde_json::to_vec(&process)?)?;
         Ok(process)
     }
-    pub fn save_link(&self, mut link: Link) -> Result<Link> {
+    fn check_process(&self, process: &Process, hardware: Hardware) -> Result<()> {
+        process.validate_for(hardware)?;
+        ensure!(
+            serde_json::from_slice::<Process>(&self.lib.process(&process.id)?)? == *process,
+            "Save this process revision before using it."
+        );
+        Ok(())
+    }
+
+    pub fn record_test(
+        &self,
+        test: &layerwork_storage::MaterialTest,
+        process: &Process,
+        photo: Option<&Path>,
+    ) -> Result<()> {
+        let hardware = Hardware {
+            nozzle: Nozzle::try_from(test.nozzle_mm).map_err(anyhow::Error::msg)?,
+            surface: BuildSurface::try_from(test.surface.clone()).map_err(anyhow::Error::msg)?,
+        };
+        ensure!(
+            test.process_id == process.id
+                && [Printer::A1, Printer::A1Mini]
+                    .into_iter()
+                    .any(|p| printer_name(&p) == test.printer && hardware.surface.supports(p)),
+            "Review the tested printer, plate and process revision."
+        );
+        self.check_process(process, hardware)?;
+        self.lib.record_material_test(test, photo)?;
+        Ok(())
+    }
+
+    pub fn save_link(&self, mut link: Link, hardware: Hardware) -> Result<Link> {
+        ensure!(
+            hardware.surface.supports(link.printer),
+            "Choose a build plate for this printer."
+        );
+        self.check_process(&link.process, hardware)?;
         let mut profiles = BTreeMap::new();
         for id in &link.members {
             profiles.insert(id.clone(), serde_json::from_slice(&self.lib.profile(id)?)?);
         }
         link.validate(&profiles)?;
-        ensure!(
-            serde_json::from_slice::<Process>(&self.lib.process(&link.process.id)?)?
-                == link.process,
-            "Save this process revision before linking"
-        );
         link.id = Uuid::new_v4().to_string();
         self.lib.save_link(
             &link.id,
@@ -622,7 +658,8 @@ impl Bench {
         self.materials().save_process(process)
     }
     pub fn save_link(&self, link: Link) -> Result<Link> {
-        self.materials().save_link(link)
+        let hardware = self.design.hardware.get(link.printer);
+        self.materials().save_link(link, hardware)
     }
     pub fn link_preview(&self, id: &str, selected: usize, test: bool, all: bool) -> Result<Review> {
         let mut d = self.design.clone();
