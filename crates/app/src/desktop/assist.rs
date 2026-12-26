@@ -118,6 +118,11 @@ impl Assistant {
         self.packet.is_some() || self.approval.is_some()
     }
 
+    pub(super) fn compare_next(&mut self, revision: &str) {
+        self.input.compare = revision.to_owned();
+        self.focus_prompt = true;
+    }
+
     // These reviews are in memory only. Record a normal window close on
     // each original trace, without starting new events after clear or opt-out.
     pub(super) fn close_reviews(&self, preview: Option<&Preview>) {

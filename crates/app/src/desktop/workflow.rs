@@ -1096,3 +1096,62 @@ fn shift_enter_keeps_a_multiline_draft_until_plain_enter() -> Result<()> {
         },
     )
 }
+
+#[test]
+fn ask_about_a_comparison_is_visible_removable_and_only_sent_once() -> Result<()> {
+    isolated(
+        "ask_about_a_comparison_is_visible_removable_and_only_sent_once",
+        |_| {
+            use serde_json::{json, Value};
+            let mut d = Desktop::new();
+            d.replace("Drawer organizer", "Compare");
+            d.click("Create project");
+            let revision = d.view().head.clone();
+            let (tx, rx) = mpsc::channel();
+            d.app.assistant.fixture(move |body, _| {
+                let data: Value = serde_json::from_str(body)?;
+                tx.send(data.clone())?;
+                Ok(
+                    json!({"request_id":data["request_id"],"source_sha256":data["source_sha256"],
+               "rationale":"No changes","assumptions":[],"operations":[],"affected_ids":[]})
+                    .to_string(),
+                )
+            });
+            for attempt in 0..2 {
+                d.app.open_editor(workspace::Dialog::History);
+                d.draw(vec![]);
+                let label = if d.targets.contains_key("Compare with plate") {
+                    "Compare with plate"
+                } else {
+                    "Compare with working plate"
+                };
+                d.click(label);
+                d.click("Ask about this comparison");
+                d.draw(vec![]);
+                assert!(d.targets.contains_key("Remove comparison"));
+                assert!(rx.try_recv().is_err());
+                if attempt == 0 {
+                    d.click("Remove comparison");
+                    assert!(!d.targets.contains_key("Remove comparison"));
+                }
+            }
+            for message in ["What changed?", "What else?"] {
+                d.replace("Ask about this plate…", message);
+                d.click(crate::skin::glyph("send"));
+                let until = Instant::now() + Duration::from_secs(8);
+                while d.app.assistant.sending() {
+                    assert!(Instant::now() < until);
+                    d.draw(vec![]);
+                }
+                d.draw(vec![]);
+                let data = rx.recv_timeout(Duration::from_secs(5))?;
+                if message == "What changed?" {
+                    assert_eq!(data["comparison"]["revision"], revision);
+                } else {
+                    assert!(data.get("comparison").is_none());
+                }
+            }
+            Ok(())
+        },
+    )
+}

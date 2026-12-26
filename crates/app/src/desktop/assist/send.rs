@@ -22,6 +22,7 @@ impl Assistant {
         self.forget_history();
         self.invalidate();
         self.input.prompt.clear();
+        self.input.compare.clear();
         self.focus_prompt = true;
         self.log
             .start("Clear assistant conversation")
@@ -105,6 +106,7 @@ impl Assistant {
         if self.scan.is_none() {
             self.dialog = None;
             self.question.clone_from(&packet.prompt);
+            self.input.compare.clear();
             self.packet = Some(packet.clone());
             self.local_trace = None;
             self.answer.clear();

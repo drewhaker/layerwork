@@ -293,7 +293,7 @@ impl App {
     }
 
     fn thread_ui(&mut self, ui: &mut Ui, v: &View) {
-        let a = &self.assistant;
+        let a = &mut self.assistant;
         let assisted = self.preview.as_ref().is_some_and(|p| p.assisted);
         for (i, (question, answer)) in a.prior_turns(assisted).iter().enumerate() {
             ui.push_id(("turn", i), |ui| {
@@ -303,6 +303,17 @@ impl App {
             });
             ui.add_space(5.);
         }
+        if !a.input.compare.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                let rev = a.input.compare.get(..8).unwrap_or(&a.input.compare);
+                ui.label(format!("Compare · {rev}"))
+                    .on_hover_text("Include this checkpoint with your next message only");
+                if ui.button("Remove comparison").clicked() {
+                    a.input.compare.clear();
+                }
+            });
+        }
+        let a = &self.assistant;
         if !a.question.is_empty() {
             bubble(ui, &self.logo, true, &a.question);
             ui.add_space(10.);

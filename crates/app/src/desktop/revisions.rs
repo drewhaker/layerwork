@@ -423,6 +423,14 @@ impl App {
                     c.camera.fit(None);
                 }
             });
+            if self.model_state.past.is_none()
+                && !self.assistant.reviewing()
+                && ui.button("Ask about this comparison").clicked()
+            {
+                self.assistant.compare_next(&c.rev);
+                self.model_state.dialog = None;
+                self.panel = Panel::Assistant;
+            }
             for (i, o) in c.overlay.iter_mut().enumerate() {
                 o.wire = i < c.before;
                 o.visible = if o.wire {
