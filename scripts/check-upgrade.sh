@@ -8,8 +8,13 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 export XDG_DATA_HOME="$scratch/private library"
 project="$scratch/Original"
-"$old" demo "$project"
-"$old" five-pins "$project"
+if "$old" test --help >/dev/null 2>&1; then
+    "$old" test demo "$project"
+    "$old" test five-pins "$project"
+else
+    "$old" demo "$project"
+    "$old" five-pins "$project"
+fi
 first=$("$old" export "$project" HEAD "$scratch/export")
 "$old" backup "$project" "$scratch/backup"
 before=$(git -C "$project" rev-parse HEAD)

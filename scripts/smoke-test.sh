@@ -8,9 +8,9 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 export XDG_DATA_HOME="$scratch/data"
 project="$scratch/Spice rack"
-"$app" demo "$project"
+"$app" test demo "$project"
 base=$(git -C "$project" rev-parse v2-baseline)
-"$app" five-pins "$project"
+"$app" test five-pins "$project"
 "$app" compare "$project" v2-baseline HEAD
 first=$("$app" export "$project" HEAD "$scratch/exports")
 id=${first%% *}

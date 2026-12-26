@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(prefix="layerwork-plates-") as scratch:
     root = Path(scratch)
     os.environ["XDG_DATA_HOME"] = str(root / "local data")
     project = root / "Three plates"
-    original, info, data = artifact("plates-demo", project, root / "full")
+    original, info, data = artifact("test", "plates-demo", project, root / "full")
     assert [m["slot"] for m in info["materials"]] == [1, 3]
     assert [p["material_indices"] for p in info["plates"]] == [[1], [1, 2], [2]]
     assert [a["material_index"] for a in info["assignments"]] == [1, 1, 2, 2]
@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix="layerwork-plates-") as scratch:
     print("PASS: full and reordered subset projects retained plates, extruders and exact 3MF bytes after restore.")
 
     rack = root / "Spice rack"
-    export_id, example, data = artifact("spice-demo", rack, root / "example")
+    export_id, example, data = artifact("test", "spice-demo", rack, root / "example")
     assert [m["slot"] for m in example["materials"]] == [1, 3]
     assert example["plates"][0]["groups"] == [
         [f"pin-{n}", f"pin-{n}-inlay"] for n in range(1, 6)

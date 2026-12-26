@@ -144,7 +144,7 @@ For a personal source install, run `./packaging/install.sh` instead. It installs
 
 ## Joint test and upgrades
 
-Use `layerwork joint-demo /tmp/my-new-pin /tmp/my-output` with a fresh project path to create an example pair, save the two-plate project and export the second plate. This adds two test profiles and a process to the active library. To isolate them, set `XDG_DATA_HOME` to a temporary directory. The [Studio checks](studio.md) explain how to compare the result with a desktop save.
+Use `layerwork test joint-demo /tmp/my-new-pin /tmp/my-output` with a fresh project path to create an example pair, save the two-plate project and export the second plate. This adds two test profiles and a process to the active library. To isolate them, set `XDG_DATA_HOME` to a temporary directory. The [Studio checks](studio.md) explain how to compare the result with a desktop save.
 
 Run `./scripts/check-upgrade.sh /absolute/path/to/previous/layerwork` after building the debug binary to exercise a migration and compare both original and restored files. The script uses disposable library and project directories.
 
@@ -173,7 +173,7 @@ With Layerwork installed, run the following commands in one terminal. The exampl
   demo=$(mktemp -d)
   export XDG_DATA_HOME="$demo/data"
   echo "Demo folder is $demo"
-  layerwork plates-demo "$demo/My project" "$demo/full"
+  layerwork test plates-demo "$demo/My project" "$demo/full"
   layerwork export-plates "$demo/My project" HEAD "$demo/reordered" 3,1
   layerwork gui "$demo/My project"
 )
@@ -187,7 +187,7 @@ The desktop selects plates in project order. For a different order use `export-p
 
 ## Try inventory and multicolor parts
 
-Use a temporary home for this optional test. The command sets up four colored spools and A1 trays for the test only. Keep this window open while working through the steps. Running `color-demo` with your everyday data directory would save those spools and assignments to your own library.
+Use a temporary home for this optional test. The command sets up four colored spools and A1 trays for the test only. Keep this window open while working through the steps. Running `layerwork test color-demo` with your everyday data directory would save those spools and assignments to your own library.
 
 ```sh
 (
@@ -197,7 +197,7 @@ Use a temporary home for this optional test. The command sets up four colored sp
   export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
   export HOME="$demo" XDG_CONFIG_HOME="$demo/config" XDG_DATA_HOME="$demo/data"
   export XDG_CACHE_HOME="$demo/cache" DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null
-  layerwork color-demo "$demo/Pencil cup" "$demo/output"
+  layerwork test color-demo "$demo/Pencil cup" "$demo/output"
   layerwork gui "$demo/Pencil cup"
 )
 ```
@@ -211,7 +211,7 @@ In a source checkout, `./scripts/check-colors.sh` checks each mesh, common bound
 
 ## Verify the Ubuntu package
 
-With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.20.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
+With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.20.1_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
 
 ## Assistant and media checks
 

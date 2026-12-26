@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix="layerwork-colors-") as scratch:
     root = Path(scratch)
     os.environ["XDG_DATA_HOME"] = str(root / "local data")
     project = root / "Pencil cup"
-    info, file = export("color-demo", project, root / "original")
+    info, file = export("test", "color-demo", project, root / "original")
     check_package(info, file)
     scene = json.loads((project / "models/scene.json").read_text())
     assert scene["active"] == 0 and [p["id"] for p in scene["scene"]["parts"]] == ["cup"]

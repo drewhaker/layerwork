@@ -76,6 +76,8 @@ Review proposed edits before applying them. Requests can use your plan or credit
 
 ## More help
 
+CLI sample projects and print-test history are available under `layerwork test --help`. The earlier `tests` and `record-test` commands remain available for existing scripts; new scripts can use `layerwork test list` and `layerwork test record`.
+
 [Quickstart](quickstart.md) · [Installation](installation.md) · [Try the Assistant without signing in](docs/debug-logs.md#try-it-without-signing-in)
 
 Use **Alt+1** through **Alt+6** for Models, Filaments, Assistant, History, Import part and Projects. **Alt+S** opens Studio review.

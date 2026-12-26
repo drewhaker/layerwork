@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.1 · 2026-12-26
+
+- Find sample projects and print-test history under `layerwork test --help`. Existing print-history scripts using `tests` or `record-test` continue to work.
+
 ## 0.20.0 · 2026-12-26
 
 - Choose among 16 Bambu Lab printers in Settings, project creation and Studio review. Each printer keeps its own nozzle, surface and tray plan. Existing A1 and A1 mini projects retain their settings.

@@ -101,8 +101,13 @@ mkdir -p "$config"
 printf '%s\n' '{"directory":"~/Print projects","printer":"A1Mini","profiles":true}' > "$config/settings.json"
 printf '%s' "$HOME/Apps/Bambu Studio.AppImage" > "$config/studio-path"
 sha256sum "$config/settings.json" "$config/studio-path" > original.preferences
-layerwork demo 'Spice rack'
-layerwork five-pins 'Spice rack'
+if layerwork test --help >/dev/null 2>&1; then
+    layerwork test demo 'Spice rack'
+    layerwork test five-pins 'Spice rack'
+else
+    layerwork demo 'Spice rack'
+    layerwork five-pins 'Spice rack'
+fi
 git -C 'Spice rack' rev-parse HEAD main v2-baseline > original.refs
 result=$(layerwork export 'Spice rack' HEAD 'My exports')
 echo "${result%% *}" > export.id

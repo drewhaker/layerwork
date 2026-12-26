@@ -98,8 +98,15 @@ try {
     Invoke-Setup $First
     Assert-Install ''
     Set-Content -LiteralPath $Marker -Value $RunId
-    $null = Invoke-Layerwork @('demo', $Project)
-    $null = Invoke-Layerwork @('five-pins', $Project)
+    # The previous installer may predate the grouped test commands.
+    $FirstVersion = [version](Invoke-Layerwork @('--version'))
+    if ($FirstVersion -lt [version]'0.20.1') {
+        $null = Invoke-Layerwork @('demo', $Project)
+        $null = Invoke-Layerwork @('five-pins', $Project)
+    } else {
+        $null = Invoke-Layerwork @('test', 'demo', $Project)
+        $null = Invoke-Layerwork @('test', 'five-pins', $Project)
+    }
     $Libraries = @(Get-ChildItem -LiteralPath $ProfileRoot -Recurse -File -Filter 'library.sqlite3')
     if ($Libraries.Count -ne 1) { throw 'Expected one library under the test profile.' }
     $Library = $Libraries[0].FullName
@@ -133,9 +140,14 @@ try {
     Invoke-Setup $Remove
     Assert-Retained
     if (-not (Test-Path -LiteralPath $Files[0].FullName)) { throw 'The export was removed.' }
-    if ((Test-Path -LiteralPath $Registration) -or (Test-Path -LiteralPath $Shortcut) -or
-        @(Get-ChildItem -LiteralPath $InstallRoot -Force | Where-Object FullName -ne $Marker).Count) {
-        throw 'Uninstall left application files, shortcut or registration behind.'
+    $Remaining = @(
+        if (Test-Path -LiteralPath $Registration) { $Registration }
+        if (Test-Path -LiteralPath $Shortcut) { $Shortcut }
+        Get-ChildItem -LiteralPath $InstallRoot -Force | Where-Object FullName -ne $Marker |
+            ForEach-Object FullName
+    )
+    if ($Remaining.Count) {
+        throw "Uninstall left these items behind: $($Remaining -join ', ')"
     }
     Write-Host "Layerwork $Version passed install, upgrade, export, uninstall and retention checks."
 } finally {

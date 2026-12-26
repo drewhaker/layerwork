@@ -7,7 +7,7 @@ brew install drewhaker/layerwork/layerwork
 layerwork --version
 ```
 
-The full name lets Homebrew [find the tap](https://docs.brew.sh/Taps) and [trust this formula](https://docs.brew.sh/Tap-Trust) in one step. Check [the published version](https://github.com/drewhaker/homebrew-layerwork/blob/main/VERSION) if you are comparing it with a development build. Homebrew builds the pinned source with Rust, CMake and [Open CASCADE](https://formulae.brew.sh/formula/opencascade). Allow several minutes for the first installation.
+The full name lets Homebrew [find the tap](https://docs.brew.sh/Taps) and [trust this formula](https://docs.brew.sh/Tap-Trust) in one step. Check [the published version](https://github.com/drewhaker/homebrew-layerwork/blob/main/VERSION) if you are comparing it with a development build. The tap installs verified prebuilt release bottles on supported Linux x64 and macOS 15+ Apple Silicon systems. When a bottle is unavailable, Homebrew builds the pinned source with Rust, CMake and [Open CASCADE](https://formulae.brew.sh/formula/opencascade); allow several minutes for a source build.
 
 If you previously ran `brew tap drewhaker/layerwork https://github.com/drewhaker/layerwork.git`, use `brew tap-info drewhaker/layerwork` to check its remote. To switch an old checkout to the [dedicated tap](https://github.com/drewhaker/homebrew-layerwork), uninstall the old formula if it is installed, run `brew untap drewhaker/layerwork`, then use the install command above. Projects and inventory live outside Homebrew.
 
