@@ -129,6 +129,7 @@ fn mark(p: &layerwork_storage::Project) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub(in crate::desktop) fn create(
     base: &Path,
     name: &str,
