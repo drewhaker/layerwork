@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0 · 2026-12-25
+
+- Merge a project branch into main from its menu or by right-clicking. Review all plates, resolve competing edits and save a two-parent checkpoint that retains source files, materials and both histories.
+- Delete inactive branches with a confirmation for unmerged work. Restore a removed branch from History tools, including after a backup and restore.
+- Ask the Assistant to open a merge or deletion review. You choose conflict resolutions and confirm the change. Debug logs explain blocked actions without copying branch names into error details.
+
 ## 0.12.0 · 2026-12-25
 
 - See the physical edges of your printer’s plate, clearances and a bounded grid when you open a project or import a part.

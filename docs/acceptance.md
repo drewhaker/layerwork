@@ -1,5 +1,11 @@
 # Release verification
 
+## 0.13.0 · Branch merges and recovery
+
+The Ubuntu workspace passed 452 standard tests. The [merge walkthrough](testing.md#try-a-merge-and-recover-a-branch) covers a right-click on an inactive branch, an explicit conflict choice, a canceled preview, a two-parent checkpoint on main and recovery of a deleted source. An offline chat fixture exercises the same review and verifies that a wrong confirmation name leaves the branch untouched.
+
+Storage tests check for a changed branch tip, missing source bytes, pending drafts and imports, and recovery after reusing a branch name and restoring a backup. Design tests include independently added plates, relocated parts, competing attribution for the same file and filament assignments.
+
 ## 0.12.0 · Place, copy, delete and scale parts
 
 The Ubuntu workspace passed 437 standard tests. Seven desktop and geometry checks plus 13 Studio checks also passed under Wine. In an isolated native window at 460 × 720, the build plate, usage indicator and multiline chat stayed visible together. The typed message survived switching back to 1366 × 768.
