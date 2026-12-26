@@ -792,13 +792,10 @@ fn explain_rejected_chat_edit() -> Result<()> {
             let data: Value = serde_json::from_str(body)?;
             Ok(json!({
                 "request_id": data["request_id"], "source_sha256": data["source_sha256"],
-                "rationale": "Unvalidated reply text", "assumptions": [], "affected_ids": [],
-                "operations": [{"tool": "add_box", "name": "Private part", "size_mm": [4, 4, 4], "xyz": [10, 10, 0]}],
+                "rationale": "Unvalidated reply text", "assumptions": [], "affected_ids": ["Private part"],
+                "operations": [{"tool": "remove", "id": "Private part"}],
             }).to_string())
         });
-        d.app
-            .assistant
-            .choose_intent(crate::assistant::Intent::Inspect);
         d.draw(vec![]);
         let hint = d
             .targets
@@ -816,7 +813,7 @@ fn explain_rejected_chat_edit() -> Result<()> {
         assert!(result
             .unwrap_err()
             .to_string()
-            .contains("outside the selected request type"));
+            .contains("not included on the target plate"));
         assert!(!d.view().dirty);
         assert!(d.app.preview.is_none());
         let raw = d.app.log.read()?;
@@ -834,11 +831,11 @@ fn explain_rejected_chat_edit() -> Result<()> {
             .unwrap();
         assert!(rows
             .iter()
-            .any(|r| r.id == sent.id && r.action.contains("Ask (read-only)")));
+            .any(|r| r.id == sent.id && r.action.contains("Prepare ChatGPT message · Assistant")));
         assert!(rows.iter().any(|r| r.id == sent.id
             && r.status == "failed"
             && r.reason.as_deref()
-                == Some("The proposed action is outside the selected assistant mode.")));
+                == Some("The suggested part was not included on the target plate.")));
         for private in [
             "Private project",
             "Private part",

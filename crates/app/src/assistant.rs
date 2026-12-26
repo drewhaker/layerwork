@@ -817,7 +817,7 @@ impl Request {
         ensure!(
             r.affected_ids.len() == targets.len()
                 && r.affected_ids.into_iter().collect::<BTreeSet<_>>() == targets,
-            "The response targets parts outside the active plate or its stated change list"
+            "The proposed edits disagree with the list of affected parts"
         );
         let branch_and_edit = self.intent == Intent::Auto
             && r.operations.len() > 1
@@ -875,7 +875,7 @@ impl Request {
             }
             ensure!(
                 op.target().is_none_or(|id| allowed.contains(id)),
-                "The response targets parts outside the active plate or its stated change list"
+                "The suggested part was not included on the target plate"
             );
             if matches!(op, Operation::Variants { .. } | Operation::Arrange { .. }) {
                 ensure!(
