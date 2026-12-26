@@ -768,6 +768,11 @@ impl App {
                 return;
             }
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(self.hide_at - now));
+            // Success notices from the previous page must not intercept the
+            // wizard footer. Errors and cancellable work remain accessible.
+            if ctx.memory(|m| m.top_modal_layer().is_some()) {
+                return;
+            }
         }
         let max = (ctx.screen_rect().width() - 60.).clamp(200., 630.);
         // A bottom-centered notice can intercept typing or sending when

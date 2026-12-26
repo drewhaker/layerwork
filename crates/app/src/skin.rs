@@ -207,6 +207,52 @@ pub fn action(
     .inner
 }
 
+/// A forward action keeps the complete label when a narrow footer runs out
+/// of room for the arrow. The icon is decorative, not a second hit target.
+pub fn forward(ui: &mut Ui, label: &str, width: f32, height: f32) -> egui::Response {
+    let size = (height * 0.43).clamp(16., 22.);
+    let caption = ui.fonts(|f| f.layout_no_wrap(label.into(), bold(size), Color32::WHITE));
+    let needed = caption.size().x + 2. * (size + 17.);
+    let response = action(
+        ui,
+        label,
+        "",
+        if width > 0. { width } else { needed },
+        height,
+        true,
+    );
+    if response.rect.width() >= needed {
+        let center = response.rect.center() + vec2((caption.size().x + size) * 0.5 + 9., 0.);
+        paint_icon(ui, center, "arrow-right", size * 1.15, Color32::WHITE);
+    }
+    response
+}
+
+/// Keep the native checkbox semantics and keyboard interaction while
+/// matching the filled check used in the project and Studio wizards.
+pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response {
+    ui.scope(|ui| {
+        ui.spacing_mut().icon_width = 28.;
+        ui.spacing_mut().icon_width_inner = 17.;
+        ui.spacing_mut().icon_spacing = 10.;
+        let widgets = &mut ui.visuals_mut().widgets;
+        for (state, color) in [
+            (&mut widgets.inactive, ACTION),
+            (&mut widgets.hovered, ACTION_HOVER),
+            (&mut widgets.active, TOP),
+        ] {
+            state.corner_radius = egui::CornerRadius::same(6);
+            if *checked {
+                state.bg_fill = color;
+                state.bg_stroke = Stroke::new(1., color);
+                state.fg_stroke = Stroke::new(2.5, Color32::WHITE);
+            }
+        }
+        ui.checkbox(checked, strong(label, 20.).color(INK))
+    })
+    .inner
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
