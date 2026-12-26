@@ -150,17 +150,14 @@ impl Desktop {
 
     fn add_spool(&mut self, name: &str, color: &str) {
         self.click("Add new");
-        self.click_at(self.targets["Profile name"] + vec2(0., 32.));
-        self.draw(vec![Event::Text(name.into())]);
+        self.click("Enter manually");
+        self.click("Enter details");
+        self.replace("Profile name", name);
         assert!(self.targets.contains_key(name));
         self.replace("#388B85", color);
-        self.draw(vec![Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: vec2(0., -750.),
-            modifiers: Modifiers::NONE,
-        }]);
-        self.draw(vec![]);
-        self.click("Save reviewed profile");
+        self.click("Review filament");
+        assert!(self.targets.contains_key("In stock"));
+        self.click("Save filament");
     }
 
     fn alt(&mut self, which: Key) {
@@ -682,7 +679,76 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
             d.draw(vec![]);
             d.click("Review fields in editor");
             assert!(d.targets.contains_key("Cloud blue PLA"));
+            assert!(d.targets.contains_key("Label photo  1 of 2"));
+            d.click(crate::skin::glyph("chevron-right"));
+            assert!(d.targets.contains_key("Label photo  2 of 2"));
+            d.click(crate::skin::glyph("trash-2"));
+            assert!(d.targets.contains_key("Label photo  1 of 1"));
+            let library = crate::materials::open_library(&data_dir()?)?;
+            assert!(library.profile_records()?.is_empty());
+            d.click("Save filament");
+            let rows = library.profile_records()?;
+            assert_eq!(rows.len(), 1);
+            let saved = serde_json::from_slice::<Filament>(&rows[0].profile)?;
+            assert_eq!(saved.name, "Cloud blue PLA");
+            assert_eq!(saved.properties().labels.len(), 1);
             assert!(d.app.view.is_none());
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn add_filament_preserves_the_draft_and_only_saves_on_review() -> Result<()> {
+    isolated(
+        "add_filament_preserves_the_draft_and_only_saves_on_review",
+        |_| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num2);
+            let library = crate::materials::open_library(&data_dir()?)?;
+            d.click("Add new");
+            d.click("Add photos");
+            assert!(d.app.assistant.scanning());
+            d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
+            assert!(!d.app.assistant.scanning());
+            d.click("Enter manually");
+            d.click("Enter details");
+            d.replace("Profile name", "Dusty plum");
+            d.click("Review filament");
+            d.click("In stock");
+            d.click("Back");
+            d.click("Back");
+            d.click("Enter details");
+            assert!(d.targets.contains_key("Dusty plum"));
+            d.click("Review filament");
+            d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
+            assert!(library.profile_records()?.is_empty());
+
+            d.click("Add new");
+            d.click("Enter manually");
+            d.click("Enter details");
+            d.replace("Profile name", "Cloud grey");
+            d.click("Review filament");
+            d.click("In stock");
+            d.size = vec2(420., 540.);
+            d.draw(vec![]);
+            d.click("Back");
+            d.click("Review filament");
+            d.click("Save filament");
+            let rows = library.profile_records()?;
+            assert_eq!(rows.len(), 1);
+            let row = &rows[0];
+            assert_eq!(
+                serde_json::from_slice::<Filament>(&row.profile)?.name,
+                "Cloud grey"
+            );
+            assert!(!library.stock(&row.filament_id)?.available);
+            assert!(!d
+                .app
+                .standalone_stock
+                .as_ref()
+                .unwrap()
+                .is_available(&row.id));
             Ok(())
         },
     )
@@ -698,15 +764,9 @@ fn spool_editor_saves_one_temperature_and_preserves_distinct_first_layers() -> R
             let mut d = Desktop::new();
             d.alt(Key::Num2);
             d.click("Add new");
-            for label in [
-                "Nozzle temperature",
-                "Bed temperature",
-                "Maximum printing speed",
-                "Max volumetric flow",
-                "Flow ratio",
-                "Outer wall limit",
-                "Measured K · evidence only",
-            ] {
+            d.click("Enter manually");
+            d.click("Enter details");
+            for label in ["Nozzle", "Bed", "Outer wall", "Print settings"] {
                 assert!(d.targets.contains_key(label), "Missing {label}");
             }
             for label in [
@@ -719,15 +779,34 @@ fn spool_editor_saves_one_temperature_and_preserves_distinct_first_layers() -> R
             ] {
                 assert!(!d.targets.contains_key(label), "Unexpected {label}");
             }
-            d.click_at(d.targets["Profile name"] + vec2(0., 32.));
-            d.draw(vec![Event::Text("Graphite".into())]);
+            d.replace("Profile name", "Graphite");
             d.replace("210 °C", "218");
             d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
             d.click("Range");
+            d.click("Print settings");
+            d.draw(vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., -750.),
+                modifiers: Modifiers::NONE,
+            }]);
+            d.draw(vec![]);
+            for label in [
+                "Maximum printing speed",
+                "Max volumetric flow",
+                "Flow ratio",
+                "Measured K · evidence only",
+            ] {
+                assert!(
+                    d.targets.contains_key(label),
+                    "Missing {label} among {:?}",
+                    d.targets.keys()
+                );
+            }
             d.click("Maximum printing speed");
             d.replace("80 mm/s", "120");
             d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
-            d.click("Save reviewed profile");
+            d.click("Review filament");
+            d.click("Save filament");
             let store = crate::materials::open_library(&data_dir()?)?;
             let profile = |name: &str| -> Result<Filament> {
                 store
@@ -760,7 +839,7 @@ fn spool_editor_saves_one_temperature_and_preserves_distinct_first_layers() -> R
             assert!(d.targets.contains_key("First layer · 65 °C"));
             d.replace("55 °C", "53");
             d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
-            d.click("Save reviewed profile");
+            d.click("Save filament");
             let rose = profile("Rose")?;
             assert_eq!((rose.bed_c, rose.properties().tuning.first_bed_c), (53, 65));
             assert_eq!(rose.properties().claims, claims);

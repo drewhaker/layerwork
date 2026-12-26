@@ -111,6 +111,10 @@ impl Packet {
 }
 
 impl Assistant {
+    pub(in crate::desktop) fn scanning(&self) -> bool {
+        self.scan.is_some()
+    }
+
     fn begin_scan(&mut self) -> Result<()> {
         let trace = self.log.start("Open label scanner");
         // A completed suggestion can still own the editor packet. Explain
@@ -132,7 +136,7 @@ impl Assistant {
         self.error = false;
         self.scan = Some(Scan {
             prompt: LABEL_PROMPT.into(),
-            media: Default::default(),
+            media: media::Attachments::label_scan(),
             stage: Stage::Attach,
         });
         trace.succeed("Ready to attach label photos");
