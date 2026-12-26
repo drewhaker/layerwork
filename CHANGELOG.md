@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0 · 2026-12-25
+
+- Start with your own projects and an empty filament library. Remove sample project and spool shortcuts, the sample observation and the unused starter spool from the shelf. Keep existing projects, user-managed spools, saved revisions, tray assignments and old export receipts.
+- Set the nozzle (0.2, 0.4, 0.6 or 0.8 mm) and Bambu build surface separately for A1 and A1 mini in Settings. New projects retain both setups across branch merges, backups, assistant requests and Studio exports. Older checkpoints use their original hardware.
+- Edit filament details, temperature ranges and maximum print speed in one form. Check nozzle and bed settings for the first and later layers when they differ. Keep volumetric flow, flow ratio, outer-wall limits and measured K evidence.
+- Show which other plates contain proposed changes in Assistant and omit empty plate references in manual previews.
+- Scan a box without the account dashboard. Review the extracted values before saving. Require a matching saved process for tests and links, and check outer, inner and first-layer speeds against the filament maximum.
+
 ## 0.14.0 · 2026-12-25
 
 - Add multiple photos to a design chat or box scan in one selection. Pair a phone once for up to eight pictures, retake individual photos and crop or remove thumbnails before sending.

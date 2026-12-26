@@ -26,7 +26,7 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 
 ## Install on Ubuntu 24.04
 
-Use `layerwork_0.14.0_amd64.deb` on a 64-bit Intel or AMD computer. Look in [GitHub Releases](https://github.com/mahaker1219/layerwork/releases) for published packages, or [build from source](docs/testing.md#build-from-source). Open a terminal in the folder containing the package. For a local build, run `cd dist` first.
+Use `layerwork_0.15.0_amd64.deb` on a 64-bit Intel or AMD computer. Look in [GitHub Releases](https://github.com/mahaker1219/layerwork/releases) for published packages, or [build from source](docs/testing.md#build-from-source). Open a terminal in the folder containing the package. For a local build, run `cd dist` first.
 
 These commands give Ubuntu’s package installer a temporary copy it can read while keeping your home folder private.
 
@@ -35,7 +35,7 @@ These commands give Ubuntu’s package installer a temporary copy it can read wh
   set -e
   layerwork_deb=$(mktemp /tmp/layerwork.XXXXXXXXXX.deb)
   trap 'rm -f -- "$layerwork_deb"' EXIT
-  cp ./layerwork_0.14.0_amd64.deb "$layerwork_deb"
+  cp ./layerwork_0.15.0_amd64.deb "$layerwork_deb"
   chmod 0644 "$layerwork_deb"
   sudo apt install "$layerwork_deb"
 )
@@ -43,7 +43,7 @@ These commands give Ubuntu’s package installer a temporary copy it can read wh
 
 Press **Super**, search for **Layerwork**, and click the stacked-plate icon. Right-click its dock icon and choose **Pin to Dash** to keep it there. You can also launch it by typing `layerwork` in a terminal. The offline guide is in `/usr/share/doc/layerwork/README.md`. To uninstall, run `sudo apt remove layerwork`.
 
-If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.14.0`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
+If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.15.0`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
 
 Install Bambu Studio separately if you want to open plates there. Layerwork can create projects and save 3MF files offline. The tested Studio version is 02.09.02.65. [Studio download and compatibility record](docs/studio.md)
 
@@ -65,8 +65,8 @@ These builds are for early testing. [Homebrew installation](docs/homebrew.md) re
   brew install mahaker1219/layerwork/layerwork
   layerwork --version
   ```
-- **macOS** — Open `Layerwork-0.14.0-macos-arm64.dmg` and drag Layerwork into Applications. The test build is signed locally and has no Apple notarization. macOS may prevent it from opening.
-- **Windows x64** — Install [Git for Windows](https://gitforwindows.org/), run `Layerwork-0.14.0-windows-x86_64-setup.exe`, then search for Layerwork in Start. The installer is unsigned. Check the release checksum and source before running it. Layerwork has no WinGet or Scoop listing yet.
+- **macOS** — Open `Layerwork-0.15.0-macos-arm64.dmg` and drag Layerwork into Applications. The test build is signed locally and has no Apple notarization. macOS may prevent it from opening.
+- **Windows x64** — Install [Git for Windows](https://gitforwindows.org/), run `Layerwork-0.15.0-windows-x86_64-setup.exe`, then search for Layerwork in Start. The installer is unsigned. Check the release checksum and source before running it. Layerwork has no WinGet or Scoop listing yet.
 
 Windows and macOS support saved photos and phone transfers. Use Linux for direct webcam capture and video frame selection. [Platform details and release checks](docs/releases.md)
 
@@ -132,7 +132,7 @@ Review proposed edits before applying them. Requests can use your plan or credit
 
 ## Check your installation
 
-Open **Settings** or run `layerwork --version` and look for `0.14.0`. [Make your first part](#make-your-first-part) to check saving and export. To check the Assistant without signing in, [preview five pin sizes locally](docs/debug-logs.md#try-it-without-signing-in).
+Open **Settings** or run `layerwork --version` and look for `0.15.0`. [Make your first part](#make-your-first-part) to check saving and export. To check the Assistant without signing in, [preview five pin sizes locally](docs/debug-logs.md#try-it-without-signing-in).
 
 Use **Alt+1** through **Alt+6** for Models, Filaments, Assistant, History, Import part and Projects. **Alt+S** opens Studio review.
 

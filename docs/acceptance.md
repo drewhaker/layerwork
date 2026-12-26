@@ -1,5 +1,13 @@
 # Release verification
 
+## 0.15.0 · Printer defaults, shared spools and a clean first launch
+
+The Ubuntu workspace passed 504 standard tests. Separate checks covered an [890,880-triangle round trip](import.md#verification), STEP, phone transfers in Chromium, a disposable keyring and 18 packaging tests. Nine targeted app checks and 14 Studio tests passed under Wine. Physical printer settings and hands-on Windows and macOS use still need verification.
+
+In an isolated native Ubuntu session, [a blank project](evidence/blank-project.png) with a block exported with an [empty library](evidence/empty-shelf.png). After restarting, **Reproduce 3MF** created an identical file. With an uncommitted pin on plate 2, [creating a branch](evidence/branch-from-draft.png) saved both plates at the same checkpoint on main and the new branch. A local Assistant preview showed five pin sizes without contacting a provider.
+
+The [single filament form](evidence/add-filament.png) retained both temperature ranges and the speed limit on the [saved spool](evidence/saved-spool.png). Controls remained accessible at 460 × 720. Tests covered both printer setups, inaccessible surfaces, old starter entries, assigned and edited spools, and history after a merge. The 0.10.0 and 0.14.0 upgrade checks preserved checkpoint IDs and reproduced the original 3MF byte for byte before and after backup recovery.
+
 ## 0.14.0 · Photo selections, import links and full-resolution geometry
 
 The Ubuntu workspace passed 478 standard tests. The isolated Chromium test sent one photo and a group of photos over loopback. A native Ubuntu chooser selected two files in one action. Tests checked separate crops and removal in both attachment panels and the **Done** control at 460 × 720. A physical phone and a live catalog account were outside these checks.
