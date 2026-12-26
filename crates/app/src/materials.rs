@@ -558,9 +558,19 @@ impl MaterialStore<'_> {
 
     pub fn save_revision(
         &self,
+        f: Filament,
+        parent: Option<&str>,
+        labels: &[PathBuf],
+    ) -> Result<String> {
+        self.save_revision_with_stock(f, parent, labels, None)
+    }
+
+    pub fn save_revision_with_stock(
+        &self,
         mut f: Filament,
         parent: Option<&str>,
         labels: &[PathBuf],
+        available: Option<bool>,
     ) -> Result<String> {
         f.check()?;
         let identity = if let Some(id) = parent {
@@ -593,8 +603,13 @@ impl MaterialStore<'_> {
             }
         }
         f.id = Uuid::new_v4().to_string();
-        self.lib
-            .save_profile_revision(&f.id, &identity, parent, &serde_json::to_vec(&f)?)?;
+        self.lib.save_profile_revision_with_stock(
+            &f.id,
+            &identity,
+            parent,
+            &serde_json::to_vec(&f)?,
+            available,
+        )?;
         Ok(f.id)
     }
     pub fn save_process(&self, mut process: Process) -> Result<Process> {

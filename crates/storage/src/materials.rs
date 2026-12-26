@@ -52,6 +52,19 @@ impl Library {
         parent: Option<&str>,
         profile: &[u8],
     ) -> Result<()> {
+        self.save_profile_revision_with_stock(id, filament_id, parent, profile, None)
+    }
+
+    /// Commit a reviewed profile and the optional inventory change together.
+    /// Replaying a revision must never undo a later stock change.
+    pub fn save_profile_revision_with_stock(
+        &self,
+        id: &str,
+        filament_id: &str,
+        parent: Option<&str>,
+        profile: &[u8],
+        available: Option<bool>,
+    ) -> Result<()> {
         ensure!(
             !id.trim().is_empty() && !filament_id.trim().is_empty(),
             "Enter the material and revision identifiers"
@@ -74,6 +87,15 @@ impl Library {
             ensure!(
                 same,
                 "Profile revision already exists with different settings or ancestry"
+            );
+        } else if let Some(available) = available {
+            let changed = tx.execute(
+                "UPDATE filament SET available=?,managed=1 WHERE filament_id=? AND NOT archived",
+                params![available, filament_id],
+            )?;
+            ensure!(
+                changed == 1,
+                "Unarchive the spool in Inventory before changing its stock"
             );
         }
         tx.commit()?;
