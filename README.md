@@ -7,7 +7,7 @@
 
 Layerwork is a desktop app for designing parts and preparing prints for Bambu Studio. Make a part or import one, try a different fit or color, and save the whole project as a checkpoint. You can design, compare revisions and export a multi-plate 3MF offline. A printer and a ChatGPT account are optional.
 
-[Quickstart](quickstart.md) · [Installation](installation.md) · [What changed](CHANGELOG.md) · [Chat on Matrix](https://matrix.to/#/%23layerwork:matrix.org)
+[Quickstart](quickstart.md) · [Installation](installation.md) · [Homebrew](docs/homebrew.md) · [What changed](CHANGELOG.md) · [Chat on Matrix](https://matrix.to/#/%23layerwork:matrix.org)
 
 ![Five pin sizes on a build plate, with branch history and the selected pin’s dimensions and material](docs/evidence/kiln-project.png)
 
@@ -86,6 +86,10 @@ Join [#layerwork:matrix.org](https://matrix.to/#/%23layerwork:matrix.org) to cha
 [Report a bug or suggest a feature](https://github.com/drewhaker/layerwork/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 Keep private projects, photos, chat logs and sign-in links out of public reports. For security issues, use the [private reporting instructions](SECURITY.md).
+
+## Credits
+
+Layerwork was designed and developed with help from [OpenAI Codex](https://openai.com/codex/).
 
 ## License
 
