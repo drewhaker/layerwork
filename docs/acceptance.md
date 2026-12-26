@@ -1,5 +1,11 @@
 # Release verification
 
+## 0.10.1 · Branches and Assistant continuity
+
+The Ubuntu workspace passed 408 standard tests and strict Clippy. Separate checks covered the isolated keyring, STEP, phone uploads in Chromium and replay of 0.10.0 exports after restoration. A three-plate export from 0.10.0 reproduced byte for byte after the ZIP reader upgrade.
+
+The [navigation checks](testing.md#check-branching-and-chat-continuity) used delayed offline replies. A plate switch preserved the target of a pending edit. A branch switch preserved an unsent message and let the user return to the original branch to review a reply without another send. The running version appeared under **Settings** on 1586 × 992 and 1024 × 710 virtual Ubuntu displays.
+
 ## 0.10.0 · Debug logs and chat text
 
 The Ubuntu workspace passed 404 standard tests. Six checks that need extra tools or fixtures are separate. The isolated checks covered STEP import, GNOME Keyring, mobile Chromium on loopback, Studio fixtures and project upgrades. Clippy passed for Ubuntu, Windows x64 (GNU) and Apple Silicon. Under Wine, 50 Windows tests passed for diagnostics and the desktop workflows that use them.

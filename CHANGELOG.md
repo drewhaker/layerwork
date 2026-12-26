@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.1 · 2026-12-25
+
+- Branch from your draft with **Save checkpoint and create branch**. The original and new branches start with every plate, part, color and import in that checkpoint. Canceling leaves the draft untouched.
+- Keep the Assistant conversation when switching plates, branches or checkpoints in one project. A reply for another branch waits for you to return before showing the edit. Applying a change still requires review.
+- Find the running version in **Settings**. When a model exceeds the triangle limit, the import message and [debug log](docs/debug-logs.md) now explain how to retry.
+- Update 3MF archive checks while preserving byte-for-byte reproduction of existing exports.
+- Run [release builds](docs/releases.md) for version tags, run read-only checks on pull requests and scan branch pushes for secrets. Dependabot checks Cargo and GitHub Actions weekly.
+
 ## 0.10.0 · 2026-12-25
 
 - Turn on [Debug logs](docs/debug-logs.md) in Settings to trace actions, results and reasons for failures across projects. Logging is off by default. While enabled, it saves new chat messages and replies in plain text on this computer.

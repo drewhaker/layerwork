@@ -23,6 +23,15 @@ start_layerwork_demo
 
 From a source checkout, `cargo test --locked -p layerwork desktop::workflow::managed_workspace` exercises the desktop widgets with a private home. The [project guide](recovery.md#manage-projects-by-name) explains location changes and which names follow folder changes.
 
+## Check branching and chat continuity
+
+1. In **Settings**, check the version directly below the heading. Create a project, add two plates and import a part. Apply the import preview and leave the draft uncommitted.
+2. Use **+** beside **Branches**, enter an unused name and choose **Cancel**. Confirm that the draft is still on the original branch. Repeat and choose **Save checkpoint and create branch**. Both branches should start with every plate, part and color.
+3. With a connected account, ask the Assistant to add a small box on plate 1. Switch to plate 2 while waiting. Confirm that the preview still targets plate 1. Choose **Discard**. Start typing a follow-up, switch branches and confirm that both the conversation and the unsent message remain.
+4. Send another edit and switch branches before the reply. The Assistant should offer to return to the original branch for review. Confirm that the other branch is unchanged. Opening a different project should clear the conversation.
+
+For an offline check, run `cargo test --locked -p layerwork branch_prompt_keeps` and `cargo test --locked -p layerwork chat_follows_navigation`. The second test pauses the simulated provider while navigating so the reply always arrives after the switch.
+
 ## Check debug logging
 
 1. In the isolated desktop above, choose **Settings → Debug logs**. Confirm logging starts off. Choose **Start logging**, then **Done**.
@@ -127,7 +136,7 @@ In a source checkout, `./scripts/check-colors.sh` checks each mesh, common bound
 
 ## Verify the Ubuntu package
 
-With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.10.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
+With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.10.1_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
 
 ## Assistant and media checks
 
