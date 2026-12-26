@@ -145,11 +145,21 @@ fn directory() -> Result<PathBuf> {
 #[cfg(any(windows, target_os = "macos"))]
 use protected::directory;
 
-pub fn lock() -> Result<File> {
+pub(super) struct SessionLock(File);
+
+impl Drop for SessionLock {
+    fn drop(&mut self) {
+        // Explicitly release the advisory lock even if a duplicated handle
+        // remains open in a child process or another file description.
+        let _ = fs2::FileExt::unlock(&self.0);
+    }
+}
+
+pub(super) fn lock() -> Result<SessionLock> {
     lock_in(&directory()?)
 }
 
-fn lock_in(dir: &Path) -> Result<File> {
+fn lock_in(dir: &Path) -> Result<SessionLock> {
     let path = dir.join("chatgpt.lock");
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(false);
@@ -164,7 +174,7 @@ fn lock_in(dir: &Path) -> Result<File> {
     protected::check_file(&file).map_err(|_| anyhow::anyhow!(KEYRING_ERROR))?;
     fs2::FileExt::try_lock_exclusive(&file)
         .context("A ChatGPT request is in progress. Wait for it to finish or cancel it.")?;
-    Ok(file)
+    Ok(SessionLock(file))
 }
 
 #[cfg(any(target_os = "linux", test))]
