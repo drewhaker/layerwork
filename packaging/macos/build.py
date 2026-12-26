@@ -52,7 +52,7 @@ def make_icon(work, icon):
             pixels = str(size * scale)
             suffix = "@2x" if scale == 2 else ""
             output = iconset / f"icon_{size}x{size}{suffix}.png"
-            run("sips", "-z", pixels, pixels, ROOT / "packaging/layerwork.png", "--out", output)
+            run("sips", "-z", pixels, pixels, ROOT / "packaging/macos/layerwork-1024.png", "--out", output)
     run("iconutil", "-c", "icns", "-o", icon, iconset)
 
 

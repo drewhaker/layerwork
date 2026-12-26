@@ -31,6 +31,7 @@ async function test() {
     assert.equal(await page.locator("main").getAttribute("data-slots"), String(slots));
     assert.equal(await page.locator("#purpose").textContent(),
       slots === 4 ? "Filament label scan" : "Design assistant");
+    assert.equal(await page.locator(".brand svg title").textContent(), "Layerwork");
     assert.equal(await page.locator("#title").textContent(), "Add photos");
     assert.match(await page.locator("#capacity").textContent(),
       slots === 1 ? /one photo/ : new RegExp(`up to ${slots} photos`));

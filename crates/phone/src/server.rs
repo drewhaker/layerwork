@@ -28,6 +28,10 @@ const MAX_BODY: usize = 8 * 1024 * 1024 + NONCE_LEN + 16;
 const MAX_CONNECTIONS: usize = 6;
 fn page(slots: usize, purpose: Purpose) -> Bytes {
     include_str!("../web/index.html")
+        .replace(
+            "<!--LOGO-->",
+            include_str!("../../../packaging/layerwork.svg"),
+        )
         .replace("<!--SLOTS-->", &slots.to_string())
         .replace(
             "<!--PURPOSE-->",

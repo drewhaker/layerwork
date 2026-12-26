@@ -35,7 +35,7 @@ The example uses `layerwork_0.16.0_amd64.deb`. Adjust the filename if your versi
 )
 ```
 
-Press **Super**, search for **Layerwork** and click the stacked-plate icon. You can also run `layerwork` in a terminal. The offline guides are in `/usr/share/doc/layerwork/`. To uninstall, run `sudo apt remove layerwork`.
+Press **Super**, search for **Layerwork** and click the burgundy icon with the gold dot. You can also run `layerwork` in a terminal. The offline guides are in `/usr/share/doc/layerwork/`. To uninstall, run `sudo apt remove layerwork`.
 
 If APT says “Download is performed unsandboxed as root,” check the installed version with `layerwork --version`. [What the APT notice means](docs/testing.md#troubleshooting)
 

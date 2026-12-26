@@ -355,7 +355,7 @@ impl App {
                 42.,
                 42.,
             );
-            paint_icon(ui, logo.center(), "layerwork", 44., Color32::WHITE);
+            egui::Image::new(&self.logo).paint_at(ui, logo.expand(3.));
             if w >= 1120. || view.is_none() && w > 780. {
                 text(
                     ui,
