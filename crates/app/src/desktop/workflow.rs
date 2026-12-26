@@ -54,7 +54,6 @@ impl Desktop {
     fn try_draw(&mut self, events: Vec<Event>) -> Result<()> {
         let bounds = Rect::from_min_size(Pos2::ZERO, self.size);
         let mut events = events;
-        let deadline = Instant::now() + Duration::from_secs(30);
         // Repaint after a click or worker reply so hit targets match the
         // resulting page. No wall clock delays for menus or animations.
         for _ in 0..3 {
@@ -66,8 +65,17 @@ impl Desktop {
                 ..Default::default()
             };
             let result = self.ctx.run(input, |ctx| self.app.frame(ctx));
+            // A checkpoint copy can spawn a series of git processes. Give
+            // each job its own budget on shared Windows runners and report
+            // which operation stalled without delaying successful jobs.
+            let timeout = if cfg!(windows) { 120 } else { 30 };
+            let deadline = Instant::now() + Duration::from_secs(timeout);
             while self.app.busy {
-                assert!(Instant::now() < deadline, "Worker timeout");
+                assert!(
+                    Instant::now() < deadline,
+                    "Worker timed out after {timeout}s during {}",
+                    self.app.status
+                );
                 self.app.collect(&self.ctx);
                 if self.app.busy {
                     thread::sleep(Duration::from_millis(5));
