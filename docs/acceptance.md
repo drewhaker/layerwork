@@ -1,5 +1,11 @@
 # Release verification
 
+## 0.11.0 · One Assistant across plates and branches
+
+The Ubuntu workspace passed 422 standard tests. The [design conversation checks](testing.md#test-a-design-conversation) use an offline provider. The desktop test measured a slotted mesh on plate 1, proposed a printable-side hook on plate 2 and saved both plates on a new branch after approval. Switching back to main showed the original panel and an empty second plate.
+
+Additional cases cover mismatched part IDs, stale branch tips, detached features, per-plate stock restrictions, a fifth filament on an earlier plate, fit warnings across plates, multiline Enter behavior and one-message comparisons. These checks do not measure provider response quality, physical connector fit or strength.
+
 ## 0.10.2 · Cross-platform receipt replay
 
 The Windows runner caught a ZIP producer field that differed from the bytes used by earlier Layerwork exports. The exporter now writes the same metadata on each operating system. Standalone, dual-material and inlaid fixtures retain the original expected digests. The delayed Assistant check waits until the Discard button is visible before clicking. The 0.10.1 tag is retained for traceability and has no GitHub release.

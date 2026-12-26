@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 · 2026-12-25
+
+- Use one Assistant composer for questions, photos, parts and history. Press Shift+Enter for another line. Attach a History comparison for one message.
+- Request edits across plates or ask for a new branch and a design together. Review the affected plates, fit and filament checks before applying. Branches keep their own drafts.
+- Preview sketches, extrusions, joined features and cuts. Sampled sections of complex parts help estimate openings and wall thickness. Verify critical dimensions before printing.
+- Read more specific rejection reasons in optional local debug logs.
+
 ## 0.10.2 · 2026-12-25
 
 - Keep exported 3MF files byte-for-byte reproducible on Windows after the ZIP library update. This is the cross-platform replacement for 0.10.1, whose package checks stopped before a release was created.
