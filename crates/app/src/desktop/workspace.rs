@@ -7,6 +7,8 @@ use crate::skin::{
 use egui::{vec2, Align, Rect, Sense, Stroke, StrokeKind, Ui};
 
 mod branch;
+mod branches;
+pub(super) use branches::BranchReview;
 mod canvas;
 mod dimensions;
 mod inspector;
@@ -61,6 +63,7 @@ pub(super) struct State {
     size: Option<dimensions::EditSize>,
     size_folded: bool,
     placement: Option<placement::Placement>,
+    pub branch_review: Option<Box<BranchReview>>,
 }
 
 fn name(raw: &str) -> &str {
@@ -164,6 +167,7 @@ impl App {
         }
         self.editor_dialog(ui.ctx(), v);
         self.placement_dialog(ui.ctx(), v);
+        self.branch_dialog(ui.ctx());
     }
 
     fn side(&mut self, ui: &mut Ui, v: &View) {

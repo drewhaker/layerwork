@@ -40,6 +40,7 @@ type Slots = BTreeMap<String, Option<u8>>;
 type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
 #[derive(Default)]
 struct Notice {
+    branch_review: Option<Box<workspace::BranchReview>>,
     standalone_stock: Option<Arc<filaments::Stock>>,
     assistant: Option<assist::Update>,
     destination: Option<Panel>,
@@ -521,6 +522,12 @@ impl App {
                         trace.succeed("Completed");
                     }
                     self.error = false;
+                    if let Some(review) = n.branch_review {
+                        self.model_state.branch_review = Some(review);
+                        self.model_state.dialog = None;
+                        self.model_state.past = None;
+                        self.panel = Panel::Model;
+                    }
                     if let Some(stock) = n.standalone_stock {
                         self.standalone_stock = Some(stock);
                     }

@@ -91,6 +91,18 @@ impl App {
         );
         more_icon(ui, &button);
         popup(ui, &button, 254., |ui| {
+            if let Some(name) = rev
+                .strip_prefix("refs/heads/")
+                .filter(|s| *s != "main" && !v.readonly)
+            {
+                if item(ui, "git-merge", "Merge into main", false) {
+                    self.start_merge(name);
+                }
+                if name != v.branch && item(ui, "trash-2", "Delete branch…", false) {
+                    self.start_branch_deletion(name);
+                }
+                ui.separator();
+            }
             if item(ui, "eye", "View checkpoint", false) {
                 self.view_checkpoint(rev.clone(), v.design.plate());
             }
@@ -228,6 +240,9 @@ impl App {
             } else {
                 ui.horizontal(draft);
             }
+        }
+        if !v.readonly {
+            self.branch_tools(ui, v);
         }
     }
 
@@ -381,7 +396,8 @@ impl App {
                         rule(ui, p, p + vec2(19., 0.));
                     }
                     let tile = rect(row, indent, 2., row.width() - indent, 42.);
-                    let r = hit(ui, ("branch", branch), target(tile, expanded), branch);
+                    let actions = expanded || **branch != "main";
+                    let r = hit(ui, ("branch", branch), target(tile, actions), branch);
                     let selected = **branch == v.branch;
                     if selected || r.hovered() || r.has_focus() {
                         ui.painter().rect_filled(
@@ -407,7 +423,7 @@ impl App {
                             tile,
                             46.,
                             0.,
-                            tile.width() - if expanded { 92. } else { 78. },
+                            tile.width() - if actions { 92. } else { 78. },
                             42.,
                         ),
                         Align::Min,
@@ -415,7 +431,7 @@ impl App {
                         if selected { bold(20.) } else { regular(20.) },
                         INK,
                     );
-                    if expanded {
+                    if actions {
                         self.entry_actions(ui, tile, v, format!("refs/heads/{branch}"), branch);
                     } else if selected {
                         paint_icon(ui, tile.right_center() - vec2(20., 0.), "check", 23., GREEN);

@@ -1407,3 +1407,91 @@ fn uniform_scale_updates_physical_sizes_and_round_trips_without_changing_the_rec
         },
     )
 }
+
+fn conflicting_branches() -> Desktop {
+    let mut d = project_with_box();
+    d.app.act("Create test branches", |b| {
+        b.commit("Base block")?;
+        b.project.fork("taller", "main")?;
+        b.reload()?;
+        let mut branch = b.design.clone();
+        branch.scale_part("block", 1.5)?;
+        b.draft(branch)?;
+        b.commit("Larger block")?;
+        b.project.switch("main")?;
+        b.reload()?;
+        let mut main = b.design.clone();
+        main.scale_part("block", 0.75)?;
+        b.draft(main)?;
+        b.commit("Smaller block")?;
+        Ok(note("Two branches ready"))
+    });
+    d.draw(vec![]);
+    d
+}
+
+fn history_tools(d: &mut Desktop) {
+    d.click("Project history");
+    d.click("History tools");
+}
+
+#[test]
+fn branch_review_resolution_deletion_and_restore() -> Result<()> {
+    isolated("branch_review_resolution_deletion_and_restore", |_| {
+        let mut d = conflicting_branches();
+        let before = d.view().head.clone();
+        history_tools(&mut d);
+        d.click("Merge into main");
+        assert!(d.targets.contains_key("Keep main"));
+        d.click("Use taller");
+        d.click("Preview merge");
+        d.draw(vec![]);
+        assert_eq!(d.view().head, before);
+        assert!(d.targets.contains_key("Changes to main"));
+        d.click("Cancel");
+        assert_eq!(d.view().head, before);
+        history_tools(&mut d);
+        d.click("Merge into main");
+        d.click("Use taller");
+        d.click("Preview merge");
+        d.draw(vec![]);
+        d.click("Merge into main");
+        assert_ne!(d.view().head, before);
+        assert_eq!(d.view().branch, "main");
+        assert_eq!(d.view().design.scene.parts[0].placement.scale, 1.5);
+        assert_eq!(d.view().branches, ["main", "taller"]);
+        history_tools(&mut d);
+        d.click("Delete branch…");
+        d.click("Delete taller");
+        assert_eq!(d.view().branches, ["main"]);
+        history_tools(&mut d);
+        d.click("Restore deleted branch");
+        d.click("Restore branch");
+        assert_eq!(d.view().branches, ["main", "taller"]);
+        Ok(())
+    })
+}
+
+#[test]
+fn unmerged_branch_removal_requires_typing_the_exact_name() -> Result<()> {
+    isolated(
+        "unmerged_branch_removal_requires_typing_the_exact_name",
+        |_| {
+            let mut d = conflicting_branches();
+            history_tools(&mut d);
+            d.click("Delete branch…");
+            assert!(d
+                .targets
+                .contains_key("Type the exact branch name to confirm deletion."));
+            d.click("Delete taller");
+            assert_eq!(d.view().branches, ["main", "taller"]);
+            d.replace("Branch name", "other");
+            d.click("Delete taller");
+            assert_eq!(d.view().branches, ["main", "taller"]);
+            d.replace("other", "taller");
+            d.click("Delete taller");
+            assert_eq!(d.view().branches, ["main"]);
+            Ok(())
+        },
+    )
+}
