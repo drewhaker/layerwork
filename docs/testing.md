@@ -16,13 +16,25 @@ start_layerwork_demo
 ```
 
 1. In **Settings**, change **Default project location** to `~/My projects` and save. Create a blank project named `Tray / base`. Press **Alt+6** and rename it `Kitchen tray`. The app should manage its folder without asking you to pick one. Try creating a second project with the same name. Both should be available separately.
-2. On plate 1, leave **Block** selected under **Create a part**. Choose **Preview new part → Apply preview**. Use **+** by the plate selector to create plate 2. Choose **Pin** in place of Block, preview it and apply. Press **Alt+2** and verify [the shelf remains empty](evidence/empty-shelf.png) in a fresh installation.
+2. On plate 1, leave **Block** selected under **Create a part**. Choose **Preview new part → Apply preview**. Use **+** by the plate selector to create plate 2. Choose **Pin** in place of Block, preview it and apply. Press **Alt+2** and verify [the shelf remains empty](evidence/kiln-empty.png) in a fresh installation.
 3. Return to Models with **Alt+1**. Click **+** beside Branches and name the branch `fit-options`. The [checkpoint prompt](evidence/branch-from-draft.png) should name main. Choose **Save checkpoint and create branch**. Switch between main and `fit-options` and check the block and pin on both branches.
 4. Press **Alt+S**. Check both plates and the external spool. Choose **Save 3MF only** and look for a single file for plates 1 and 2. Close the history and the review. [Check the file in Studio](studio.md#review-a-project-in-studio) if installed.
 5. In **Projects**, choose **Duplicate a checkpoint** and create an independent copy of the latest checkpoint. Reopen the copy by name. Check both plates, change one dimension and apply the preview. **Back up project and library**, then restore the dated entry. Check that the recovered copy has your draft. The original should be unchanged.
 6. Restart Layerwork. **Projects** should show the original and the independent copy, with the recovery listed separately. Open the original by name. In **Alt+S → Export history**, choose **Reproduce 3MF**.
 
 From a source checkout, `cargo test --locked -p layerwork desktop::workflow::managed_workspace` exercises the desktop widgets with a private home. The [project guide](recovery.md#manage-projects-by-name) explains location changes and which names follow folder changes.
+
+## Try the Kiln workflows
+
+Use the isolated desktop above. All five checks work without a printer or ChatGPT account.
+
+1. Choose [**Create new**](evidence/kiln-create.png) and start a blank project. Under **Create a part**, select **Pin**, keep the 8.9 mm shank and choose **Preview new part → Apply preview**.
+2. Press **Alt+3** and choose **Try two looser and two tighter pins**. Check the [five sizes in the preview](evidence/kiln-assistant.png). Focus the view and try **F** for one pin, **Shift+F** for all of them and **Home** for the whole plate. **Discard** should leave one pin.
+3. In Assistant, open the paperclip and choose two local photos. **Crop** one, drag a corner and choose **Done cropping**. Type a question, choose **Back**, then reopen the picker. Check that the question, both photos and the crop are still there. Remove the photos and clear the draft without sending it.
+4. Press **Alt+5** and drop two small STL files into [**Local file**](evidence/kiln-import.png). Check both thumbnails. Choose a destination plate, double-click the second card and check that only that file appears in the import preview. Discard it and check the original pin.
+5. [Add a spool manually](#check-the-shared-filament-library). Try the wizard at a laptop window size. Check that you can reach **Print settings** with both ranges open and go back from review without losing the details.
+
+For an optional phone check, follow [Take a photo with a phone](media.md#take-a-photo-with-a-phone). Use **Add more** for a second photo and send both to the computer in one transfer. You can review them on the computer without submitting a chat.
 
 ## Test placement and scaling
 
@@ -76,8 +88,8 @@ For an optional live check, start a disposable project and add a slotted part to
 
 ## Check the shared filament library
 
-1. In a fresh temporary home, press **Alt+2** before opening a project and verify the shelf and inventory are empty. Under **Settings → Printer defaults**, save A1 with a 0.2 mm nozzle and Cool Plate SuperTack. Give A1 mini a 0.6 mm nozzle and Textured PEI Plate. Switch back to A1 and check that its settings survived. In **Filaments → Add new**, enter a name and color. Enable both temperature ranges, enter a target inside each range and set **Maximum printing speed**. Choose **Save reviewed profile**. Check the [temperatures and speed on the shelf](evidence/saved-spool.png).
-2. Close the app and run `start_layerwork_demo` again in the same terminal. Check the profile under **Filaments → Inventory**. Add a spool label, mark it in stock and save.
+1. In a fresh temporary home, press **Alt+2** before opening a project and verify the shelf and inventory are empty. Under **Settings → Printer defaults**, save A1 with a 0.2 mm nozzle and Cool Plate SuperTack. Give A1 mini a 0.6 mm nozzle and Textured PEI Plate. Switch back to A1 and check that its settings survived. Choose [**Filaments → Add new**](evidence/kiln-method.png), then **Enter manually → Enter details**. Enter a name and color. Enable both temperature ranges, enter a target inside each range and set **Print settings → Maximum printing speed**. Choose **Review filament**, clear **In stock** and choose **Save filament**. The spool should be absent from the shelf.
+2. Close the app and run `start_layerwork_demo` again in the same terminal. Find the out-of-stock profile under **Filaments → Inventory**. Add a spool label, mark it in stock and choose **Save stock**. Check the [temperatures and speed on the shelf](evidence/kiln-shelf.png).
 3. Create a project and choose **Projects → Back up project and library**. Change the label in Inventory, set the spool out of stock and save. Restore the older backup. Inventory should show the newer label and availability. A color already assigned to a part stays on that part.
 4. Add another spool from the recovered copy. Reopen the original, then a different project. Both should show the new spool. Change your project location in Settings and check again.
 5. Create another blank project, add a block and press **Alt+S**. Check the printer and surface in the review. Change the defaults in Settings, then reopen the first block. It should retain its original setup. Choose **Filaments → Scan** and check the photo buttons. Dismiss the scanner without sending anything.

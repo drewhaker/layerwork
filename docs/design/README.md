@@ -1,8 +1,8 @@
 # Layerwork design gallery
 
-The proposed Kiln palette pairs a burgundy header with ivory surfaces, peach selections and terracotta actions. Material previews keep their filament colors. Some mockups show the working name “Layerworks.” The project is called Layerwork.
+The Kiln palette pairs a burgundy header with ivory surfaces, peach selections and terracotta actions. Material previews keep their filament colors. Some mockups show the working name “Layerworks.” The project is called Layerwork.
 
-These mockups illustrate proposed workflows. See the [desktop walkthrough](../testing.md#check-the-desktop-in-five-minutes) for current behavior. The QR code and print settings are examples.
+These are the design references for Layerwork 0.16.0. Compare the [running desktop](../evidence/kiln-project.png) with the mockups or [try the workflows](../testing.md#try-the-kiln-workflows). The app uses your own projects, inventory and account status. Model searches open in your browser. The gallery previews files you select or download. The QR code and print settings below are examples.
 
 [![Proposed burgundy workspace with five pivot pins](workspace.png)](workspace.png)
 

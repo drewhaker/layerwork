@@ -1,5 +1,13 @@
 # Release verification
 
+## 0.16.0 · Kiln workspace and guided setup
+
+The Ubuntu workspace passed 522 standard tests. Separate checks covered the [890,880-triangle round trip](import.md#verification), STEP, the keyring upgrade and 18 Python tests for import and packaging. The Ubuntu installer passed checks for the launchers, icons, installed guide links and offline workflows.
+
+In an isolated native Ubuntu desktop session, the [quickstart](../quickstart.md) produced two identical 3MF files across a restart. We compared [six local models](evidence/kiln-import.png), reviewed the sixth and applied a [local five-pin proposal](evidence/kiln-assistant.png) in a separate project. A spool saved out of stock stayed off the shelf after a restart. Restoring it through **Inventory** preserved both temperature ranges. At 1280 × 720, the [details step](evidence/kiln-details.png) kept **Print settings** and the review action within reach with both ranges open.
+
+The browser test sent batches of one, three and eight photos over loopback in Chromium. Hands-on checks used Ubuntu 24.04. They did not cover a physical phone, a live catalog or ChatGPT account, a printer, Windows or macOS. [Repeat the desktop checks](testing.md#try-the-kiln-workflows)
+
 ## 0.15.0 · Printer defaults, shared spools and a clean first launch
 
 The Ubuntu workspace passed 504 standard tests. Separate checks covered an [890,880-triangle round trip](import.md#verification), STEP, phone transfers in Chromium, a disposable keyring and 18 packaging tests. Nine targeted app checks and 14 Studio tests passed under Wine. Physical printer settings and hands-on Windows and macOS use still need verification.
