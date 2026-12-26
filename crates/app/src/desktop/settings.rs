@@ -1,7 +1,7 @@
 //! Editable defaults are separate from both the open design and account state.
 use super::widgets::{hit, item, popup, rect, rule, surface, text, zone};
 use super::*;
-use crate::skin::{action, bold, paint_icon, regular, GREEN, MINT, MUTED, PAPER};
+use crate::skin::{action, bold, paint_icon, regular, GREEN, MUTED, PAPER, SELECTED};
 use egui::{vec2, Align, Align2, Rect, Ui};
 use layerwork_domain::{BuildSurface, Nozzle};
 
@@ -56,7 +56,7 @@ fn heading(ui: &Ui, bounds: Rect, label: &str, symbol: &str, narrow: bool) {
             PAPER,
         );
     } else {
-        ui.painter().rect_filled(tile, 13, MINT);
+        ui.painter().rect_filled(tile, 13, SELECTED);
         paint_icon(ui, tile.center(), symbol, w * 0.54, INK);
     }
     let x = w + if narrow { 12. } else { 18. };
@@ -167,7 +167,7 @@ impl App {
                         log_button.left_center() + vec2(23., 0.),
                         "scroll-text",
                         23.,
-                        TEAL,
+                        ACTION,
                     );
                 }
                 text(
@@ -184,7 +184,7 @@ impl App {
                     Align::Max,
                     if logging { "On" } else { "Off" },
                     bold(16.),
-                    if logging { TEAL } else { MUTED },
+                    if logging { ACTION } else { MUTED },
                 );
                 if r.on_hover_text("Review local events and chat logging")
                     .clicked()

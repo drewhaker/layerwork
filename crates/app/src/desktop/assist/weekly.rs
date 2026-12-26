@@ -107,7 +107,7 @@ impl Meter {
     ) -> bool {
         use crate::{
             desktop::widgets::{hit, rect, text},
-            skin::{paint_icon, regular, MINT, MUTED},
+            skin::{paint_icon, regular, MUTED, SELECTED},
         };
         use egui::{vec2, Align};
         let now = self.update(ui, active, log);
@@ -132,7 +132,7 @@ impl Meter {
             let w = (label_x - if wide { 20. } else { 10. }).max(0.);
             let height = if wide { 17. } else { 9. };
             let bar = rect(bounds, 0., (h - height) / 2., w, height);
-            ui.painter().rect_filled(bar, 10., MINT);
+            ui.painter().rect_filled(bar, 10., SELECTED);
             let color = if used >= 90. {
                 Color32::from_rgb(172, 77, 17)
             } else {
@@ -199,7 +199,7 @@ impl Meter {
         let color = if self.error.is_some() {
             ui.visuals().error_fg_color
         } else {
-            TEAL
+            ACTION
         };
         paint_icon(
             ui,
@@ -259,7 +259,7 @@ impl Meter {
             let color = if r.used_percent >= 90. {
                 Color32::from_rgb(165, 75, 17)
             } else {
-                TEAL
+                ACTION
             };
             ui.scope(|ui| {
                 // Keep the text and bar together without giving non-interactive

@@ -35,7 +35,7 @@ use std::{
 };
 use studio::Handoff;
 
-use crate::skin::{INK, TEAL};
+use crate::skin::{ACTION, INK};
 type Slots = BTreeMap<String, Option<u8>>;
 type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
 #[derive(Default)]
@@ -850,8 +850,8 @@ impl App {
 }
 fn card(ui: &mut egui::Ui, width: f32, contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
-        .fill(Color32::WHITE)
-        .stroke(egui::Stroke::new(1., Color32::from_rgb(216, 226, 220)))
+        .fill(crate::skin::PAPER)
+        .stroke(egui::Stroke::new(1., crate::skin::LINE))
         .corner_radius(5)
         .inner_margin(12)
         .show(ui, |ui| {
@@ -864,7 +864,7 @@ fn field(ui: &mut egui::Ui, label: &str, text: &mut String) {
     ui.add(line(text, ui.available_width().min(540.)));
 }
 fn primary(ui: &mut egui::Ui, label: &str) -> bool {
-    ui.add(egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(TEAL))
+    ui.add(egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(ACTION))
         .clicked()
 }
 fn slot_label(slot: Option<u8>) -> String {
@@ -900,7 +900,7 @@ impl App {
         self.dropped_model(ctx);
         navigation::adapt(ctx);
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(Color32::WHITE))
+            .frame(egui::Frame::NONE.fill(crate::skin::PAPER))
             .show(ctx, |ui| {
                 if self.busy {
                     ui.disable();

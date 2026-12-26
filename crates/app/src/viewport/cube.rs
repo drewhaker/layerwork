@@ -136,7 +136,7 @@ impl Cube {
             let fill = if hover == Some(axis) {
                 Color32::from_rgb(193, 244, 230)
             } else if selected == Some(axis) {
-                skin::MINT
+                skin::SELECTED
             } else {
                 background
             };

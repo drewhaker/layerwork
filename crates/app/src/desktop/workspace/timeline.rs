@@ -197,7 +197,7 @@ impl App {
             field.left_center() + vec2(25., 0.),
             "git-branch",
             24.,
-            TEAL,
+            ACTION,
         );
         text(
             ui,
@@ -373,7 +373,7 @@ impl App {
                             icon,
                             20.,
                             if r.has_focus() || r.hovered() {
-                                TEAL
+                                ACTION
                             } else {
                                 INK
                             },
@@ -403,7 +403,7 @@ impl App {
                             tile,
                             8,
                             if selected {
-                                MINT
+                                SELECTED
                             } else {
                                 Color32::from_gray(245)
                             },
@@ -414,7 +414,7 @@ impl App {
                         tile.left_center() + vec2(22., 0.),
                         "git-branch",
                         25.,
-                        if selected { TEAL } else { INK },
+                        if selected { ACTION } else { INK },
                     );
                     text(
                         ui,
@@ -449,7 +449,7 @@ impl App {
                 if v.tags.is_empty() {
                     let row = block(ui, 34.);
                     let r = hit(ui, "add tag", row, "Add tag");
-                    text(ui, row, Align::Min, "+  Add tag", regular(18.), TEAL);
+                    text(ui, row, Align::Min, "+  Add tag", regular(18.), ACTION);
                     if r.clicked() {
                         self.open_editor(Dialog::Tag);
                     }
@@ -473,7 +473,7 @@ impl App {
                             tag,
                             regular(19.),
                             if r.has_focus() || r.hovered() {
-                                TEAL
+                                ACTION
                             } else {
                                 INK
                             },
@@ -493,7 +493,7 @@ impl App {
                             if r.hovered() || r.has_focus() {
                                 Color32::from_rgb(180, 237, 217)
                             } else {
-                                MINT
+                                SELECTED
                             },
                         );
                         text(

@@ -1,5 +1,5 @@
 //! Compact, keyboard-operable controls shared by the fixed parts of the window.
-use crate::skin::{bold, paint_icon, regular, INK, LINE, MINT, MUTED, PAPER, TEAL};
+use crate::skin::{bold, paint_icon, regular, ACTION, INK, LINE, MUTED, PAPER, SELECTED};
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Color32, FontId, Layout, Rect, Response, Sense, Stroke,
     StrokeKind, Ui, UiBuilder,
@@ -39,9 +39,9 @@ pub(super) fn hit(ui: &Ui, id: impl Hash, bounds: Rect, label: &str) -> Response
 pub(super) fn preview_action(ui: &Ui, row: Rect, label: &str, short: &str) -> Response {
     let response = hit(ui, ("preview", label), row, label);
     let fill = if response.hovered() || response.has_focus() {
-        Color32::from_rgb(0, 116, 105)
+        crate::skin::ACTION_HOVER
     } else {
-        TEAL
+        ACTION
     };
     ui.painter().rect_filled(row, 10, fill);
     let font = bold(if row.width() < 190. { 18. } else { 20. });
@@ -93,15 +93,11 @@ pub(super) fn text(ui: &Ui, bounds: Rect, align: Align, label: &str, font: FontI
 
 pub(super) fn surface(ui: &Ui, r: &Response, selected: bool) {
     let focus = r.has_focus() || r.hovered();
-    let border = if focus {
-        TEAL
-    } else {
-        Color32::from_rgb(199, 207, 217)
-    };
+    let border = if focus { ACTION } else { crate::skin::BORDER };
     let fill = if selected {
-        MINT
+        SELECTED
     } else if focus {
-        Color32::from_rgb(240, 252, 248)
+        crate::skin::HOVER
     } else {
         PAPER
     };
@@ -167,7 +163,7 @@ pub(super) fn item(ui: &mut Ui, icon: &str, label: &str, selected: bool) -> bool
         )
     });
     if r.hovered() || r.has_focus() || selected {
-        ui.painter().rect_filled(bounds, 7, MINT);
+        ui.painter().rect_filled(bounds, 7, SELECTED);
     }
     if !icon.is_empty() {
         paint_icon(
@@ -175,7 +171,7 @@ pub(super) fn item(ui: &mut Ui, icon: &str, label: &str, selected: bool) -> bool
             bounds.left_center() + vec2(21., 0.),
             icon,
             22.,
-            if selected { TEAL } else { MUTED },
+            if selected { ACTION } else { MUTED },
         );
     }
     let left = if icon.is_empty() { 10. } else { 41. };

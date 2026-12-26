@@ -63,7 +63,7 @@ fn result<'a>(
 
 fn badge(ui: &Ui, area: Rect, outcome: Option<&str>) {
     let (label, bg, fg) = match outcome {
-        Some("success") => ("Passed", skin::MINT, skin::TEAL),
+        Some("success") => ("Passed", skin::SELECTED, skin::ACTION),
         Some("failure") => (
             "Failed",
             Color32::from_rgb(255, 228, 218),
@@ -458,7 +458,7 @@ impl App {
                         ui.painter().rect_stroke(
                             toggle,
                             9.,
-                            Stroke::new(2., skin::TEAL),
+                            Stroke::new(2., skin::ACTION),
                             egui::StrokeKind::Inside,
                         );
                     }
@@ -595,7 +595,7 @@ impl App {
             .outer_margin(14)
             .corner_radius(9.)
             .fill(if pass {
-                skin::MINT
+                skin::SELECTED
             } else {
                 Color32::from_rgb(255, 245, 216)
             })
@@ -613,7 +613,7 @@ impl App {
                             28.,
                         )
                         .color(if pass {
-                            skin::TEAL
+                            skin::ACTION
                         } else {
                             Color32::from_rgb(175, 103, 6)
                         }),

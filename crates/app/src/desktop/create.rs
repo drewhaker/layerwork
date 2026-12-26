@@ -93,7 +93,7 @@ impl Setup {
         let border = if selected || r.has_focus() {
             GREEN
         } else if r.hovered() {
-            TEAL
+            ACTION
         } else {
             crate::skin::LINE
         };
@@ -470,7 +470,7 @@ impl App {
                     if r.has_focus() || r.hovered() {
                         GREEN
                     } else {
-                        TEAL
+                        ACTION
                     },
                 );
                 let with_icon = primary >= 197.;

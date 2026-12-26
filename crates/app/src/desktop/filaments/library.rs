@@ -570,7 +570,7 @@ fn tabs(ui: &mut Ui, linked: &mut bool, count: usize) {
                 r,
                 9.,
                 if active {
-                    skin::MINT
+                    skin::SELECTED
                 } else {
                     Color32::from_rgb(239, 250, 248)
                 },
@@ -578,7 +578,7 @@ fn tabs(ui: &mut Ui, linked: &mut bool, count: usize) {
         }
         if active {
             ui.painter()
-                .hline(r.x_range(), line.bottom(), Stroke::new(3., skin::TEAL));
+                .hline(r.x_range(), line.bottom(), Stroke::new(3., skin::ACTION));
         }
         let size = if w < 400. { 18. } else { 22. };
         ui.painter().text(

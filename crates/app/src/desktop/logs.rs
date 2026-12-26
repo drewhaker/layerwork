@@ -4,7 +4,7 @@ use super::{
     diagnostics::{Log, Record},
     App,
 };
-use crate::skin::{action, bold, regular, strong, INK, LINE, MUTED, TEAL};
+use crate::skin::{action, bold, regular, strong, ACTION, INK, LINE, MUTED};
 use eframe::egui::{self, RichText, Ui};
 use std::{
     collections::{HashMap, HashSet},
@@ -145,7 +145,7 @@ impl Viewer {
         ui.horizontal_wrapped(|ui| {
             ui.label(strong("Debug logs", 28.));
             ui.colored_label(
-                if on { TEAL } else { MUTED },
+                if on { ACTION } else { MUTED },
                 strong(if on { "On" } else { "Off" }, 18.),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -242,7 +242,7 @@ impl Viewer {
             });
         }
         if !self.notice.is_empty() {
-            ui.colored_label(TEAL, self.notice);
+            ui.colored_label(ACTION, self.notice);
         }
         if let Some(folder) = log.folder() {
             ui.add_space(6.);
@@ -391,7 +391,7 @@ fn show_exchange(ui: &mut Ui, rows: &[&Record]) -> bool {
         ui.horizontal_top(|ui| {
             ui.add_sized(
                 [88., 20.],
-                egui::Label::new(RichText::new(name).font(bold(16.)).color(TEAL)),
+                egui::Label::new(RichText::new(name).font(bold(16.)).color(ACTION)),
             );
             ui.add(egui::Label::new(&message.text).wrap().selectable(true));
         });
@@ -432,7 +432,7 @@ fn show_record(ui: &mut Ui, row: &Record) {
         });
     let color = match row.status.as_str() {
         "failed" | "blocked" => ui.visuals().error_fg_color,
-        "succeeded" | "message" => TEAL,
+        "succeeded" | "message" => ACTION,
         _ => MUTED,
     };
     ui.horizontal_wrapped(|ui| {

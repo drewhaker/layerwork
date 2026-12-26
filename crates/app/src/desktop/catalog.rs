@@ -5,7 +5,7 @@ use super::*;
 use crate::{
     discovery::{self, Catalog, Download},
     document::Source,
-    skin::{action, bold, paint_icon, regular, strong, GREEN, LINE, MINT, MUTED, PAPER},
+    skin::{action, bold, paint_icon, regular, strong, GREEN, LINE, MUTED, PAPER, SELECTED},
 };
 use egui::{vec2, Align, Align2, Rect, Sense, Stroke, StrokeKind, Ui};
 
@@ -145,12 +145,12 @@ impl Search {
             let base = if selected {
                 Color32::from_rgb(0, 128, 90)
             } else if btn.hovered() || btn.has_focus() {
-                MINT
+                SELECTED
             } else {
                 Color32::from_rgb(246, 247, 250)
             };
             let edge = if btn.has_focus() || selected {
-                TEAL
+                ACTION
             } else {
                 Color32::from_rgb(195, 204, 217)
             };
@@ -417,7 +417,7 @@ impl App {
                     "x",
                     31.,
                     if x.hovered() || x.has_focus() {
-                        TEAL
+                        ACTION
                     } else {
                         INK
                     },
@@ -513,7 +513,7 @@ impl App {
             card,
             13,
             if r.hovered() || r.has_focus() {
-                MINT
+                SELECTED
             } else {
                 Color32::from_rgb(241, 248, 247)
             },
@@ -526,7 +526,7 @@ impl App {
             card.center_top() + vec2(0., y + 18.),
             if filled { "file-check" } else { "file-up" },
             39.,
-            TEAL,
+            ACTION,
         );
         text(
             ui,
@@ -550,7 +550,7 @@ impl App {
                 "STL, 3MF or STEP"
             },
             regular(18.),
-            TEAL,
+            ACTION,
         );
         if s.download
             .as_ref()

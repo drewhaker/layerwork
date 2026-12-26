@@ -96,7 +96,7 @@ impl App {
                             r,
                             8.,
                             if chosen {
-                                skin::MINT
+                                skin::SELECTED
                             } else {
                                 Color32::from_rgb(242, 249, 247)
                             },
@@ -168,7 +168,7 @@ impl App {
                     r,
                     9.,
                     if active {
-                        skin::MINT
+                        skin::SELECTED
                     } else {
                         Color32::from_rgb(238, 245, 243)
                     },
@@ -298,7 +298,7 @@ impl App {
                                     overlap.min, overlap.max
                                 ))
                                 .color(if inside {
-                                    skin::TEAL
+                                    skin::ACTION
                                 } else {
                                     Color32::DARK_RED
                                 }),

@@ -1,7 +1,7 @@
 //! Window chrome stays in place while the editor, materials and review scroll.
 use super::widgets::{hit, item, popup, rect, rule, text, zone};
 use super::*;
-use crate::skin::{bold, paint_icon, regular, GREEN, MINT, MUTED, PAPER, TOP};
+use crate::skin::{bold, paint_icon, regular, GREEN, MUTED, PAPER, SELECTED, TOP};
 use egui::{pos2, vec2, Align, Align2, Key, Modifiers, Rect, Response, Stroke, StrokeKind, Ui};
 
 const TABS: [(Panel, &str, Key); 6] = [
@@ -50,7 +50,7 @@ fn header_button(ui: &Ui, bounds: Rect, symbol: &str, label: &str, framed: bool)
     let focused = r.hovered() || r.has_focus();
     if framed || focused {
         let line = if focused {
-            MINT
+            SELECTED
         } else {
             Color32::from_rgb(38, 86, 83)
         };
@@ -590,7 +590,7 @@ impl App {
                     tile,
                     9,
                     if selected {
-                        MINT
+                        SELECTED
                     } else {
                         Color32::from_rgb(239, 250, 247)
                     },
@@ -598,7 +598,7 @@ impl App {
             }
             if r.has_focus() {
                 ui.painter()
-                    .rect_stroke(tile, 9, Stroke::new(1., TEAL), StrokeKind::Inside);
+                    .rect_stroke(tile, 9, Stroke::new(1., ACTION), StrokeKind::Inside);
             }
             let icon_only = bounds.width() < 105. || compact && !horizontal;
             if icon_only {
@@ -825,7 +825,7 @@ impl App {
         let (symbol, color) = if self.error {
             ("circle-alert", ui.visuals().error_fg_color)
         } else if self.preview.is_some() {
-            ("info", TEAL)
+            ("info", ACTION)
         } else {
             ("circle-check", GREEN)
         };
@@ -859,7 +859,7 @@ impl App {
             "x",
             22.,
             if close.hovered() || close.has_focus() {
-                TEAL
+                ACTION
             } else {
                 MUTED
             },

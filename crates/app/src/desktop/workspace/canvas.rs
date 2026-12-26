@@ -56,12 +56,12 @@ fn gallery(ui: &mut Ui, sheet: &Sheet<'_>, selected: &mut usize) -> Option<usize
                     let stroke = if object.invalid {
                         ui.visuals().error_fg_color
                     } else if active || focus {
-                        TEAL
+                        ACTION
                     } else {
                         LINE
                     };
                     let bg = if active {
-                        MINT
+                        SELECTED
                     } else if focus {
                         Color32::from_rgb(239, 251, 246)
                     } else {
@@ -120,7 +120,7 @@ fn gallery(ui: &mut Ui, sheet: &Sheet<'_>, selected: &mut usize) -> Option<usize
                     let badge = if object.invalid {
                         Some(("Check fit", ui.visuals().error_fg_color))
                     } else if is_control(&part.name) && !compact && objects.len() <= 5 {
-                        Some(("Control", TEAL))
+                        Some(("Control", ACTION))
                     } else {
                         None
                     };
@@ -180,11 +180,11 @@ fn import_message(ui: &Ui, bounds: Rect, label: &str, compact: bool) -> bool {
         rect(toast, w - 81., 0., 73., h),
         "Undo import",
     );
-    text(ui, undo.rect, Align::Center, "Undo", bold(size), TEAL);
+    text(ui, undo.rect, Align::Center, "Undo", bold(size), ACTION);
     let base = undo.rect.center() + vec2(0., size * 0.63);
     ui.painter().line_segment(
         [base - vec2(size * 1.23, 0.), base + vec2(size * 1.23, 0.)],
-        Stroke::new(1.5, TEAL),
+        Stroke::new(1.5, ACTION),
     );
     undo.clicked()
 }
@@ -211,14 +211,14 @@ fn camera_bar(ui: &Ui, rect: Rect, camera: &mut Camera, selected: Option<&Object
         let r = hit(ui, icon, cell, label);
         let active = i == 1 && camera.pan_mode();
         if active || r.hovered() || r.has_focus() {
-            ui.painter().rect_filled(cell.shrink(3.), 8, MINT);
+            ui.painter().rect_filled(cell.shrink(3.), 8, SELECTED);
         }
         paint_icon(
             ui,
             cell.center(),
             icon,
             (w * 0.55).min(28.),
-            if active { TEAL } else { INK },
+            if active { ACTION } else { INK },
         );
         if r.on_hover_text(label).clicked() {
             match i {

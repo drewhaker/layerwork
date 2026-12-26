@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     assistant::HistoryPlan,
     desktop::widgets::{hit, preview_action, rect, rule, text},
-    skin::{action, bold, paint_icon, regular, LINE, MINT, MUTED, PAPER},
+    skin::{action, bold, paint_icon, regular, LINE, MUTED, PAPER, SELECTED},
 };
 use egui::{vec2, Align, Color32, Rect, Sense, Stroke, StrokeKind, Ui};
 
@@ -118,7 +118,7 @@ pub(super) fn plan(
             if *name == "From" {
                 Color32::from_rgb(231, 234, 238)
             } else {
-                MINT
+                SELECTED
             },
         );
         text(
@@ -230,7 +230,7 @@ impl App {
             rule(ui, row.left_top(), row.right_top());
             let button = hit(ui, ("history", i), row, label);
             if button.hovered() || button.has_focus() {
-                ui.painter().rect_filled(row.shrink(2.), 6, MINT);
+                ui.painter().rect_filled(row.shrink(2.), 6, SELECTED);
             }
             paint_icon(ui, row.left_center() + vec2(23., 0.), icon, 21., INK);
             text(

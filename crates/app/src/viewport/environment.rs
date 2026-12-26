@@ -107,7 +107,7 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
     if rect.shrink(20.).contains(origin) && tilt > 0.25 {
         for (point, label, color) in [
             (corners[1], "X", Color32::from_rgb(181, 66, 56)),
-            (corners[3], "Y", skin::TEAL),
+            (corners[3], "Y", skin::ACTION),
         ] {
             let edge = point - origin;
             if edge.length() < 70. {

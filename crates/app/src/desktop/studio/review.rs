@@ -47,7 +47,7 @@ pub(super) fn outline(ui: &Ui, response: &Response, fill: Color32, normal: Color
         response.rect,
         10,
         if response.is_pointer_button_down_on() {
-            skin::MINT
+            skin::SELECTED
         } else {
             fill
         },

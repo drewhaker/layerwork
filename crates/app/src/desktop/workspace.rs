@@ -2,7 +2,7 @@
 use super::widgets::{hit, item, popup, rect, rule, surface, text, zone};
 use super::*;
 use crate::skin::{
-    action, bold, paint_icon, regular, strong, AMBER, GREEN, LINE, MINT, MUTED, PAPER,
+    action, bold, paint_icon, regular, strong, AMBER, GREEN, LINE, MUTED, PAPER, SELECTED,
 };
 use egui::{vec2, Align, Rect, Sense, Stroke, StrokeKind, Ui};
 
@@ -199,7 +199,7 @@ impl App {
                     half,
                     radius,
                     if selected {
-                        MINT
+                        SELECTED
                     } else {
                         Color32::from_rgb(235, 246, 243)
                     },
@@ -234,7 +234,7 @@ impl App {
                 4.5,
             ),
             2.,
-            TEAL,
+            ACTION,
         );
         let details = rect(
             bounds,

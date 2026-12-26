@@ -165,7 +165,7 @@ impl Assistant {
                 if self.error {
                     ui.visuals().error_fg_color
                 } else {
-                    TEAL
+                    ACTION
                 },
                 &self.status,
             );
@@ -245,7 +245,7 @@ impl App {
             "circle-user-round",
             24.,
             if account.hovered() || account.has_focus() || self.assistant.connected() {
-                TEAL
+                ACTION
             } else {
                 MUTED
             },
@@ -574,7 +574,7 @@ impl App {
             Stroke::new(
                 1.3,
                 if editor.has_focus() {
-                    TEAL
+                    ACTION
                 } else {
                     Color32::from_rgb(188, 197, 208)
                 },
@@ -594,7 +594,7 @@ impl App {
             "paperclip",
             if compact { 22. } else { 27. },
             if attached > 0 || clip.hovered() || clip.has_focus() {
-                TEAL
+                ACTION
             } else {
                 MUTED
             },
@@ -618,7 +618,7 @@ impl App {
         } else if send.hovered() || send.has_focus() {
             Color32::from_rgb(0, 118, 102)
         } else {
-            TEAL
+            ACTION
         };
         ui.painter().rect_filled(send.rect, 9, fill);
         paint_icon(ui, send.rect.center(), "send", 25., PAPER);

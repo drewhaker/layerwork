@@ -522,7 +522,7 @@ impl App {
                     swatch(ui,f);
                     ui.strong(&f.name);
                     ui.label(format!("{} · {} · {} °C nozzle · {} °C bed",f.family,f.color,f.nozzle_c,f.bed_c));
-                    if part.is_some_and(|p|p.material==row.id){ui.colored_label(TEAL,"Assigned");}
+                    if part.is_some_and(|p|p.material==row.id){ui.colored_label(ACTION,"Assigned");}
                     let spool = &stock.shelf.spools[&row.filament_id];
                     ui.add(egui::Label::new(stock.shelf.status(row)).extend());
                     if !spool.spool_label.trim().is_empty() {
@@ -661,7 +661,7 @@ impl App {
                             self.filaments.process = Some(p.clone());
                         }
                         if v.design.and_then(|d| d.process.as_ref()) == Some(p) {
-                            ui.colored_label(TEAL, "In use");
+                            ui.colored_label(ACTION, "In use");
                         } else if v.design.is_some() && ui.button("Preview on project").clicked() {
                             let p = p.clone();
                             self.stage("Preview print process on all plates", move |b| {

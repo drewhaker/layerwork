@@ -77,7 +77,7 @@ fn add_new(ui: &Ui, rect: Rect) -> bool {
     });
     let active = response.hovered() || response.has_focus();
     if active {
-        ui.painter().rect_filled(rect, 14., skin::MINT);
+        ui.painter().rect_filled(rect, 14., skin::SELECTED);
     }
     let radius = 14.;
     let mut path = Vec::new();
@@ -101,7 +101,7 @@ fn add_new(ui: &Ui, rect: Rect) -> bool {
         Stroke::new(
             1.4,
             if active {
-                skin::TEAL
+                skin::ACTION
             } else {
                 Color32::from_gray(150)
             },
@@ -147,11 +147,11 @@ fn caption(ui: &Ui, area: Rect, center: f32, name: &str) {
         color: Color32::from_black_alpha(54),
     };
     ui.painter().add(shadow.as_shape(rect, 9.));
-    ui.painter().rect_filled(rect, 9., skin::MINT);
+    ui.painter().rect_filled(rect, 9., skin::SELECTED);
     let tip = pos2(center, rect.bottom());
     ui.painter().add(egui::Shape::convex_polygon(
         vec![tip - vec2(8., 1.), tip + vec2(8., -1.), tip + vec2(0., 7.)],
-        skin::MINT,
+        skin::SELECTED,
         Stroke::NONE,
     ));
     ui.painter().with_clip_rect(rect.shrink(3.)).galley(
@@ -205,9 +205,9 @@ impl Browser {
                     )
                 });
                 if response.hovered() || response.has_focus() {
-                    ui.painter().rect_filled(r, 8., skin::MINT);
+                    ui.painter().rect_filled(r, 8., skin::SELECTED);
                 }
-                skin::paint_icon(ui, r.center(), name, 28., skin::TEAL);
+                skin::paint_icon(ui, r.center(), name, 28., skin::ACTION);
                 if response.clicked() {
                     page = if next {
                         (page + 1) % (last_page + 1)
@@ -291,7 +291,7 @@ impl Browser {
                 vec2(rect.width() * 0.84, 5.),
             );
             ui.painter().add(shadow.as_shape(bar, 3.));
-            ui.painter().rect_filled(bar, 3., skin::TEAL);
+            ui.painter().rect_filled(bar, 3., skin::ACTION);
         }
         if let Some((x, name)) = hovered.or(title) {
             caption(ui, area, x, name);

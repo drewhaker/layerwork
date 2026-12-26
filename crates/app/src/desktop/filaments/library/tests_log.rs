@@ -120,13 +120,13 @@ fn history_row(ui: &mut Ui, row: &MaterialObservation, f: &Filament, open: bool)
         skin::regular(size),
         skin::MUTED,
     );
-    text(ui, view, Align::Min, button, skin::bold(size), skin::TEAL);
+    text(ui, view, Align::Min, button, skin::bold(size), skin::ACTION);
     skin::paint_icon(
         ui,
         view.right_center() - vec2(14., 0.),
         if open { "chevron-up" } else { "chevron-right" },
         23.,
-        skin::TEAL,
+        skin::ACTION,
     );
     action.clicked()
 }
