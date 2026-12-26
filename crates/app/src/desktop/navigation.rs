@@ -736,7 +736,7 @@ impl App {
             let v=v.as_ref().unwrap();
             if v.readonly {
                 ui.colored_label(Color32::DARK_RED,"This preview can omit newer features. Open with a newer Layerwork before making changes or exporting.");
-                self.camera.draw(ui, &v.objects, &mut self.selected, v.design.scene.printer.limit_mm(), 270.);
+                self.camera.draw(ui, &v.objects, &mut self.selected, v.design.scene.printer, 270.);
                 for (n, scene) in v.design.plates().enumerate() {
                     ui.strong(format!("Plate {} · {}", n+1,printer_name(&scene.printer)));
                     for p in &scene.parts { ui.label(&p.name); }

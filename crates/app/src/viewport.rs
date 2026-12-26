@@ -9,14 +9,26 @@ pub use preview::{plate_thumbnail, thumbnail};
 
 use eframe::egui::{self, pos2, vec2, Color32, Pos2, Rect, Sense, Stroke, TouchPhase, Vec2};
 use egui::emath::GuiRounding;
-use layerwork_domain::Mesh;
+use layerwork_domain::{Mesh, Printer};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Printer-space constraints shared by the angled view and the placement tool.
 pub struct Plate {
-    pub size_mm: f64,
+    pub printer: Printer,
     pub clearance: layerwork_domain::FitOptions,
+}
+
+impl Plate {
+    /// Printer exclusions follow the selected machine, never the saved
+    /// design's user-reserved areas or process settings.
+    pub fn reserved_areas(&self) -> impl Iterator<Item = ([f64; 2], [f64; 2])> + '_ {
+        self.clearance
+            .reserved
+            .iter()
+            .copied()
+            .chain(self.printer.excluded_corner_mm().map(|hi| ([0.; 2], hi)))
+    }
 }
 
 /// A selection can change on click. Its accent belongs to the active tool,
@@ -488,7 +500,7 @@ impl Camera {
         ui: &mut egui::Ui,
         objects: &[Object],
         selected: &mut usize,
-        bed: f64,
+        printer: Printer,
         height: f32,
     ) {
         self.draw_workspace(
@@ -499,7 +511,7 @@ impl Camera {
                 accent: crate::skin::ORANGE,
             },
             &Plate {
-                size_mm: bed,
+                printer,
                 clearance: Default::default(),
             },
             height,
@@ -507,19 +519,20 @@ impl Camera {
         );
     }
 
-    fn projection(&self, size: Vec2, objects: &[Object], bed: f64) -> Projection {
+    fn projection(&self, size: Vec2, objects: &[Object], bed: [f64; 2]) -> Projection {
         let mut visible = objects.iter().filter(|o| o.visible);
         let parts = Bounds::of(visible.clone());
+        let floor = [bed[0], bed[1], 0.];
         let mut scene = parts.unwrap_or(Bounds {
             low: [0.; 3],
-            high: [bed, bed, 0.],
+            high: floor,
         });
         // Home is a stable view of the physical bed. Moving one part must not
         // recenter the camera on it and make the change appear to do nothing.
         // Keep out-of-bounds geometry visible so it can be recovered.
-        for i in 0..3 {
+        for (i, extent) in floor.into_iter().enumerate() {
             scene.low[i] = scene.low[i].min(0.);
-            scene.high[i] = scene.high[i].max(if i < 2 { bed } else { 0. });
+            scene.high[i] = scene.high[i].max(extent);
         }
         let focus = match &self.framing {
             Framing::Plate => None,
@@ -622,9 +635,9 @@ impl Camera {
         if self.axis.is_none() && previous != (self.yaw, self.pitch, self.zoom, self.pan) {
             self.raster.motion(ui.ctx());
         }
-        let view = self.projection(rect.size(), objects, plate.size_mm);
+        let view = self.projection(rect.size(), objects, plate.printer.bed_mm());
         environment::draw(&painter, rect, view, plate);
-        environment::rulers(&painter, rect, view, plate.size_mm);
+        environment::rulers(&painter, rect, view, plate.printer.volume_mm());
         self.raster.draw(
             &painter,
             rect,
@@ -840,27 +853,30 @@ mod tests {
             .collect::<Vec<_>>();
         let mut camera = Camera::default();
         for size in [vec2(814., 732.), vec2(405., 700.), vec2(750., 300.)] {
-            let home = camera.projection(size, &parts, 256.);
+            let home = camera.projection(size, &parts, Printer::A1.bed_mm());
             camera.fit_parts();
-            let group = camera.projection(size, &parts, 256.);
+            let group = camera.projection(size, &parts, Printer::A1.bed_mm());
             assert!(group.scale > home.scale * 1.5);
             let safe = Rect::from_min_size(Pos2::ZERO, size).shrink(4.);
             for point in parts.iter().flat_map(|p| &p.mesh.vertices) {
                 assert!(safe.contains(group.project(*point).0.to_pos2()));
             }
             camera.follow_selection(Some(&parts[1]));
-            assert!(camera.projection(size, &parts, 256.) == group);
+            assert!(camera.projection(size, &parts, Printer::A1.bed_mm()) == group);
             parts[0].visible = false;
-            assert!(camera.projection(size, &parts, 256.).center[0] > group.center[0]);
+            assert!(
+                camera.projection(size, &parts, Printer::A1.bed_mm()).center[0] > group.center[0]
+            );
             parts[0].visible = true;
             camera.fit(None);
-            assert!(camera.projection(size, &parts, 256.) == home);
+            assert!(camera.projection(size, &parts, Printer::A1.bed_mm()) == home);
         }
     }
 
     #[test]
     fn home_includes_the_real_plate_and_keeps_it_still_as_a_part_moves() {
-        for bed in [180., 256.] {
+        for machine in Printer::ALL {
+            let bed @ [width, depth] = machine.bed_mm();
             let part = |x| {
                 Object::new(
                     "Part".into(),
@@ -878,9 +894,15 @@ mod tests {
                         camera.align(cube::Axis::Z);
                     }
                     let view = camera.projection(size, &[part(2.)], bed);
-                    let moved = camera.projection(size, &[part(bed - 6.)], bed);
+                    let moved = camera.projection(size, &[part(width - 6.)], bed);
+                    assert_eq!(view.center, [width * 0.5, depth * 0.5, 7.]);
                     let inside = Rect::from_min_size(Pos2::ZERO, size).shrink(5.);
-                    for corner in [[0., 0., 0.], [bed, 0., 0.], [bed, bed, 0.], [0., bed, 0.]] {
+                    for corner in [
+                        [0., 0., 0.],
+                        [width, 0., 0.],
+                        [width, depth, 0.],
+                        [0., depth, 0.],
+                    ] {
                         let xy = view.project(corner).0;
                         assert!(inside.contains(xy.to_pos2()), "{size:?} {xy:?}");
                         assert_eq!(xy, moved.project(corner).0);
@@ -907,7 +929,7 @@ mod tests {
             vec2(750., 300.),
             vec2(816., 343.),
         ] {
-            let view = camera.projection(size, &objects, 256.);
+            let view = camera.projection(size, &objects, Printer::A1.bed_mm());
             let safe = Rect::from_min_size(Pos2::ZERO, size)
                 .with_max_y(environment::baseline(size, false))
                 .shrink(5.);
@@ -941,7 +963,7 @@ mod tests {
         let mut camera = Camera::default();
         for (i, axis) in [Axis::X, Axis::Y, Axis::Z].into_iter().enumerate() {
             camera.align(axis);
-            let view = camera.projection(vec2(814., 732.), &[], 256.);
+            let view = camera.projection(vec2(814., 732.), &[], Printer::H2D.bed_mm());
             assert_eq!(view.perspective, 0.);
             let mut point = view.center;
             point[i] += 100.;
@@ -953,7 +975,12 @@ mod tests {
         camera.align(Axis::Y);
         camera.orbit(vec2(10., 10.));
         assert_eq!(camera.axis, None);
-        assert!(camera.projection(vec2(814., 732.), &[], 256.).perspective > 0.);
+        assert!(
+            camera
+                .projection(vec2(814., 732.), &[], Printer::H2D.bed_mm())
+                .perspective
+                > 0.
+        );
     }
 
     #[test]
@@ -968,7 +995,7 @@ mod tests {
         );
         let mut camera = Camera::default();
         for size in [vec2(415., 720.), vec2(505., 1250.), vec2(255., 350.)] {
-            let view = camera.projection(size, std::slice::from_ref(&wall), 256.);
+            let view = camera.projection(size, std::slice::from_ref(&wall), Printer::A1.bed_mm());
             let inside = Rect::from_min_size(Pos2::ZERO, size).shrink(5.);
             assert!(wall
                 .mesh
@@ -978,7 +1005,7 @@ mod tests {
             camera.orbit(vec2(20., 5.));
             assert_eq!(
                 camera
-                    .projection(size, std::slice::from_ref(&wall), 256.)
+                    .projection(size, std::slice::from_ref(&wall), Printer::A1.bed_mm())
                     .scale,
                 view.scale
             );
@@ -997,7 +1024,7 @@ mod tests {
         let size = vec2(814., 732.);
         let mut camera = Camera::default();
         camera.fit(Some(&objects[0]));
-        let view = camera.projection(size, &objects, 256.);
+        let view = camera.projection(size, &objects, Printer::A1.bed_mm());
         let safe = (145. + 30. + 3.)..(environment::baseline(size, false) - 10.);
         for &point in &objects[0].mesh.vertices {
             assert!(safe.contains(&view.project(point).0.y));
@@ -1010,7 +1037,7 @@ mod tests {
         let mesh = part.placed_mesh().unwrap();
         let objects = [Object::new(part.name, part.id, mesh)];
         for size in [vec2(800., 710.), vec2(365., 510.), vec2(840., 260.)] {
-            let view = Camera::default().projection(size, &objects, 256.);
+            let view = Camera::default().projection(size, &objects, Printer::A1.bed_mm());
             assert!(view.pitch.0 > PITCH.sin());
             let inside = Rect::from_min_size(Pos2::ZERO, size).shrink(4.);
             assert!(objects[0]

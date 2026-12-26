@@ -312,7 +312,7 @@ impl App {
                 },
             },
             &crate::viewport::Plate {
-                size_mm: design.scene.printer.limit_mm(),
+                printer: design.scene.printer,
                 clearance: design.effective_clearance(&design.clearance),
             },
             floor.height(),
@@ -512,11 +512,16 @@ impl App {
             .on_hover_text(format!("{status} · Check print volume"));
         popup(ui, &health, 335., |ui| {
             ui.label(strong("Build volume", 21.));
-            ui.label(format!(
-                "{}  ·  {:.0} mm per axis",
-                printer,
-                design.scene.printer.limit_mm()
-            ));
+            let machine = design.scene.printer;
+            let [x, y, z] = machine.volume_mm();
+            ui.label(format!("{printer}  ·  {x} × {y} × {z} mm"));
+            ui.weak("Width × depth × height");
+            if let Some([x, y]) = machine.excluded_corner_mm() {
+                ui.label(format!("Keep the front-left {x} × {y} mm clear."));
+            }
+            if machine.dual_nozzle() {
+                ui.weak("Full plate shown. Check each nozzle’s reach in Studio.");
+            }
             if fit {
                 ui.label("All parts are within the nominal build volume.");
             }

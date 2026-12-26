@@ -5,7 +5,7 @@ use crate::{
     review::Base,
     viewport::{PlacementMap, Plate},
 };
-use layerwork_domain::Edit;
+use layerwork_domain::{Edit, FIT_EPSILON};
 
 pub(super) struct Placement {
     base: Base,
@@ -15,8 +15,22 @@ pub(super) struct Placement {
     map: PlacementMap,
 }
 
-fn center_offset(bounds: [[f64; 3]; 2], bed: f64) -> [f64; 2] {
-    std::array::from_fn(|i| (bed - bounds[0][i] - bounds[1][i]) * 0.5)
+fn center_offset(bounds: [[f64; 3]; 2], bed: [f64; 2]) -> [f64; 2] {
+    std::array::from_fn(|i| (bed[i] - bounds[0][i] - bounds[1][i]) * 0.5)
+}
+
+fn within_edges([lo, hi]: [[f64; 3]; 2], delta: [f64; 2], plate: &Plate) -> bool {
+    let bed = plate.printer.bed_mm();
+    let brim = plate.clearance.brim_mm;
+    (0..2).all(|i| {
+        lo[i] + delta[i] >= brim - FIT_EPSILON && hi[i] + delta[i] <= bed[i] - brim + FIT_EPSILON
+    })
+}
+
+fn clears([lo, hi]: [[f64; 3]; 2], delta: [f64; 2], a: [f64; 2], b: [f64; 2], gap: f64) -> bool {
+    (0..2).any(|i| {
+        lo[i] + delta[i] >= b[i] + gap - FIT_EPSILON || hi[i] + delta[i] <= a[i] - gap + FIT_EPSILON
+    })
 }
 
 // Try adjacent spots before falling back to an edge. Bounding rectangles
@@ -24,6 +38,7 @@ fn center_offset(bounds: [[f64; 3]; 2], bed: f64) -> [f64; 2] {
 // footprint and fit checks when the user places the copy.
 fn nearby(bounds: [[f64; 3]; 2], objects: &[Object], plate: &Plate, spacing: f64) -> [f64; 2] {
     let [lo, hi] = bounds;
+    let [width, depth] = plate.printer.bed_mm();
     let brim = plate.clearance.brim_mm;
     let gap = spacing.max(3.) + 2. * brim;
     let obstacles = objects
@@ -32,7 +47,7 @@ fn nearby(bounds: [[f64; 3]; 2], objects: &[Object], plate: &Plate, spacing: f64
             let [a, b] = o.bounds;
             ([a[0], a[1]], [b[0], b[1]], gap)
         })
-        .chain(plate.clearance.reserved.iter().map(|&(a, b)| (a, b, brim)))
+        .chain(plate.reserved_areas().map(|(a, b)| (a, b, brim)))
         .collect::<Vec<_>>();
     let mut offsets = vec![];
     for axis in 0..2 {
@@ -45,28 +60,25 @@ fn nearby(bounds: [[f64; 3]; 2], objects: &[Object], plate: &Plate, spacing: f64
         }
     }
     offsets.sort_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
-    for x in [brim - lo[0], plate.size_mm - brim - hi[0]] {
-        for y in [brim - lo[1], plate.size_mm - brim - hi[1]] {
+    for x in [brim - lo[0], width - brim - hi[0]] {
+        for y in [brim - lo[1], depth - brim - hi[1]] {
             offsets.push([x, y]);
         }
     }
     offsets
         .into_iter()
         .find(|d| {
-            (0..2)
-                .all(|i| lo[i] + d[i] >= brim - 1e-6 && hi[i] + d[i] <= plate.size_mm - brim + 1e-6)
-                && obstacles.iter().all(|(a, b, gap)| {
-                    (0..2).any(|i| {
-                        lo[i] + d[i] >= b[i] + gap - 1e-6 || hi[i] + d[i] <= a[i] - gap + 1e-6
-                    })
-                })
+            within_edges(bounds, *d, plate)
+                && obstacles
+                    .iter()
+                    .all(|&(a, b, gap)| clears(bounds, *d, a, b, gap))
         })
         .unwrap_or([5., 5.])
 }
 
 fn plate(v: &View) -> Plate {
     Plate {
-        size_mm: v.design.scene.printer.limit_mm(),
+        printer: v.design.scene.printer,
         clearance: v.design.effective_clearance(&v.design.clearance),
     }
 }
@@ -75,7 +87,8 @@ impl Placement {
     fn controls(&mut self, ui: &mut Ui, v: &View, selected: usize) {
         let object = &v.objects[selected];
         let plate = plate(v);
-        let centered = center_offset(object.bounds, plate.size_mm);
+        let bed = plate.printer.bed_mm();
+        let centered = center_offset(object.bounds, bed);
         let screen = ui.ctx().screen_rect().size();
         let width = (screen.x - 64.).clamp(260., 760.);
         ui.set_width(width);
@@ -86,7 +99,7 @@ impl Placement {
                     .truncate(),
             );
         });
-        ui.label("Drag to position the part. Scroll or pinch to zoom. Pan with two fingers or the middle button.");
+        ui.label("Click to place the part or drag to move it. Scroll or pinch to zoom. Pan with two fingers or the middle button.");
         let height = (screen.y - if width < 570. { 380. } else { 292. }).clamp(160., 570.);
         ui.allocate_ui(vec2(width, height), |ui| {
             self.map.draw(
@@ -117,21 +130,24 @@ impl Placement {
                 self.map = PlacementMap::default();
             }
         });
-        let [x, y] = std::array::from_fn(|i| plate.size_mm / 2. - centered[i] + self.offset[i]);
-        let outside = (0..2).any(|i| {
-            object.bounds[0][i] + self.offset[i] < plate.clearance.brim_mm - 1e-6
-                || object.bounds[1][i] + self.offset[i]
-                    > plate.size_mm - plate.clearance.brim_mm + 1e-6
-        });
-        if outside {
+        let [x, y] = std::array::from_fn(|i| bed[i] / 2. - centered[i] + self.offset[i]);
+        if !within_edges(object.bounds, self.offset, &plate) {
             ui.colored_label(
                 ui.visuals().warn_fg_color,
                 "Outside the printable area. Center the part or adjust its position.",
             );
+        } else if plate
+            .reserved_areas()
+            .any(|(a, b)| !clears(object.bounds, self.offset, a, b, plate.clearance.brim_mm))
+        {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                "The part may overlap a reserved area. Check its position before applying.",
+            );
         } else {
             ui.weak(format!(
-                "Part center   X {x:.2} mm    Y {y:.2} mm      ·      {} mm plate",
-                plate.size_mm
+                "Part center   X {x:.2} mm    Y {y:.2} mm      ·      {} × {} mm plate",
+                bed[0], bed[1]
             ));
         }
     }
@@ -247,5 +263,33 @@ impl App {
         } else if !cancel && !modal.should_close() {
             self.model_state.placement = Some(draft);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn placement_bounds_follow_width_depth_brim_and_machine_exclusions() {
+        let mut plate = Plate {
+            printer: Printer::H2D,
+            clearance: Default::default(),
+        };
+        let bounds = [[2., 3., 0.], [12., 11., 4.]];
+        assert_eq!(center_offset(bounds, plate.printer.bed_mm()), [168., 153.]);
+        plate.clearance.brim_mm = 2.;
+        assert!(within_edges(bounds, [336., 307.], &plate));
+        assert!(!within_edges(bounds, [337., 307.], &plate));
+        assert!(!within_edges(bounds, [336., 308.], &plate));
+        plate.printer = Printer::X1Carbon;
+        let delta = nearby(bounds, &[], &plate, 0.);
+        assert!(within_edges(bounds, delta, &plate));
+        assert_eq!(delta, [18., 0.]);
+        plate.clearance.reserved.push(([18., 0.], [42., 20.]));
+        let next = nearby(bounds, &[], &plate, 0.);
+        assert!(within_edges(bounds, next, &plate));
+        assert!(plate
+            .reserved_areas()
+            .all(|(a, b)| clears(bounds, next, a, b, 2.)));
     }
 }

@@ -461,7 +461,7 @@ impl App {
                 ui,
                 &c.overlay,
                 &mut c.selected,
-                view.design.scene.printer.limit_mm(),
+                view.design.scene.printer,
                 260.,
             );
             if c.changes.is_empty() {
