@@ -834,13 +834,22 @@ impl Project {
         branch: Option<&str>,
         tag: Option<&str>,
     ) -> Result<()> {
-        use std::io::Seek;
         self.check_new_refs(branch, tag)?;
         let commit = self.resolve(revision)?;
+        self.publish_refs(&self.create_ref_commands(&commit, branch, tag)?)
+    }
+
+    fn create_ref_commands(
+        &self,
+        commit: &str,
+        branch: Option<&str>,
+        tag: Option<&str>,
+    ) -> Result<String> {
+        use std::fmt::Write;
         // Git locks every creation and verification before publishing.
         // Verify the opposite namespace too so an external tag cannot race
         // a new branch of that name into existence (or vice versa).
-        let mut commands = tempfile::tempfile()?;
+        let mut commands = String::new();
         for (kind, name, opposite, other) in [
             ("heads", branch, "tags", tag),
             ("tags", tag, "heads", branch),
@@ -863,14 +872,7 @@ impl Project {
                 write!(commands, "verify refs/{opposite}/{name}\0\0")?;
             }
         }
-        commands.rewind()?;
-        run_git(
-            &self.root,
-            &["update-ref", "--no-deref", "--stdin", "-z"],
-            None,
-            commands.into(),
-        )?;
-        Ok(())
+        Ok(commands)
     }
     pub fn fork(&self, name: &str, from: &str) -> Result<()> {
         self.check_new_refs(Some(name), None)?;

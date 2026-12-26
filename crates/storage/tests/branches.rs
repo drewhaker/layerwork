@@ -92,7 +92,16 @@ fn unmerged_branch_and_assets_recover_after_backup_with_reused_name() -> Result<
     assert_eq!(archive.name, "layout/left");
     assert_eq!(archive.tip, tip);
     assert!(recovered.restore_branch(&archive, &archive.name).is_err());
+    recovered.tag("restored/alternate", "HEAD")?;
+    assert!(recovered
+        .restore_branch(&archive, "restored/alternate")
+        .is_err());
+    assert_eq!(
+        recovered.deleted_branches()?,
+        std::slice::from_ref(&archive)
+    );
     recovered.restore_branch(&archive, "restored")?;
+    assert_eq!(recovered.tags()?, ["restored/alternate"]);
     assert!(recovered.deleted_branches()?.is_empty());
     assert_eq!(recovered.resolve("restored")?, tip);
     assert_eq!(recovered.asset("restored", &hash)?, bytes);

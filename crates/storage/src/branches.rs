@@ -65,7 +65,7 @@ impl Project {
         Ok(())
     }
 
-    fn publish_refs(&self, text: &str) -> Result<()> {
+    pub(super) fn publish_refs(&self, text: &str) -> Result<()> {
         let mut commands = tempfile::tempfile()?;
         commands.write_all(text.as_bytes())?;
         commands.rewind()?;
@@ -173,9 +173,8 @@ impl Project {
             "This branch was already restored or changed. Refresh history."
         );
         let DeletedBranch { archive, tip, .. } = deleted;
-        self.publish_refs(&format!(
-            "create refs/heads/{name}\0{tip}\0delete {archive}\0{tip}\0"
-        ))
+        let create = self.create_ref_commands(tip, Some(name), None)?;
+        self.publish_refs(&format!("{create}delete {archive}\0{tip}\0"))
     }
 }
 
