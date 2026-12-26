@@ -19,7 +19,8 @@ permissions: {}
 jobs:
   notify:
     if: >-
-      github.repository == 'mahaker1219/layerwork' &&
+      github.repository_id == '1512114014' &&
+      github.repository_owner_id == '76918498' &&
       github.event.repository.private == false &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
@@ -45,7 +46,7 @@ jobs:
           import re
           from urllib.parse import urlsplit
 
-          repo = "mahaker1219/layerwork"
+          repo = os.environ["GITHUB_REPOSITORY"]
           with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
               event = json.load(stream)
 

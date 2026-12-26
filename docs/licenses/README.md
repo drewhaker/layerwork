@@ -2,7 +2,7 @@
 
 ## Design materials
 
-The maintainer supplied the design brief, the [interface mockups](https://github.com/mahaker1219/layerwork/tree/main/docs/design) and the project-start illustrations as ChatGPT-generated artwork. The brief and mockups document design ideas. The screenshots in the user guide show the running application.
+The maintainer supplied the design brief, the [interface mockups](https://github.com/drewhaker/layerwork/tree/main/docs/design) and the project-start illustrations as ChatGPT-generated artwork. The brief and mockups document design ideas. The screenshots in the user guide show the running application.
 
 The software license covers the original Layerwork code. Third-party names, marks and artwork retain their own terms. The ChatGPT mark identifies the optional OpenAI integration. Layerwork is independent of OpenAI and Bambu Lab.
 

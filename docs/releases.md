@@ -17,10 +17,10 @@ The Windows installer uses the current user's profile. Install Git for Windows f
 
 | GitHub event | Work performed |
 | --- | --- |
-| Push to any branch, including `main` | [Scan for secrets](https://github.com/mahaker1219/layerwork/actions/workflows/secrets.yml) in Git history. No application builds. |
-| Pull request against any branch | [Verify Layerwork](https://github.com/mahaker1219/layerwork/actions/workflows/ci.yml) on Ubuntu, macOS and Windows. Run secret, hook, packaging script and source checks with read-only permissions. No package uploads or releases. |
+| Push to any branch, including `main` | [Scan for secrets](https://github.com/drewhaker/layerwork/actions/workflows/secrets.yml) in Git history. No application builds. |
+| Pull request against any branch | [Verify Layerwork](https://github.com/drewhaker/layerwork/actions/workflows/ci.yml) on Ubuntu, macOS and Windows. Run secret, hook, packaging script and source checks with read-only permissions. No package uploads or releases. |
 | Run **Verify Layerwork** manually on `main` | Check the three platforms on demand with `gh workflow run ci.yml --ref main`. This branch run creates no packages or releases. |
-| Push an annotated `X.Y.Z` tag on a commit from `main` | [Draft Layerwork release](https://github.com/mahaker1219/layerwork/actions/workflows/release.yml) runs those checks and builds and tests the native packages and both Homebrew bottles for that tag. |
+| Push an annotated `X.Y.Z` tag on a commit from `main` | [Draft Layerwork release](https://github.com/drewhaker/layerwork/actions/workflows/release.yml) runs those checks and builds and tests the native packages and both Homebrew bottles for that tag. |
 
 1. **Review the change.** Use small commits and a pull request. [Enable the staged secret check](secrets.md) in every clone. Protect `main`, restrict numeric tag creation to maintainers and require review for workflow changes. Keep credentials out of build jobs.
 2. **Prepare one commit.** Match the app manifest, lockfile, formula tag, package examples and the newest [changelog](../CHANGELOG.md) entry. Keep the release heading in the form `## 0.15.0 · 2026-12-25`. Run `python3 scripts/update-licenses.py` and review new dependencies and licenses. Verify the guide and upgrade from the prior package.
@@ -37,12 +37,12 @@ The Homebrew tap builds the tagged source. The bottles in a draft are for valida
 
 ## Matrix notifications
 
-[Notify Matrix](https://github.com/mahaker1219/layerwork/actions/workflows/matrix.yml) shares the number, short title, status and public link when an issue or pull request opens, reopens, closes or merges. It excludes descriptions, comments and attachments. The workflow runs without checking out code and has no GitHub token permissions.
+[Notify Matrix](https://github.com/drewhaker/layerwork/actions/workflows/matrix.yml) shares the number, short title, status and public link when an issue or pull request opens, reopens, closes or merges. It excludes descriptions, comments and attachments. The workflow runs without checking out code and has no GitHub token permissions.
 
 Delivery stays off until a maintainer saves an HTTPS incoming webhook for the Layerwork room. Use a webhook that accepts a JSON `text` field. Paste its private URL at the hidden prompt.
 
 ```sh
-gh secret set MATRIX_WEBHOOK_URL --repo mahaker1219/layerwork
+gh secret set MATRIX_WEBHOOK_URL --repo drewhaker/layerwork
 ```
 
 New events start posting automatically. Earlier events are skipped. To share an existing public issue or pull request, select **Notify Matrix → Run workflow** on `main` and enter its number. To pause delivery, remove the repository secret. A configured webhook that rejects a request produces a failed run.

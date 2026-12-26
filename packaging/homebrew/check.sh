@@ -40,7 +40,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd -P)
 commit=$(git -C "$root" rev-parse HEAD)
 version=$(git -C "$root" show HEAD:crates/app/Cargo.toml | sed -n 's/^version = "\([0-9.]*\)"$/\1/p')
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Could not read the app version"
-url=https://github.com/mahaker1219/layerwork.git
+url=https://github.com/drewhaker/layerwork.git
 git -C "$root" show HEAD:Formula/layerwork.rb | grep -Fq "url \"$url\", tag: \"$version\"" ||
     fail "The formula must point to the app release tag $version"
 if git -C "$root" show-ref --verify --quiet "refs/tags/$version"; then
@@ -50,7 +50,7 @@ elif [[ "$snapshot" != true ]]; then
     fail "Check out tag $version or use --snapshot to test an untagged release candidate"
 fi
 
-tap=mahaker1219/layerwork
+tap=drewhaker/layerwork
 formula=$tap/layerwork
 if brew tap | grep -Fxq "$tap"; then
     fail "Use a clean runner without a pre-existing $tap tap"

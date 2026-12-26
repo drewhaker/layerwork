@@ -11,14 +11,14 @@ Layerwork is under development. Ubuntu 24.04 on 64-bit Intel or AMD hardware is 
 To build locally, install the [Ubuntu build prerequisites and rustup](docs/testing.md#build-from-source). Run these commands from a directory where you keep source code. If you already have a checkout, start in its root and skip the first two commands.
 
 ```sh
-git clone https://github.com/mahaker1219/layerwork.git
+git clone https://github.com/drewhaker/layerwork.git
 cd layerwork
 ./packaging/build-deb.sh
 ./scripts/check-deb.sh
 cd dist
 ```
 
-If a prebuilt package is available on [GitHub Releases](https://github.com/mahaker1219/layerwork/releases), you can download it instead. Check its SHA-256 digest against the release’s `SHA256SUMS`. Open a terminal in the download folder.
+If a prebuilt package is available on [GitHub Releases](https://github.com/drewhaker/layerwork/releases), you can download it instead. Check its SHA-256 digest against the release’s `SHA256SUMS`. Open a terminal in the download folder.
 
 ### Install and launch
 
@@ -44,19 +44,19 @@ If APT says “Download is performed unsandboxed as root,” check the installed
 On x86-64 Linux or Apple Silicon macOS 15 and later, [Homebrew](docs/homebrew.md) builds the tagged source.
 
 ```sh
-brew tap mahaker1219/layerwork https://github.com/mahaker1219/layerwork.git
-brew trust --formula mahaker1219/layerwork/layerwork
-brew install mahaker1219/layerwork/layerwork
+brew tap drewhaker/layerwork https://github.com/drewhaker/layerwork.git
+brew trust --formula drewhaker/layerwork/layerwork
+brew install drewhaker/layerwork/layerwork
 layerwork --version
 ```
 
 ## macOS
 
-For Apple Silicon on macOS 15 or later, [build the Mac app](docs/releases.md#build-for-a-single-platform) or check [GitHub Releases](https://github.com/mahaker1219/layerwork/releases) for a disk image. Open `Layerwork-0.15.0-macos-arm64.dmg` and drag Layerwork into Applications. The test build is signed locally and has no Apple notarization. macOS may prevent it from opening.
+For Apple Silicon on macOS 15 or later, [build the Mac app](docs/releases.md#build-for-a-single-platform) or check [GitHub Releases](https://github.com/drewhaker/layerwork/releases) for a disk image. Open `Layerwork-0.15.0-macos-arm64.dmg` and drag Layerwork into Applications. The test build is signed locally and has no Apple notarization. macOS may prevent it from opening.
 
 ## Windows
 
-On Windows x64, install [Git for Windows](https://gitforwindows.org/). [Build the Windows package](docs/releases.md#build-for-a-single-platform) or check [GitHub Releases](https://github.com/mahaker1219/layerwork/releases) for an installer. The installer is unsigned. Check the source and release checksum before running `Layerwork-0.15.0-windows-x86_64-setup.exe`, then search for Layerwork in Start.
+On Windows x64, install [Git for Windows](https://gitforwindows.org/). [Build the Windows package](docs/releases.md#build-for-a-single-platform) or check [GitHub Releases](https://github.com/drewhaker/layerwork/releases) for an installer. The installer is unsigned. Check the source and release checksum before running `Layerwork-0.15.0-windows-x86_64-setup.exe`, then search for Layerwork in Start.
 
 ## Check your installation
 
