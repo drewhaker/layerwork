@@ -98,10 +98,21 @@ impl Log {
     }
 
     pub(super) fn start(&self, action: &'static str) -> Trace {
+        self.user_action(action, None)
+    }
+
+    // An explicit click is a new action if logging started or restarted
+    // while a preview was open. Never revive earlier text or worker replies.
+    // Automatic continuations must use Trace::step and the original ticket.
+    pub(super) fn user_action(&self, action: &'static str, parent: Option<&Trace>) -> Trace {
         let (Some(session), Some(ticket)) = (&self.0, self.refresh()) else {
             return Trace::default();
         };
-        Trace::begin(session, ticket, Uuid::new_v4(), action)
+        let id = parent
+            .and_then(|trace| trace.0.as_ref())
+            .filter(|span| span.ticket == ticket && Arc::ptr_eq(session, &span.session))
+            .map_or_else(Uuid::new_v4, |span| span.id);
+        Trace::begin(session, ticket, id, action)
     }
 
     pub(super) fn begin(&self, action: impl Into<Action>) -> Trace {
@@ -322,6 +333,41 @@ mod tests {
             .lines()
             .map(serde_json::from_str)
             .collect::<serde_json::Result<_>>()?)
+    }
+
+    #[test]
+    fn explicit_review_clicks_obey_the_current_setting_without_reviving_prior_chats() -> Result<()>
+    {
+        let home = tempfile::tempdir()?;
+        let log = Log::new(home.path().join("logs"));
+        let before = log.start("Preview");
+        log.set_enabled(true)?;
+        log.user_action("Apply preview", Some(&before))
+            .succeed("Applied");
+        assert_eq!(events(&log)?.len(), 2);
+        let original = log.start("Propose edit");
+        original.user_message("Earlier request");
+        log.user_action("Approve", Some(&original))
+            .succeed("Accepted");
+        let previous = events(&log)?;
+        assert_eq!(previous[2].id, previous[5].id);
+        log.clear()?;
+        original
+            .step("Automatic reply")
+            .assistant_message("Late reply");
+        log.user_action("Discard preview", Some(&original))
+            .succeed("No changes applied");
+        let rows = events(&log)?;
+        assert_eq!(rows.len(), 2);
+        assert_ne!(rows[0].id, previous[2].id);
+        assert!(rows
+            .iter()
+            .all(|r| r.action == "Discard preview" && r.chat.is_none()));
+        log.set_enabled(false)?;
+        log.user_action("Apply preview", Some(&original))
+            .succeed("Applied");
+        assert_eq!(events(&log)?.len(), 2);
+        Ok(())
     }
 
     #[test]

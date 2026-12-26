@@ -217,10 +217,9 @@ impl App {
         let discard = action(&mut side, "Discard", "", row.width() - w - gap, 52., false).clicked();
         if apply.clicked() {
             let preview = self.preview.take().unwrap();
-            let action = preview.trace.as_ref().map_or_else(
-                || self.log.start("Apply preview"),
-                |trace| trace.step("Apply preview"),
-            );
+            let action = self
+                .log
+                .user_action("Apply preview", preview.trace.as_ref());
             if self.message.trim().is_empty() {
                 self.message = preview.review.title.clone();
             }
@@ -242,10 +241,9 @@ impl App {
             });
         } else if discard {
             let preview = self.preview.take().unwrap();
-            let action = preview.trace.as_ref().map_or_else(
-                || self.log.start("Discard preview"),
-                |trace| trace.step("Discard preview"),
-            );
+            let action = self
+                .log
+                .user_action("Discard preview", preview.trace.as_ref());
             action.succeed("No changes applied");
             if preview.assisted {
                 self.assistant.invalidate();

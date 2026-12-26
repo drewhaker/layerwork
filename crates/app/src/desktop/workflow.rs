@@ -245,6 +245,41 @@ fn local_debug_logs() -> Result<()> {
 }
 
 #[test]
+fn logging_during_preview() -> Result<()> {
+    isolated("logging_during_preview", |_home| {
+        let mut d = Desktop::new();
+        d.alt(Key::Num6);
+        d.click("Spice rack sample");
+        let open_log = || key(Key::L, Modifiers::COMMAND | Modifiers::SHIFT).to_vec();
+        d.click("Inlay · Honey");
+        d.click("Shoulder ring");
+        assert!(d.app.preview.is_some());
+        d.draw(open_log());
+        d.click("Start logging");
+        d.click("Done");
+        d.click("Discard");
+        assert!(!d.view().dirty);
+        assert!(d.app.log.read()?.contains("No changes applied"));
+
+        d.click("Inlay · Honey");
+        d.click("Shoulder ring");
+        assert!(d.app.preview.is_some());
+        d.draw(open_log());
+        d.click("Clear logs");
+        d.click("Delete logs");
+        d.click("Done");
+        assert!(d.app.log.read()?.is_empty());
+        d.click("Apply preview");
+        assert!(d.view().dirty);
+        let log = d.app.log.read()?;
+        assert!(log.contains("Apply preview"));
+        assert!(log.contains("succeeded"));
+        assert!(!log.contains("No changes applied"));
+        Ok(())
+    })
+}
+
+#[test]
 fn upgrade_preferences() -> Result<()> {
     isolated("upgrade_preferences", |home| {
         // The 0.7.0 configuration layout, including a separate Studio path.
