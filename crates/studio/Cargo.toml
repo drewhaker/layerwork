@@ -9,6 +9,7 @@ repository.workspace = true
 anyhow = "1"
 roxmltree = "0.20"
 layerwork-fs = { path = "../fs-ops" }
+layerwork-mesh-xml = { path = "../mesh-xml" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

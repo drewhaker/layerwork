@@ -8,6 +8,7 @@ repository.workspace = true
 [dependencies]
 anyhow = "1"
 layerwork-domain = { path = "../domain" }
+layerwork-mesh-xml = { path = "../mesh-xml" }
 roxmltree = "0.20"
 flate2.workspace = true
 zip.workspace = true

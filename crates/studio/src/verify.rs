@@ -24,6 +24,8 @@ pub fn read_back(path: &Path, p: &plan::Project<'_>) -> Result<()> {
     let plan = &p.objects;
     let mut z = ZipArchive::new(open_regular(path)?)?;
     ensure!(z.len() == 5, "Unexpected package entries");
+    let mut tables = layerwork_mesh_xml::Budget::new(1_000_000)
+        .read(std::io::BufReader::new(z.by_name("3D/3dmodel.model")?))?;
     let mut read = |name: &str| -> Result<String> {
         let mut s = String::new();
         z.by_name(name)?.read_to_string(&mut s)?;
@@ -44,8 +46,7 @@ pub fn read_back(path: &Path, p: &plan::Project<'_>) -> Result<()> {
                 && n.attribute("Type") == Some(package::REL)),
         "Missing model relationship"
     );
-    let xml = read("3D/3dmodel.model")?;
-    let model = Document::parse(&xml)?;
+    let model = Document::parse(&tables.xml)?;
     let root = model.root_element();
     ensure!(
         root.attribute("unit") == Some("millimeter")
@@ -164,28 +165,16 @@ pub fn read_back(path: &Path, p: &plan::Project<'_>) -> Result<()> {
             "Incorrect mesh resource ID"
         );
         let mesh = section(objects[i], "mesh")?;
-        let vertices = children(section(mesh, "vertices")?, "vertex");
-        let faces = children(section(mesh, "triangles")?, "triangle");
-        ensure!(
-            vertices.len() == part.vertices.len() && faces.len() == part.triangles.len(),
-            "Geometry count mismatch"
-        );
-        for (n, v) in vertices.iter().zip(&part.vertices) {
-            for (axis, val) in ["x", "y", "z"].iter().zip(v) {
-                ensure!(
-                    n.attribute(*axis).and_then(|s| s.parse::<f64>().ok()) == Some(*val),
-                    "Vertex mismatch"
-                );
-            }
-        }
-        for (n, f) in faces.iter().zip(&part.triangles) {
-            for (axis, val) in ["v1", "v2", "v3"].iter().zip(f) {
-                ensure!(
-                    n.attribute(*axis).and_then(|s| s.parse::<u32>().ok()) == Some(*val),
-                    "Face mismatch"
-                );
-            }
-        }
+        let vertices = tables
+            .vertices
+            .remove(&section(mesh, "vertices")?.range().start)
+            .context("Missing vertex table")?;
+        let faces = tables
+            .triangles
+            .remove(&section(mesh, "triangles")?.range().start)
+            .context("Missing triangle table")?;
+        ensure!(vertices == part.vertices, "Vertex mismatch");
+        ensure!(faces == part.triangles, "Face mismatch");
     }
     let settings: Value = serde_json::from_str(&read("Metadata/project_settings.config")?)?;
     config::settings_values(&settings, p)?;

@@ -1978,6 +1978,7 @@ dependencies = [
  "anyhow",
  "flate2",
  "layerwork-domain",
+ "layerwork-mesh-xml",
  "roxmltree",
  "tempfile",
  "zip",
@@ -1992,6 +1993,15 @@ dependencies = [
  "rustix 0.38.44",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "layerwork-mesh-xml"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "quick-xml",
+ "roxmltree",
 ]
 
 [[package]]
@@ -2032,6 +2042,7 @@ dependencies = [
  "flate2",
  "layerwork-domain",
  "layerwork-fs",
+ "layerwork-mesh-xml",
  "roxmltree",
  "serde",
  "serde_json",

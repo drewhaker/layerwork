@@ -1,0 +1,13 @@
+[package]
+name = "layerwork-mesh-xml"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow = "1"
+quick-xml = "0.41"
+
+[dev-dependencies]
+roxmltree = "0.20"

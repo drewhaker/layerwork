@@ -116,35 +116,22 @@ impl Instance {
     }
 }
 
-fn mesh(node: Node<'_, '_>, scale: f64, remaining: &mut usize) -> Result<Mesh> {
-    let mut vertices = Vec::new();
-    let mut triangles = Vec::new();
-    for v in child(node, "vertices")?.children().filter(Node::is_element) {
-        ensure!(
-            v.has_tag_name((CORE, "vertex")),
-            "Unexpected 3MF vertex data"
-        );
-        ensure!(
-            vertices.len() < *remaining * 3,
-            "3MF vertex budget exceeded"
-        );
-        let coordinate = |name| -> Result<f64> { Ok(attribute(v, name)?.parse::<f64>()? * scale) };
-        vertices.push([coordinate("x")?, coordinate("y")?, coordinate("z")?]);
-    }
-    for t in child(node, "triangles")?
-        .children()
-        .filter(Node::is_element)
-    {
-        ensure!(
-            t.has_tag_name((CORE, "triangle")),
-            "Unexpected 3MF triangle data"
-        );
-        *remaining = remaining.checked_sub(1).context(TOO_DETAILED)?;
-        triangles.push([
-            attribute(t, "v1")?.parse()?,
-            attribute(t, "v2")?.parse()?,
-            attribute(t, "v3")?.parse()?,
-        ]);
+fn mesh(
+    node: Node<'_, '_>,
+    scale: f64,
+    vertices: &mut BTreeMap<usize, Vec<[f64; 3]>>,
+    triangles: &mut BTreeMap<usize, Vec<[u32; 3]>>,
+) -> Result<Mesh> {
+    let mut vertices = vertices
+        .remove(&child(node, "vertices")?.range().start)
+        .context("Missing 3MF vertices")?;
+    let triangles = triangles
+        .remove(&child(node, "triangles")?.range().start)
+        .context("Missing 3MF triangles")?;
+    if scale != 1. {
+        for coordinate in vertices.iter_mut().flatten() {
+            *coordinate *= scale;
+        }
     }
     let mesh = Mesh {
         vertices,
@@ -226,12 +213,11 @@ fn read_metadata(model: Node<'_, '_>, metadata: &mut Metadata) {
 }
 
 impl Assembly {
-    fn load(&mut self, files: &Package, metadata: &mut Metadata) -> Result<()> {
+    fn load(&mut self, files: &mut Package, metadata: &mut Metadata) -> Result<()> {
         let names = studio_names(files.settings.as_deref(), &mut self.warnings)?;
-        let mut remaining = MAX_TRIANGLES;
         let mut references = MAX_REFERENCES;
-        for (path, data) in &files.models {
-            let document = xml(data)?;
+        for (path, data) in &mut files.models {
+            let document = xml(&data.xml)?;
             let model = document.root_element();
             ensure!(
                 model.has_tag_name((CORE, "model")),
@@ -250,21 +236,23 @@ impl Assembly {
                     self.warnings.insert("A required 3MF extension is unsupported. Only the available base geometry can be converted.");
                 }
             }
-            if model.descendants().any(|n| {
-                n.attributes().any(|a| {
-                    matches!(
-                        a.name(),
-                        "pid"
-                            | "p1"
-                            | "p2"
-                            | "p3"
-                            | "paint_color"
-                            | "paint_supports"
-                            | "paint_seam"
-                            | "mmu_segmentation"
-                    )
+            if data.painted
+                || model.descendants().any(|n| {
+                    n.attributes().any(|a| {
+                        matches!(
+                            a.name(),
+                            "pid"
+                                | "p1"
+                                | "p2"
+                                | "p3"
+                                | "paint_color"
+                                | "paint_supports"
+                                | "paint_seam"
+                                | "mmu_segmentation"
+                        )
+                    })
                 })
-            }) {
+            {
                 self.warnings.insert("Material assignments, painted faces and painted supports are discarded. Assign materials in Layerwork.");
             }
             let mut instance = |node| {
@@ -297,7 +285,12 @@ impl Assembly {
                             .any(|c| c.has_tag_name((CORE, "components"))),
                         "Ambiguous 3MF object"
                     );
-                    Geometry::Mesh(mesh(child(object, "mesh")?, scale, &mut remaining)?)
+                    Geometry::Mesh(mesh(
+                        child(object, "mesh")?,
+                        scale,
+                        &mut data.vertices,
+                        &mut data.triangles,
+                    )?)
                 } else {
                     let components = child(object, "components")?
                         .children()
@@ -431,9 +424,10 @@ pub fn parse(
     warnings: &mut Vec<String>,
     metadata: &mut Metadata,
 ) -> Result<Vec<ImportedPart>> {
-    let files = Package::read(bytes, warnings)?;
+    let mut files = Package::read(bytes, warnings)?;
     let mut assembly = Assembly::default();
-    assembly.load(&files, metadata)?;
+    assembly.load(&mut files, metadata)?;
+    drop(files);
     assembly.preflight()?;
     let mut parts = Vec::new();
     for item in &assembly.items {

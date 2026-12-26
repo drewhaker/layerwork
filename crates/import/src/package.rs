@@ -1,14 +1,14 @@
 //! Read a bounded subset of Open Packaging Conventions into memory.
 //! No archive path is ever resolved against the filesystem.
 use anyhow::{ensure, Context, Result};
+use layerwork_mesh_xml::{Budget, Model, MAX_EXPANDED_BYTES};
 use roxmltree::{Document, ParsingOptions};
 use std::{
     collections::{BTreeMap, HashSet},
-    io::{Cursor, Read},
+    io::{BufReader, Cursor, Read},
 };
 use zip::ZipArchive;
 
-const MAX_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_ENTRIES: usize = 1024;
 const MODEL_REL: &str = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
 
@@ -47,7 +47,7 @@ pub fn xml(text: &str) -> Result<Document<'_>> {
 
 pub struct Package {
     pub root: String,
-    pub models: BTreeMap<String, String>,
+    pub models: BTreeMap<String, Model>,
     pub settings: Option<String>,
 }
 
@@ -72,7 +72,8 @@ impl Package {
         let mut settings = None;
         let mut root = None;
         let mut content_types = false;
-        let mut remaining = MAX_BYTES;
+        let mut remaining = MAX_EXPANDED_BYTES;
+        let mut budget = Budget::new(layerwork_domain::MAX_TRIANGLES);
         let mut ignored = false;
 
         for index in 0..zip.len() {
@@ -91,14 +92,23 @@ impl Package {
             let size = entry.size();
             remaining = remaining
                 .checked_sub(size)
-                .context("3MF expands beyond 64 MiB")?;
+                .context("3MF expands beyond 384 MiB")?;
 
-            if !name.ends_with(".model")
-                && !matches!(
-                    name.as_str(),
-                    "_rels/.rels" | "[Content_Types].xml" | "Metadata/model_settings.config"
-                )
-            {
+            if name.ends_with(".model") {
+                let mut input = BufReader::new(entry.take(size + 1));
+                let model = budget.read(&mut input)?;
+                ensure!(
+                    input.get_ref().limit() == 1 && input.buffer().is_empty(),
+                    "3MF expanded size mismatch"
+                );
+                models.insert(name, model);
+                continue;
+            }
+            budget.include_metadata(size)?;
+            if !matches!(
+                name.as_str(),
+                "_rels/.rels" | "[Content_Types].xml" | "Metadata/model_settings.config"
+            ) {
                 ignored |= !entry.is_dir();
                 continue;
             }
@@ -132,9 +142,7 @@ impl Package {
                     });
                 }
                 "Metadata/model_settings.config" => settings = Some(data),
-                _ => {
-                    models.insert(name, data);
-                }
+                _ => unreachable!("all other package entries were handled before reading text"),
             }
         }
         ensure!(content_types, "Missing 3MF model content type");
