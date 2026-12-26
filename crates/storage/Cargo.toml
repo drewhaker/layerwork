@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+layerwork-domain = { path = "../domain" }
 layerwork-fs = { path = "../fs-ops" }
 anyhow = "1"
 rusqlite = { version = "0.31", features = ["bundled", "backup"] }

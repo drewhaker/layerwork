@@ -1,4 +1,5 @@
 use anyhow::Result;
+use layerwork_domain::{BuildSurface, Hardware, Nozzle};
 use layerwork_storage::{Library, PrinterRevision, SlotAssignment};
 use rusqlite::Connection;
 use serde_json::json;
@@ -10,6 +11,48 @@ fn slot(id: &str, color: &str, slot: Option<u8>) -> SlotAssignment {
         color: color.into(),
         slot,
     }
+}
+
+#[test]
+fn nozzle_and_plate_combinations_roundtrip_without_replacing_old_snapshots() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("library.sqlite3");
+    let db = Library::open(&path)?;
+    for (name, count) in [("A1", 5), ("A1 mini", 3)] {
+        let nominal = PrinterRevision::nominal(name)?;
+        assert_eq!(
+            PrinterRevision::configured(name, Hardware::default())?,
+            nominal
+        );
+        let mut ids = std::collections::BTreeSet::new();
+        for nozzle in Nozzle::ALL {
+            for surface in BuildSurface::ALL {
+                let hardware = Hardware { nozzle, surface };
+                let result = PrinterRevision::configured(name, hardware);
+                if surface == BuildSurface::Effect
+                    || (name == "A1 mini"
+                        && matches!(surface, BuildSurface::Cool | BuildSurface::Engineering))
+                {
+                    assert!(result.is_err());
+                    continue;
+                }
+                let snapshot = result?;
+                assert_eq!(snapshot.nozzle_mm, nozzle.mm());
+                assert_eq!(snapshot.surface, surface.studio_name());
+                assert!(ids.insert(snapshot.revision_id.clone()));
+                assert_eq!(db.save_printer_revision(&snapshot)?.snapshot, snapshot);
+            }
+        }
+        assert_eq!(ids.len(), 4 * count);
+        assert_eq!(db.printer_revision(&nominal.revision_id)?.snapshot, nominal);
+        let mut invalid = nominal;
+        invalid.revision_id = "invalid".into();
+        invalid.nozzle_mm = 0.5;
+        assert!(db.save_printer_revision(&invalid).is_err());
+    }
+    drop(db);
+    assert_eq!(Library::open(&path)?.printer_revisions()?.len(), 32);
+    Ok(())
 }
 
 #[test]

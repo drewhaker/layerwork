@@ -3,6 +3,7 @@
 //! exclusions must never be reported as a verified empty exclusion list.
 use crate::{canonical, Library};
 use anyhow::{ensure, Context, Result};
+use layerwork_domain::{BuildSurface, Hardware, Nozzle, Printer};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -72,15 +73,43 @@ impl PrinterRevision {
         })
     }
 
+    /// Old receipts must resolve to exactly the original nominal revision.
+    /// Additional combinations are saved only when first used.
+    pub fn configured(printer_id: &str, hardware: Hardware) -> Result<Self> {
+        let mut snapshot = Self::nominal(printer_id)?;
+        if !hardware.is_default() {
+            snapshot.nozzle_mm = hardware.nozzle.mm();
+            snapshot.surface = hardware.surface.into();
+            snapshot.revision_id = format!(
+                "{}-{}-{}-v2",
+                printer_id, snapshot.nozzle_mm, snapshot.surface
+            )
+            .to_ascii_lowercase()
+            .replace(' ', "-");
+            snapshot.source =
+                "Layerwork printer defaults v2 · Bambu Studio BBL machine profiles".into();
+            snapshot.validate()?;
+        }
+        Ok(snapshot)
+    }
+
     pub fn validate(&self) -> Result<()> {
         let nominal = Self::nominal(&self.printer_id)?;
         ensure!(
             self.bed_polygon_mm == nominal.bed_polygon_mm
                 && self.origin == nominal.origin
-                && self.usable_z_mm == nominal.usable_z_mm
-                && self.nozzle_mm == nominal.nozzle_mm
-                && self.surface == nominal.surface,
-            "Use the nominal bed, lower-left origin, 0.4 mm nozzle and Textured PEI Plate"
+                && self.usable_z_mm == nominal.usable_z_mm,
+            "Use the nominal bed and lower-left origin"
+        );
+        Nozzle::try_from(self.nozzle_mm).map_err(anyhow::Error::msg)?;
+        let printer =
+            Printer::from_studio_name(&self.printer_id).context("Choose A1 or A1 mini")?;
+        let surface = BuildSurface::try_from(self.surface.clone()).map_err(anyhow::Error::msg)?;
+        ensure!(
+            surface.supports(printer),
+            "{} does not support {}",
+            self.printer_id,
+            surface.label()
         );
         ensure!(
             !self.revision_id.is_empty()

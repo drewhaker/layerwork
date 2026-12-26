@@ -2024,6 +2024,7 @@ name = "layerwork-storage"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "layerwork-domain",
  "layerwork-fs",
  "libc",
  "rusqlite",

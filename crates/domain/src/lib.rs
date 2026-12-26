@@ -1,6 +1,7 @@
 //! Versioned scene data and deterministic CPU geometry in millimeters.
 mod edit;
 mod fit;
+mod hardware;
 mod layout;
 mod material;
 mod mesh;
@@ -9,6 +10,7 @@ mod stl;
 
 pub use edit::*;
 pub use fit::*;
+pub use hardware::*;
 pub use layout::*;
 pub use material::*;
 pub use mesh::*;
