@@ -1,15 +1,34 @@
-# Original interface studies
+# Layerworks design gallery
 
-These are the supplied design previews. Some controls, menus and confirmation steps changed during development. See the [desktop walkthrough](../testing.md#check-the-desktop-in-five-minutes) for the current behavior.
+The Toolpath logo sits on a burgundy header. The Kiln palette uses ivory surfaces, peach selections and terracotta actions. Material previews keep their filament colors.
 
-- [Create project](create-project.png)
-- [Assistant](assistant.png)
-- [Studio review](studio-review.png)
-- [Workspace](workspace.png)
-- [Model picker](model-picker.png)
-- [Filament shelf](filament-shelf.png)
-- [Imported clip](imported-clip.png)
-- [Linked filaments](linked-filaments.png)
-- [Settings](settings.png)
-- [Linked profile](linked-profile.png)
-- [Project history](project-history.png)
+These mockups illustrate proposed workflows. See the [desktop walkthrough](../testing.md#check-the-desktop-in-five-minutes) for current behavior. The QR code and print settings are examples.
+
+[![Layerworks workspace with five pivot pins](workspace.png)](workspace.png)
+
+## Projects and printing
+
+| Start and edit | Import and print |
+| --- | --- |
+| [Create a project](create-project.png) | [Browse models](model-picker.png) |
+| [Preview an assistant edit](assistant.png) | [Inspect an imported clip](imported-clip.png) |
+| [Browse project history](project-history.png) | [Review plates in preparation for Bambu Studio](studio-review.png) |
+| [Configure settings](settings.png) | [Inspect the workspace](workspace.png) |
+
+## Filaments
+
+[Browse the shelf](filament-shelf.png) · [See linked filaments](linked-filaments.png) · [Edit a linked profile](linked-profile.png)
+
+| Choose a method | Enter details manually | Review a scanned label |
+| --- | --- | --- |
+| [![Scan or enter manually](filament-method.png)](filament-method.png) | [![Choose a color and enter settings](filament-details.png)](filament-details.png) | [![Check the label before saving](filament-review.png)](filament-review.png) |
+
+## Photos
+
+The phone transfers photos to the computer. Review them on the desktop before sending them to ChatGPT for a label scan or a project question.
+
+| Pair a phone | Capture and transfer |
+| --- | --- |
+| [![Desktop pairing](photo-pairing.png)](photo-pairing.png) | [![Capture, review and transfer on mobile](photo-mobile.png)](photo-mobile.png) |
+| **Crop a label** | **Ask about a print** |
+| [![Review a label crop](photo-crop.png)](photo-crop.png) | [![Attach photos of a cracked pin](photo-assistant.png)](photo-assistant.png) |
