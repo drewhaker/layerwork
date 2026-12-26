@@ -16,6 +16,15 @@ fn one_composer_routes_questions_designs_history_tests_labels_and_exports() -> R
     ));
     let design = reply(&request, json!([pin(8.8)]), &["pin-3"]);
     assert!(matches!(request.interpret(&b, &design)?, Answer::Draft(_)));
+    let block = format!("```json\r\n{design}\r\n```");
+    assert!(matches!(request.interpret(&b, &block)?, Answer::Draft(_)));
+    for mixed in [
+        format!("Example\n{block}"),
+        format!("{block}\n{block}"),
+        format!("{block}\nDo this"),
+    ] {
+        assert!(request.interpret(&b, &mixed).is_err());
+    }
     for (op, kind) in [
         (json!({"tool":"tag","name":"baseline"}), Intent::History),
         (json!({"tool":"prepare_export"}), Intent::Export),

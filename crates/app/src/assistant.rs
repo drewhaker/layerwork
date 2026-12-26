@@ -787,7 +787,15 @@ impl Request {
             text.len() <= 128 * 1024,
             "Response was too long. Ask for a smaller change."
         );
-        let r: Response = serde_json::from_str(text.trim()).map_err(|_| {
+        // Some providers put the single JSON payload in a markdown block.
+        // Accept that wrapper alone, never code embedded in an explanation.
+        let text = text.trim();
+        let body = text
+            .split_once('\n')
+            .filter(|(marker, _)| matches!(marker.trim_end(), "```json" | "```"))
+            .and_then(|(_, rest)| rest.strip_suffix("\n```"))
+            .unwrap_or(text);
+        let r: Response = serde_json::from_str(body).map_err(|_| {
             anyhow!(
                 "Unexpected response format. No changes made. Ask for a smaller change or retry."
             )
