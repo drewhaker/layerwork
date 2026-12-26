@@ -1923,7 +1923,7 @@ fn attach_local_photos() -> Result<()> {
             assert_eq!(d.app.assistant.attachments().included()?.len(), 2);
             d.click("Crop");
             assert!(
-                d.targets.keys().any(|s| s.ends_with("Close")),
+                d.targets.keys().any(|s| s.ends_with("Done cropping")),
                 "scan={scan}, {:?}",
                 d.targets.keys()
             );
@@ -1932,14 +1932,14 @@ fn attach_local_photos() -> Result<()> {
                 d.draw(vec![]);
                 d.draw(vec![]);
                 assert!(
-                    d.targets.keys().any(|s| s.ends_with("Done")),
+                    d.targets.keys().any(|s| s.ends_with("Back")),
                     "Unable to finish cropping"
                 );
                 d.size = vec2(1586., 992.);
                 d.draw(vec![]);
                 d.draw(vec![]);
             }
-            d.click("Close");
+            d.click("Done cropping");
             assert!(!d.targets.contains_key("Left"));
             d.click("Remove");
             assert_eq!(d.app.assistant.attachments().included()?.len(), 1);
