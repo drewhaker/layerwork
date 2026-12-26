@@ -1,10 +1,10 @@
-use super::{mesh::cross, Scene};
+use super::{mesh::cross, Bounds, Printer, Scene};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 // Tolerance in mm for nominal boundaries and spacing checks.
 pub const FIT_EPSILON: f64 = 1e-6;
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Fit {
     pub min: [f64; 3],
     pub max: [f64; 3],
@@ -132,7 +132,13 @@ impl Footprint {
         Ok(separated(&self.points, &other.points, gap))
     }
 }
-impl super::Printer {
+enum Prepared {
+    Part(Bounds, Footprint),
+    Invalid(String),
+    OverBudget,
+}
+
+impl Printer {
     /// Check an already placed mesh against the same convex corner clearance
     /// used in the scene preview, including an optional brim.
     pub fn avoids_excluded_corner(
@@ -154,19 +160,19 @@ impl super::Printer {
         Footprint::new(None, "part".into(), points)
             .clear(&Footprint::rectangle([0.; 2], hi), brim_mm)
     }
-}
 
-impl Scene {
     pub(crate) fn reserved_areas<'a>(
-        &self,
+        self,
         opts: &'a FitOptions,
     ) -> impl Iterator<Item = ([f64; 2], [f64; 2])> + 'a {
         opts.reserved
             .iter()
             .copied()
-            .chain(self.printer.excluded_corner_mm().map(|hi| ([0.; 2], hi)))
+            .chain(self.excluded_corner_mm().map(|hi| ([0.; 2], hi)))
     }
+}
 
+impl Scene {
     pub(crate) fn check_layout(&self, opts: &FitOptions) -> Result<(), String> {
         if self.parts.is_empty() {
             return Err("The plate is empty".into());
@@ -198,7 +204,51 @@ impl Scene {
         self.fit_with(&FitOptions::default())
     }
     pub fn fit_with(&self, opts: &FitOptions) -> Fit {
-        let limits = self.printer.volume_mm();
+        self.fit_on(self.printer, opts, &mut None)
+    }
+
+    /// Evaluate every export target in catalog order. A plate can contain a
+    /// million triangles, so share mesh generation, bounds and convex hulls.
+    pub fn fit_catalog(
+        &self,
+        options: impl Fn(Printer) -> FitOptions,
+    ) -> [Fit; Printer::ALL.len()] {
+        let mut prepared = None;
+        Printer::ALL.map(|printer| self.fit_on(printer, &options(printer), &mut prepared))
+    }
+
+    fn prepare_parts(&self) -> Vec<Prepared> {
+        let mut parts = Vec::with_capacity(self.parts.len());
+        let mut faces = 0;
+        for part in &self.parts {
+            let mesh = match part.placed_mesh() {
+                Ok(mesh) => mesh,
+                Err(error) => {
+                    parts.push(Prepared::Invalid(error));
+                    continue;
+                }
+            };
+            faces += mesh.triangles.len();
+            if faces > super::MAX_PLATE_FACES {
+                parts.push(Prepared::OverBudget);
+                break;
+            }
+            let points = hull(mesh.vertices.iter().map(|v| [v[0], v[1]]).collect());
+            parts.push(Prepared::Part(
+                mesh.extents(),
+                Footprint::new(Some(part.id.clone()), part.name.clone(), points),
+            ));
+        }
+        parts
+    }
+
+    fn fit_on(
+        &self,
+        printer: Printer,
+        opts: &FitOptions,
+        prepared: &mut Option<Vec<Prepared>>,
+    ) -> Fit {
+        let limits = printer.volume_mm();
         let mut report = Fit {
             min: [0.; 3],
             max: [0.; 3],
@@ -208,7 +258,7 @@ impl Scene {
                 "Nominal bed only. Confirm slicer-generated supports, purge, brim and printer restrictions in Studio.".into()
             ],
         };
-        if self.printer.dual_nozzle() {
+        if printer.dual_nozzle() {
             report.warnings.push("The full plate is shown. Confirm each nozzle can reach its assigned parts in Studio.".into());
         }
         if let Err(e) = self.check_layout(opts) {
@@ -217,30 +267,28 @@ impl Scene {
         }
         report.min = [f64::INFINITY; 3];
         report.max = [f64::NEG_INFINITY; 3];
-        let mut footprints: Vec<Footprint> = vec![];
-        let mut reserves = vec![];
-        let mut total_faces = 0;
-        for (lo, hi) in self.reserved_areas(opts) {
-            reserves.push(Footprint::rectangle(lo, hi))
-        }
-        for p in &self.parts {
-            let mesh = match p.placed_mesh() {
-                Ok(m) => m,
-                Err(e) => {
+        let mut footprints: Vec<&Footprint> = vec![];
+        let reserves: Vec<_> = printer
+            .reserved_areas(opts)
+            .map(|(lo, hi)| Footprint::rectangle(lo, hi))
+            .collect();
+        let parts = prepared.get_or_insert_with(|| self.prepare_parts());
+        for (p, shape) in self.parts.iter().zip(parts.iter()) {
+            let (bounds, foot) = match shape {
+                Prepared::Part(bounds, foot) => (bounds, foot),
+                Prepared::Invalid(e) => {
                     report.offending.insert(p.id.clone());
                     report.errors.push(format!("{}: {e}", p.name));
                     continue;
                 }
+                Prepared::OverBudget => {
+                    report.errors.push(
+                        "Plate exceeds one million triangles. Remove parts or use a separate project."
+                            .into(),
+                    );
+                    break;
+                }
             };
-            total_faces += mesh.triangles.len();
-            if total_faces > super::MAX_PLATE_FACES {
-                report.errors.push(
-                    "Plate exceeds one million triangles. Remove parts or use a separate project."
-                        .into(),
-                );
-                break;
-            }
-            let bounds = mesh.extents();
             let lo = bounds.min;
             let hi = bounds.max;
             for i in 0..3 {
@@ -266,32 +314,28 @@ impl Scene {
                     ));
                 }
             }
-            let points = hull(mesh.vertices.iter().map(|v| [v[0], v[1]]).collect());
-            if points.len() < 3 {
+            if foot.points.len() < 3 {
                 report.offending.insert(p.id.clone());
                 report
                     .errors
                     .push(format!("{}: no printable XY footprint", p.name));
                 continue;
             }
-            let foot = Footprint::new(Some(p.id.clone()), p.name.clone(), points);
-            for (others, gap) in [
-                (&footprints, self.spacing_mm + 2. * opts.brim_mm),
-                (&reserves, opts.brim_mm),
-            ] {
-                for other in others {
-                    match foot.clear(other, gap) {
-                        Ok(true) => continue,
-                        Ok(false) => report.errors.push(format!(
-                            "{}: convex footprint conflicts with {} ({gap:.2} mm clearance)",
-                            foot.name, other.name
-                        )),
-                        Err(e) => report.errors.push(e),
-                    }
-                    report.offending.insert(p.id.clone());
-                    if let Some(id) = &other.id {
-                        report.offending.insert(id.clone());
-                    }
+            let spacing = self.spacing_mm + 2. * opts.brim_mm;
+            let neighbors = footprints.iter().map(|&other| (other, spacing));
+            let reserved = reserves.iter().map(|other| (other, opts.brim_mm));
+            for (other, gap) in neighbors.chain(reserved) {
+                match foot.clear(other, gap) {
+                    Ok(true) => continue,
+                    Ok(false) => report.errors.push(format!(
+                        "{}: convex footprint conflicts with {} ({gap:.2} mm clearance)",
+                        foot.name, other.name
+                    )),
+                    Err(e) => report.errors.push(e),
+                }
+                report.offending.insert(p.id.clone());
+                if let Some(id) = &other.id {
+                    report.offending.insert(id.clone());
                 }
             }
             footprints.push(foot);

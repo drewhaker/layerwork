@@ -144,3 +144,23 @@ fn excluded_corner_uses_the_actual_footprint_and_brim() {
     assert!(p.avoids_excluded_corner(&vertices, f64::NAN).is_err());
     assert!(Printer::A1.avoids_excluded_corner(&vertices, 3.).unwrap());
 }
+
+#[test]
+fn catalog_fit_matches_individual_checks_and_preserves_scene() {
+    let options = |printer: Printer| FitOptions {
+        brim_mm: if printer == Printer::A1 { -1. } else { 1. },
+        reserved: vec![([0., printer.bed_mm()[1] - 40.], [54., printer.bed_mm()[1]])],
+    };
+    let mut conflict = Scene::pins();
+    conflict.parts[1].placement = conflict.parts[0].placement;
+    for scene in [conflict, box_on(Printer::H2S, [255., 202., 258.])] {
+        let before = scene.clone();
+        let reports = scene.fit_catalog(options);
+        assert_eq!(scene, before);
+        for p in Printer::ALL {
+            let mut single = scene.clone();
+            single.printer = p;
+            assert_eq!(reports[p.index()], single.fit_with(&options(p)), "{p:?}");
+        }
+    }
+}

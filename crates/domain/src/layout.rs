@@ -120,7 +120,7 @@ impl Scene {
         }
         queue.sort_by(|a, b| b.3.total_cmp(&a.3));
         let mut plates: Vec<Plate> = Vec::new();
-        let mut reserved: Vec<_> = self.reserved_areas(opts).collect();
+        let mut reserved: Vec<_> = self.printer.reserved_areas(opts).collect();
         reserved.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
         for (index, bounds, faces, _) in queue {
             let mut part = self.parts[index].clone();
