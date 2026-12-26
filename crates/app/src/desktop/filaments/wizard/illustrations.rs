@@ -262,7 +262,11 @@ pub(super) fn spool_label(ui: &Ui, bounds: Rect, filament: &Filament, settings: 
     );
     ui.painter().rect_filled(label, 7., skin::PAPER);
     let c = &settings.claims;
-    let name = format!("{} {}", c.manufacturer.trim(), filament.family);
+    let name = if c.manufacturer.trim().is_empty() && !filament.name.trim().is_empty() {
+        filament.name.clone()
+    } else {
+        format!("{} {}", c.manufacturer.trim(), filament.family)
+    };
     let shade = if c.color.trim().is_empty() {
         &filament.color
     } else {
