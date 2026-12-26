@@ -547,7 +547,8 @@ impl App {
             .process
             .validate_for(v.hardware.get(link.printer))
             .is_ok()
-            && v.stock.processes.contains(&link.process);
+            && v.stock.processes.contains(&link.process)
+            && link.validate(&v.stock.profiles).is_ok();
         let valid = available && matches && compatible;
         let pass = valid && pin && outcome.is_some_and(|o| o.test.outcome == "success");
         let note = if !available {

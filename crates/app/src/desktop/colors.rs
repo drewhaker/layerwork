@@ -8,10 +8,10 @@ use layerwork_storage::FilamentStock;
 type Choice<'a> = (&'a Filament, &'a FilamentStock);
 
 pub(super) fn choices(v: &View) -> impl Iterator<Item = Choice<'_>> {
-    v.stock.palette().filter(|(f, _)| {
-        f.compatible(v.design.scene.printer, v.design.wall_speed)
-            .is_ok()
-    })
+    let process = v.design.effective_process();
+    v.stock
+        .palette()
+        .filter(move |(f, _)| f.compatible(v.design.scene.printer, &process).is_ok())
 }
 
 pub(super) struct Editor {

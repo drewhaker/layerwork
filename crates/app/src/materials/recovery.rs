@@ -48,7 +48,7 @@ fn validate(source: &Library, missing: &BTreeSet<String>) -> Result<BTreeSet<Str
                 && processes.get(&row.process_id) == Some(&link.process),
             "Recovered link does not match its filaments or process"
         );
-        link.validate(&profiles)?;
+        link.validate_snapshot(&profiles)?;
         links.insert(row.id);
     }
     for record in source.material_tests()? {

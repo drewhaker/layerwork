@@ -341,7 +341,10 @@ impl App {
             });
         }
         let hardware = v.hardware.get(l.printer);
-        let compatible = l.process.validate_for(hardware);
+        let compatible = l.process.validate_for(hardware).and_then(|()| {
+            pair.iter()
+                .try_for_each(|f| f.check_print_speeds(&l.process))
+        });
         let new_process = !v.stock.processes.contains(&l.process);
         let mut save_process = None;
         if let Err(err) = &compatible {

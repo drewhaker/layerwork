@@ -132,15 +132,9 @@ impl Design {
             "Review the build plate for this printer"
         );
 
-        let mut process = self
-            .process
-            .clone()
-            .unwrap_or_else(|| crate::materials::Process::template(hardware));
+        let process = self.effective_process();
         if self.process.is_some() {
             ensure!(self.wall_speed == process.outer_mm_s && self.clearance.brim_mm==process.settings.brim_mm,"The saved process and draft settings differ. Apply a matching process or save a new one.");
-        } else {
-            process.outer_mm_s = self.wall_speed;
-            process.settings.brim_mm = self.clearance.brim_mm;
         }
         process.validate_for(hardware)?;
         let mut checked = BTreeSet::new();
@@ -179,7 +173,7 @@ impl Design {
                 .context("Missing material revision")?;
             ensure!(id == f.id, "Mismatched material revision");
             if f.settings.is_some() || self.process.is_some() {
-                f.compatible(self.scene.printer, self.wall_speed)?;
+                f.compatible(self.scene.printer, &process)?;
             } else {
                 f.check()?;
             }
@@ -363,6 +357,111 @@ mod tests {
         workbench::Bench,
     };
     use layerwork_domain::Printer;
+
+    #[test]
+    fn maximum_printing_speed_applies_to_each_process_stage() -> Result<()> {
+        use layerwork_domain::{Range, Scene};
+        let mut design = Design::new(Scene::pins());
+        let id = design.scene.parts[0].material.clone();
+        let slots = BTreeMap::from([(id.clone(), None)]);
+        let f = design.profiles.get_mut(&id).unwrap();
+        let mut settings = f.properties();
+        settings.claims.speed = Some(Range { min: 30., max: 80. });
+        settings.wall_limit_mm_s = Some(40.);
+        f.settings = Some(settings);
+
+        // A first layer below the legacy minimum and inner walls faster
+        // than the outer-wall limit are both intentional.
+        let handoff = design.resolve_materials(&slots)?;
+        let settings = handoff.settings.unwrap().process;
+        assert_eq!(settings.first_layer_mm_s, 20.);
+        assert_eq!(settings.inner_wall_mm_s, 80.);
+        for stage in ["Outer wall", "Inner wall", "First layer"] {
+            let mut process = Process::default();
+            match stage {
+                "Outer wall" => process.outer_mm_s = 81.,
+                "Inner wall" => process.settings.inner_wall_mm_s = 81.,
+                _ => process.settings.first_layer_mm_s = 81.,
+            }
+            let mut draft = design.clone();
+            let failure = draft.use_process(process.clone()).unwrap_err();
+            assert!(failure.to_string().contains(stage));
+            assert_eq!(draft.wall_speed, 40.);
+            assert!(draft.process.is_none());
+
+            // A previously saved process still has to pass handoff.
+            draft.wall_speed = process.outer_mm_s;
+            draft.process = Some(process);
+            let failure = draft
+                .resolve_materials(&slots)
+                .err()
+                .context("Overspeed handoff")?;
+            assert!(failure.to_string().contains(stage));
+            assert!(failure.to_string().contains("80 mm/s"));
+        }
+        design.wall_speed = 25.;
+        assert!(design.resolve_materials(&slots).is_err());
+        design.wall_speed = 41.;
+        assert!(design.resolve_materials(&slots).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn low_speed_stock_checks_unpinned_processes_and_preserves_old_link_evidence() -> Result<()> {
+        use crate::materials::Inlay;
+        use layerwork_domain::{Range, Scene};
+        let mut design = Design::new(Scene::pins());
+        let id = design.scene.parts[0].material.clone();
+        let f = design.profiles.get_mut(&id).unwrap();
+        let mut settings = f.properties();
+        settings.claims.speed = Some(Range { min: 0., max: 45. });
+        f.settings = Some(settings);
+        let mut slots = BTreeMap::from([(id.clone(), None)]);
+        assert!(design.resolve_materials(&slots).is_err());
+        let mut slow = Process::default();
+        slow.settings.inner_wall_mm_s = 45.;
+        design.use_process(slow)?;
+        assert_eq!(
+            design
+                .resolve_materials(&slots)?
+                .settings
+                .unwrap()
+                .process
+                .inner_wall_mm_s,
+            45.
+        );
+
+        let mut second = example_filaments()[1].clone();
+        second.id = "second".into();
+        design.profiles.insert(second.id.clone(), second.clone());
+        let old = Link {
+            id: "original-link".into(),
+            members: [id.clone(), second.id.clone()],
+            rationale: "Saved before inner-wall speed validation".into(),
+            confirmed: true,
+            ..Default::default()
+        };
+        design.process = Some(old.process.clone());
+        design.links.insert(
+            "pin-1".into(),
+            Inlay {
+                profile: old.clone(),
+                number: None,
+            },
+        );
+        design.schema = 6;
+        let reopened = Design::read_supported(&design.bytes()?)?;
+        assert_eq!(reopened.link("pin-1"), Some(&old));
+        assert!(old.validate(&reopened.profiles).is_err());
+        slots.insert(id, Some(1));
+        slots.insert(second.id, Some(2));
+        let failure = reopened
+            .resolve_materials(&slots)
+            .err()
+            .context("Overspeed link")?;
+        assert!(failure.to_string().contains("Inner wall"));
+        Ok(())
+    }
 
     #[test]
     fn numbering_is_local_to_each_pin_and_survives_profile_changes() -> Result<()> {

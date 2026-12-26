@@ -8,6 +8,7 @@ fn palette(b: &Bench, d: &Design) -> Result<Vec<SharedColor>> {
     let rows = lib.profile_records()?;
     let shelf = Shelf::from_library(lib, &rows)?;
     let mut colors = Vec::new();
+    let process = d.effective_process();
     for row in rows {
         if !shelf.eligible.contains(&row.id) || bounded(&row.id, 128).is_err() {
             continue;
@@ -17,7 +18,7 @@ fn palette(b: &Bench, d: &Design) -> Result<Vec<SharedColor>> {
         let compatible_plates = d
             .plates()
             .enumerate()
-            .filter(|(_, scene)| f.compatible(scene.printer, d.wall_speed).is_ok())
+            .filter(|(_, scene)| f.compatible(scene.printer, &process).is_ok())
             .map(|(i, _)| i + 1)
             .collect::<Vec<_>>();
         let compatible = compatible_plates.contains(&d.plate());
@@ -82,7 +83,7 @@ pub(super) fn add(
                         "common_bed":[link.first_bed,link.bed],"process":link.process,
                         "rationale":link.rationale,"confirmed":link.confirmed,
                         "wall_limit_mm_s":link.limit(&d.profiles)?,
-                        "compatibility_unknown":link.validate(&d.profiles)?
+                        "compatibility_unknown":link.validate_snapshot(&d.profiles)? || link.validate(&d.profiles).is_err()
                     }));
                 }
             }
@@ -90,11 +91,7 @@ pub(super) fn add(
     }
     // Mirror the effective standard settings used for Studio handoff when
     // the project has no explicitly pinned process revision.
-    let mut process = d.process.clone().unwrap_or_default();
-    if d.process.is_none() {
-        process.outer_mm_s = d.wall_speed;
-        process.settings.brim_mm = d.clearance.brim_mm;
-    }
+    let process = d.effective_process();
     data["materials"] = json!({"profiles":settings,"links":pairs,
         "outer_wall_mm_s":d.wall_speed,"process":process,"process_pinned":d.process.is_some()});
     if pinned {

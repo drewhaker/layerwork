@@ -457,7 +457,7 @@ impl App {
                     d.links.remove(&part.id);
                     d.colors.remove(&part.id);
                 }
-                f.compatible(d.scene.printer, d.wall_speed)?;
+                f.compatible(d.scene.printer, &d.effective_process())?;
                 anyhow::ensure!(
                     d.profiles.get(&f.id).is_none_or(|old| old == &f),
                     "A different material uses this revision ID"
@@ -641,10 +641,12 @@ impl App {
                     ui.separator();
                     ui.strong(&p.name);
                     ui.label(format!(
-                        "{} · {} mm layer · {} mm/s outer wall",
+                        "{} · {} mm layer · {} mm/s outer · {} mm/s inner · {} mm/s first",
                         short(&p.id),
                         p.settings.layer_height_mm,
-                        p.outer_mm_s
+                        p.outer_mm_s,
+                        p.settings.inner_wall_mm_s,
+                        p.settings.first_layer_mm_s
                     ));
                     ui.horizontal_wrapped(|ui| {
                         if ui.button("Revise").clicked() {
@@ -691,6 +693,11 @@ impl App {
             number(ui, "Outer wall", &mut p.outer_mm_s, " mm/s");
             number(ui, "Inner wall", &mut p.settings.inner_wall_mm_s, " mm/s");
             number(ui, "First layer", &mut p.settings.first_layer_mm_s, " mm/s");
+            if let Some(design) = v.design {
+                if let Err(reason) = design.check_process_speeds(p) {
+                    ui.colored_label(ui.visuals().warn_fg_color, reason.to_string());
+                }
+            }
             number(ui, "Brim", &mut p.settings.brim_mm, " mm");
             ui.checkbox(&mut p.settings.support, "Generate supports");
             ui.checkbox(

@@ -159,19 +159,19 @@ impl Bench {
             offsets_mm.len() <= 3 && profile_ids.len() == offsets_mm.len() + 1,
             "Choose one filament per region, up to four"
         );
+        let process = d.effective_process();
         let part = d
             .scene
             .parts
             .iter_mut()
             .find(|part| part.id == id)
             .context("Select a part on this plate")?;
-        let palette = self.available_colors(d.scene.printer, d.wall_speed)?;
+        let palette = self.available_colors(d.scene.printer, &process)?;
         for key in profile_ids {
             let f = palette
                 .iter()
                 .find(|f| f.id == *key)
                 .context("Choose an in-stock color compatible with the printer and process")?;
-            f.compatible(d.scene.printer, d.wall_speed)?;
             ensure!(
                 d.profiles.get(key).is_none_or(|old| old == f),
                 "A different material uses this revision ID"
@@ -200,7 +200,7 @@ impl Bench {
     fn available_colors(
         &self,
         printer: layerwork_domain::Printer,
-        wall_speed: f64,
+        process: &crate::materials::Process,
     ) -> Result<Vec<Filament>> {
         let lib = self.materials().lib;
         let rows = lib.profile_records()?;
@@ -215,7 +215,7 @@ impl Bench {
                 profile.id == row.id,
                 "A library revision has the wrong identity"
             );
-            if profile.compatible(printer, wall_speed).is_ok() {
+            if profile.compatible(printer, process).is_ok() {
                 colors.push(profile);
             }
         }

@@ -84,6 +84,7 @@ fn speed(ui: &mut Ui, range: &mut Option<Range>) {
         }
         if let Some(r) = range {
             ui.add(egui::DragValue::new(&mut r.max).suffix(" mm/s"));
+            ui.weak("Applies to both walls and the first layer.");
         } else {
             ui.weak("Unknown");
         }
@@ -295,7 +296,7 @@ impl Editor {
             }
             optional(ui, "Printed diameter", &mut c.diameter_mm, 1.75, " mm");
             if let Some(speed) = &mut c.speed {
-                number(ui, "Minimum printing speed", &mut speed.min, " mm/s");
+                number(ui, "Minimum outer wall speed", &mut speed.min, " mm/s");
             }
             if ui.button("Attach label photo").clicked() {
                 *pick = true;

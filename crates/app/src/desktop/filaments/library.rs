@@ -449,6 +449,11 @@ impl App {
             paint(ui);
             facts(ui, &rows);
         }
+        if let Some(design) = v.design {
+            if let Err(reason) = f.check_print_speeds(&design.effective_process()) {
+                ui.colored_label(ui.visuals().warn_fg_color, reason.to_string());
+            }
+        }
         self.test_history(ui, v, f);
         ui.separator();
         ui.horizontal_wrapped(|ui| {

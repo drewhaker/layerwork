@@ -420,7 +420,7 @@ impl Handoff {
                     }
                 }
                 if let Some(settings)=plans.first().and_then(|p|p.settings.as_ref()) {
-                    ui.label(format!("{} mm/s outer wall · {} mm brim", self.design.wall_speed,settings.process.brim_mm));
+                    ui.label(format!("{} mm/s outer wall · {} mm/s inner wall · {} mm/s first layer · {} mm brim", self.design.wall_speed,settings.process.inner_wall_mm_s,settings.process.first_layer_mm_s,settings.process.brim_mm));
                 }
                 let mut warnings=BTreeSet::new();
                 for &n in &self.selected {

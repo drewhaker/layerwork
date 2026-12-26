@@ -243,7 +243,7 @@ impl Design {
                         !self.colors.contains_key(&part.id),
                         "A part cannot have both an inlay and color bands"
                     );
-                    link.validate(&self.profiles)?;
+                    link.validate_snapshot(&self.profiles)?;
                     let (body, insert) = inlay.meshes(part)?;
                     body.triangles.len() + insert.triangles.len()
                 } else if let Some(plan) = self.colors.get(&part.id) {

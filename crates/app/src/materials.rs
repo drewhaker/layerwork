@@ -173,7 +173,9 @@ impl Filament {
         outer_wall_limit(&[x.wall_limit_mm_s]).map_err(anyhow::Error::msg)?;
         Ok(())
     }
-    pub fn compatible(&self, printer: Printer, speed: f64) -> Result<()> {
+    /// The printed minimum and the separate outer-wall limit have always
+    /// applied to the outer wall. Slower first layers remain valid.
+    fn compatible_outer(&self, printer: Printer, speed: f64) -> Result<()> {
         self.check()?;
         let x = self.properties();
         ensure!(
@@ -199,6 +201,29 @@ impl Filament {
             self.name
         );
         Ok(())
+    }
+
+    pub fn check_print_speeds(&self, process: &Process) -> Result<()> {
+        let Some(range) = self.settings.as_ref().and_then(|p| p.claims.speed) else {
+            return Ok(());
+        };
+        for (stage, speed) in [
+            ("Outer wall", process.outer_mm_s),
+            ("Inner wall", process.settings.inner_wall_mm_s),
+            ("First layer", process.settings.first_layer_mm_s),
+        ] {
+            ensure!(
+                speed <= range.max,
+                "{} · {stage} at {speed} mm/s exceeds the maximum printing speed of {} mm/s. Choose a slower process in Filaments.",
+                self.name, range.max
+            );
+        }
+        Ok(())
+    }
+
+    pub fn compatible(&self, printer: Printer, process: &Process) -> Result<()> {
+        self.check_print_speeds(process)?;
+        self.compatible_outer(printer, process.outer_mm_s)
     }
 }
 
@@ -389,6 +414,16 @@ impl Link {
         .map_err(anyhow::Error::msg)
     }
     pub fn validate(&self, profiles: &BTreeMap<String, Filament>) -> Result<bool> {
+        for profile in self.sources(profiles)? {
+            profile.check_print_speeds(&self.process)?;
+        }
+        self.validate_snapshot(profiles)
+    }
+
+    /// A legacy link may have recorded a faster inner wall than its printed
+    /// range. Keep the original evidence readable. New links and handoff
+    /// additionally check all printing speeds in validate().
+    pub fn validate_snapshot(&self, profiles: &BTreeMap<String, Filament>) -> Result<bool> {
         self.process.validate()?;
         ensure!(
             self.confirmed && !self.rationale.trim().is_empty(),
@@ -399,7 +434,7 @@ impl Link {
             "Shared bed settings must be 1–100 °C"
         );
         for profile in self.sources(profiles)? {
-            profile.compatible(self.printer, self.process.outer_mm_s)?;
+            profile.compatible_outer(self.printer, self.process.outer_mm_s)?;
         }
         let mut unknown = false;
         for (first, value) in [(true, self.first_bed), (false, self.bed)] {
@@ -460,8 +495,30 @@ impl Observation {
 }
 
 impl Design {
+    pub fn effective_process(&self) -> Process {
+        self.process.clone().unwrap_or_else(|| {
+            let mut p = Process::template(self.hardware.get(self.scene.printer));
+            p.outer_mm_s = self.wall_speed;
+            p.settings.brim_mm = self.clearance.brim_mm;
+            p
+        })
+    }
+
+    pub fn check_process_speeds(&self, process: &Process) -> Result<()> {
+        for scene in self.plates() {
+            for id in self.material_order(scene) {
+                self.profiles
+                    .get(&id)
+                    .context("Missing material revision")?
+                    .check_print_speeds(process)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn use_process(&mut self, process: Process) -> Result<()> {
         process.validate_for(self.hardware.get(self.scene.printer))?;
+        self.check_process_speeds(&process)?;
         self.wall_speed = process.outer_mm_s;
         self.clearance.brim_mm = process.settings.brim_mm;
         self.process = Some(process);
