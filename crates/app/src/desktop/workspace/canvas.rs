@@ -111,7 +111,7 @@ fn gallery(ui: &mut Ui, sheet: &Sheet<'_>, selected: &mut usize) -> Option<usize
                                 ui,
                                 rect(r, 2., base + caption - 6., w - 4., extra),
                                 Align::Center,
-                                &format!("{:.1} mm", recipe.shank_mm),
+                                &format!("{:.1} mm", recipe.shank_mm * part.placement.scale),
                                 regular(18.),
                                 MUTED,
                             );
@@ -265,7 +265,7 @@ impl App {
             .parts
             .get(self.selected)
             .and_then(|p| match p.shape {
-                Shape::Pin(pin) => Some(pin.shank_mm),
+                Shape::Pin(pin) => Some(pin.shank_mm * p.placement.scale),
                 _ => None,
             });
         self.camera.draw_workspace(

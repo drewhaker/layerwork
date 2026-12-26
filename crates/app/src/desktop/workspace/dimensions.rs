@@ -7,6 +7,8 @@ pub(super) struct EditSize {
     base: crate::review::Base,
     id: String,
     values: [f64; 3],
+    original: [f64; 3],
+    percent: f64,
 }
 struct Layout {
     labels: &'static [&'static str],
@@ -14,7 +16,8 @@ struct Layout {
     editable: bool,
 }
 
-fn fields(shape: &Shape, bounds: [[f64; 3]; 2]) -> Layout {
+fn fields(part: &Part, bounds: [[f64; 3]; 2]) -> Layout {
+    let shape = &part.shape;
     let (labels, original): (&[&str], [f64; 3]) = match shape {
         Shape::Pin(pin) => (
             &["Shank", "Head", "Slot"],
@@ -35,7 +38,15 @@ fn fields(shape: &Shape, bounds: [[f64; 3]; 2]) -> Layout {
     };
     Layout {
         labels,
-        original,
+        // Primitive dimensions describe their source recipe. Mesh and
+        // compound dimensions already come from placed, scaled bounds.
+        original: match shape {
+            Shape::Mesh(_)
+            | Shape::Boolean { .. }
+            | Shape::Section { .. }
+            | Shape::Oriented { .. } => original,
+            _ => original.map(|value| value * part.placement.scale),
+        },
         editable: !matches!(
             shape,
             Shape::Boolean { .. } | Shape::Section { .. } | Shape::Oriented { .. }
@@ -45,6 +56,11 @@ fn fields(shape: &Shape, bounds: [[f64; 3]; 2]) -> Layout {
 
 fn resized(part: &Part, size: [f64; 3]) -> Result<Shape> {
     let mut shape = part.shape.clone();
+    let size = if matches!(shape, Shape::Mesh(_)) {
+        size
+    } else {
+        size.map(|mm| mm / part.placement.scale)
+    };
     match &mut shape {
         Shape::Pin(pin) => {
             pin.shank_mm = size[0];
@@ -80,7 +96,8 @@ fn resized(part: &Part, size: [f64; 3]) -> Result<Shape> {
                 bounds.min[0] + old[0] * 0.5 - dx,
                 bounds.min[1] + old[1] * 0.5 - dy,
                 bounds.min[2] - dz,
-            ];
+            ]
+            .map(|mm| mm / part.placement.scale);
             let scale = |v: f64, i: usize| pivot[i] + (v - pivot[i]) * size[i] / old[i];
             for p in &mut mesh.vertices {
                 let [x, y, z] = *p;
@@ -102,7 +119,8 @@ fn mm(value: f64) -> String {
     label.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-fn stepper(ui: &mut Ui, row: Rect, label: &str, value: &mut f64, editable: bool) {
+fn stepper(ui: &mut Ui, row: Rect, label: &str, value: &mut f64, editable: bool, unit: &str) {
+    let percent = unit == "%";
     let offset = (row.width() * 0.392).min(137.);
     text(
         ui,
@@ -118,7 +136,7 @@ fn stepper(ui: &mut Ui, row: Rect, label: &str, value: &mut f64, editable: bool)
             ui,
             bounds,
             Align::Min,
-            &format!("{} mm", mm(*value)),
+            &format!("{} {unit}", mm(*value)),
             regular(22.),
             INK,
         );
@@ -138,24 +156,34 @@ fn stepper(ui: &mut Ui, row: Rect, label: &str, value: &mut f64, editable: bool)
     slider.visuals_mut().button_frame = false;
     let r = slider.add(
         egui::DragValue::new(value)
-            .speed(0.05)
-            .range(0.01..=9999.)
+            .speed(if percent { 0.5 } else { 0.05 })
+            .range(0.01..=if percent { 1_000_000. } else { 9999. })
             .clamp_existing_to_range(false)
-            .suffix(" mm")
+            .suffix(format!(" {unit}"))
             .custom_formatter(|v, _| mm(v)),
     );
     r.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::DragValue, ui.is_enabled(), label)
     });
     let focus = r.has_focus() || r.hovered();
-    r.on_hover_text("Type a size or drag left and right");
-    for (i, (icon, delta)) in [("chevron-up", 0.1), ("chevron-down", -0.1)]
+    r.on_hover_text(if percent {
+        "Scale all dimensions together. Enter 100% to return to the original scale."
+    } else {
+        "Type a size or drag left and right"
+    });
+    let step = if percent { 1. } else { 0.1 };
+    for (i, (icon, delta)) in [("chevron-up", step), ("chevron-down", -step)]
         .into_iter()
         .enumerate()
     {
         let h = bounds.height() * 0.5;
         let cell = rect(bounds, bounds.width() - 39., i as f32 * h, 39., h);
-        let r = hit(ui, (label, icon), cell, &format!("{label} {delta:+} mm"));
+        let r = hit(
+            ui,
+            (label, icon),
+            cell,
+            &format!("{label} {delta:+} {unit}"),
+        );
         if r.hovered() || r.has_focus() {
             ui.painter().rect_filled(cell.shrink(2.), 4, MINT);
         }
@@ -185,9 +213,49 @@ fn stepper(ui: &mut Ui, row: Rect, label: &str, value: &mut f64, editable: bool)
     );
 }
 
+fn heading(ui: &mut Ui, folded: &mut bool, small: bool) {
+    let (heading, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), if small { 42. } else { 46. }),
+        Sense::hover(),
+    );
+    let toggle = hit(ui, "dimensions toggle", heading, "Dimensions");
+    if toggle.clicked() {
+        *folded = !*folded;
+    }
+    let ink = if toggle.hovered() || toggle.has_focus() {
+        TEAL
+    } else {
+        INK
+    };
+    text(
+        ui,
+        heading.shrink2(vec2(6., 0.)),
+        Align::Min,
+        "Dimensions",
+        bold(25.),
+        ink,
+    );
+    paint_icon(
+        ui,
+        heading.right_center() - vec2(21., 0.),
+        if *folded {
+            "chevron-right"
+        } else {
+            "chevron-down"
+        },
+        22.,
+        ink,
+    );
+    toggle.on_hover_text(if *folded {
+        "Show dimensions"
+    } else {
+        "Hide dimensions"
+    });
+}
+
 impl App {
     pub(super) fn dimensions(&mut self, ui: &mut Ui, v: &View, part: &Part, small: bool) -> bool {
-        let layout = fields(&part.shape, v.objects[self.selected].bounds);
+        let layout = fields(part, v.objects[self.selected].bounds);
         let form = &mut self.model_state.size;
         if form
             .as_ref()
@@ -197,25 +265,44 @@ impl App {
                 base: v.base.clone(),
                 id: part.id.clone(),
                 values: layout.original,
+                original: layout.original,
+                percent: part.placement.scale * 100.,
             });
         }
-        let values = &mut form.as_mut().unwrap().values;
-        if self.model_state.size_folded {
-            // A collapsed section still owns unapplied input. Keep the
-            // Preview and Reset buttons available until the user resolves it.
-            return *values != layout.original;
-        }
-        ui.add_space(if small { 6. } else { 7. });
+        let form = form.as_mut().unwrap();
         let width = ui.available_width();
-        let h = if small { 41. } else { 46. };
-        for (i, label) in layout.labels.iter().enumerate() {
-            let (row, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
-            stepper(ui, row, label, &mut values[i], layout.editable);
-            if i + 1 < layout.labels.len() {
-                ui.add_space(if small { 8. } else { 12. });
+        let h = if small { 38. } else { 41. };
+        ui.add_space(5.);
+        let (scale_row, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
+        stepper(ui, scale_row, "Scale", &mut form.percent, !v.readonly, "%");
+        let factor = form.percent / (part.placement.scale * 100.);
+        ui.add_space(4.);
+        heading(ui, &mut self.model_state.size_folded, small);
+        if !self.model_state.size_folded {
+            for (i, label) in layout.labels.iter().enumerate() {
+                let (row, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
+                // Keep independent dimension edits at the current scale. A
+                // percentage change updates all visible rows in this frame.
+                let mut shown = form.values[i] * factor;
+                let before = shown;
+                stepper(
+                    ui,
+                    row,
+                    label,
+                    &mut shown,
+                    layout.editable && !v.readonly,
+                    "mm",
+                );
+                if shown != before {
+                    form.values[i] = shown / factor;
+                }
+                if i + 1 < layout.labels.len() {
+                    ui.add_space(if small { 6. } else { 8. });
+                }
             }
         }
-        *values != layout.original
+        // Keep Preview and Reset available when dimensions are folded.
+        factor != 1. || form.values != form.original
     }
 
     pub(super) fn preview_size(&mut self) {
@@ -223,7 +310,8 @@ impl App {
             return;
         };
         let id = s.id.clone();
-        let values = s.values;
+        let values = (s.values != s.original).then_some(s.values);
+        let percent = s.percent;
         let base = s.base.clone();
         self.stage("Preview part dimensions", move |b| {
             anyhow::ensure!(
@@ -237,8 +325,24 @@ impl App {
                 .iter()
                 .find(|p| p.id == id)
                 .context("Select a part")?;
-            let shape = resized(part, values)?;
-            b.edit_preview(Edit::Reshape { id, shape })
+            let factor = percent / (part.placement.scale * 100.);
+            let mut next = b.design.clone();
+            if let Some(values) = values {
+                let shape = resized(part, values)?;
+                next.apply_edit(Edit::Reshape {
+                    id: id.clone(),
+                    shape,
+                })?;
+            }
+            if factor != 1. {
+                next.scale_part(&id, factor)?;
+            }
+            let title = if factor != 1. {
+                format!("Scale {} to {}%", part.name, mm(percent))
+            } else {
+                "Update dimensions".into()
+            };
+            Review::new(b, title, next)
         });
     }
 }
@@ -251,6 +355,7 @@ mod tests {
         let mut part = layerwork_domain::Scene::rack().parts.remove(0);
         part.shape = Shape::Mesh(part.mesh().map_err(anyhow::Error::msg)?);
         part.placement.rotation_deg = 24.;
+        part.placement.scale = 0.65;
         let before = part.bounds().map_err(anyhow::Error::msg)?;
         let sizes = [48., 46., 16.];
         assert!(resized(&part, [0., 2., 3.]).is_err());

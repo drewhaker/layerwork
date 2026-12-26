@@ -1297,6 +1297,80 @@ fn imported_part_tools_on_second_plate_preserve_history_and_sources() -> Result<
             d.click(crate::skin::glyph("undo-2"));
             assert_eq!(d.view().design.bytes()?, original.bytes()?);
             assert_eq!(d.view().design.plates().next().unwrap(), &first);
+            d.replace("100 %", "50");
+            d.click("Preview edit");
+            d.click("Apply preview");
+            let scaled = &d.view().design;
+            assert_eq!(scaled.plates().next().unwrap(), &first);
+            assert_eq!(scaled.scene.parts[0].placement.scale, 0.5);
+            assert_eq!(scaled.scene.parts[0].shape, original.scene.parts[0].shape);
+            assert_eq!(scaled.sources, original.sources);
+            assert!(scaled.source(&id) == original.source(&id));
+            assert_eq!(
+                scaled.scene.parts[0]
+                    .bounds()
+                    .map_err(anyhow::Error::msg)?
+                    .size(),
+                [27.5, 13.75, 4.]
+            );
+            d.click(crate::skin::glyph("undo-2"));
+            assert_eq!(d.view().design.bytes()?, original.bytes()?);
+            d.click(crate::skin::glyph("redo-2"));
+            assert_eq!(d.view().design.scene.parts[0].placement.scale, 0.5);
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn uniform_scale_updates_physical_sizes_and_round_trips_without_changing_the_recipe() -> Result<()>
+{
+    isolated(
+        "uniform_scale_updates_physical_sizes_and_round_trips_without_changing_the_recipe",
+        |_| {
+            let mut d = project_with_box();
+            let original = d.view().design.scene.parts[0].clone();
+            d.replace("100 %", "150");
+            d.click("Dimensions");
+            assert!(!d.targets.contains_key("Width"));
+            assert!(d.targets.contains_key("Scale"));
+            d.click("Dimensions");
+            for label in ["36 mm", "24 mm", "18 mm"] {
+                assert!(d.targets.contains_key(label), "{label}");
+            }
+            d.click("Preview edit");
+            assert_eq!(d.view().design.scene.parts[0], original);
+            d.click("Apply preview");
+            let scaled = d.view().design.scene.parts[0].clone();
+            assert_eq!(scaled.shape, original.shape);
+            assert_eq!(scaled.placement.scale, 1.5);
+            assert_eq!(
+                scaled.bounds().map_err(anyhow::Error::msg)?.size(),
+                [36., 24., 18.]
+            );
+            d.click(crate::skin::glyph("undo-2"));
+            assert_eq!(d.view().design.scene.parts[0], original);
+            d.click(crate::skin::glyph("redo-2"));
+            assert_eq!(d.view().design.scene.parts[0], scaled);
+            d.replace("36 mm", "39");
+            d.click("Preview edit");
+            d.click("Apply preview");
+            let resized = &d.view().design.scene.parts[0];
+            assert_eq!(resized.placement.scale, 1.5);
+            assert_eq!(
+                resized.bounds().map_err(anyhow::Error::msg)?.size(),
+                [39., 24., 18.]
+            );
+            d.replace("150 %", "100");
+            d.click("Preview edit");
+            d.click("Apply preview");
+            assert_eq!(
+                d.view().design.scene.parts[0]
+                    .bounds()
+                    .map_err(anyhow::Error::msg)?
+                    .size(),
+                [26., 16., 12.]
+            );
             Ok(())
         },
     )

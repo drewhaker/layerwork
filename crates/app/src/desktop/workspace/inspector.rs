@@ -556,41 +556,6 @@ impl App {
             source(ui, src);
         }
         ui.add_space(if small { 2. } else { 6. });
-        let heading = slot(ui, if small { 44. } else { 52. });
-        let toggle = hit(ui, "dimensions toggle", heading, "Dimensions");
-        let folded = &mut self.model_state.size_folded;
-        if toggle.clicked() {
-            *folded = !*folded;
-        }
-        let ink = if toggle.hovered() || toggle.has_focus() {
-            TEAL
-        } else {
-            INK
-        };
-        text(
-            ui,
-            heading.shrink2(vec2(6., 0.)),
-            Align::Min,
-            "Dimensions",
-            bold(25.),
-            ink,
-        );
-        paint_icon(
-            ui,
-            heading.right_center() - vec2(21., 0.),
-            if *folded {
-                "chevron-right"
-            } else {
-                "chevron-down"
-            },
-            22.,
-            ink,
-        );
-        toggle.on_hover_text(if *folded {
-            "Show dimensions"
-        } else {
-            "Hide dimensions"
-        });
         let edit = self.dimensions(ui, v, part, small);
         ui.add_space(if self.model_state.size_folded {
             6.

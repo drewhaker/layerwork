@@ -245,6 +245,12 @@ impl Tools {
         let mut edit = None;
         if let Some(shape) = &mut self.dimensions {
             ui.collapsing("Edit dimensions", |ui| {
+                if part.placement.scale != 1. {
+                    ui.weak(format!(
+                        "Source dimensions before {:.2}% scale. Use the Part panel to edit final dimensions.",
+                        part.placement.scale * 100.
+                    ));
+                }
                 dimensions(ui, shape);
                 if ui.button("Preview dimensions").clicked() {
                     edit = Some(Edit::Reshape {
