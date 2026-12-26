@@ -519,39 +519,6 @@ impl Assistant {
             }
         });
     }
-    fn account_and_usage(&mut self, ui: &mut egui::Ui) {
-        // Resolve the account first so a switch clears the old reading in
-        // the same frame. Keep the meter beside the account on wide screens.
-        let account = |a: &mut Assistant, ui: &mut egui::Ui| {
-            if a.current.is_some() {
-                ui.heading("AI assistant");
-            }
-            a.account_ui(ui);
-        };
-        if ui.available_width() >= 1040. {
-            filaments::two_cards(ui, |ui, right| {
-                // Reserve the reading's height before the first lookup so
-                // that a refresh does not move the controls being edited.
-                ui.set_min_height(114.);
-                if right {
-                    self.weekly.ui(ui, self.current.as_ref(), &self.log);
-                } else {
-                    account(self, ui);
-                }
-            });
-        } else {
-            account(self, ui);
-            if self.scan.is_some() && self.current.is_none() {
-                // Keep the label photo and Send controls in view when a
-                // keyring notice and sign-in controls are both visible.
-                ui.collapsing("Weekly ChatGPT usage", |ui| {
-                    self.weekly.ui(ui, None, &self.log)
-                });
-            } else {
-                self.weekly.ui(ui, self.current.as_ref(), &self.log);
-            }
-        }
-    }
     pub(super) fn welcome(&mut self, ctx: &egui::Context) {
         if self.welcome {
             egui::Modal::new(egui::Id::new("plan-welcome")).show(ctx,|ui|{
@@ -990,7 +957,7 @@ mod tests {
                     ui.spacing_mut().interact_size = egui::vec2(48., 48.);
                     ui.spacing_mut().button_padding = egui::vec2(9., 6.);
                     let available = ui.available_width();
-                    a.account_and_usage(ui);
+                    a.account_controls(ui);
                     assert!(
                         ui.min_rect().width() <= available + 1.,
                         "content at {width} points: {:?}",

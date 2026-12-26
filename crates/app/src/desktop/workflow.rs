@@ -447,6 +447,60 @@ fn managed_steps(home: PathBuf) -> Result<()> {
 }
 
 #[test]
+fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
+    use serde_json::{json, Value};
+    isolated(
+        "label_scanner_keeps_photos_through_account_setup",
+        |_home| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num2);
+            d.click("Scan");
+            let photo = layerwork_media::decode_photo(
+                include_bytes!("../../../../packaging/layerwork.png"),
+                &Default::default(),
+            )?;
+            d.app
+                .assistant
+                .attachments()
+                .received(media::Change::Photos(vec![
+                    ("Front".into(), photo.clone()),
+                    ("Back".into(), photo),
+                ]))?;
+            d.draw(vec![]);
+            d.click("Account settings");
+            assert!(d.app.manage_account);
+            assert!(d.targets.contains_key("Continue with ChatGPT"));
+            d.click("Done");
+            assert!(!d.app.manage_account);
+            assert_eq!(d.app.assistant.attachments().count(), 2);
+            d.app.assistant.fixture(|body, images| {
+            assert_eq!(images.len(), 2);
+            let request: Value = serde_json::from_str(body)?;
+            Ok(json!({
+                "request_id": request["request_id"], "source_sha256": request["source_sha256"],
+                "rationale": "Both sides read.", "assumptions": [], "affected_ids": [],
+                "operations": [{"tool":"label","fields":{"product":"Cloud blue PLA","material":"PLA"}}],
+            }).to_string())
+        });
+            d.draw(vec![]);
+            assert!(!d.targets.contains_key("Test model"));
+            assert!(!d.targets.contains_key("Saved accounts"));
+            d.click("Scan label");
+            let until = Instant::now() + Duration::from_secs(10);
+            while d.app.assistant.sending() {
+                assert!(Instant::now() < until);
+                d.draw(vec![]);
+            }
+            d.draw(vec![]);
+            d.click("Review fields in editor");
+            assert!(d.targets.contains_key("Cloud blue PLA"));
+            assert!(d.app.view.is_none());
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn shared_filaments() -> Result<()> {
     isolated("shared_filaments", filament_steps)
 }
@@ -460,11 +514,15 @@ fn filament_steps(home: PathBuf) -> Result<()> {
     d.click("Scan");
     assert!(d.targets.contains_key("Scan a label"));
     assert!(d.targets.keys().any(|s| s.ends_with("Choose photos")));
-    assert!(
-        d.targets.contains_key("Send to ChatGPT"),
-        "Visible {:?}",
-        d.targets.keys()
-    );
+    assert!(d.targets.keys().any(|s| s.ends_with("Scan label")));
+    for account_control in [
+        "Saved accounts",
+        "Weekly ChatGPT usage",
+        "Continue with ChatGPT",
+        "Load models",
+    ] {
+        assert!(!d.targets.contains_key(account_control));
+    }
     d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
     assert!(!d.targets.contains_key("Scan a label"));
     d.add_spool("Ocean blue", "#24528D");
@@ -1052,7 +1110,7 @@ fn dismiss_phone_picker() -> Result<()> {
         assert!(d
             .targets
             .contains_key("Which network does your phone share?"));
-        assert!(!d.targets.contains_key("Send to ChatGPT"));
+        assert!(!d.targets.keys().any(|s| s.ends_with("Scan label")));
         d.click("Cancel");
         assert!(!d.app.assistant.attachments().phone_active());
         d.draw(key(Key::Escape, Modifiers::NONE).to_vec());

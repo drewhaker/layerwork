@@ -208,6 +208,7 @@ impl App {
             Stage::Waiting(_) => "Scanning label",
             Stage::Read(..) => "Printed details",
         };
+        let show_actions = matches!(scan.stage, Stage::Attach) && !scan.media.phone_active();
         let mut close = false;
         let mut edit = false;
         let id = egui::Id::new("library-scan");
@@ -230,9 +231,13 @@ impl App {
                     });
                 });
                 ui.separator();
+                // Keep the action within reach even after adding several photos.
+                let footer = if show_actions {
+                    if ui.available_width() < 480. { 144. } else { 98. }
+                } else { 0. };
                 egui::ScrollArea::vertical()
                     .id_salt(title)
-                    .max_height((size.y - 172.).max(120.))
+                    .max_height((size.y - 172. - footer).max(74.))
                     .show(ui, |ui| {
                         let Some(scan) = &self.assistant.scan else { return };
                         match &scan.stage {
@@ -257,6 +262,9 @@ impl App {
                             }
                         }
                     });
+                if show_actions {
+                    self.scan_actions(ui);
+                }
             });
         if self.busy || self.picker.is_some() || !(edit || close || modal.should_close()) {
             return;
@@ -267,7 +275,7 @@ impl App {
                 self.filaments.load_scan(*claims, images);
                 self.panel = Panel::Materials;
                 self.error = false;
-                self.status = "Check the printed claims and your own settings before saving".into();
+                self.status = "Check the scanned values and print settings before saving".into();
             }
         } else if let Some(mut scan) = scan {
             scan.reset(Some(&self.log));
@@ -275,34 +283,53 @@ impl App {
     }
 
     fn scan_attachments(&mut self, ui: &mut Ui) {
-        self.assistant.account_and_usage(ui);
-        ui.separator();
-        ui.label("Attach a photo of your filament box. ChatGPT will receive this request and the attached stills only.");
+        // Show scan progress and failures here, but keep account management
+        // in the same dialog that Settings opens. Photos survive that detour.
+        self.assistant.progress(ui);
         self.attachment_controls(ui);
-        ui.separator();
+        let a = &mut self.assistant;
+        let Some(scan) = &mut a.scan else { return };
+        if !scan.media.phone_active() {
+            ui.add_enabled_ui(a.flight.is_none(), |ui| {
+                ui.collapsing("Scan instructions", |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut scan.prompt)
+                            .desired_width(ui.available_width())
+                            .desired_rows(2),
+                    );
+                });
+            });
+        }
+    }
+
+    fn scan_actions(&mut self, ui: &mut Ui) {
         let a = &mut self.assistant;
         let ready = a.connected() && a.model.is_some();
-        if a.log.is_enabled() {
-            ui.label(strong(CHAT_LOG_NOTICE, 16.));
-        }
-        let Some(scan) = &mut a.scan else { return };
+        let checking = a.checking_accounts();
+        let Some(scan) = &a.scan else { return };
         if scan.media.phone_active() {
             return;
         }
+        ui.separator();
+        ui.weak("Only the photos and scan instructions go to ChatGPT.");
+        if a.log.is_enabled() {
+            ui.label(strong(CHAT_LOG_NOTICE, 16.));
+        }
         let send = ui
             .add_enabled_ui(a.flight.is_none(), |ui| {
-                field(ui, "Request", &mut scan.prompt);
-                let count = scan.media.count();
-                if !ready {
-                    ui.weak("Sign in and choose a model to send.");
-                } else if count == 0 {
-                    ui.weak("Attach a label photo first.");
-                } else {
-                    ui.label(format!("Attached stills · {count}"));
+                if scan.media.count() > 0 && !ready && !checking {
+                    if action(ui, "Account settings", "settings", 0., 44., false)
+                        .on_hover_text("Connect an account and choose a model to scan.")
+                        .clicked()
+                    {
+                        self.manage_account = true;
+                    }
+                    return false;
                 }
-                ui.add_enabled_ui(ready && count > 0 && !scan.prompt.trim().is_empty(), |ui| {
-                    primary(ui, "Send to ChatGPT")
-                })
+                ui.add_enabled_ui(
+                    ready && !checking && scan.media.count() > 0 && !scan.prompt.trim().is_empty(),
+                    |ui| action(ui, "Scan label", "scan-barcode", 0., 44., true).clicked(),
+                )
                 .inner
             })
             .inner;
