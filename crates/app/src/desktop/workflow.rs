@@ -215,6 +215,34 @@ fn isolated(name: &str, run: fn(PathBuf) -> Result<()>) -> Result<()> {
 }
 
 #[test]
+fn assistant_navigation_keeps_the_full_action_names() -> Result<()> {
+    isolated("assistant_navigation_keeps_the_full_action_names", |_| {
+        let mut d = Desktop::new();
+        d.replace("Drawer organizer", "Sidebar test");
+        d.click("Create project");
+        d.alt(Key::Num3);
+        for size in [vec2(1586., 992.), vec2(1280., 720.)] {
+            d.size = size;
+            d.draw(vec![]);
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                time: Some(d.time + 0.1),
+                ..Default::default()
+            };
+            let frame = d.ctx.run(input, |ctx| d.app.frame(ctx));
+            for label in ["Models", "Filaments", "Create new", "Settings"] {
+                assert!(
+                    frame.shapes.iter().any(|s| matches!(&s.shape,
+                        egui::Shape::Text(t) if t.pos.x < 150. && t.galley.text() == label && !t.galley.elided)),
+                    "{label} at {size:?}"
+                );
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn local_debug_logs() -> Result<()> {
     isolated("local_debug_logs", |home| {
         let path = home.join("data/layerwork/debug-logs");

@@ -556,7 +556,13 @@ impl App {
         } else {
             81.
         };
-        let margin = if roomy && !horizontal { 10. } else { 13. };
+        let margin = if horizontal {
+            7.
+        } else if roomy {
+            10.
+        } else {
+            13.
+        };
         let start = bounds.top()
             + if horizontal {
                 21.
@@ -614,14 +620,14 @@ impl App {
             } else if horizontal {
                 paint_icon(
                     ui,
-                    tile.left_center() + vec2(23., 0.),
+                    tile.left_center() + vec2(21., 0.),
                     nav_icon(p),
                     27.,
                     if selected { INK } else { MUTED },
                 );
                 text(
                     ui,
-                    rect(tile, 47., 0., tile.width() - 39., h),
+                    rect(tile, 42., 0., tile.width() - 46., h),
                     Align::Min,
                     label,
                     if selected { bold(18.) } else { regular(17.5) },
