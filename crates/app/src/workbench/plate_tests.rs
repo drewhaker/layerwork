@@ -88,7 +88,7 @@ fn invalid_choices_and_cross_plate_slot_conflicts_publish_nothing() -> Result<()
         assert!(b.export_plates("HEAD", invalid, None, &plan, &out).is_err());
     }
     // Each plate can use its spool on its own, but the pair must not alias.
-    for duplicate in [None, Some(1), Some(5)] {
+    for duplicate in [Some(1), Some(5)] {
         let bad = plan.keys().map(|id| (id.clone(), duplicate)).collect();
         assert!(b.export_plates("HEAD", &[2, 3], None, &bad, &out).is_err());
     }
@@ -104,7 +104,7 @@ fn invalid_choices_and_cross_plate_slot_conflicts_publish_nothing() -> Result<()
 }
 
 #[test]
-fn four_slot_limit_counts_distinct_materials_across_the_whole_selection() -> Result<()> {
+fn studio_filaments_are_independent_of_the_four_tray_positions() -> Result<()> {
     let mut design = Design::new(Scene::pins());
     for part in &mut design.scene.parts {
         part.material = format!("filament-{}", part.id);
@@ -119,7 +119,7 @@ fn four_slot_limit_counts_distinct_materials_across_the_whole_selection() -> Res
     design.move_part("pin-5", 2)?;
     assert_eq!(design.selected_materials(&[1])?.len(), 4);
     assert_eq!(design.selected_materials(&[2])?.len(), 1);
-    assert!(design.selected_materials(&[2, 1]).is_err());
+    assert_eq!(design.selected_materials(&[2, 1])?.len(), 5);
     assert_eq!(design.plate(), 2);
     design.scene.parts[0].material = "filament-pin-1".into();
     assert_eq!(design.selected_materials(&[2, 1])?.len(), 4);
@@ -172,11 +172,22 @@ fn review_restores_editor_and_checks_machine_temperature_and_late_fit_errors() -
         } else {
             f.bed_c = 60;
         }
-        let result = sample.resolve_plates(&[2, 3], Some(Printer::A1), &plan);
-        let err = result
-            .err()
-            .context("Expected cross-plate temperature conflict")?;
-        assert!(err.to_string().contains("bed temperatures"), "{err}");
+        let profiles = sample.resolve_plates(&[2, 3], Some(Printer::A1), &plan)?;
+        assert!(profiles
+            .iter()
+            .flat_map(|p| &p.warnings)
+            .any(|w| w.contains("different bed temperatures")));
+        let material = &profiles[1].materials[0];
+        let filament = &profiles[1].settings.as_ref().unwrap().filaments[0];
+        assert_eq!(material.revision, inlay);
+        assert_eq!(
+            if first {
+                filament.first_bed_c
+            } else {
+                material.bed_c
+            },
+            60
+        );
     }
     Ok(())
 }
@@ -279,5 +290,65 @@ fn unknown_regions_can_be_inspected_but_never_silently_flattened_or_transferred(
     assert!(!out.exists());
     let saved: Value = serde_json::from_slice(&b.project.scene(&newer)?)?;
     assert_eq!(doc, saved);
+    Ok(())
+}
+
+#[test]
+fn incomplete_trays_warn_and_do_not_replace_confirmed_assignments_during_export_or_replay(
+) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (b, plan) = three_plates(dir.path())?;
+    b.export_plates("HEAD", &[1, 2, 3], None, &plan, dir.path())?;
+    let old = b.lib.slot_confirmation("A1")?.unwrap();
+    let mut mixed = plan;
+    *mixed.values_mut().next().unwrap() = None;
+    for partial in [true, false] {
+        if !partial {
+            mixed.values_mut().for_each(|n| *n = None);
+        }
+        let result = b.export_plates("HEAD", &[2, 3], None, &mixed, dir.path())?;
+        assert!(result
+            .warnings
+            .iter()
+            .any(|m| m.contains("Multiple filaments")));
+        assert!(result.warnings.iter().any(|m| m.contains("unassigned")));
+        let record = b
+            .lib
+            .exports(b.project.id())?
+            .into_iter()
+            .find(|e| e.id == result.id)
+            .unwrap();
+        let receipt: Value = serde_json::from_slice(&record.manifest)?;
+        assert_eq!(receipt["slot_plan"], json!(mixed));
+        let unassigned = &receipt["studio"]["filament_review"]["unassigned_material_indices"];
+        assert_eq!(
+            unassigned.as_array().unwrap().len(),
+            if partial { 1 } else { 2 }
+        );
+        assert_eq!(b.lib.slot_confirmation("A1")?.unwrap(), old);
+        assert_eq!(b.reproduce(&result.id, dir.path())?.digest, result.digest);
+        assert_eq!(b.lib.slot_confirmation("A1")?.unwrap(), old);
+    }
+    Ok(())
+}
+
+#[test]
+fn linked_and_unlinked_uses_of_one_revision_cannot_export_two_different_temperatures() -> Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let (b, plan) = three_plates(dir.path())?;
+    let mut sample = b.design.clone();
+    sample.select(2)?;
+    let body = sample.scene.parts[0].material.clone();
+    sample.profiles.get_mut(&body).unwrap().bed_c = 58;
+    let error = sample
+        .resolve_plates(&[1, 2], None, &plan)
+        .err()
+        .context("Expected a conflicting shared revision")?;
+    assert!(
+        error.to_string().contains("same filament revision"),
+        "{error}"
+    );
+    assert_eq!(sample.plate(), 2);
     Ok(())
 }

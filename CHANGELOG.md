@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.0 · 2026-12-26
+
+- Choose the Bambu Studio executable in **Settings → Locations**. Browse for a program, enter its path or choose **Auto** to restore detection. Layerwork checks a new location before saving it.
+- Preview and export projects with multiple materials even when tray assignments are incomplete or filament bed temperatures differ. Check the warnings and confirm the loaded spools, bed temperature and compatibility in Studio before slicing. An incomplete plan leaves saved tray assignments unchanged.
+- Keep as many as 32 filament revisions in one editable 3MF, with both temperature stages for each revision. The four physical tray selectors and the four bands per part remain separate controls.
+
 ## 0.18.0 · 2026-12-26
 
 - Choose **View all plates** in Models or the plate menu to see every plate in a single grid. Each card shows the parts, assigned filament colors and fit status. Select a plate to open it.

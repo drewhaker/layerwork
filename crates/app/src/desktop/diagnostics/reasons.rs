@@ -126,7 +126,7 @@ const HEADLINES: &[&str] = &[
     "STEP conversion timed out.",
     "Confirm a spool or slot for each material.",
     "Choose a nonempty build plate.",
-    "Select up to 36 plates using at most four filament revisions in total.",
+    "Select up to 36 plates using at most 32 filament revisions in total.",
     "Some parts do not fit the selected printer.",
     "Choose a different AMS Lite slot for each revision.",
     "The regenerated file differs from its receipt.",
@@ -247,9 +247,8 @@ fn known(message: &str) -> Option<&'static str> {
         "Expected an ASCII STL solid or a complete binary STL" | "Malformed binary STL"
         | "Incomplete ASCII STL" => "The STL data is incomplete or invalid.",
         "The plate is empty" | "Choose 1–36 nonempty plates" => "Select one to 36 nonempty build plates.",
-        "Choose at most four materials" | "Choose at most four materials across all selected plates"
-        | "These changes would use more than four filaments on one plate" =>
-            "The selection exceeds four filaments.",
+        "Choose at most 32 filament revisions" | "Choose at most 32 filament revisions across all selected plates" =>
+            "The selection exceeds 32 filaments.",
         "Geometry exceeds nominal printer envelope" => "The model exceeds the printer's build volume.",
         "Export checksum changed; generate a fresh export" | "export has changed; generate a fresh copy" =>
             "The file checksum differs from the export receipt.",

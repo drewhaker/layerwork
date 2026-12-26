@@ -150,6 +150,12 @@ cargo test -p layerwork --locked desktop::assist::accounts::tests::ubuntu_keyrin
 
 The first test opens a 0.7.0 configuration in a temporary home, changes one preference and restarts the desktop. The second creates a private D-Bus session and keyring, loads two synthetic registrations in the older format, checks the account and model choices across restarts and signs out locally. Both run in Ubuntu CI. Neither needs a real ChatGPT account.
 
+## Check Studio preferences and material warnings
+
+1. Open Settings before opening a project. Enter a missing file for **Bambu Studio executable** and choose **Save changes**. Check the error. Browse to an installed program and save. Restart, check the saved path and use **Auto → Save changes** to reset it.
+2. With the [four-color project](#try-inventory-and-multicolor-parts), open Studio review. Change one tray to **Assign in Studio**. Check the warning and save a 3MF. Reopen the review and check that the last confirmed physical plan is unchanged. The exported file should keep all four colors on the cup.
+3. In a checkout, run `cargo test --locked -p layerwork five_filaments_with_different` to verify both export buttons remain available with five profiles, unassigned trays and different bed temperatures. Run `cargo test --locked -p layerwork incomplete_trays_warn` to verify the receipt and replay.
+
 ## Try three build plates
 
 With Layerwork installed, run the following commands in one terminal. The example library, output and project use their own temporary folder. The first export contains a pin, a body with an inlay, and a clip on separate plates. The second exports only the clip and the plain pin, in that order.
@@ -170,7 +176,7 @@ In **Models**, choose [**View all plates**](evidence/plate-overview.png). Check 
 
 In **History**, create a new branch from HEAD and inspect plates 1–3 in **Models**. Move the clip on the new branch, commit, then switch back. The other branch should keep all three plates and the original placement. Use **Alt+S → Select all** and inspect the A1 and A3 assignments. Uncheck plate 2 and save. Reopen the review and select all three plates. The same tray assignments should return. Open one file at a time in Studio and check the plate order. Never assume the suggested trays match your printer.
 
-The desktop selects plates in project order. For a different order use `export-plates PROJECT REVISION OUTPUT_DIR 3,1`. The CLI accepts `all` when every plate is populated. An explicitly selected empty plate, duplicate number or invalid plate blocks the entire export. One file supports 1–36 plates with a shared printer, process, both bed temperatures and up to four filament revisions. With a single preloaded material, the external spool is also available. The regression check in `scripts/check-plates.sh` inspects the resulting archive and reproduces each file byte for byte after backup and restore.
+The desktop selects plates in project order. For a different order use `export-plates PROJECT REVISION OUTPUT_DIR 3,1`. The CLI accepts `all` when every plate is populated. An explicitly selected empty plate, duplicate number or invalid plate blocks the entire export. One file supports 1–36 plates with a shared printer, process and up to 32 filament revisions. With a single preloaded material, the external spool is also available. The regression check in `scripts/check-plates.sh` inspects the resulting archive and reproduces each file byte for byte after backup and restore.
 
 ## Try inventory and multicolor parts
 
@@ -198,7 +204,7 @@ In a source checkout, `./scripts/check-colors.sh` checks each mesh, common bound
 
 ## Verify the Ubuntu package
 
-With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.18.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
+With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.19.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
 
 ## Assistant and media checks
 

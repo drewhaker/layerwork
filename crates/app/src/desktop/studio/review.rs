@@ -307,7 +307,7 @@ impl Handoff {
             let r = skin::action(&mut cell, label, "", width, height, primary)
                 .on_hover_text(tip)
                 .on_disabled_hover_text(
-                    "Choose nonempty plates, resolve fit errors and confirm filament slots.",
+                    "Choose nonempty plates and resolve any fit or profile errors.",
                 );
             if r.clicked() && valid {
                 result = Some(primary);

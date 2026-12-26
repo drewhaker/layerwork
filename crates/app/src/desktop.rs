@@ -141,6 +141,7 @@ enum Pick {
     Label,
     ModelFile,
     Studio,
+    StudioDefault,
 }
 type PickerReply = Result<(Pick, Vec<String>)>;
 struct App {
@@ -151,6 +152,7 @@ struct App {
     setup: create::Setup,
     defaults: preferences::Defaults,
     settings: preferences::Defaults,
+    studio_location: studio::Location,
     manage_account: bool,
     assistant: assist::Assistant,
     catalog: catalog::Search,
@@ -226,6 +228,7 @@ impl App {
             Ok(saved) => (saved, None),
             Err(error) => (preferences::Defaults::default(), Some(error)),
         };
+        let studio_location = studio::Location::load();
         let mut app = Self {
             log: data_dir()
                 .map(|root| diagnostics::Log::new(root.join("debug-logs")))
@@ -267,7 +270,8 @@ impl App {
             message: String::new(),
             filaments: filaments::Editor::default(),
             color_edit: None,
-            exe: studio::preferred_executable(),
+            exe: studio_location.executable(),
+            studio_location,
             handoff: None,
             export_gate: None,
             preview: None,
@@ -295,7 +299,7 @@ impl App {
             Pick::Photo => "Select test photo",
             Pick::Label => "Select label photo",
             Pick::ModelFile => "Select model file",
-            Pick::Studio => "Locate Studio",
+            Pick::Studio | Pick::StudioDefault => "Locate Studio",
         });
         if self.picker.is_some() {
             trace.blocked("A file picker is already open");
@@ -382,6 +386,7 @@ impl App {
                             Pick::Photo => self.photo = path.clone(),
                             Pick::Label => self.filaments.labels.push(path.into()),
                             Pick::Studio => self.exe = path.clone(),
+                            Pick::StudioDefault => self.studio_location.draft.clone_from(path),
                         }
                     }
                 }

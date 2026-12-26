@@ -37,7 +37,7 @@ Choose **Preview colors** and rotate the model to inspect both sides. **Apply pr
 
 The colored pieces stay together as one editable object. Moving or copying the object keeps its bands. Rotating it changes how the printer axes cross it, so check the cut positions again. For an independent solid split, cut or union, first return the affected part to one color. Color bands require a closed solid. If a boundary coincides with a flat ledge or creates a very thin piece, move the cut or choose a different axis.
 
-An export can contain up to four distinct filament revisions across its selected plates. Check both bed temperatures and wall speed against all chosen filaments. In **Open in Studio**, the Studio numbers identify project filaments. The AMS Lite numbers describe the trays you intend to use. Confirm this mapping and review purging and prime tower settings in Studio. [Two-plate review](evidence/review-plates.png)
+One part can have up to four bands. An export can contain up to 32 distinct filament revisions across the selected plates. Check both bed temperatures and wall speed against all chosen filaments. In **Open in Studio**, the Studio numbers identify project filaments. The AMS Lite numbers describe the trays you intend to use. You can choose **Assign in Studio** to leave a tray open. Check material compatibility, bed temperatures, tray mapping, purging and prime tower settings in Studio. [Two-plate review](evidence/review-plates.png)
 
 ## Number a pin or add a ring
 

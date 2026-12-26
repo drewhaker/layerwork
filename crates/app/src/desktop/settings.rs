@@ -100,6 +100,20 @@ impl App {
         }
     }
 
+    fn save_settings(&mut self) -> Result<()> {
+        // Ignore an unavailable old installation when changing an unrelated
+        // preference. Check a new executable before writing either preference.
+        let studio = self.studio_location.pending()?;
+        self.settings.save(&self.defaults)?;
+        if let Some(value) = studio {
+            self.studio_location
+                .remember(value)
+                .context("Other settings saved. Could not save the Studio location")?;
+            self.exe = self.studio_location.executable();
+        }
+        Ok(())
+    }
+
     pub(super) fn settings_ui(&mut self, ui: &mut Ui) {
         egui::ScrollArea::vertical()
             .id_salt("preferences")
@@ -115,6 +129,13 @@ impl App {
                 let narrow = w < 825.;
                 let tight = w < 535.;
                 let one_row = w >= 985.;
+                let extra = if tight {
+                    105.
+                } else if narrow {
+                    51.
+                } else {
+                    0.
+                };
                 let divider_y = if one_row {
                     826.
                 } else if tight {
@@ -123,12 +144,14 @@ impl App {
                     880.
                 };
                 let (outer, _) = ui.allocate_exact_size(
-                    vec2(ui.available_width(), divider_y + 95.),
+                    vec2(ui.available_width(), divider_y + 95. + extra),
                     egui::Sense::hover(),
                 );
                 let panel =
                     Align2::CENTER_TOP.align_size_within_rect(vec2(w, outer.height()), outer);
-                let field = |x, y, width, h| rect(panel, x, y, width, h);
+                let field = |x, y, width, h| {
+                    rect(panel, x, if y >= 299. { y + extra } else { y }, width, h)
+                };
                 let start = if narrow { 0. } else { 80. };
                 let input = if narrow { 0. } else { 390. };
                 let text_size = if narrow { 18. } else { 22. };
@@ -197,12 +220,7 @@ impl App {
                 {
                     self.show_debug_logs();
                 }
-                title(
-                    ui,
-                    if narrow { 87. } else { 123. },
-                    "Project storage",
-                    "folder",
-                );
+                title(ui, if narrow { 87. } else { 123. }, "Locations", "folder");
                 let y = if narrow { 145. } else { 191. };
                 text(
                     ui,
@@ -223,18 +241,51 @@ impl App {
                         .margin(egui::Margin::symmetric(18, 0))
                         .vertical_align(Align::Center),
                 );
+                let y = box_y + 54.;
                 text(
                     ui,
-                    field(input, box_y + 46., width, 37.),
+                    field(start, y, w - start, 44.),
                     Align::Min,
-                    if tight {
-                        "New projects are saved here."
-                    } else {
-                        "New projects are organized here automatically."
-                    },
-                    regular(if narrow { 16. } else { 20. }),
-                    MUTED,
+                    "Bambu Studio executable",
+                    regular(text_size),
+                    INK,
                 );
+                let y = if narrow { y + 43. } else { y };
+                let button_space = if tight { 0. } else { 205. };
+                let box_width = (w - input - button_space).min(677.);
+                let loc = field(input + 1., y, box_width - 2., 44.);
+                let hint = self.studio_location.hint().to_owned();
+                let mut path_ui = zone(ui, "studio path", loc.expand(1.));
+                path_ui
+                    .put(
+                        loc,
+                        egui::TextEdit::singleline(&mut self.studio_location.draft)
+                            .hint_text(&hint)
+                            .font(regular(text_size))
+                            .margin(egui::Margin::symmetric(14, 0))
+                            .vertical_align(Align::Center),
+                    )
+                    .on_hover_text(if self.studio_location.overridden() {
+                        "LAYERWORK_STUDIO overrides this preference for this session.".into()
+                    } else {
+                        format!("Leave blank for automatic detection ({hint}).")
+                    });
+                let x = if tight { 0. } else { input + box_width + 10. };
+                let y = if tight { y + 53. } else { y };
+                let mut browse = zone(ui, "browse studio", field(x, y, 104., 44.));
+                if action(&mut browse, "Browse", "", 104., 44., false)
+                    .on_hover_text("Locate Bambu Studio on this computer")
+                    .clicked()
+                {
+                    self.pick(ui.ctx(), Pick::StudioDefault);
+                }
+                let mut reset = zone(ui, "reset studio", field(x + 114., y, 81., 44.));
+                if action(&mut reset, "Auto", "", 81., 44., false)
+                    .on_hover_text("Clear the saved path and detect Bambu Studio automatically")
+                    .clicked()
+                {
+                    self.studio_location.draft.clear();
+                }
                 line(ui, 299., 0.);
                 title(ui, 323., "ChatGPT", "chatgpt");
                 let title_text = if tight { "Account" } else { "Personal account" };
@@ -457,7 +508,7 @@ impl App {
                 );
                 if action(&mut controls, "Save changes", "", width, 55., true).clicked() {
                     let trace = self.log.start("Save settings");
-                    match self.settings.save(&self.defaults) {
+                    match self.save_settings() {
                         Ok(()) => {
                             trace.succeed("Preferences saved");
                             let changed = self.defaults.directory != self.settings.directory

@@ -6,6 +6,25 @@ use layerwork_studio as studio;
 use std::collections::{BTreeMap, BTreeSet};
 type Slots = BTreeMap<String, Option<u8>>;
 
+const MULTIPLE: &str =
+    "Multiple filaments. Confirm material compatibility and purge settings in Studio.";
+const UNASSIGNED: &str = "Some trays are unassigned. Map the filaments in Studio. Your saved tray plan will stay unchanged.";
+const BED: &str = "Filaments use different bed temperatures. Check the first and later layers in Studio before slicing.";
+
+fn material_warnings(slots: &Slots, different_beds: bool) -> Vec<String> {
+    let mut messages = Vec::new();
+    if slots.len() > 1 {
+        messages.push(MULTIPLE.to_owned());
+        if slots.values().any(Option::is_none) {
+            messages.push(UNASSIGNED.to_owned());
+        }
+        if different_beds {
+            messages.push(BED.to_owned());
+        }
+    }
+    messages
+}
+
 pub struct Handoff {
     pub materials: Vec<studio::Material>,
     pub settings: Option<studio::ExportSettings>,
@@ -69,15 +88,16 @@ impl Design {
             .flatten()
             .collect();
         ensure!(
-            used.len() <= 4,
-            "Choose at most four materials across all selected plates"
+            used.len() <= studio::MAX_PROJECT_FILAMENTS,
+            "Choose at most {} filament revisions across all selected plates",
+            studio::MAX_PROJECT_FILAMENTS
         );
         Ok(used)
     }
 
     /// Validate one project-wide slot plan, then resolve every local plate
-    /// against its own subset. A shared printer and bed are required even if
-    /// no single plate uses all the filaments.
+    /// against its own subset. Different materials keep both of their bed
+    /// settings. A repeated revision has one set of values across the file.
     pub fn resolve_plates(
         &mut self,
         numbers: &[usize],
@@ -87,8 +107,8 @@ impl Design {
         let used = self.selected_materials(numbers)?;
         validate_slots(&used, slots)?;
         let mut machine = None;
-        let mut bed = None;
-        self.visit_plates(numbers, override_printer, |d, n| {
+        let mut by_revision = BTreeMap::new();
+        let mut plans = self.visit_plates(numbers, override_printer, |d, n| {
             let printer = d.scene.printer;
             ensure!(
                 machine.replace(printer).is_none_or(|old| old == printer),
@@ -109,16 +129,34 @@ impl Design {
                 .settings
                 .as_ref()
                 .context("Missing process settings")?;
-            let stages = (
-                settings.filaments[0].first_bed_c,
-                handoff.materials[0].bed_c,
-            );
-            ensure!(
-                bed.replace(stages).is_none_or(|old| old == stages),
-                "Plate {n} requires different bed temperatures. Review both stages for all plates."
-            );
+            for (material, profile) in handoff.materials.iter().zip(&settings.filaments) {
+                let stages = (profile.first_bed_c, material.bed_c);
+                ensure!(
+                    by_revision.insert(material.revision.clone(), stages)
+                        .is_none_or(|saved| saved == stages),
+                    "Plate {n} uses different bed settings for the same filament revision. Review linked profiles or export the plates separately."
+                );
+            }
             Ok(handoff)
-        })
+        })?;
+
+        // Two single-material plates can still need a project-wide warning.
+        let different_beds = by_revision.values().copied().collect::<BTreeSet<_>>().len() > 1;
+        for message in material_warnings(slots, different_beds) {
+            if !plans.iter().any(|plan| plan.warnings.contains(&message)) {
+                plans[0].warnings.push(message);
+            }
+        }
+        Ok(plans)
+    }
+
+    /// Inspect the final color proposal without assuming which physical
+    /// trays will be used. Actual slot warnings belong to the export review.
+    pub fn check_color_process(&self) -> Result<Vec<String>> {
+        let slots = self.used().into_iter().map(|id| (id, None)).collect();
+        let mut warnings = self.resolve_materials(&slots)?.warnings;
+        warnings.retain(|message| message != UNASSIGNED);
+        Ok(warnings)
     }
 
     pub fn resolve_materials(&self, slots: &Slots) -> Result<Handoff> {
@@ -165,7 +203,7 @@ impl Design {
         }
         let mut materials = vec![];
         let mut filaments = vec![];
-        let mut bed = None;
+        let mut temperatures = BTreeSet::new();
         for id in order {
             let f = self
                 .profiles
@@ -200,7 +238,7 @@ impl Design {
                 .get(&id)
                 .copied()
                 .unwrap_or((tuning.first_bed_c, f.bed_c));
-            ensure!(bed.replace(stages).is_none_or(|old|old==stages),"Profiles require different bed settings. Review both stages in a link or assign compatible revisions.");
+            temperatures.insert(stages);
             tuning.first_bed_c = stages.0;
             let material = studio::Material {
                 slot: slots[&id],
@@ -214,6 +252,7 @@ impl Design {
             materials.push(material);
             filaments.push(tuning);
         }
+        warnings.extend(material_warnings(slots, temperatures.len() > 1));
         if process.settings.prime_tower || process.settings.support {
             warnings.push("Check actual support and purge footprints after slicing. Reserve clearance on this plate before handoff.".into());
         }
@@ -327,24 +366,21 @@ impl Design {
 
 fn validate_slots(used: &BTreeSet<String>, slots: &Slots) -> Result<()> {
     ensure!(!used.is_empty(), "The plate is empty");
-    ensure!(used.len() <= 4, "Choose at most four materials");
+    ensure!(
+        used.len() <= studio::MAX_PROJECT_FILAMENTS,
+        "Choose at most {} filament revisions",
+        studio::MAX_PROJECT_FILAMENTS
+    );
     ensure!(
         used.len() == slots.len() && used.iter().all(|id| slots.contains_key(id)),
         "Confirm a spool or slot for each material"
     );
     let mut assigned = BTreeSet::new();
-    for &slot in slots.values() {
-        if let Some(n) = slot {
-            ensure!(
-                (1..=4).contains(&n) && assigned.insert(n),
-                "Choose a different AMS Lite slot for each revision"
-            );
-        } else {
-            ensure!(
-                slots.len() == 1,
-                "Assign every material to an AMS Lite slot. External spool supports one material."
-            );
-        }
+    for &n in slots.values().flatten() {
+        ensure!(
+            (1..=4).contains(&n) && assigned.insert(n),
+            "Choose a different AMS Lite slot for each revision"
+        );
     }
     Ok(())
 }

@@ -1117,10 +1117,14 @@ impl Request {
                 required.extend(profiles);
             }
             let destination = d.plate();
+            let mut material_warnings = Vec::new();
             for plate in colored {
                 d.select(plate)?;
-                d.check_color_process()
+                let warnings = d
+                    .check_color_process()
                     .map_err(|e| anyhow!("Plate {plate} · {e}"))?;
+                material_warnings
+                    .extend(warnings.into_iter().map(|w| format!("Plate {plate} · {w}")));
             }
             d.select(destination)?;
             let title = if d.count() == 1 {
@@ -1131,6 +1135,7 @@ impl Request {
             let mut review = Review::new(b, title, d)?;
             review.branch = fork;
             review.require_stock(required);
+            review.warnings.extend(material_warnings);
             review.warnings.push(explain);
             return Ok(Answer::Draft(Box::new(review)));
         }

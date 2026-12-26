@@ -1,11 +1,21 @@
 # Bambu Studio compatibility
 
+## Set the Bambu Studio location
+
+Open [**Settings → Locations**](evidence/kiln-settings.png) before or after creating a project. Under **Bambu Studio executable**, choose **Browse**, or paste the program path without quotes or arguments. Select **Save changes**. This checks the location without launching Studio. Choose **Auto → Save changes** to use automatic detection again.
+
+- **Ubuntu** accepts an executable AppImage, an installed program such as `bambu-studio` on your search path, or a Flatpak launcher. If you use an AppImage, make sure it has permission to run.
+- **macOS** accepts the Bambu Studio app bundle or its executable.
+- **Windows** accepts the full path to the Studio executable, such as `C:\Program Files\Bambu Studio\bambu-studio.exe`.
+
+An existing **Remember path** setting carries over. A nonempty `LAYERWORK_STUDIO` environment variable takes precedence over the saved location. You can always save a 3MF and open it later.
+
 ## Review a project in Studio
 
 1. Open your project and choose **Open in Studio** or **Alt+S**. Layerwork [selects populated plates](evidence/kiln-studio.png). Toggle a plate to change the selection. The menu under the title lets you choose another checkpoint or review the working draft.
-2. Check the printer, build surface, nozzle and layer settings. Confirm each AMS Lite assignment against the physical trays. A single material can use **External**. If the project still uses Generic PLA, verify the actual filament before slicing.
+2. Check the printer, build surface, nozzle and layer settings. Confirm each tray assignment against the physical spools. For multiple materials you can choose [**Assign in Studio**](evidence/studio-unassigned.png) for any tray. A single material can use **External**. If the project still uses Generic PLA, verify the actual filament before slicing.
 3. Choose **Save 3MF only**. [Export history](evidence/saved-3mf.png) lets you reopen or reproduce the file. Expand **File details** only if you need **Copy path** or **Show file**.
-4. To launch Studio directly, choose **Studio settings → Locate Studio** and select your executable or executable AppImage. Choose **Remember path** to reuse it. **Generate and open** creates a new file. **Open in Studio** in the history opens an existing one. Neither action starts a print.
+4. To change Studio just for this session, choose **Studio settings → Locate Studio** in review. Choose **Remember path** to save the same preference as in Settings. **Generate and open** creates a new file. **Open in Studio** in the history opens an existing one. Neither action starts a print.
 
 ## Printer defaults
 
@@ -71,7 +81,11 @@ Both the A1 and A1 mini desktop checks opened all three beds together. Each bed 
 
 The first plate uses one filament, so Studio displayed towers only on the second and third beds. The suggested physical slots were A3, A1 and A4 for project filaments 1, 2 and 3. The manifest records each assignment with its exported plate number, original part ID, mesh ID, object ID and project filament index. Repeating a part ID on another bed does not merge the parts.
 
-Combine nonempty plates from one snapshot with the same printer, process, outer-wall speed and bed temperatures. They may use different subsets of up to four project profiles. Each revision must agree on its settings and suggested slot. An external spool requires a single material for the whole project. The writer checks a combined limit of one million triangles and three million vertices.
+Combine nonempty plates from one snapshot using the same printer, process and outer-wall speed. The project supports [up to 32 filament revisions](https://github.com/bambulab/BambuStudio/blob/9d78c04efd9d0bb9354c1b7ee547a291c5d9f50e/src/libslic3r/Model.hpp#L717-L721). The writer checks a combined limit of one million triangles and three million vertices.
+
+Layerwork keeps each filament’s first-layer and later bed temperatures. Multiple materials and different temperatures trigger a warning. Verify that your actual materials can share a bed, adhere to each other where needed and use an appropriate purge plan before slicing. If the same revision has conflicting settings, review the linked profile or export the plates separately.
+
+Tray assignments are optional for multi-material projects. You can map up to four physical trays here or finish in Studio. **Assign in Studio** leaves a filament unassigned and keeps your last confirmed plan intact. A single material without a tray uses the external spool. The export receipt records each mapping, missing trays and temperature differences.
 
 Studio supports [up to 36 plates](https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/src/slic3r/GUI/PartPlate.hpp#L36-L48). Unit tests cover the full grid. The desktop check covered three beds. Build item translations preserve each bed’s local coordinates, using Studio’s [grid layout](https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/src/slic3r/GUI/PartPlate.cpp#L4910-L4921) and [spacing](https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/src/slic3r/GUI/PartPlate.cpp#L5799-L5813) of 307.2 mm on the A1 or 216 mm on the A1 mini.
 
