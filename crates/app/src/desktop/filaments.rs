@@ -215,7 +215,11 @@ pub(super) struct Editor {
 }
 
 pub(super) fn short(id: &str) -> &str {
-    id.get(..8).unwrap_or(id)
+    if id == crate::materials::EXAMPLE_PROCESS {
+        "Built-in"
+    } else {
+        id.get(..8).unwrap_or(id)
+    }
 }
 pub(super) fn swatch(ui: &mut egui::Ui, f: &Filament) {
     let color = Color32::from_hex(&f.color).unwrap_or(Color32::GRAY);

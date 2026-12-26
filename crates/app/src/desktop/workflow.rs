@@ -665,6 +665,9 @@ fn filament_print_tests_start_without_example_readings() -> Result<()> {
             desktop.alt(Key::Num2);
             desktop.add_spool("Stone grey", "#778899");
             desktop.click("Add test");
+            assert!(desktop
+                .targets
+                .contains_key("Standard · 0.20 mm · Built-in"));
             for label in [
                 "Tower band map",
                 "Candidate temperatures in °C",
