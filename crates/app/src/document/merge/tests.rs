@@ -176,6 +176,52 @@ fn conflicts_require_explicit_review_and_cannot_publish_after_a_new_draft() -> R
 }
 
 #[test]
+fn conflicting_attribution_for_identical_bytes_is_visible_and_preserved() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut b = project(tmp.path())?;
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+    let source = Source {
+        author: "Workshop".into(),
+        license: "CC BY".into(),
+        ..Default::default()
+    };
+    let mut d = b.design.clone();
+    d.select(2)?;
+    b.draft(d)?;
+    b.accept(b.import_preview(&path, 0.4, source, &Default::default())?)?;
+    let id = b.design.scene.parts[0].id.clone();
+    let hash = b.design.sources[&id].clone();
+    b.commit("Import attributed model")?;
+    let revise = |b: &mut Bench, author: &str| -> Result<()> {
+        let mut d = b.design.clone();
+        let mut source = d.source(&id).unwrap().clone();
+        source.author = author.into();
+        let origin = d.register_source(source);
+        d.set_source(&id, Some(hash.clone()), Some(origin));
+        b.draft(d)?;
+        b.commit("Correct the original creator")?;
+        Ok(())
+    };
+    start(&mut b)?;
+    revise(&mut b, "Branch creator")?;
+    main(&mut b)?;
+    revise(&mut b, "Main creator")?;
+    let mut review = b.preview_merge("test")?;
+    assert_eq!(review.conflicts.len(), 1);
+    let conflict = &mut review.conflicts[0];
+    assert!(conflict.main.contains("Main creator"));
+    assert!(conflict.branch.contains("Branch creator"));
+    conflict.choice = Some(Side::Branch);
+    let review = b.resolve_merge(review)?;
+    let changes = &review.preview.as_ref().unwrap().changes;
+    assert!(changes.iter().any(|s| s.contains("source information")));
+    let merged = b.merge_into_main(review)?;
+    assert_eq!(b.design.source(&id).unwrap().author, "Branch creator");
+    assert_eq!(b.project.asset(&merged, &hash)?, std::fs::read(path)?);
+    Ok(())
+}
+
+#[test]
 fn concurrent_plate_moves_need_a_destination_and_preserve_other_edits() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let mut b = project(tmp.path())?;

@@ -84,7 +84,7 @@ impl Bench {
         if resolver.conflicts.iter().all(|c| c.choice.is_some()) {
             design.validate()?;
             review.preview = Some(Preview {
-                changes: compare::revisions(&main, &design),
+                changes: changes(&main, &design),
                 design,
             });
         }
@@ -113,6 +113,38 @@ impl Bench {
             .context("The merge was saved. Reopen the project to refresh it.")?;
         Ok(commit)
     }
+}
+
+fn changes(main: &Design, merged: &Design) -> Vec<String> {
+    let mut result = compare::revisions(main, merged);
+    if main.sources != merged.sources
+        || main.origin_refs != merged.origin_refs
+        || main.origins != merged.origins
+    {
+        result.push("Imported files or source information changed".into());
+    }
+    for id in main
+        .profiles
+        .keys()
+        .chain(merged.profiles.keys())
+        .collect::<BTreeSet<_>>()
+    {
+        match (main.profiles.get(id), merged.profiles.get(id)) {
+            (None, Some(f)) => result.push(format!("Added filament · {}", f.name)),
+            (Some(f), None) => result.push(format!("Removed filament · {}", f.name)),
+            (Some(old), Some(f)) if old != f => {
+                result.push(format!("Updated filament · {}", f.name))
+            }
+            _ => {}
+        }
+    }
+    if result.is_empty() && !main.plates().eq(merged.plates()) {
+        result.push("Plate layout changed".into());
+    }
+    if main.active != merged.active {
+        result.push(format!("Opens on plate {}", merged.plate()));
+    }
+    result
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -153,8 +185,29 @@ fn describe(item: Option<Item<'_>>, d: &Design) -> String {
     let Some(item) = item else {
         return "Deleted".into();
     };
+    let mut source = String::new();
+    if let Some(src) = item.source {
+        for line in [
+            &src.file_name,
+            &src.author,
+            &src.license,
+            &src.restrictions,
+            &src.retrieved,
+        ] {
+            if !line.is_empty() {
+                source.push('\n');
+                source.push_str(line);
+            }
+        }
+        if let Some(scale) = src.scale_mm {
+            source.push_str(&format!("\n{scale} mm per unit"));
+        }
+    }
+    if let Some(hash) = item.hash {
+        source.push_str(&format!("\nSource {}", hash.get(..8).unwrap_or(hash)));
+    }
     let Some((index, part)) = item.part else {
-        return "Source record only".into();
+        return format!("Source record only{source}");
     };
     let mut text = format!("{} · Plate {}", part.name, index + 1);
     if let Ok(bounds) = part.bounds() {
@@ -179,17 +232,18 @@ fn describe(item: Option<Item<'_>>, d: &Design) -> String {
             .join(" / ")
     ));
     if let Some(colors) = item.colors {
-        text.push_str(&format!(
-            "\n{:?} bands at {:?} mm",
-            colors.axis, colors.offsets_mm
-        ));
+        let cuts = colors
+            .offsets_mm
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        text.push_str(&format!("\n{:?} cuts at {cuts} mm", colors.axis));
     }
     if let Some(inlay) = item.inlay {
         text.push_str(&format!("\n{}", inlay.label()));
     }
-    if let Some(src) = item.source {
-        text.push_str(&format!("\n{}", src.file_name));
-    }
+    text.push_str(&source);
     text
 }
 
@@ -253,7 +307,7 @@ impl Resolver<'_> {
     fn whole(&mut self, main: &Design, branch: &Design, reason: String) -> Design {
         let summary = |d: &Design| {
             format!(
-                "Complete project · {} plates · {} parts",
+                "Complete project\nPlates {}  ·  Parts {}",
                 d.count(),
                 d.plates().map(|s| s.parts.len()).sum::<usize>()
             )
@@ -369,7 +423,13 @@ impl Resolver<'_> {
                 "process".into(),
                 "Print process",
                 sides.map(|d| d.process.as_ref()),
-                |p, _| p.map_or_else(|| "Default".into(), |p| p.name.clone()),
+                |p, _| p.map_or_else(|| "Default".into(), |p| {
+                    let s = &p.settings;
+                    let toggle = |v| if v { "on" } else { "off" };
+                    format!("{} · {}\n{} mm layers · {} mm brim\nOuter {} · Inner {} · First {} mm/s\nSupports {} · Prime tower {}",
+                        p.name, p.surface, s.layer_height_mm, s.brim_mm, p.outer_mm_s, s.inner_wall_mm_s,
+                        s.first_layer_mm_s, toggle(s.support), toggle(s.prime_tower))
+                }),
             )
             .cloned();
         next.clearance = self
@@ -399,7 +459,12 @@ impl Resolver<'_> {
                 |p, _| {
                     p.map_or_else(
                         || "Removed".into(),
-                        |p| format!("{} · {} · {}", p.name, p.family, p.color),
+                        |p| {
+                            format!(
+                                "{} · {} · {}\nNozzle {} °C · Bed {} °C",
+                                p.name, p.family, p.color, p.nozzle_c, p.bed_c
+                            )
+                        },
                     )
                 },
             ) {
