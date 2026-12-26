@@ -3,10 +3,10 @@
 Use [Homebrew](https://brew.sh/) on an Apple Silicon Mac running macOS 15 or later, or on an x86-64 Linux desktop. The first command checks that Git can read the release tag. If Git prompts for credentials, check your repository access before continuing.
 
 ```sh
-git ls-remote https://github.com/mahaker1219/layerwork.git refs/tags/0.15.0
-brew tap mahaker1219/layerwork https://github.com/mahaker1219/layerwork.git
-brew trust --formula mahaker1219/layerwork/layerwork
-brew install mahaker1219/layerwork/layerwork
+git ls-remote https://github.com/drewhaker/layerwork.git refs/tags/0.15.0
+brew tap drewhaker/layerwork https://github.com/drewhaker/layerwork.git
+brew trust --formula drewhaker/layerwork/layerwork
+brew install drewhaker/layerwork/layerwork
 ```
 
 Use a current Homebrew release with [formula trust](https://docs.brew.sh/Manpage#trust-options-target-). The [two-argument tap command](https://docs.brew.sh/Taps) uses Layerwork’s own repository. Homebrew builds the tagged source with Rust, CMake and [Open CASCADE](https://formulae.brew.sh/formula/opencascade). Allow several minutes for the first installation.
@@ -24,6 +24,6 @@ mkdir -p "$apps"
 ln -s "$(brew --prefix layerwork)/share/applications/layerwork.desktop" "$apps/layerwork.desktop"
 ```
 
-Run `layerwork --version` to check the installed version. Run `brew test mahaker1219/layerwork/layerwork` to import a two-part STEP model, save a checkpoint and reopen the design in a temporary project. Install Bambu Studio separately to slice and print.
+Run `layerwork --version` to check the installed version. Run `brew test drewhaker/layerwork/layerwork` to import a two-part STEP model, save a checkpoint and reopen the design in a temporary project. Install Bambu Studio separately to slice and print.
 
-For updates, run `brew update` and then `brew upgrade mahaker1219/layerwork/layerwork`. Homebrew manages the programs and libraries. Your projects, settings and filament inventory live outside the installation.
+For updates, run `brew update` and then `brew upgrade drewhaker/layerwork/layerwork`. Homebrew manages the programs and libraries. Your projects, settings and filament inventory live outside the installation.

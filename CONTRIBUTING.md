@@ -1,6 +1,6 @@
 # Contributing to Layerwork
 
-Have a question about a print, an idea for a tool or a change in mind? Talk to the maintainer in [#layerwork:matrix.org](https://matrix.to/#/%23layerwork:matrix.org). For a reproducible problem or a feature proposal, [open an issue](https://github.com/mahaker1219/layerwork/issues/new/choose). A short description of what you were trying to make helps others understand the problem.
+Have a question about a print, an idea for a tool or a change in mind? Talk to the maintainer in [#layerwork:matrix.org](https://matrix.to/#/%23layerwork:matrix.org). For a reproducible problem or a feature proposal, [open an issue](https://github.com/drewhaker/layerwork/issues/new/choose). A short description of what you were trying to make helps others understand the problem.
 
 Please follow our [code of conduct](CODE_OF_CONDUCT.md). If a problem could expose private data or compromise a computer, use the [security reporting instructions](SECURITY.md).
 

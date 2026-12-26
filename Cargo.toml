@@ -5,7 +5,7 @@ resolver = "2"
 
 [workspace.package]
 license = "Apache-2.0"
-repository = "https://github.com/mahaker1219/layerwork"
+repository = "https://github.com/drewhaker/layerwork"
 
 [workspace.dependencies]
 # Select the same DEFLATE implementation for standalone crates and the desktop.

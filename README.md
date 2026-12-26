@@ -83,7 +83,7 @@ Use **Alt+1** through **Alt+6** for Models, Filaments, Assistant, History, Impor
 
 Join [#layerwork:matrix.org](https://matrix.to/#/%23layerwork:matrix.org) to chat directly with the maintainer, ask questions or share what you’re printing.
 
-[Report a bug or suggest a feature](https://github.com/mahaker1219/layerwork/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+[Report a bug or suggest a feature](https://github.com/drewhaker/layerwork/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 Keep private projects, photos, chat logs and sign-in links out of public reports. For security issues, use the [private reporting instructions](SECURITY.md).
 

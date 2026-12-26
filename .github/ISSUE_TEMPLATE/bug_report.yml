@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Issues can become public. Use [private reporting](https://github.com/mahaker1219/layerwork/blob/main/SECURITY.md) for security or privacy concerns.
+        Issues can become public. Use [private reporting](https://github.com/drewhaker/layerwork/blob/main/SECURITY.md) for security or privacy concerns.
         Leave out private projects, photos, raw logs, account details, sign-in links and QR codes.
   - type: input
     id: version
