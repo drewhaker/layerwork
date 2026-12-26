@@ -379,18 +379,22 @@ impl Project {
             .join(".git/layerwork/drafts")
             .join(digest(self.expected_branch.borrow().as_bytes()))
     }
+    fn has_local_work(&self, key: &str) -> Result<bool> {
+        let local = self.root.join(".git/layerwork");
+        let draft = local.join("drafts").join(key);
+        let queue = local.join("imports").join(key);
+        Ok(draft.try_exists()?
+            || queue.try_exists()? && fs::read_dir(&queue)?.next().transpose()?.is_some())
+    }
     // External Git operations can remove or rename a branch while its private
     // draft and source queue still belong to the old name. Never inherit them
     // on a fresh fork or leave them out of a successful backup.
     fn check_unowned_work(&self, key: &str) -> Result<()> {
-        let local = self.root.join(".git/layerwork");
-        let draft = local.join("drafts").join(key);
-        let queue = local.join("imports").join(key);
-        if !draft.try_exists()?
-            && (!queue.try_exists()? || fs::read_dir(&queue)?.next().transpose()?.is_none())
-        {
+        if !self.has_local_work(key)? {
             return Ok(());
         }
+        let local = self.root.join(".git/layerwork");
+        let draft = local.join("drafts").join(key);
         #[derive(Deserialize)]
         struct DraftBase {
             base: String,
@@ -913,6 +917,9 @@ pub use library::{ExportRecord, Library, ProjectRecord};
 
 mod backup;
 pub use backup::restore;
+
+mod branches;
+pub use branches::{BranchDeletion, DeletedBranch};
 
 mod evidence;
 pub use evidence::TestObservation;
