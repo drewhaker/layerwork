@@ -610,7 +610,7 @@ impl Project {
         let parent = self.expected.borrow().clone();
         let scene = serde_json::from_slice(scene)?;
         let paths = self.commit_paths(&scene, &parent)?;
-        let commit = self.prepare_commit(&scene, "Export draft snapshot", &parent, &paths)?;
+        let commit = self.prepare_commit(&scene, "Export draft snapshot", &parent, &paths, None)?;
         git(
             &self.root,
             &[
@@ -627,6 +627,7 @@ impl Project {
         message: &str,
         parent: &str,
         paths: &[String],
+        second_parent: Option<&str>,
     ) -> Result<String> {
         let temp = tempfile::tempdir_in(self.root.join(".git/layerwork"))?;
         let index = temp.path().join("index");
@@ -635,15 +636,24 @@ impl Project {
 
         git_index(&self.root, &["read-tree", parent], Some(&index))?;
         for path in paths {
-            let file = if path == "models/scene.json" {
-                source.clone()
+            let oid = if path == "models/scene.json" {
+                hash_file(self.root(), &source)?
             } else {
                 let hash = path
                     .strip_prefix("assets/")
                     .context("Invalid import path")?;
-                self.queued_asset(&self.asset_queue(), hash)?
+                if let Some(incoming) = second_parent {
+                    // Only import blobs referenced by the resolved design.
+                    // Validate them without writing to either draft queue.
+                    self.asset(incoming, hash)?;
+                    line(
+                        self.root(),
+                        &["rev-parse", "--verify", &format!("{incoming}:{path}")],
+                    )?
+                } else {
+                    hash_file(self.root(), &self.queued_asset(&self.asset_queue(), hash)?)?
+                }
             };
-            let oid = hash_file(self.root(), &file)?;
             git_index(
                 &self.root,
                 &["update-index", "--add", "--cacheinfo", "100644", &oid, path],
@@ -651,11 +661,12 @@ impl Project {
             )?;
         }
         let tree = String::from_utf8(git_index(&self.root, &["write-tree"], Some(&index))?)?;
-        let commit = line(
-            &self.root,
-            &["commit-tree", tree.trim(), "-p", parent, "-m", message],
-        )?;
-        Ok(commit)
+        let mut args = vec!["commit-tree", tree.trim(), "-p", parent];
+        if let Some(other) = second_parent {
+            args.extend(["-p", other]);
+        }
+        args.extend(["-m", message]);
+        line(&self.root, &args)
     }
     // Private metadata and evidence records live outside the design history.
     fn prepare_record(
@@ -759,7 +770,7 @@ impl Project {
         let scene = serde_json::from_slice(scene)?;
         let paths = self.commit_paths(&scene, &old)?;
         self.write_draft(&scene, &old)?;
-        let new = self.prepare_commit(&scene, message, &old, &paths)?;
+        let new = self.prepare_commit(&scene, message, &old, &paths, None)?;
         let op = PendingCommit {
             branch: self.expected_branch.borrow().clone(),
             old,
@@ -919,7 +930,7 @@ mod backup;
 pub use backup::restore;
 
 mod branches;
-pub use branches::{BranchDeletion, DeletedBranch};
+pub use branches::{BranchDeletion, DeletedBranch, MergeHeads};
 
 mod evidence;
 pub use evidence::TestObservation;

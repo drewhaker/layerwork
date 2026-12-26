@@ -178,3 +178,145 @@ impl Project {
         ))
     }
 }
+
+/// The actual commit graph is authoritative. No revision expressions or
+/// arbitrary refs enter a history operation from the desktop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeHeads {
+    pub source: String,
+    pub incoming: String,
+    pub main: String,
+    pub base: String,
+    project: String,
+    checkout: String,
+}
+
+impl Project {
+    fn clean_checkout(&self) -> Result<()> {
+        self.check_head()?;
+        ensure!(
+            git(
+                self.root(),
+                &["status", "--porcelain=v1", "-z", "--untracked-files=no"]
+            )?
+            .is_empty(),
+            "The project has external file changes. Save them before merging."
+        );
+        Ok(())
+    }
+
+    pub fn preview_merge_into_main(&self, name: &str) -> Result<MergeHeads> {
+        self.clean_checkout()?;
+        ensure!(name != "main", "Select a branch other than main");
+        let main = self.local_head("main")?;
+        let incoming = self.local_head(name)?;
+        let checkout = self.branch()?;
+        if checkout != "main" {
+            self.check_not_checked_out("main")?;
+        }
+        if checkout != name && checkout != "main" {
+            self.check_saved(&checkout)?;
+        }
+        self.check_saved("main")?;
+        self.check_saved(name)?;
+        let bases = line(self.root(), &["merge-base", "--all", &main, &incoming])
+            .context("These branches have no common checkpoint")?;
+        ensure!(
+            is_git_oid(&bases),
+            "The branches have multiple common bases. Choose a branch with a single merge base."
+        );
+        ensure!(
+            bases != incoming,
+            "All checkpoints from '{name}' are already part of main"
+        );
+        Ok(MergeHeads {
+            source: name.into(),
+            incoming,
+            main,
+            base: bases,
+            project: self.id().into(),
+            checkout,
+        })
+    }
+
+    /// Prepare a two-parent commit in an isolated index. Until both reviewed
+    /// branch refs are locked and verified the checkout stays at its old tip.
+    pub fn merge_into_main(&self, reviewed: &MergeHeads, scene: &[u8]) -> Result<String> {
+        self.check_head()?;
+        self.recover_pending()?;
+        ensure!(
+            self.preview_merge_into_main(&reviewed.source)? == *reviewed,
+            "The branches changed. Preview the merge again."
+        );
+        let scene = serde_json::from_slice(scene)?;
+        let mut paths = vec!["models/scene.json".to_owned()];
+        if let Some(sources) = super::source_hashes(&scene)? {
+            let existing = self.asset_keys(&reviewed.main)?;
+            for hash in sources {
+                if existing.contains(hash) {
+                    self.asset(&reviewed.main, hash)?;
+                } else {
+                    paths.push(format!("assets/{hash}"));
+                }
+            }
+        }
+        let message = format!("Merge {} into main", reviewed.source);
+        let new = self.prepare_commit(
+            &scene,
+            &message,
+            &reviewed.main,
+            &paths,
+            Some(&reviewed.incoming),
+        )?;
+        let op = super::PendingCommit {
+            branch: "main".into(),
+            old: reviewed.main.clone(),
+            new: new.clone(),
+            paths,
+        };
+        let switch = reviewed.checkout != "main";
+        if switch {
+            self.switch("main")?;
+        }
+        let result = self.publish_merge(reviewed, &op);
+        if result.is_err() && self.head().as_ref().ok() == Some(&op.old) {
+            // No refs were changed. Drop a pre-publication journal, and
+            // restore the user's previous branch on a rejected operation.
+            self.recover_pending()?;
+            if switch {
+                self.switch(&reviewed.checkout)?;
+            }
+        }
+        result?;
+        Ok(new)
+    }
+
+    fn publish_merge(&self, reviewed: &MergeHeads, op: &super::PendingCommit) -> Result<()> {
+        self.clean_checkout()?;
+        self.check_saved("main")?;
+        self.check_saved(&reviewed.source)?;
+        ensure!(
+            self.head()? == op.old && self.branch()? == "main",
+            "Main changed. Preview the merge again."
+        );
+        let assets = self.root().join("assets");
+        ensure!(
+            !assets.try_exists()? || layerwork_fs::is_plain_dir(&assets),
+            "Invalid project assets directory."
+        );
+        for path in op.paths.iter().skip(1) {
+            let target = self.root().join(path);
+            ensure!(
+                matches!(std::fs::symlink_metadata(target),Err(error) if error.kind()==std::io::ErrorKind::NotFound),
+                "A local file already occupies '{path}'. Move it before merging."
+            );
+        }
+        super::write_atomic(&self.journal(), &serde_json::to_vec(op)?)?;
+        self.publish_refs(&format!(
+            "verify refs/heads/{}\0{}\0update refs/heads/main\0{}\0{}\0",
+            reviewed.source, reviewed.incoming, op.new, op.old
+        ))?;
+        self.expected.replace(op.new.clone());
+        self.recover_pending()
+    }
+}

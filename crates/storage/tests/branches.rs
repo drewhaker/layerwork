@@ -100,3 +100,81 @@ fn unmerged_branch_and_assets_recover_after_backup_with_reused_name() -> Result<
     assert!(recovered.restore_branch(&archive, "again").is_err());
     Ok(())
 }
+
+#[test]
+fn merge_is_a_real_two_parent_checkpoint_and_reuses_lineage() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let p = Project::create(&tmp.path().join("project"), "Test", br#"{"sources":{}}"#)?;
+    let root = p.head()?;
+    p.fork("layout/left", "main")?;
+    let bytes = b"incoming mesh";
+    let hash = p.put_asset(bytes)?;
+    let incoming = serde_json::to_vec(&serde_json::json!({"sources":{"part":hash}}))?;
+    let source = p.commit(&incoming, "Add part")?;
+    let preview = p.preview_merge_into_main("layout/left")?;
+    assert_eq!(preview.base, root);
+    let new = p.merge_into_main(&preview, &incoming)?;
+    assert_eq!(p.branch()?, "main");
+    assert_eq!(p.head()?, new);
+    assert_eq!(p.resolve("main^1")?, root);
+    assert_eq!(p.resolve("main^2")?, source);
+    assert_eq!(p.resolve("layout/left")?, source);
+    assert_eq!(p.asset("main", &hash)?, bytes);
+    assert!(p.draft()?.is_none());
+    assert!(git(&p, &["status", "--porcelain"])?.is_empty());
+    assert!(p.preview_merge_into_main("layout/left").is_err());
+    assert_eq!(p.preview_delete_branch("layout/left")?.unmerged, 0);
+    let main = p.commit(b"[1]", "Main change")?;
+    p.switch("layout/left")?;
+    let second = p.commit(b"[2]", "More work")?;
+    p.switch("main")?;
+    let preview = p.preview_merge_into_main("layout/left")?;
+    assert_eq!(preview.base, source);
+    let merged = p.merge_into_main(&preview, b"[1,2]")?;
+    assert_eq!(p.resolve("main^1")?, main);
+    assert_eq!(p.resolve("main^2")?, second);
+    assert_eq!(p.asset(&merged, &hash)?, bytes);
+    assert!(git(&p, &["status", "--porcelain"])?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn stale_merge_unknown_refs_pending_work_and_missing_assets_preserve_both_heads() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let p = Project::create(&tmp.path().join("project"), "Test", b"{}")?;
+    let main = p.head()?;
+    p.fork("trial", "main")?;
+    p.commit(b"[1]", "One")?;
+    let stale = p.preview_merge_into_main("trial")?;
+    let incoming = p.commit(b"[2]", "Two")?;
+    assert!(p.merge_into_main(&stale, b"[]").is_err());
+    for name in ["main", "HEAD", "refs/heads/trial", "trial~1", &incoming] {
+        assert!(p.preview_merge_into_main(name).is_err(), "{name}");
+    }
+    let review = p.preview_merge_into_main("trial")?;
+    let missing = serde_json::to_vec(&serde_json::json!({"sources":{"file":digest(b"missing")}}))?;
+    assert!(p.merge_into_main(&review, &missing).is_err());
+    assert_eq!(p.branch()?, "trial");
+    assert!(p.draft()?.is_none());
+    p.save_draft(b"[3]")?;
+    assert!(p.merge_into_main(&review, b"[]").is_err());
+    p.switch("main")?;
+    assert!(p.preview_merge_into_main("trial").is_err());
+    p.switch("trial")?;
+    assert!(p.draft()?.is_some());
+    p.discard_draft()?;
+    p.switch("main")?;
+    p.put_asset(b"queued")?;
+    assert!(p.preview_merge_into_main("trial").is_err());
+    p.discard_draft()?;
+    let preview = p.preview_merge_into_main("trial")?;
+    std::fs::write(p.root().join("models/scene.json"), b"external change")?;
+    assert!(p.merge_into_main(&preview, b"[]").is_err());
+    assert_eq!(
+        std::fs::read(p.root().join("models/scene.json"))?,
+        b"external change"
+    );
+    assert_eq!(p.resolve("main")?, main);
+    assert_eq!(p.resolve("trial")?, incoming);
+    Ok(())
+}
