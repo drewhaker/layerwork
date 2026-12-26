@@ -466,7 +466,7 @@ impl App {
             }
             if part.is_some()
                 && action(ui, "Work with filament colors", "palette", w, 45., false)
-                    .on_hover_text("Draft a question about your in-stock colors")
+                    .on_hover_text("Draft a question about the colors on your shelf")
                     .clicked()
             {
                 let a = &mut self.assistant;

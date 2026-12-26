@@ -352,7 +352,7 @@ impl App {
                     shown += 1;
                 }
                 if shown == 0 && attached.is_none() {
-                    ui.label("Link two compatible, in-stock filaments for an inlay.");
+                    ui.label("Link two compatible filaments from your shelf for an inlay.");
                 }
                 if let Some(link) = attached.filter(|l| v.stock.links().contains(l)) {
                     if item(ui, "pencil", "Edit linked profile", false) {
