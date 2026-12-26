@@ -15,7 +15,10 @@ fn meta(key: &str, value: &str) -> String {
 
 pub(crate) fn settings(p: &Project<'_>) -> Value {
     let machine = format!("Bambu Lab {}", p.printer);
-    let process = if p.printer == "A1" { "A1" } else { "A1M" };
+    let hardware = p.hardware();
+    let nozzle = hardware.nozzle.mm().to_string();
+    let bed_key = p.bed_temperature_key();
+    let first_bed_key = format!("{bed_key}_initial_layer");
     let names: Vec<_> = p.materials.iter().map(|m| m.name.clone()).collect();
     let families: Vec<_> = p.materials.iter().map(|m| m.family.clone()).collect();
     let colors: Vec<_> = p.materials.iter().map(|m| m.color.clone()).collect();
@@ -24,15 +27,15 @@ pub(crate) fn settings(p: &Project<'_>) -> Value {
     let edge = if p.printer == "A1" { "256" } else { "180" };
     let mut settings = json!({
         "version":"02.09.02.65","printer_model":machine,
-        "printer_settings_id":format!("{machine} 0.4 nozzle"),"printer_variant":"0.4",
-        "nozzle_diameter":["0.4"],"print_settings_id":format!("0.20mm Standard @BBL {process}"),
+        "printer_settings_id":format!("{machine} {nozzle} nozzle"),"printer_variant":nozzle,
+        "nozzle_diameter":[nozzle],"print_settings_id":p.process_preset(),
         "printable_area":["0x0",format!("{edge}x0"),format!("{edge}x{edge}"),format!("0x{edge}")],
-        "printable_height":edge,"curr_bed_type":"Textured PEI Plate",
+        "printable_height":edge,"curr_bed_type":hardware.surface.studio_name(),
         "filament_diameter":vec!["1.75";p.materials.len()],"filament_is_support":vec!["0";p.materials.len()],
         "filament_settings_id":names,"filament_ids":vec!["";p.materials.len()],
         "filament_colour":colors,"filament_type":families,"nozzle_temperature":hotend,
-        "nozzle_temperature_initial_layer":hotend,"textured_plate_temp":bed,
-        "textured_plate_temp_initial_layer":bed,"outer_wall_speed":[p.outer_wall_mm_s.to_string()]
+        "nozzle_temperature_initial_layer":hotend,(bed_key):bed,
+        (first_bed_key.clone()):bed,"outer_wall_speed":[p.outer_wall_mm_s.to_string()]
     });
     if let Some(options) = &p.settings {
         let values = |field: fn(&FilamentSettings) -> String| {
@@ -45,7 +48,7 @@ pub(crate) fn settings(p: &Project<'_>) -> Value {
             )
         };
         settings["nozzle_temperature_initial_layer"] = values(|m| m.first_nozzle_c.to_string());
-        settings["textured_plate_temp_initial_layer"] = values(|m| m.first_bed_c.to_string());
+        settings[&first_bed_key] = values(|m| m.first_bed_c.to_string());
         settings["filament_flow_ratio"] = values(|m| m.flow_ratio.to_string());
         settings["filament_max_volumetric_speed"] = values(|m| m.max_volumetric_mm3_s.to_string());
         settings["fan_min_speed"] = values(|m| m.cooling_percent.to_string());
@@ -95,8 +98,8 @@ pub(crate) fn settings(p: &Project<'_>) -> Value {
             "filament_type",
             "nozzle_temperature",
             "nozzle_temperature_initial_layer",
-            "textured_plate_temp",
-            "textured_plate_temp_initial_layer",
+            bed_key,
+            &first_bed_key,
         ]
         .join(";");
         overrides.resize(p.materials.len() + 1, filament);

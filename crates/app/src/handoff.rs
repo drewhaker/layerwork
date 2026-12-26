@@ -205,6 +205,7 @@ impl Design {
             warnings.push("Check actual support and purge footprints after slicing. Reserve clearance on this plate before handoff.".into());
         }
         let settings = Some(studio::ExportSettings {
+            hardware: Default::default(),
             filaments,
             process: process.settings,
             groups: vec![],

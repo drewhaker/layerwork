@@ -1,3 +1,4 @@
+use layerwork_domain::{BuildSurface, Hardware, Nozzle};
 use layerwork_studio::{
     launch, write_plates_tracked, write_project, write_project_tracked, write_project_with,
     ExportSettings, FilamentSettings, Material, Part, Plate, ProcessSettings,
@@ -126,6 +127,7 @@ fn aborting_a_tracked_export_keeps_the_destination_clean() {
 
 fn grouped_settings() -> ExportSettings {
     ExportSettings {
+        hardware: Default::default(),
         filaments: vec![
             FilamentSettings {
                 first_nozzle_c: 207,
@@ -189,6 +191,65 @@ fn inlay_plate(mini: bool) -> Plate {
     plate.materials[1].name = "Layerwork Silk PLA".into();
     plate.materials[1].color = "#F6A036".into();
     plate
+}
+
+#[test]
+fn hardware_presets_and_plate_specific_bed_temperatures_survive_packaging() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut plate = sample(true);
+    let mut settings = grouped_settings();
+    for model in ["A1", "A1 mini"] {
+        plate.printer = model.into();
+        for (surface, key) in [
+            (BuildSurface::Textured, "textured_plate_temp"),
+            (BuildSurface::Smooth, "hot_plate_temp"),
+            (BuildSurface::SuperTack, "supertack_plate_temp"),
+            (BuildSurface::Cool, "cool_plate_temp"),
+            (BuildSurface::Engineering, "eng_plate_temp"),
+        ] {
+            for nozzle in Nozzle::ALL {
+                settings.hardware = Hardware { nozzle, surface };
+                settings.process.layer_height_mm = nozzle.mm() / 2.;
+                let result = write_project_with(temp.path(), &plate, &settings);
+                if model == "A1 mini"
+                    && matches!(surface, BuildSurface::Cool | BuildSurface::Engineering)
+                {
+                    assert!(result.is_err());
+                    continue;
+                }
+                let artifact = result.unwrap();
+                assert_eq!(artifact.manifest["nozzle_mm"], nozzle.mm());
+                assert_eq!(artifact.manifest["surface"], surface.studio_name());
+                let mut zip = zip::ZipArchive::new(fs::File::open(artifact.path).unwrap()).unwrap();
+                let cfg: serde_json::Value = serde_json::from_reader(
+                    zip.by_name("Metadata/project_settings.config").unwrap(),
+                )
+                .unwrap();
+                assert_eq!(cfg["curr_bed_type"], surface.studio_name());
+                assert_eq!(
+                    cfg["printer_settings_id"],
+                    format!("Bambu Lab {model} {} nozzle", nozzle.mm())
+                );
+                assert_eq!(cfg["nozzle_diameter"][0], nozzle.mm().to_string());
+                assert_eq!(cfg[key], serde_json::json!(["55", "55"]));
+                assert_eq!(
+                    cfg[format!("{key}_initial_layer")],
+                    serde_json::json!(["58", "58"])
+                );
+                if surface != BuildSurface::Textured {
+                    assert!(cfg.get("textured_plate_temp").is_none());
+                }
+                let overrides = cfg["different_settings_to_system"][1].as_str().unwrap();
+                assert!(overrides.contains(&format!("{key}_initial_layer")));
+            }
+        }
+    }
+    settings.hardware = Hardware {
+        nozzle: Nozzle::Mm02,
+        ..Default::default()
+    };
+    settings.process.layer_height_mm = 0.2;
+    assert!(write_project_with(temp.path(), &plate, &settings).is_err());
 }
 
 #[test]
@@ -356,7 +417,7 @@ fn global_material_order_is_independent_of_later_plate_local_order() {
 #[test]
 fn only_compatible_plates_can_reach_the_publication_hook() {
     let temp = tempfile::tempdir().unwrap();
-    for case in 0..13 {
+    for case in 0..15 {
         let mut plates = multi_plate(false);
         match case {
             0 => plates.clear(),
@@ -371,6 +432,8 @@ fn only_compatible_plates_can_reach_the_publication_hook() {
             9 => plates[2].0.materials[0].slot = Some(1),
             10 => plates[1].1.filaments[1].cooling_percent = 60,
             11 => plates[1].1.groups[0].push("missing".into()),
+            12 => plates[0].1.hardware.surface = BuildSurface::Smooth,
+            13 => plates[0].1.hardware.nozzle = Nozzle::Mm06,
             _ => plates[0].1.filaments[0].first_bed_c = 57,
         }
         let result = write_plates_tracked(temp.path(), &plates, |_| {

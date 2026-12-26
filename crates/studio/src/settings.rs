@@ -1,5 +1,6 @@
 use super::Plate;
 use anyhow::{ensure, Context, Result};
+use layerwork_domain::{Hardware, Printer};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -27,6 +28,8 @@ pub struct ProcessSettings {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ExportSettings {
+    #[serde(default, skip_serializing_if = "Hardware::is_default")]
+    pub hardware: Hardware,
     pub filaments: Vec<FilamentSettings>,
     pub process: ProcessSettings,
     /// Each ordered list of part IDs becomes one multipart build object.
@@ -36,6 +39,13 @@ pub struct ExportSettings {
 
 impl ExportSettings {
     pub(crate) fn check(&self, plate: &Plate) -> Result<()> {
+        let printer = Printer::from_studio_name(&plate.printer).context("Unknown printer")?;
+        ensure!(
+            self.hardware.surface.supports(printer),
+            "{} does not support {}",
+            plate.printer,
+            self.hardware.surface.label()
+        );
         ensure!(
             self.filaments.len() == plate.materials.len(),
             "Expected one set of filament settings per project material"
@@ -71,9 +81,14 @@ impl ExportSettings {
                 "{}: keep measured K as an observation. The A1 and A1 mini do not accept K overrides through Studio project settings.",material.name);
         }
         let p = &self.process;
+        let nozzle = self.hardware.nozzle;
+        let range = nozzle.layer_heights_mm();
         ensure!(
-            (0.08..=0.28).contains(&p.layer_height_mm),
-            "Use a layer height of 0.08–0.28 mm with the 0.4 mm nozzle"
+            range.contains(&p.layer_height_mm),
+            "Use a layer height of {}–{} mm with the {} mm nozzle",
+            range.start(),
+            range.end(),
+            nozzle.mm()
         );
         ensure!(
             [p.inner_wall_mm_s, p.first_layer_mm_s]

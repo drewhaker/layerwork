@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+layerwork-domain = { path = "../domain" }
 anyhow = "1"
 roxmltree = "0.20"
 layerwork-fs = { path = "../fs-ops" }
@@ -17,6 +18,3 @@ tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 flate2.workspace = true
 zip.workspace = true
-
-[dev-dependencies]
-layerwork-domain = { path = "../domain" }

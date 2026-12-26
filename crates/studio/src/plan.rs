@@ -2,6 +2,7 @@
 //! Meshes stay borrowed, in their original bed coordinates, until serialization.
 use super::*;
 use crate::settings::BuildObject;
+use layerwork_domain::{BuildSurface, Hardware, Nozzle};
 
 pub(crate) struct Bed<'a> {
     pub origin: [f64; 2],
@@ -28,6 +29,37 @@ pub(crate) struct Project<'a> {
 }
 
 impl<'a> Project<'a> {
+    pub fn hardware(&self) -> Hardware {
+        self.settings
+            .as_ref()
+            .map(|s| s.hardware)
+            .unwrap_or_default()
+    }
+
+    /// Studio's installed preset names are specific to the model and hotend.
+    /// The 0.4 mm preset has no nozzle suffix.
+    pub fn process_preset(&self) -> String {
+        let model = if self.printer == "A1" { "A1" } else { "A1M" };
+        match self.hardware().nozzle {
+            Nozzle::Mm02 => format!("0.10mm Standard @BBL {model} 0.2 nozzle"),
+            Nozzle::Mm04 => format!("0.20mm Standard @BBL {model}"),
+            Nozzle::Mm06 if model == "A1" => "0.30mm Strength @BBL A1 0.6 nozzle".into(),
+            Nozzle::Mm06 => format!("0.30mm Standard @BBL {model} 0.6 nozzle"),
+            Nozzle::Mm08 => format!("0.40mm Standard @BBL {model} 0.8 nozzle"),
+        }
+    }
+
+    pub fn bed_temperature_key(&self) -> &'static str {
+        match self.hardware().surface {
+            BuildSurface::Textured => "textured_plate_temp",
+            BuildSurface::Smooth => "hot_plate_temp",
+            BuildSurface::Cool => "cool_plate_temp",
+            BuildSurface::SuperTack => "supertack_plate_temp",
+            BuildSurface::Engineering => "eng_plate_temp",
+            BuildSurface::Effect => "effect_plate_temp",
+        }
+    }
+
     pub fn single(plate: &'a Plate, settings: Option<&'a ExportSettings>) -> Result<Self> {
         check(plate)?;
         if let Some(s) = settings {
@@ -108,8 +140,8 @@ impl<'a> Project<'a> {
                 "Plate {number} belongs to another project or snapshot"
             );
             ensure!(
-                plate.printer == first.printer,
-                "Plate {number} uses another printer"
+                plate.printer == first.printer && local.hardware == settings.hardware,
+                "Plate {number} uses another printer, nozzle or build surface"
             );
             ensure!(
                 plate.outer_wall_mm_s == first.outer_wall_mm_s && local.process == settings.process,

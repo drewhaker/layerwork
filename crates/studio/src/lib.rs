@@ -286,7 +286,7 @@ fn publish(
     let mut manifest = json!({
         "export_id":id, "exporter_version":env!("CARGO_PKG_VERSION"), "serializer":serializer,
         "file":name, "sha256":sha256, "project_id":project.project_id, "revision":project.revision,
-        "printer":project.printer, "nozzle_mm":0.4, "surface":"Textured PEI Plate",
+        "printer":project.printer, "nozzle_mm":project.hardware().nozzle.mm(), "surface":project.hardware().surface.studio_name(),
         "materials":project.materials, "outer_wall_mm_s":project.outer_wall_mm_s,
         "assignments":assignments, "advisory":"Confirm physical slot assignments and slicer-dependent clearances in Studio."
     });

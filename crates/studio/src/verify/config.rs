@@ -12,6 +12,10 @@ fn number<T: std::str::FromStr + PartialEq>(value: &Value, expected: T) -> bool 
 // Compare directly with immutable inputs. Re-evaluating the encoder alone
 // could miss omitted fields and arrays in the wrong extruder order.
 pub(super) fn settings_values(settings: &Value, p: &plan::Project<'_>) -> Result<()> {
+    let hardware = p.hardware();
+    let nozzle = hardware.nozzle.mm().to_string();
+    let bed_key = p.bed_temperature_key();
+    let initial_key = format!("{bed_key}_initial_layer");
     let edge = match p.printer {
         "A1" => "256",
         "A1 mini" => "180",
@@ -19,7 +23,10 @@ pub(super) fn settings_values(settings: &Value, p: &plan::Project<'_>) -> Result
     };
     ensure!(
         settings["printer_model"] == format!("Bambu Lab {}", p.printer)
-            && settings["printer_settings_id"] == format!("Bambu Lab {} 0.4 nozzle", p.printer)
+            && settings["printer_settings_id"]
+                == format!("Bambu Lab {} {nozzle} nozzle", p.printer)
+            && settings["printer_variant"] == nozzle
+            && settings["print_settings_id"] == p.process_preset()
             && settings["printable_area"]
                 == json!([
                     "0x0",
@@ -28,8 +35,8 @@ pub(super) fn settings_values(settings: &Value, p: &plan::Project<'_>) -> Result
                     format!("0x{edge}")
                 ])
             && settings["printable_height"] == edge
-            && settings["curr_bed_type"] == "Textured PEI Plate"
-            && settings["nozzle_diameter"] == json!(["0.4"]),
+            && settings["curr_bed_type"] == hardware.surface.studio_name()
+            && settings["nozzle_diameter"] == json!([nozzle]),
         "Printer, plate or nozzle mismatch"
     );
     ensure!(
@@ -50,8 +57,8 @@ pub(super) fn settings_values(settings: &Value, p: &plan::Project<'_>) -> Result
                     &settings["nozzle_temperature_initial_layer"][i],
                     first_nozzle
                 )
-                && number(&settings["textured_plate_temp"][i], m.bed_c)
-                && number(&settings["textured_plate_temp_initial_layer"][i], first_bed),
+                && number(&settings[bed_key][i], m.bed_c)
+                && number(&settings[&initial_key][i], first_bed),
             "Profile or temperature mismatch on filament {}",
             i + 1
         );
@@ -106,8 +113,8 @@ pub(super) fn settings_values(settings: &Value, p: &plan::Project<'_>) -> Result
                     "fan_max_speed",
                     "nozzle_temperature",
                     "nozzle_temperature_initial_layer",
-                    "textured_plate_temp",
-                    "textured_plate_temp_initial_layer",
+                    bed_key,
+                    &initial_key,
                 ]
             };
             ensure!(
@@ -156,7 +163,7 @@ pub(super) fn settings_values(settings: &Value, p: &plan::Project<'_>) -> Result
             );
         } else if key.starts_with("filament_")
             || key.starts_with("nozzle_temperature")
-            || key.starts_with("textured_plate_temp")
+            || key.starts_with(bed_key)
             || key.starts_with("fan_")
         {
             ensure!(
@@ -209,6 +216,7 @@ mod tests {
                 }],
             };
             let settings = ExportSettings {
+                hardware: Default::default(),
                 filaments: vec![profile],
                 groups: vec![],
                 process: ProcessSettings {
@@ -227,6 +235,10 @@ mod tests {
         settings_values(&original, &project).unwrap();
         for (key, value) in [
             ("printer_model", json!("Bambu Lab A1")),
+            ("printer_variant", json!("0.8")),
+            ("print_settings_id", json!("Unrelated")),
+            ("curr_bed_type", json!("High Temp Plate")),
+            ("nozzle_diameter", json!(["0.2"])),
             ("nozzle_temperature", json!(["203", "201"])),
             ("nozzle_temperature_initial_layer", json!(["213", "211"])),
             ("fan_min_speed", json!(["63", "61"])),
