@@ -34,6 +34,7 @@ pub(super) struct Search {
     handoff: Option<handoff::Recent>,
     choices: Gallery,
     scale: f64,
+    units: bool,
     paste_deadline: Option<f64>,
     feedback: String,
     pub(super) plate: Option<usize>,
@@ -47,6 +48,7 @@ impl Default for Search {
             handoff: None,
             choices: Gallery::default(),
             scale: 1.,
+            units: false,
             paste_deadline: None,
             feedback: String::new(),
             plate: None,
@@ -84,6 +86,7 @@ impl Search {
         }
         self.choices = Gallery::new(paths.into_iter().map(|p| Model::Local(p.into())).collect());
         self.scale = 1.;
+        self.units = false;
         self.feedback.clear();
         self.handoff = None;
     }
@@ -198,6 +201,114 @@ impl Search {
             }
             btn.on_hover_text(label);
         }
+    }
+
+    fn paste_link(&mut self, ui: &Ui) {
+        self.paste_deadline = Some(ui.input(|i| i.time) + 1.);
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(1100));
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+    }
+
+    fn stl(&self) -> bool {
+        self.choices
+            .selected()
+            .map(Model::path)
+            .or_else(|| self.download.as_ref().map(|d| Path::new(&d.name)))
+            .and_then(Path::extension)
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("stl"))
+    }
+
+    fn direct_import(&mut self, ui: &Ui, area: Rect) -> bool {
+        let mut browse = false;
+        let r = hit(ui, "direct import", area, "Direct import");
+        surface(ui, &r, false);
+        if area.width() > 90. {
+            text(
+                ui,
+                rect(area, 19., 0., area.width() - 55., 48.),
+                Align::Min,
+                "Direct import",
+                bold(20.),
+                INK,
+            );
+        }
+        paint_icon(
+            ui,
+            area.right_center() - vec2(24., 0.),
+            "chevron-down",
+            24.,
+            INK,
+        );
+        popup(ui, &r, 238., |ui| {
+            browse = item(ui, "folder-open", "Choose files", false);
+            if item(ui, "clipboard-paste", "Open copied link", false) {
+                self.paste_link(ui);
+            }
+            if self.handoff.is_some()
+                && self.choices.selected().is_some()
+                && item(ui, "arrow-left", "Back to downloads", false)
+            {
+                self.choices = Gallery::default();
+                self.scale = 1.;
+            }
+            if self.stl() && item(ui, "ruler", "STL options", self.units) {
+                self.units = !self.units;
+            }
+        });
+        browse
+    }
+
+    fn search_bar(&mut self, ui: &mut Ui, row: Rect, site: Catalog) -> bool {
+        let (label, icon) = if self.download.is_some() {
+            ("Get model", "download")
+        } else if self.query.contains("://") {
+            ("Open", "arrow-up-right")
+        } else {
+            ("Search", "arrow-up-right")
+        };
+        let compact = row.width() < 474.;
+        let action_width = if compact { 48. } else { 157. };
+        let field = row.with_max_x(row.right() - action_width - 10.);
+        let hint = if compact {
+            "Search or paste a link".into()
+        } else {
+            format!("Search {} or paste a link", site.name())
+        };
+        let response = ui.put(
+            field,
+            line(&mut self.query, field.width() - 58.)
+                .margin(egui::Margin {
+                    left: 48,
+                    right: 10,
+                    top: 3,
+                    bottom: 3,
+                })
+                .hint_text(hint),
+        );
+        paint_icon(ui, field.left_center() + vec2(24., 0.), "search", 24., INK);
+        if response.changed() {
+            self.download = None;
+            self.handoff = None;
+            self.choices = Gallery::default();
+            self.feedback.clear();
+            self.scale = 1.;
+            self.units = false;
+        }
+        let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let mut open = zone(ui, "open site", row.with_min_x(row.right() - action_width));
+        action(
+            &mut open,
+            if compact { "" } else { label },
+            icon,
+            action_width,
+            48.,
+            true,
+        )
+        .on_hover_text(label)
+        .clicked()
+            || enter
     }
 
     fn destination(&mut self, ui: &Ui, v: &View, row: Rect) {
@@ -385,8 +496,9 @@ impl App {
         let pad = if roomy { 29 } else { 14 };
         let width = (size.x - 2. * pad as f32 - 20.).min(978.);
         let max_h = match (self.catalog.choices.len(), self.catalog.tab) {
-            (0 | 1, Tab::File) => 515.,
-            (0 | 1, Tab::Site(_)) => 636.,
+            (0, Tab::File) => 515.,
+            (0, Tab::Site(_)) => 636.,
+            (1..=3, _) => 610.,
             _ => 842.,
         };
         let height = (size.y - if roomy { 120. } else { 65. }).min(max_h);
@@ -491,35 +603,43 @@ impl App {
         let mut picked = None;
         let mut browse = false;
         let w = ui.available_width();
-        if let Some(site) = site {
-            let label = if s.download.is_some() {
-                "Get model"
-            } else if s.query.contains("://") {
-                "Open"
+        let toolbar = site.is_some() || s.choices.selected().is_some();
+        if toolbar {
+            let row = ui.allocate_space(vec2(w, 48.)).1;
+            let menu_width = if w < 540. {
+                48.
+            } else if w < 810. {
+                192.
             } else {
-                "Search"
+                238.
             };
-            ui.horizontal(|ui| {
-                let width = if w < 480. { 116. } else { 157. };
-                let response = ui.add(
-                    line(&mut s.query, w - width - 32.)
-                        .hint_text(format!("Search {} or paste a link", site.name())),
-                );
-                if response.changed() {
-                    s.download = None;
-                    s.handoff = None;
-                    s.choices = Gallery::default();
-                    s.feedback.clear();
-                    s.scale = 1.;
-                }
-                let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let icon = if s.download.is_some() {
-                    "download"
-                } else {
-                    "arrow-up-right"
-                };
-                search = action(ui, label, icon, width, 48., true).clicked() || enter;
-            });
+            let mut field = row.with_max_x(row.right() - menu_width - 16.);
+            if s.choices.len() > 1 && w >= 660. {
+                s.choices.navigate(ui, row, &mut s.scale);
+                field.min.x += 155.;
+            }
+            if let Some(site) = site {
+                search = s.search_bar(ui, field, site);
+            } else {
+                s.choices.file_name(ui, field, &mut s.scale);
+            }
+            browse = s.direct_import(ui, row.with_min_x(row.right() - menu_width));
+            if s.stl() && s.units {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Millimeters per file unit");
+                    ui.add(
+                        egui::DragValue::new(&mut s.scale)
+                            .range(0.001..=1000.)
+                            .speed(0.1),
+                    );
+                    if ui.button("Done").clicked() {
+                        s.units = false;
+                    }
+                });
+            }
+            ui.add_space(9.);
+        }
+        if site.is_some() {
             if let Some(recent) = &mut s.handoff {
                 if recent.expired() {
                     s.choices = Gallery::default();
@@ -540,6 +660,7 @@ impl App {
                 "mouse",
                 &format!("Double-click a model to preview it on Plate {plate}."),
             );
+            ui.add_space(7.);
             review |= s.choices.show(ui, &v.design, &mut s.scale);
         } else if let Some(file) = &s.download {
             hint(
@@ -555,49 +676,15 @@ impl App {
                     "Search in your browser or paste a direct model link.",
                 );
             }
-            browse = drop_zone(ui);
+            browse |= drop_zone(ui);
         }
-
-        let selected = s.choices.selected().map(|m| m.path().to_owned());
-        let is_stl = selected
-            .as_deref()
-            .or_else(|| s.download.as_ref().map(|d| Path::new(&d.name)))
-            .and_then(Path::extension)
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("stl"));
-        if is_stl {
-            ui.collapsing("STL options", |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Millimeters per file unit");
-                    ui.add(
-                        egui::DragValue::new(&mut s.scale)
-                            .range(0.001..=1000.)
-                            .speed(0.1),
-                    );
-                });
-            });
-        }
-        ui.horizontal_wrapped(|ui| {
-            if selected.is_some() || s.download.is_some() {
-                browse = action(ui, "Choose files", "folder-open", 0., 44., false).clicked();
-            }
-            if action(ui, "Open copied link", "clipboard-paste", 0., 44., false)
+        if !toolbar
+            && action(ui, "Open copied link", "clipboard-paste", 0., 44., false)
                 .on_hover_text("Open a MakerWorld or Thingiverse link from the clipboard")
                 .clicked()
-            {
-                s.paste_deadline = Some(ui.input(|i| i.time) + 1.);
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(1100));
-                ui.ctx()
-                    .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
-            }
-            if s.handoff.is_some()
-                && selected.is_some()
-                && action(ui, "Back to downloads", "arrow-left", 0., 44., false).clicked()
-            {
-                s.choices = Gallery::default();
-                s.scale = 1.;
-            }
-        });
+        {
+            s.paste_link(ui);
+        }
         if browse {
             self.pick(ui.ctx(), Pick::ModelFile);
         } else if search {

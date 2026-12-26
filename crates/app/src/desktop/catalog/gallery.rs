@@ -102,6 +102,7 @@ impl Thumbnails {
 pub(super) struct Gallery {
     files: Vec<Model>,
     current: usize,
+    reveal: bool,
     thumbnails: Option<Thumbnails>,
 }
 
@@ -120,6 +121,74 @@ impl Gallery {
 
     pub(super) fn selected(&self) -> Option<&Model> {
         self.files.get(self.current)
+    }
+
+    fn select(&mut self, index: usize, scale: &mut f64) {
+        if self.current != index {
+            *scale = 1.;
+            self.current = index;
+        }
+    }
+
+    /// Move through this selection, including cards below the fold.
+    pub(super) fn navigate(&mut self, ui: &Ui, row: Rect, scale: &mut f64) {
+        for (i, (label, icon)) in [
+            ("Previous model", "arrow-left"),
+            ("Next model", "arrow-right"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let r =
+                hit(ui, label, rect(row, i as f32 * 73., 0., 60., 48.), label).on_hover_text(label);
+            surface(ui, &r, false);
+            paint_icon(ui, r.rect.center(), icon, 26., INK);
+            if r.clicked() {
+                let len = self.files.len();
+                let index = (self.current + if i == 0 { len - 1 } else { 1 }) % len;
+                self.select(index, scale);
+                self.reveal = true;
+            }
+        }
+    }
+
+    pub(super) fn file_name(&mut self, ui: &Ui, area: Rect, scale: &mut f64) {
+        let Some(file) = self.selected() else { return };
+        let name = file
+            .path()
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        paint_icon(ui, area.left_center() + vec2(24., 0.), "file", 24., INK);
+        let label = area.shrink2(vec2(48., 0.));
+        text(ui, label, Align::Min, &name, regular(21.), INK);
+        if self.len() > 1 {
+            let r = hit(ui, "selected model", area, &name);
+            let edge = if r.has_focus() || r.hovered() {
+                ACTION
+            } else {
+                BORDER
+            };
+            ui.painter()
+                .rect_stroke(area, 9, Stroke::new(1.25, edge), StrokeKind::Inside);
+            paint_icon(
+                ui,
+                area.right_center() - vec2(24., 0.),
+                "chevron-down",
+                21.,
+                INK,
+            );
+            popup(ui, &r, area.width().max(220.), |ui| {
+                for i in 0..self.len() {
+                    let path = self.files[i].path();
+                    let label = path.file_name().unwrap_or_default().to_string_lossy();
+                    if item(ui, "file", &label, self.current == i) {
+                        self.select(i, scale);
+                        self.reveal = true;
+                    }
+                }
+            });
+        }
     }
 
     pub(super) fn show(&mut self, ui: &mut Ui, design: &Design, scale: &mut f64) -> bool {
@@ -144,7 +213,12 @@ impl Gallery {
         });
         let gap = 12.;
         let w = (width + gap) / cols as f32 - gap;
-        let h = (w * 0.745).clamp(150., 236.);
+        let rows = self.files.len().div_ceil(cols);
+        let spacing = ui.spacing().item_spacing.y;
+        // Keep both rows and their filenames visible on shorter laptop
+        // displays. Very small windows can still scroll the sheet.
+        let fit = (ui.available_height() + spacing) / rows as f32 - spacing;
+        let h = (w * 0.745).min(fit).clamp(132., 236.);
         let mut review = false;
         for (row, group) in self.files.chunks(cols).enumerate() {
             let band = ui.allocate_space(vec2(width, h)).1;
@@ -157,15 +231,15 @@ impl Gallery {
                     .unwrap_or_default()
                     .to_string_lossy();
                 let r = hit(ui, ("model-choice", index), bounds, &label).on_hover_text(label);
-                if r.gained_focus() {
+                if r.gained_focus() || self.reveal && self.current == index {
                     r.scroll_to_me(None);
                 }
                 if r.clicked() {
+                    review = self.current == index && r.double_clicked();
                     if self.current != index {
                         *scale = 1.;
                         self.current = index;
                     }
-                    review = r.double_clicked();
                 }
                 if ui.is_rect_visible(bounds) {
                     card(
@@ -178,6 +252,7 @@ impl Gallery {
                 }
             }
         }
+        self.reveal = false;
         review
     }
 }
@@ -203,7 +278,7 @@ fn card(
                 ui,
                 art.translate(vec2(0., 28.)),
                 Align::Center,
-                "View in review",
+                "Preview on plate",
                 regular(16.),
                 MUTED,
             );
@@ -250,6 +325,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn arrows_and_card_clicks_select_but_only_a_double_click_reviews() {
+        use egui::{pos2, Event, Pos2};
+        let ctx = egui::Context::default();
+        crate::skin::install(&ctx);
+        let design = Design::new(layerwork_domain::Scene::pins());
+        let dir = tempfile::tempdir().unwrap();
+        let mut gallery = Gallery::new(
+            (0..MAX_FILES)
+                .map(|i| Model::Local(dir.path().join(format!("{i}.stl"))))
+                .collect(),
+        );
+        let mut scale = 25.4;
+        let mut frame = |time, click: Option<Pos2>| {
+            let mut input = egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(978., 640.))),
+                ..Default::default()
+            };
+            if let Some(pos) = click {
+                input.events.push(Event::PointerMoved(pos));
+                input
+                    .events
+                    .extend([true, false].map(|pressed| Event::PointerButton {
+                        pos,
+                        pressed,
+                        button: egui::PointerButton::Primary,
+                        modifiers: egui::Modifiers::NONE,
+                    }));
+            }
+            let mut review = false;
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        let row = ui.allocate_space(vec2(978., 48.)).1;
+                        gallery.navigate(ui, row, &mut scale);
+                        review = gallery.show(ui, &design, &mut scale);
+                    });
+            });
+            (gallery.current, scale, review)
+        };
+        assert_eq!(frame(0., None), (0, 25.4, false));
+        assert_eq!(frame(1., Some(pos2(30., 20.))), (5, 1., false));
+        assert_eq!(frame(2., Some(pos2(100., 20.))), (0, 1., false));
+        let bottom_center = Some(pos2(480., 415.));
+        assert_eq!(frame(3., bottom_center), (4, 1., false));
+        assert_eq!(frame(3.15, bottom_center), (4, 1., true));
+        assert_eq!(gallery.selected().unwrap().path(), dir.path().join("4.stl"));
+    }
+
+    #[test]
     fn worker_preserves_slots_and_keeps_large_files_for_full_review() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let missing = dir.path().join("missing.step");
@@ -280,6 +406,9 @@ mod tests {
         assert_eq!(models[0].name, "fixture");
         assert!(next()?.is_empty());
         assert_eq!(Model::Local(large.clone()).checked_path()?, large);
+        let cancelled = worker.cancel.clone();
+        drop(worker);
+        assert!(cancelled.load(Ordering::Relaxed));
         Ok(())
     }
 
