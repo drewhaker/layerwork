@@ -2,7 +2,7 @@ use super::*;
 use crate::skin::action;
 use layerwork_chatgpt::Image;
 use layerwork_media::{self as media, Crop, Photo, Video};
-use layerwork_phone::MAX_PHOTOS;
+use layerwork_phone::{Purpose, MAX_PHOTOS};
 use std::sync::atomic::AtomicBool;
 
 mod phone;
@@ -24,6 +24,7 @@ fn capture(device: &Path, cancel: &AtomicBool) -> Result<Change> {
 
 #[derive(Default)]
 pub(super) struct Attachments {
+    purpose: Purpose,
     photos: Vec<Still>,
     video: Option<Video>,
     start: u64,
@@ -227,6 +228,13 @@ fn drag_crop(display: egui::Rect, [w, h]: [u32; 2], a: egui::Pos2, b: egui::Pos2
 }
 
 impl Attachments {
+    pub(super) fn label_scan() -> Self {
+        Self {
+            purpose: Purpose::Label,
+            ..Default::default()
+        }
+    }
+
     fn slots(&self) -> usize {
         MAX_PHOTOS.saturating_sub(self.photos.len())
     }
@@ -311,6 +319,7 @@ impl Attachments {
     pub(super) fn clear(&mut self) {
         self.stop_phone();
         *self = Self {
+            purpose: self.purpose,
             evidence: self.evidence.take(),
             ..Default::default()
         };

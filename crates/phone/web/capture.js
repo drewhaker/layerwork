@@ -3,6 +3,8 @@
   const byId = (id) => document.getElementById(id);
   const main = document.querySelector("main");
   const limit = Number(main.dataset.slots);
+  const forLabel = main.dataset.purpose === "label";
+  byId("purpose").textContent = forLabel ? "Filament label scan" : "Design assistant";
   const preview = byId("preview");
   const controls = byId("controls");
   const message = byId("message");

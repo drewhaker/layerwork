@@ -121,6 +121,7 @@ fn only_the_qr_path_serves_a_self_contained_page() {
     assert!(page.contains("cache-control: no-store"));
     assert!(page.contains("connect-src 'self'"));
     assert!(page.contains("capture=\"environment\""));
+    assert!(page.contains("data-purpose=\"assistant\""));
     assert!(page.contains("phoneCipher.chacha20poly1305"));
     assert!(!page.contains("<script src="));
     assert!(!page.contains(session.pairing_url().split_once('#').unwrap().1));
@@ -136,6 +137,16 @@ fn only_the_qr_path_serves_a_self_contained_page() {
         assert!(!response.contains("Layerwork"));
     }
     assert!(session.poll().is_none());
+}
+
+#[test]
+fn phone_instructions_follow_the_selected_picker() {
+    let session = Session::start_batch_for(&loopback(), 3, Purpose::Label, |_, _| Ok(())).unwrap();
+    let browser = Browser::scan(&session);
+    let get = format!("GET {} HTTP/1.1\r\nHost: {}", browser.path, browser.address);
+    let page = browser.request(&get, &[]);
+    assert!(page.contains("data-purpose=\"label\""));
+    assert!(page.contains("data-slots=\"3\""));
 }
 
 #[test]
@@ -302,8 +313,14 @@ fn closing_picker_wakes_an_idle_receiver_and_cancels_partial_uploads() {
 
 #[test]
 fn deadline_closes_idle_sockets_without_waiting_for_another_frame() {
-    let session =
-        Session::listen(loopback(), Duration::from_millis(100), 1, |_, _| Ok(())).unwrap();
+    let session = Session::listen(
+        loopback(),
+        Duration::from_millis(100),
+        1,
+        Purpose::Assistant,
+        |_, _| Ok(()),
+    )
+    .unwrap();
     let browser = Browser::scan(&session);
     let _idle = browser.connect();
     let error = session.result.recv_timeout(WAIT).unwrap().unwrap_err();
@@ -322,7 +339,12 @@ fn browser_sends_one_jpeg_over_loopback_and_multiple_from_one_code() -> Result<(
 
 fn browser_check(slots: usize) -> Result<()> {
     use std::process::{Command, Stdio};
-    let session = Session::start_batch(&loopback(), slots, |images, _| {
+    let purpose = if slots == 4 {
+        Purpose::Label
+    } else {
+        Purpose::Assistant
+    };
+    let session = Session::start_batch_for(&loopback(), slots, purpose, |images, _| {
         let mut sizes = Vec::new();
         for bytes in images {
             ensure!(bytes.starts_with(&[0xff, 0xd8, 0xff]) && bytes.ends_with(&[0xff, 0xd9]));

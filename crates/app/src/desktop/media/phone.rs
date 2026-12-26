@@ -50,9 +50,12 @@ fn decode(images: &[&[u8]], cancel: &AtomicBool, mut remaining: u64) -> Result<V
 impl Picker {
     fn listen(ctx: &egui::Context, network: &Network, attachments: &Attachments) -> Result<Self> {
         let remaining = attachments.remaining_pixels();
-        let session = Session::start_batch(network, attachments.slots(), move |images, cancel| {
-            decode(images, cancel, remaining)
-        })?;
+        let session = Session::start_batch_for(
+            network,
+            attachments.slots(),
+            attachments.purpose,
+            move |images, cancel| decode(images, cancel, remaining),
+        )?;
         let code = ctx.load_texture(
             "Phone pairing",
             qr_image(session.pairing_url())?,

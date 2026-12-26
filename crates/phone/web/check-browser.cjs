@@ -29,6 +29,8 @@ async function test() {
     assert.equal(new URL(page.url()).hash, "");
     assert.equal(await page.locator("#camera").getAttribute("capture"), "environment");
     assert.equal(await page.locator("main").getAttribute("data-slots"), String(slots));
+    assert.equal(await page.locator("#purpose").textContent(),
+      slots === 4 ? "Filament label scan" : "Design assistant");
     if (slots === 8 && process.env.LAYERWORK_PHONE_PREVIEW) {
       // Capture only the rendered fixture before a file is selected.
       await page.screenshot({ path: process.env.LAYERWORK_PHONE_PREVIEW });
