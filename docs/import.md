@@ -2,17 +2,17 @@
 
 Open a project and select **Import part** or press **Alt+5**. Check the project, branch and destination plate at the bottom of the window. Layerwork stores imports with the project automatically.
 
-## Try an example offline
-
-In [Examples](evidence/import-gallery.png), double-click **Spice jar clip**. With **Direct import** the [orange clip](evidence/imported-clip.png) appears on the selected plate. Use **Undo** to remove it or **Save checkpoint** to keep the new version. Select **Preview first** if you want to check a model before adding it. These six models are included with the app.
-
 ## Bring in a model
 
-Choose **Local file** and drop in one original STL, 3MF, STEP or STP file. For a download, select [MakerWorld or Thingiverse](discovery.md) and record its source and license. Choose **Review import**. Review the part count, dimensions and conversion warnings before applying the draft. Layerwork converts geometry to a mesh and keeps the original source so you can return to the assembly, CAD features or painting in its original editor.
+1. Choose **Local file** to work offline. Drop one STL, 3MF, STEP or STP onto the plate or choose a file in the [import window](evidence/import-file.png). To bring in a model from the web, use [MakerWorld or Thingiverse](discovery.md).
+2. Pick the destination plate. Choose **Review import** for a local file. Check the part count, dimensions and conversion warnings.
+3. Choose **Apply preview** to add the parts. Use **Undo** to remove them or **Save checkpoint** to keep the new version.
+
+Layerwork converts geometry to a mesh and keeps the original file with the project. You can return to the assembly, CAD features or painting in its original editor. Select a part and look under **Source** to see available credits and its original file name.
 
 | Format | What to check |
 | --- | --- |
-| STL | Set millimeters per file unit explicitly. Use 1 for millimeters or 25.4 for inches. ASCII and binary STL are supported. |
+| STL | Layerwork assumes millimeters. For a model drawn in inches, open **STL options** and enter 25.4. ASCII and binary STL are supported. |
 | 3MF | Check the transformed position of every instance. Layerwork reads micron, millimeter, centimeter, inch, foot and meter units and supports nested components, reflections and Bambu Studio’s packaged object files. Choose materials again after conversion. Inspect modifiers, negative volumes and non-printable objects that become ordinary parts. Move parts from a combined multi-plate assembly to their intended plates. Studio hooks and toolpaths are ignored. |
 | STEP or STP | Each placed solid becomes a separate mesh in millimeters. CAD history, annotations and surface-only geometry are omitted. Check curved features and joint dimensions after tessellation. |
 

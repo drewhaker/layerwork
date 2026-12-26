@@ -1,30 +1,39 @@
 # Find and import a catalog model
 
-Open **Import part** with **Alt+5**. The [Examples gallery](import.md#try-an-example-offline) works offline. For MakerWorld and Thingiverse, Layerwork hands your search terms to your default browser when you press **Search**. The site and browser receive the query and may use their own cookies. Leave private project details out of the search box. If the site changes its search links, open its home page and use its own search.
+Open a project and press **Alt+5**. Pick the destination plate at the bottom of the [import window](evidence/import-catalog.png).
 
-1. Pick **MakerWorld** or **Thingiverse** and enter a short search, such as `M3 spacer`.
-2. Open the creator’s model page. Review the license, credit requirements and permission to modify or share the model. Check whether commercial use, prints and digital files have different rules. If the intended use is unclear, ask the creator before proceeding.
-3. Use the site’s download controls. If the site supplies a ZIP archive, extract the desired model locally. Choose an STL, 3MF or STEP file. See the [import guide](import.md) for conversion limits.
-4. Record the creator, direct HTTPS listing URL, license name and version, modification and sharing restrictions, and retrieval date in UTC, such as `2026-12-24`. Use **None** for restrictions only after verifying that none apply. Keep source links and attribution for every upstream design required by the terms.
-5. Drop the downloaded file into the matching tab, confirm you checked the terms, then choose **Review import**. Check the destination plate, size and attribution before applying the preview. The source record stays with the part across branches. When distributing an allowed remix, include the required credits, license links and modification notices with the shared files.
+## If you have a link
 
-| Site | Listing to record | Where to check permissions |
-| --- | --- | --- |
-| [MakerWorld](https://makerworld.com/en) | Use `https://makerworld.com/en/models/12345` with the actual model number. A title and a `#profileId-12345` suffix are also accepted. | Check the listing and any creator-specific terms. Bambu Lab describes [model attribution](https://blog.bambulab.com/makerworld-3d-model-platform/) and [commercial memberships](https://blog.bambulab.com/empowering-our-creators-with-new-commercial-license-membership/). |
-| [Thingiverse](https://www.thingiverse.com/search) | Use `https://www.thingiverse.com/thing:12345` with the actual Thing number. | Review the license on the Thing page and any download notice. The [site’s download guidance](https://www.thingiverse.com/groups/thingiverse/forums/general) discusses individual files and licensing. |
+- **Open copied link** reads the clipboard once. Use it with a MakerWorld or Thingiverse model page, or with a direct HTTPS link to an STL, 3MF, STEP or STP file.
+- To check the link first, paste it anywhere in the import window. On desktops that pass browser links through drag and drop, you can also drop the link on the plate. Layerwork selects the matching catalog. Choose **Open** for a listing or **Get model** for a direct file.
+- Direct file links open an import preview when the site supplies the file. If the site asks for sign-in, redirects the request or requires a download button, use the model page in your browser.
 
-Remove tracking query parameters from the listing URL. If a localized title contains escaped characters, use the short numeric listing link after verifying that it resolves to the same model. Shortened share links, search pages, direct downloads and links to other hosts fail the listing check.
+## If you want to browse
 
-For Creative Commons designs, consult the [license overview](https://creativecommons.org/cc-licenses/) and the exact license linked by the designer. A download button alone says little about remix or redistribution rights.
+1. Choose **MakerWorld** or **Thingiverse**. Enter a short phrase such as `M3 spacer` and choose **Search**. Leave the field empty to open the catalog home page.
+2. In the browser, check the creator’s terms for the model and choose a file to download. If the site supplies a ZIP archive, extract the model first.
+3. Return to Layerwork. Choose a new model in **Downloads** to preview it. If the download is still running, wait for it to finish and select **Refresh downloads**. You can always drop a file or choose one manually.
+4. Check the model and destination, then choose **Apply preview**. See [importing geometry](import.md) for format details and limits.
 
-## What Layerwork verifies
+## Source information
 
-Layerwork checks the listing format for the selected catalog, required attribution fields, and a valid retrieval date no later than today. The creator, license, file identity and your intended use need your review. The browser handles account access and downloads. Layerwork has no automated download authorization configured for either site and never scrapes either catalog. [Thingiverse discusses third-party API access separately](https://forum.thingiverse.com/t/thingiverse-api-please-share-your-feedback/984).
+Select an imported part and look under **Source**. Layerwork saves the original file name, a known listing or download address and the retrieval date when available. It can read a designer, license and listing from a 3MF file. On Linux it can also recover a listing URL saved by your browser on the downloaded file. If only the catalog is known, the source links to its home page.
 
-To test the adapters without opening a browser, run the following from the repository root.
+These details can be incomplete. Check the original listing for credit, modification and sharing requirements before distributing a remix. For Creative Commons designs, see the [license overview](https://creativecommons.org/cc-licenses/) and the exact license linked by the designer.
+
+## What leaves the computer
+
+Search opens your browser with the search terms. The browser handles account access for both sites. Layerwork never reads browser cookies or history. **Open copied link** only uses the clipboard when you click it. A direct download sends the link to the selected catalog or its file server, including any temporary query parameters the file needs. Layerwork omits those parameters from saved source links.
+
+After you open a search or listing, Layerwork checks the top level of your Downloads folder when you return or press **Refresh downloads**. It displays at most five recent model files from that session. Closing the dialog or changing tabs ends the session. The session also expires after 30 minutes. File contents are read only when you select a model.
+
+## Checking a source build
+
+Run these tests from the repository root.
 
 ```sh
-cargo test --locked -p layerwork discovery::
+cargo test --locked -p layerwork -- discovery:: desktop::catalog desktop::workflow::import_local desktop::workflow::review_new
+cargo test --locked -p layerwork-import
 ```
 
-These checks cover the actual browser command and encoded query, site-specific listing formats, missing credit and license fields, and calendar dates. Live search and download availability depend on the sites. To test by hand, repeat the steps for each catalog with a permitted file. Try copying a listing from the other site and leaving the license blank. Both cases should block import. Restore the correct details, review the draft and inspect the attribution after reopening the project.
+The tests use synthetic models, temporary folders and a loopback HTTP server. To check a live download, repeat the workflow with a model you can use, then reopen the project and verify the part’s source. Site availability and sign-in requirements can vary.

@@ -8,7 +8,7 @@ The Ubuntu amd64 application uses Rust 1.92.0, eframe and egui 0.31.1 with Glow.
 
 The camera rasterizes solid triangles on the CPU with four depth samples per pixel and a 72 MiB sample buffer limit per camera. It caches the result between view or geometry changes. Depth testing keeps the visible walls of hollow, multicolor objects in front of their internal surfaces. Selection follows the visible solid even under a comparison overlay. Fit checks run on the actual placed geometry.
 
-The workspace uses [Roboto and Lucide](licenses/README.md). Project start cards and the ChatGPT mark use supplied artwork. Interactive plate previews, individual part thumbnails, material colors and inlays come from the project data. The offline [example models](import.md#try-an-example-offline) are generated locally from the shapes in `scripts/generate-gallery.py`.
+The workspace uses [Roboto and Lucide](licenses/README.md). Project start cards and the ChatGPT mark use supplied artwork. Interactive plate previews, individual part thumbnails, material colors and inlays come from the project data. The [model fixtures](../fixtures/gallery) used by the importer tests are generated locally from the shapes in `scripts/generate-gallery.py`.
 
 One background worker owns the current project and serializes writes. Separate workers handle sign-in, usage checks and local media. The desktop checks proposal identity against the starting project, branch, checkpoint, working state and edit generation. A cancellation before publishing a 3MF prevents a receipt and public file. The final save finishes once it has entered the journal.
 
