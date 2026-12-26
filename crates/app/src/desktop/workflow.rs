@@ -526,10 +526,9 @@ fn printer_defaults_are_per_model_and_only_apply_to_new_projects() -> Result<()>
                 profile.properties().surface,
                 BuildSurface::SuperTack.studio_name()
             );
-            d.click("Add test");
-            assert!(d.targets.contains_key("Standard · 0.10 mm · Unsaved"));
-            d.click("Save process revision");
-            assert!(!d.targets.contains_key("Save process revision"));
+            d.click(crate::skin::glyph("ellipsis"));
+            d.click("Processes");
+            d.click("Save process");
             let store = crate::materials::open_library(&data_dir()?)?;
             let (_, bytes) = store.processes()?.remove(0);
             let process: crate::materials::Process = serde_json::from_slice(&bytes)?;
@@ -961,28 +960,21 @@ fn spool_editor_saves_one_temperature_and_preserves_distinct_first_layers() -> R
 }
 
 #[test]
-fn filament_print_tests_start_without_example_readings() -> Result<()> {
+fn filament_shelf_keeps_revisions_without_a_print_test_flow() -> Result<()> {
     isolated(
-        "filament_print_tests_start_without_example_readings",
-        |_home| {
+        "filament_shelf_keeps_revisions_without_a_print_test_flow",
+        |_| {
             let mut desktop = Desktop::new();
             desktop.alt(Key::Num2);
             desktop.add_spool("Stone grey", "#778899");
-            desktop.click("Add test");
-            assert!(desktop
-                .targets
-                .contains_key("Standard · 0.20 mm · Built-in"));
-            for label in [
-                "Tower band map",
-                "Candidate temperatures in °C",
-                "Unresolved",
-            ] {
-                assert!(desktop.targets.contains_key(label), "Missing {label}");
+            for removed in ["Test history", "Add test", "In stock"] {
+                assert!(!desktop.targets.keys().any(|s| s.ends_with(removed)));
             }
-            assert!(!desktop
-                .targets
-                .keys()
-                .any(|s| s.contains("Insignia") || s.starts_with("Confirm 2")));
+            desktop.click(crate::skin::glyph("ellipsis"));
+            assert!(!desktop.targets.contains_key("Print tests"));
+            desktop.click("Profile revisions");
+            assert!(desktop.targets.contains_key("View or revise"));
+            assert!(!desktop.targets.contains_key("Tower test"));
             Ok(())
         },
     )

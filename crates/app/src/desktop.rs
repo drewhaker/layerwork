@@ -139,7 +139,6 @@ enum Pick {
     AiVideo,
     Photo,
     Label,
-    MaterialTest,
     ModelFile,
     Studio,
 }
@@ -295,7 +294,6 @@ impl App {
             Pick::AiVideo => "Select assistant video",
             Pick::Photo => "Select test photo",
             Pick::Label => "Select label photo",
-            Pick::MaterialTest => "Select material test photo",
             Pick::ModelFile => "Select model file",
             Pick::Studio => "Locate Studio",
         });
@@ -383,7 +381,6 @@ impl App {
                             Pick::ModelFile => self.catalog.choose_files(paths),
                             Pick::Photo => self.photo = path.clone(),
                             Pick::Label => self.filaments.labels.push(path.into()),
-                            Pick::MaterialTest => self.filaments.photo = path.clone(),
                             Pick::Studio => self.exe = path.clone(),
                         }
                     }
@@ -448,7 +445,6 @@ impl App {
                         self.preview = None;
                         self.comparison = None;
                         self.handoff = None;
-                        self.filaments.project_changed();
                         self.standalone_stock = None;
                         self.color_edit = None;
                         if !matches!(&result, Ok(n) if n.destination==Some(Panel::Catalog)) {

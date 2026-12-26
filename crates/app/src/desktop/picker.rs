@@ -33,7 +33,7 @@ pub(super) fn choose(kind: Pick) -> Result<Vec<String>> {
                 "--file-filter=Video | *.mp4 *.mov *.mkv *.webm *.avi *.MP4 *.MOV",
             ]);
         }
-        Pick::AiPhoto | Pick::Photo | Pick::Label | Pick::MaterialTest => {
+        Pick::AiPhoto | Pick::Photo | Pick::Label => {
             cmd.arg(format!("--title={}", photo_title(kind)))
                 .arg("--file-filter=Photos | *.jpg *.jpeg *.png *.webp *.JPG *.JPEG *.PNG *.WEBP");
         }
@@ -71,7 +71,7 @@ pub(super) fn choose(kind: Pick) -> Result<Vec<String>> {
         Pick::AiVideo => file
             .set_title("Choose local video")
             .add_filter("Video", &["mp4", "mov", "mkv", "webm", "avi"]),
-        Pick::AiPhoto | Pick::Photo | Pick::Label | Pick::MaterialTest => file
+        Pick::AiPhoto | Pick::Photo | Pick::Label => file
             .set_title(photo_title(kind))
             .add_filter("Photos", &["jpg", "jpeg", "png", "webp"]),
         Pick::Studio => file.set_title("Locate Bambu Studio"),

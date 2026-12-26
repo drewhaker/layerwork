@@ -33,7 +33,6 @@ pub(super) enum Update {
     LocalPins(&'static str),
     LocalPair(Box<Pending>),
     Label(Box<crate::materials::Claims>, Vec<Vec<u8>>),
-    Evidence(layerwork_media::Photo),
 }
 enum ResultData {
     Login(Account),
@@ -694,9 +693,6 @@ impl App {
                 a.invalidate();
                 self.filaments.load_scan(*fields, images);
                 self.panel = Panel::Materials;
-            }
-            Update::Evidence(photo) => {
-                let _ = a.media.received(media::Change::Evidence(photo));
             }
         }
     }

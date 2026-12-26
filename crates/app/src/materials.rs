@@ -628,6 +628,7 @@ impl MaterialStore<'_> {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn record_test(
         &self,
         test: &layerwork_storage::MaterialTest,

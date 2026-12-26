@@ -92,7 +92,7 @@ impl App {
                 .unwrap_or(2)
         });
         if visible.is_empty() {
-            ui.label("No matching spools in stock.");
+            ui.label("No matching spools.");
         }
         egui::ScrollArea::vertical()
             .id_salt("link-spools")
@@ -215,15 +215,14 @@ impl App {
         if !sidebar {
             if width > 700. {
                 ui.columns(2, |c| {
+                    v.stock.choose(&mut c[0], "Pin body", &mut l.members[0]);
                     v.stock
-                        .choose(&mut c[0], "Pin body", &mut l.members[0], true);
-                    v.stock
-                        .choose(&mut c[1], SelectedPin::role(pin), &mut l.members[1], true);
+                        .choose(&mut c[1], SelectedPin::role(pin), &mut l.members[1]);
                 });
             } else {
-                v.stock.choose(ui, "Pin body", &mut l.members[0], true);
+                v.stock.choose(ui, "Pin body", &mut l.members[0]);
                 v.stock
-                    .choose(ui, SelectedPin::role(pin), &mut l.members[1], true);
+                    .choose(ui, SelectedPin::role(pin), &mut l.members[1]);
             }
             if ui.button("New link").clicked() {
                 self.filaments.start_link("", v.printer, v.process());
@@ -237,7 +236,7 @@ impl App {
                 "Choose a different inlay filament"
             };
             ui.label(skin::strong(missing, 27.));
-            ui.label("Select two different in-stock revisions. The first forms the pin and the second fills its 0.6 mm inlay.");
+            ui.label("Choose two different spools. The first forms the pin and the second fills its 0.6 mm inlay.");
             if let Some(f) = v.stock.profile(&l.members[0]) {
                 let (r, _) = ui.allocate_exact_size(vec2(width, 200.), Sense::hover());
                 spool::paint(
@@ -252,19 +251,13 @@ impl App {
         if l != &before {
             l.confirmed = false;
         }
-        let outcome = on_file(v.stock, l)
-            .and_then(|saved| result(v.stock, saved, v.hardware.get(saved.printer), pin));
         if sidebar {
             ui.add_space(8.);
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.label(skin::strong(
-                pair_name(pair),
-                if width > 650. { 43. } else { 26. },
-            ));
-            let (r, _) = ui.allocate_exact_size(vec2(145., 43.), Sense::hover());
-            badge(ui, r, outcome.map(|o| o.test.outcome.as_str()));
-        });
+        ui.label(skin::strong(
+            pair_name(pair),
+            if width > 650. { 43. } else { 26. },
+        ));
         if width >= 785. {
             ui.add_space(15.);
             let (r, _) = ui.allocate_exact_size(vec2(width, 292.), Sense::hover());
@@ -383,7 +376,7 @@ impl App {
         }
         let active = l.members.iter().all(|id| v.stock.is_available(id));
         if !active {
-            ui.label("Restock the selected spools or choose current revisions.");
+            ui.label("Restore the spools in Inventory or choose current revisions.");
         }
         if width >= 620. {
             ui.horizontal(|ui| {
@@ -397,7 +390,7 @@ impl App {
             l.confirmed = false;
         }
         if let Some(saved) = on_file(v.stock, l) {
-            self.link_controls(ui, v, saved, outcome);
+            self.link_controls(ui, v, saved);
             return;
         }
         skin::checkbox(
@@ -412,7 +405,6 @@ impl App {
             }
         }
         let can_save = active && validation.is_ok() && compatible.is_ok() && !new_process;
-        let note = "Save the linked profile to prepare a one-pin test.";
         let button = |ui: &mut Ui| {
             ui.add_enabled_ui(can_save, |ui| {
                 skin::action(ui, "Save linked profile", "", 260., 52., true)
@@ -420,17 +412,9 @@ impl App {
             .inner
             .clicked()
         };
-        let save = if width >= 745. {
-            ui.horizontal(|ui| {
-                ui.label(note);
-                ui.with_layout(Layout::right_to_left(Align::Center), button)
-                    .inner
-            })
-            .inner
-        } else {
-            ui.label(note);
-            button(ui)
-        };
+        let save = ui
+            .with_layout(Layout::right_to_left(Align::Center), button)
+            .inner;
         if let Some(process) = save_process {
             self.save_process_revision(process, hardware);
         } else if save {
@@ -465,13 +449,75 @@ fn save_link(b: MaterialStore<'_>, link: Link, hardware: Hardware) -> Result<Not
     );
     Ok(Notice {
         saved: Some(Saved::Link(b.save_link(link, hardware)?)),
-        ..note("Linked profile saved. Test adhesion before using it.")
+        ..note("Linked profile saved.")
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_and_legacy_observations_require_saved_processes_for_this_hardware() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let b = Bench::create(&home.path().join("small-nozzle"), false, home.path())?;
+        let [a, c] = example_filaments();
+        let members = [b.save_profile(a)?, b.save_profile(c)?];
+        let setup = Hardware {
+            nozzle: layerwork_domain::Nozzle::Mm02,
+            surface: BuildSurface::SuperTack,
+        };
+        let stock = Stock::read(&b)?;
+        let draft = stock.process_for(setup, Some(&Process::default()));
+        assert_eq!(draft.settings.layer_height_mm, 0.1);
+        assert!(!stock.processes.contains(&draft));
+        let mut test = MaterialTest {
+            profile_id: Some(members[0].clone()),
+            link_id: None,
+            process_id: draft.id.clone(),
+            printer: "A1".into(),
+            nozzle_mm: setup.nozzle.mm(),
+            surface: setup.surface.into(),
+            outcome: "success".into(),
+            notes: "Clean finish".into(),
+            details: serde_json::to_vec(&Observation {
+                author: "Maker".into(),
+                ..Default::default()
+            })?,
+        };
+        let store = b.materials();
+        let link = |process| Link {
+            members: members.clone(),
+            process,
+            rationale: "Tested together".into(),
+            confirmed: true,
+            ..Link::default()
+        };
+        for incompatible in [
+            Process::default(),
+            draft.clone(),
+            b.save_process(Process {
+                surface: SURFACE.into(),
+                ..draft.clone()
+            })?,
+        ] {
+            test.process_id.clone_from(&incompatible.id);
+            assert!(store.record_test(&test, &incompatible, None).is_err());
+            assert!(store.save_link(link(incompatible), setup).is_err());
+        }
+        assert!(store.lib.material_tests()?.is_empty());
+        assert!(store.lib.links()?.is_empty());
+        let process = b.save_process(draft)?;
+        let stock = Stock::read(&b)?;
+        assert_eq!(stock.process_for(setup, None), process);
+        assert_eq!(stock.process_for(setup, Some(&Process::default())), process);
+        test.process_id.clone_from(&process.id);
+        store.record_test(&test, &process, None)?;
+        let saved = store.save_link(link(process.clone()), setup)?;
+        assert_eq!(saved.process, process);
+        assert_eq!(store.lib.material_tests()?[0].test, test);
+        Ok(())
+    }
 
     #[test]
     fn a_single_bed_control_requires_matching_values_and_layer_ranges() {

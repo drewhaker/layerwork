@@ -26,10 +26,6 @@ impl Stock {
                 .trays
                 .values()
                 .any(|plan| plan.as_ref().is_ok_and(|plan| plan.contains(id)))
-            || self
-                .tests
-                .iter()
-                .any(|t| t.test.profile_id.as_ref() == Some(id))
         {
             return;
         }
