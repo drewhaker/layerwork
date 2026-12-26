@@ -11,6 +11,18 @@ fn config(path: &Path) -> Value {
 
 #[test]
 fn every_machine_and_nozzle_selects_its_installed_process() {
+    let temp = tempfile::tempdir().unwrap();
+    check_catalog(temp.path());
+}
+
+#[test]
+#[ignore = "writes the full printer and nozzle catalog for a real Studio round trip"]
+fn studio_catalog_plates() {
+    let dst = std::env::var_os("LAYERWORK_REFERENCE_DIR").expect("set LAYERWORK_REFERENCE_DIR");
+    check_catalog(Path::new(&dst));
+}
+
+fn check_catalog(output: &Path) {
     // Model names, process IDs and print envelopes are independent inputs
     // here so a profile mapping error cannot pass the encoder's own checks.
     let machines = [
@@ -32,7 +44,6 @@ fn every_machine_and_nozzle_selects_its_installed_process() {
         ("H3C", "H3C", [330, 320, 325]),
     ];
     assert_eq!(machines.len(), Printer::ALL.len());
-    let temp = tempfile::tempdir().unwrap();
     let mut plate = sample(true);
     for part in &mut plate.parts {
         for point in &mut part.vertices {
@@ -45,7 +56,7 @@ fn every_machine_and_nozzle_selects_its_installed_process() {
         for nozzle in Nozzle::ALL {
             settings.hardware.nozzle = nozzle;
             settings.process.layer_height_mm = nozzle.mm() / 2.;
-            let artifact = write_project_with(temp.path(), &plate, &settings).unwrap();
+            let artifact = write_project_with(output, &plate, &settings).unwrap();
             assert_eq!(artifact.manifest["printer"], name);
             let cfg = config(&artifact.path);
             let mm = nozzle.mm().to_string();

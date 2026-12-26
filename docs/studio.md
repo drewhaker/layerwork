@@ -108,6 +108,12 @@ cargo test --locked -p layerwork-studio
 python3 crates/studio/tests/studio_roundtrip.py "/path/to/BambuStudio.AppImage"
 ```
 
+To check the [printer catalog](printers.md), add `--catalog`. This run generates a two-material project for each of 16 printers at four nozzle sizes. Each file goes through Studio’s command-line exporter. The comparison checks the resulting machine, process, build area, material settings and mesh against the original.
+
+```sh
+python3 crates/studio/tests/studio_roundtrip.py "/path/to/BambuStudio.AppImage" --catalog
+```
+
 To check a particular Layerwork export, append `--project "/path/to/plate.3mf"` to the Python command. To repeat the desktop check, first generate permanent copies of the fixtures.
 
 ```sh
