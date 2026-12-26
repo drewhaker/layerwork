@@ -19,7 +19,7 @@
 #include "isolation.hxx"
 
 using Triangle = std::array<double, 9>;
-constexpr std::size_t max_triangles = 250000;
+constexpr std::size_t max_triangles = 1000000;
 constexpr unsigned max_parts = 512;
 
 // The only writes to the binary stream are the header, per-solid counts,

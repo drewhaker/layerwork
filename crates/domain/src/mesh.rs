@@ -6,7 +6,10 @@ mod numbered;
 mod primitives;
 pub(crate) use primitives::*;
 
-pub const MAX_TRIANGLES: usize = 250_000;
+/// Imported meshes, expanded assemblies and an entire project each have
+/// explicit budgets. The geometry kernel has a separate, stricter limit.
+pub const MAX_PROJECT_TRIANGLES: usize = 1_000_000;
+pub const MAX_TRIANGLES: usize = MAX_PROJECT_TRIANGLES;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Mesh {
     pub vertices: Vec<[f64; 3]>,
@@ -16,7 +19,7 @@ impl Mesh {
     pub fn validate(&self) -> Result<(), String> {
         if self.triangles.is_empty()
             || self.triangles.len() > MAX_TRIANGLES
-            || self.vertices.len() > MAX_TRIANGLES * 3
+            || self.vertices.len() > self.triangles.len() * 3
         {
             return Err("Empty mesh or triangle budget exceeded".into());
         }

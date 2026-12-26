@@ -1,6 +1,6 @@
 use crate::{FitOptions, Mesh, Part, Scene, FIT_EPSILON};
 
-pub(crate) const MAX_PLATE_FACES: usize = 1_000_000;
+pub(crate) const MAX_PLATE_FACES: usize = crate::MAX_PROJECT_TRIANGLES;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bounds {

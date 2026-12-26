@@ -209,8 +209,8 @@ impl Design {
                         .len()
                 };
                 ensure!(
-                    triangles <= 1_000_000,
-                    "The project exceeds one million triangles"
+                    triangles <= layerwork_domain::MAX_PROJECT_TRIANGLES,
+                    "The project exceeds 1,000,000 triangles across all plates. Remove parts or import into a separate project."
                 );
             }
         }

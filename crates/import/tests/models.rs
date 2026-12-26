@@ -165,6 +165,78 @@ fn rejects_invalid_resources_and_unsafe_packages() {
 }
 
 #[test]
+fn repeated_3mf_instances_share_the_full_project_budget() -> Result<()> {
+    // One mesh with 10,000 triangles, referenced once through a nested
+    // component per instance. The source remains a small compressed archive.
+    let mesh = MODEL
+        .split_once("<triangles>")
+        .unwrap()
+        .1
+        .split_once("</triangles>")
+        .unwrap()
+        .0;
+    let source = MODEL.replace(mesh, &mesh.repeat(2_500));
+    let build = source
+        .split_once("<build>")
+        .unwrap()
+        .1
+        .split_once("</build>")
+        .unwrap()
+        .0;
+    let model = |count| source.replace(build, &r#"<item objectid="2"/>"#.repeat(count));
+    let exact = import(&model(100), &[])?;
+    assert_eq!(exact.parts.len(), 100);
+    assert_eq!(
+        exact
+            .parts
+            .iter()
+            .map(|p| p.mesh.triangles.len())
+            .sum::<usize>(),
+        1_000_000
+    );
+    // Both the parent's translation and the inch scale must survive.
+    assert_eq!(exact.parts[99].mesh.vertices[0], [25.4, 0., 0.]);
+    assert!(import(&model(101), &[])
+        .unwrap_err()
+        .to_string()
+        .contains("1,000,000 triangles"));
+    Ok(())
+}
+
+#[test]
+fn full_resolution_stl_survives_preview_without_expanding_edit_limits() -> Result<()> {
+    use layerwork_domain::{Axis, Part, Shape};
+    let count = 250_001u32;
+    let mut bytes = vec![0u8; 84];
+    bytes[80..].copy_from_slice(&count.to_le_bytes());
+    let mut facet = [0u8; 50];
+    facet[24..28].copy_from_slice(&2.5_f32.to_le_bytes());
+    facet[40..44].copy_from_slice(&1.25_f32.to_le_bytes());
+    bytes.extend_from_slice(&facet.repeat(count as usize));
+    let model = layerwork_import::read_bytes(
+        std::path::Path::new("Dense.stl"),
+        bytes,
+        2.,
+        &Default::default(),
+    )?;
+    let mesh = model.parts.into_iter().next().unwrap().mesh;
+    assert_eq!(mesh.triangles.len(), count as usize);
+    assert_eq!(mesh.vertices, [[0., 0., 0.], [5., 0., 0.], [0., 2.5, 0.]]);
+    let part = Part {
+        id: "part".into(),
+        name: "Dense".into(),
+        shape: Shape::Mesh(mesh),
+        material: "PLA".into(),
+        placement: Default::default(),
+    };
+    assert!(part
+        .color_bands(Axis::X, &[1.])
+        .unwrap_err()
+        .contains("250,000"));
+    Ok(())
+}
+
+#[test]
 fn explicit_stl_scale_and_source_budget() -> Result<()> {
     let model = read(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl"),
@@ -180,8 +252,8 @@ fn explicit_stl_scale_and_source_budget() -> Result<()> {
     );
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("large.stp");
-    fs::File::create(&path)?.set_len(32 * 1024 * 1024 + 1)?;
-    assert!(read(&path, 1.).unwrap_err().to_string().contains("32 MiB"));
+    fs::File::create(&path)?.set_len(layerwork_domain::MAX_STL_BYTES as u64 + 1)?;
+    assert!(read(&path, 1.).unwrap_err().to_string().contains("64 MiB"));
     Ok(())
 }
 

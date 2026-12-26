@@ -1,8 +1,12 @@
-use crate::{cuboid, Axis, Mesh, Placement, Scene, Shape, FIT_EPSILON, MAX_TRIANGLES};
+use crate::{cuboid, Axis, Mesh, Placement, Scene, Shape, FIT_EPSILON};
 use golf_boolmesh::prelude::{compute_boolean, Manifold, OpType};
 use serde::{Deserialize, Serialize};
 
 mod regions;
+
+// Topology work allocates adjacency and triangulation structures that the
+// read-only mesh, preview and export paths don't need.
+const MAX_SOLID_TRIANGLES: usize = 250_000;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum BooleanOp {
@@ -56,7 +60,7 @@ fn evaluate(a: &Mesh, b: &Mesh, op: OpType) -> Result<Mesh, String> {
         compute_boolean(&left, &right, op).map_err(|e| format!("Solid operation failed: {e}"))
     })
     .map_err(|_| "Solid operation failed. Check both meshes for overlapping faces.")??;
-    if result.nf > MAX_TRIANGLES || !result.is_manifold() {
+    if result.nf > MAX_SOLID_TRIANGLES || !result.is_manifold() {
         return Err("Solid result exceeds the detail budget or has open edges".into());
     }
     let mesh = Mesh {

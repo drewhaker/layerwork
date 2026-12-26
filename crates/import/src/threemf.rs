@@ -11,6 +11,7 @@ const CORE: &str = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const PRODUCTION: &str = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06";
 const MAX_REFERENCES: usize = 8192;
 const MAX_DEPTH: usize = 24;
+const TOO_DETAILED: &str = "This 3MF exceeds 1,000,000 triangles. Export a lower-detail model or import fewer parts at once.";
 type Key = (String, u32);
 
 struct Instance {
@@ -138,9 +139,7 @@ fn mesh(node: Node<'_, '_>, scale: f64, remaining: &mut usize) -> Result<Mesh> {
             t.has_tag_name((CORE, "triangle")),
             "Unexpected 3MF triangle data"
         );
-        *remaining = remaining
-            .checked_sub(1)
-            .context("This 3MF exceeds 250,000 triangles. Export a lower-detail model or import fewer parts at once.")?;
+        *remaining = remaining.checked_sub(1).context(TOO_DETAILED)?;
         triangles.push([
             attribute(t, "v1")?.parse()?,
             attribute(t, "v2")?.parse()?,
@@ -198,6 +197,13 @@ struct Assembly {
     objects: BTreeMap<Key, Object>,
     items: Vec<Instance>,
     warnings: BTreeSet<&'static str>,
+}
+
+#[derive(Clone, Copy)]
+struct Footprint {
+    depth: usize,
+    parts: usize,
+    triangles: usize,
 }
 
 fn read_metadata(model: Node<'_, '_>, metadata: &mut Metadata) {
@@ -322,42 +328,70 @@ impl Assembly {
         Ok(())
     }
 
-    // Validate even resources not placed on the build plate. Memoizing the
-    // depth of each subtree keeps repeated component references linear.
+    // Check *placed* counts before cloning any meshes. A single resource
+    // can occur in many nested components. Saturating arithmetic preserves
+    // the budget check even for a small graph with exponentially many leaves.
     fn check_references<'a>(
         &'a self,
         key: &'a Key,
         levels_left: usize,
-        depths: &mut BTreeMap<&'a Key, Option<usize>>,
-    ) -> Result<usize> {
+        cache: &mut BTreeMap<&'a Key, Option<Footprint>>,
+    ) -> Result<Footprint> {
         ensure!(levels_left > 0, "Excessive 3MF nesting");
-        if let Some(known) = depths.get(key) {
-            let height = known.context("Recursive 3MF component")?;
-            ensure!(height <= levels_left, "Excessive 3MF nesting");
-            return Ok(height);
+        if let Some(known) = cache.get(key) {
+            let size = known.context("Recursive 3MF component")?;
+            ensure!(size.depth <= levels_left, "Excessive 3MF nesting");
+            return Ok(size);
         }
-        depths.insert(key, None);
+        cache.insert(key, None);
         let object = self
             .objects
             .get(key)
             .context("Missing 3MF object or component")?;
-        let mut height = 1;
-        if let Geometry::Assembly(children) = &object.geometry {
-            for child in children {
-                height =
-                    height.max(1 + self.check_references(&child.key, levels_left - 1, depths)?);
+        let mut size = Footprint {
+            depth: 1,
+            parts: 0,
+            triangles: 0,
+        };
+        match &object.geometry {
+            Geometry::Mesh(mesh) => {
+                size.parts = 1;
+                size.triangles = mesh.triangles.len();
+            }
+            Geometry::Assembly(children) => {
+                for child in children {
+                    let child = self.check_references(&child.key, levels_left - 1, cache)?;
+                    size.depth = size.depth.max(1 + child.depth);
+                    size.parts = size.parts.saturating_add(child.parts);
+                    size.triangles = size.triangles.saturating_add(child.triangles);
+                }
             }
         }
-        depths.insert(key, Some(height));
-        Ok(height)
+        cache.insert(key, Some(size));
+        Ok(size)
     }
 
-    fn expand(
-        &self,
-        item: &Instance,
-        parts: &mut Vec<ImportedPart>,
-        remaining: &mut usize,
-    ) -> Result<()> {
+    fn preflight(&self) -> Result<()> {
+        let mut cache = BTreeMap::new();
+        // Validate even resources not placed on the build plate.
+        for key in self.objects.keys() {
+            self.check_references(key, MAX_DEPTH, &mut cache)?;
+        }
+        let mut parts = MAX_PARTS;
+        let mut triangles = MAX_TRIANGLES;
+        for item in &self.items {
+            let used = self.check_references(&item.key, MAX_DEPTH, &mut cache)?;
+            parts = parts
+                .checked_sub(used.parts)
+                .context("3MF exceeds 512 parts")?;
+            triangles = triangles
+                .checked_sub(used.triangles)
+                .context(TOO_DETAILED)?;
+        }
+        Ok(())
+    }
+
+    fn expand(&self, item: &Instance, parts: &mut Vec<ImportedPart>) -> Result<()> {
         let object = self
             .objects
             .get(&item.key)
@@ -366,14 +400,10 @@ impl Assembly {
         match &object.geometry {
             Geometry::Assembly(children) => {
                 for child in children {
-                    self.expand(child, parts, remaining)?;
+                    self.expand(child, parts)?;
                 }
             }
             Geometry::Mesh(mesh) => {
-                ensure!(parts.len() < MAX_PARTS, "3MF exceeds 512 parts");
-                *remaining = remaining
-                    .checked_sub(mesh.triangles.len())
-                    .context("This 3MF exceeds 250,000 triangles. Export a lower-detail model or import fewer parts at once.")?;
                 let name = object
                     .name
                     .clone()
@@ -404,14 +434,10 @@ pub fn parse(
     let files = Package::read(bytes, warnings)?;
     let mut assembly = Assembly::default();
     assembly.load(&files, metadata)?;
-    let mut depths = BTreeMap::new();
-    for key in assembly.objects.keys() {
-        assembly.check_references(key, MAX_DEPTH, &mut depths)?;
-    }
+    assembly.preflight()?;
     let mut parts = Vec::new();
-    let mut remaining = MAX_TRIANGLES;
     for item in &assembly.items {
-        assembly.expand(item, &mut parts, &mut remaining)?;
+        assembly.expand(item, &mut parts)?;
     }
     for part in &parts {
         part.mesh.validate().map_err(anyhow::Error::msg)?;

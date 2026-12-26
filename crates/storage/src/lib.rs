@@ -15,7 +15,7 @@ use std::{
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
-const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 
 fn check_asset_hash(hash: &str) -> Result<()> {
     ensure!(
@@ -438,12 +438,18 @@ impl Project {
         let document = serde_json::from_slice::<serde_json::Value>(scene)?;
         let referenced = source_hashes(&document)?;
         for bytes in assets {
+            ensure!(
+                bytes.len() as u64 <= MAX_SOURCE_BYTES,
+                "Source exceeds 64 MiB"
+            );
             if let Some(hashes) = &referenced {
                 ensure!(
                     hashes.contains(digest(bytes).as_str()),
                     "Source is absent from draft"
                 );
             }
+        }
+        for bytes in assets {
             self.put_asset(bytes)?;
         }
         let head = self.expected.borrow().clone();
@@ -493,7 +499,7 @@ impl Project {
         self.check_writable()?;
         ensure!(
             bytes.len() as u64 <= MAX_SOURCE_BYTES,
-            "Source exceeds 32 MiB"
+            "Source exceeds 64 MiB"
         );
         let hash = digest(bytes);
         write_atomic(&self.asset_queue().join(&hash), bytes)?;
@@ -508,7 +514,7 @@ impl Project {
         let size: u64 = line(&self.root, &["cat-file", "-s", &object])
             .context("Source asset is missing from this checkpoint")?
             .parse()?;
-        ensure!(size <= MAX_SOURCE_BYTES, "Source exceeds 32 MiB");
+        ensure!(size <= MAX_SOURCE_BYTES, "Source exceeds 64 MiB");
         let bytes = git(&self.root, &["cat-file", "blob", &object])?;
         ensure!(digest(&bytes) == hash, "Source asset checksum mismatch");
         Ok(bytes)

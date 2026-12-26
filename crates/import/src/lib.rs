@@ -50,7 +50,9 @@ pub fn read_cancellable(path: &Path, scale_mm: f64, cancelled: &AtomicBool) -> R
     ensure!(!cancelled.load(Ordering::Relaxed), "Import canceled");
     ensure!(path.metadata()?.is_file(), "Choose a regular model file");
     let file = File::open(path).context("Open the selected model file")?;
-    let mut bytes = Vec::new();
+    let size = file.metadata()?.len();
+    ensure!(size <= MAX_STL_BYTES as u64, "Model exceeds 64 MiB");
+    let mut bytes = Vec::with_capacity(size as usize);
     file.take(MAX_STL_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
     read_bytes(path, bytes, scale_mm, cancelled)
@@ -65,7 +67,7 @@ pub fn read_bytes(
     cancelled: &AtomicBool,
 ) -> Result<Imported> {
     ensure!(!cancelled.load(Ordering::Relaxed), "Import canceled");
-    ensure!(bytes.len() <= MAX_STL_BYTES, "Model exceeds 32 MiB");
+    ensure!(bytes.len() <= MAX_STL_BYTES, "Model exceeds 64 MiB");
     let extension = path
         .extension()
         .unwrap_or_default()

@@ -13,7 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const MAX_OUTPUT: u64 = 20 * 1024 * 1024;
+// LWS1 header, one count per solid, 9 little-endian f64s per triangle, EOF.
+const MAX_OUTPUT: u64 = 72 * 1024 * 1024;
+const _: () = assert!(8 + MAX_PARTS * 4 + MAX_TRIANGLES * 72 <= MAX_OUTPUT as usize);
 const DEADLINE: Duration = Duration::from_secs(35);
 const MISSING: &str = "STEP adapter unavailable. Install the complete Layerwork package or build layerwork-step beside the application.";
 
@@ -36,7 +38,7 @@ fn check_limits(output: &File, cancelled: &AtomicBool, elapsed: Duration) -> Res
     );
     ensure!(
         output.metadata()?.len() <= MAX_OUTPUT,
-        "STEP conversion exceeds 20 MiB"
+        "STEP conversion exceeds 72 MiB"
     );
     Ok(())
 }
@@ -101,7 +103,7 @@ pub fn convert(bytes: &[u8], cancelled: &AtomicBool) -> Result<Vec<ImportedPart>
         Some(4) => bail!("Incomplete STEP assembly or no transferable solids"),
         Some(5) => bail!("Cannot write STEP geometry. Check free temporary disk space."),
         Some(6) => bail!("STEP exceeds 512 solids"),
-        Some(7) => bail!("A STEP solid is invalid or requires more than 250,000 triangles. Repair the solid or export a simpler model."),
+        Some(7) => bail!("A STEP solid is invalid or requires more than 1,000,000 triangles. Repair the solid or export a simpler model."),
         Some(8) => bail!("The STEP converter could not run within its resource limits"),
         Some(127) => bail!("Install the Open CASCADE runtime for STEP import"),
         #[cfg(windows)]
@@ -131,7 +133,7 @@ fn decode(mut input: impl Read) -> Result<Vec<ImportedPart>> {
         ensure!(parts.len() < MAX_PARTS, "Too many converted solids");
         remaining = remaining
             .checked_sub(faces)
-            .context("This STEP exceeds 250,000 triangles. Export a lower-detail model or import fewer parts at once.")?;
+            .context("This STEP exceeds 1,000,000 triangles. Export a lower-detail model or import fewer parts at once.")?;
         let mut indices = HashMap::new();
         let mut vertices = Vec::new();
         let mut triangles = Vec::with_capacity(faces);
@@ -210,6 +212,29 @@ mod tests {
         file.set_len(0)?;
         cancelled.store(true, Ordering::Relaxed);
         assert!(check_limits(&file, &cancelled, Duration::ZERO).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn converted_solids_share_the_same_budget_and_keep_millimeters() -> Result<()> {
+        let count = 300_000u32;
+        let mut input = b"LWS1".to_vec();
+        input.extend_from_slice(&count.to_le_bytes());
+        let facet: Vec<_> = [0_f64, 0., 0., 5., 0., 0., 0., 2.5, 0.]
+            .into_iter()
+            .flat_map(f64::to_le_bytes)
+            .collect();
+        input.extend_from_slice(&facet.repeat(count as usize));
+        input.extend_from_slice(&0u32.to_le_bytes());
+        let solids = decode(&input[..])?;
+        assert_eq!(solids[0].mesh.triangles.len(), count as usize);
+        assert_eq!(solids[0].mesh.vertices[2], [0., 2.5, 0.]);
+        input.truncate(input.len() - 4);
+        input.extend_from_slice(&700_001u32.to_le_bytes());
+        assert!(decode(&input[..])
+            .unwrap_err()
+            .to_string()
+            .contains("1,000,000 triangles"));
         Ok(())
     }
 

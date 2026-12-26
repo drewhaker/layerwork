@@ -8,7 +8,7 @@
 
 namespace limits {
 constexpr std::uint64_t memory = 1536ULL * 1024 * 1024;
-constexpr std::uint64_t output = 20ULL * 1024 * 1024;
+constexpr std::uint64_t output = 72ULL * 1024 * 1024;
 constexpr unsigned cpu_seconds = 30;
 constexpr unsigned wall_seconds = 35;
 }

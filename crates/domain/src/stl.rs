@@ -1,16 +1,18 @@
 use super::{mesh::Builder, Mesh, MAX_TRIANGLES};
 
-pub const MAX_STL_BYTES: usize = 32 * 1024 * 1024;
+// A 1,000,000-face binary STL is 50,000,084 bytes.
+pub const MAX_STL_BYTES: usize = 64 * 1024 * 1024;
+const TOO_DETAILED: &str = "This STL exceeds 1,000,000 triangles. Export a lower-detail model or import fewer parts at once.";
 
 /// STL has no declared unit. Scale must be supplied by the importer in mm/unit.
 pub fn import_stl(bytes: &[u8], scale_mm: f64) -> Result<Mesh, String> {
     if bytes.len() > MAX_STL_BYTES || !scale_mm.is_finite() || scale_mm <= 0. {
-        return Err("STL exceeds 32 MiB or the selected scale is invalid".into());
+        return Err("STL exceeds 64 MiB or the selected scale is invalid".into());
     }
     let mut b = Builder::new();
     let mut add = |v: [[f64; 3]; 3]| -> Result<(), String> {
         if b.mesh.triangles.len() >= MAX_TRIANGLES {
-            return Err("This STL exceeds 250,000 triangles. Export a lower-detail model or import fewer parts at once.".into());
+            return Err(TOO_DETAILED.into());
         }
         let t = v.map(|p| b.vertex(p.map(|x| x * scale_mm)));
         b.mesh.triangles.push(t);
@@ -21,7 +23,7 @@ pub fn import_stl(bytes: &[u8], scale_mm: f64) -> Result<Mesh, String> {
         .map(|n| u32::from_le_bytes(n.try_into().unwrap()) as usize);
     if binary_count.and_then(|n| n.checked_mul(50)?.checked_add(84)) == Some(bytes.len()) {
         if binary_count.unwrap() > MAX_TRIANGLES {
-            return Err("This STL exceeds 250,000 triangles. Export a lower-detail model or import fewer parts at once.".into());
+            return Err(TOO_DETAILED.into());
         }
         for f in bytes[84..].chunks_exact(50) {
             let mut triangle = [[0.; 3]; 3];
