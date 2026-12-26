@@ -1,6 +1,7 @@
 //! Add and revise a filament without losing the shelf or publishing a
 //! partially edited draft. Only Save on the review step touches the library.
 use super::*;
+use crate::assistant::ScannedColor;
 use crate::skin;
 use egui::{vec2, Align, Align2, Layout, Rect, Sense, Stroke, Ui};
 
@@ -27,6 +28,7 @@ pub(super) struct Wizard {
     step: Step,
     method: Method,
     photo: usize,
+    scanned_color: Option<ScannedColor>,
     preview: Option<Result<media::Still, String>>,
     reset_scroll: bool,
 }
@@ -41,12 +43,26 @@ impl Wizard {
         }
     }
 
-    pub(super) fn scanned() -> Self {
+    pub(super) fn scanned(scanned_color: Option<ScannedColor>) -> Self {
         Self {
             step: Step::Review,
+            scanned_color,
             reset_scroll: true,
             ..Default::default()
         }
+    }
+
+    // A scan only suggests a starting swatch. Once the user edits it,
+    // never attribute their choice to the photo, even on a later step.
+    pub(super) fn color_evidence(&mut self, current: &str) -> Option<&str> {
+        if self
+            .scanned_color
+            .as_ref()
+            .is_some_and(|c| !c.hex.eq_ignore_ascii_case(current))
+        {
+            self.scanned_color = None;
+        }
+        self.scanned_color.as_ref().map(|c| c.evidence.as_str())
     }
 
     fn go(&mut self, step: Step) {
