@@ -131,3 +131,16 @@ fn packing_respects_non_square_beds_and_avoids_the_excluded_corner() {
         .pack_plates(&FitOptions::default())
         .is_err());
 }
+
+#[test]
+fn excluded_corner_uses_the_actual_footprint_and_brim() {
+    // The lower-left of the bounding box is inside the exclusion, but the
+    // triangle stays more than 2 mm away from its upper-right corner.
+    let vertices = [[0., 50., 0.], [50., 0., 0.], [50., 50., 0.]];
+    let p = Printer::P1P;
+    assert!(p.avoids_excluded_corner(&vertices, 2.).unwrap());
+    assert!(!p.avoids_excluded_corner(&vertices, 3.).unwrap());
+    assert!(p.avoids_excluded_corner(&[], 0.).is_err());
+    assert!(p.avoids_excluded_corner(&vertices, f64::NAN).is_err());
+    assert!(Printer::A1.avoids_excluded_corner(&vertices, 3.).unwrap());
+}

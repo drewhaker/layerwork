@@ -94,6 +94,14 @@ struct Footprint {
     max: XY,
 }
 impl Footprint {
+    fn rectangle(lo: XY, hi: XY) -> Self {
+        Self::new(
+            None,
+            "reserved area".into(),
+            vec![lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]],
+        )
+    }
+
     fn new(id: Option<String>, name: String, points: Vec<XY>) -> Self {
         let min =
             std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
@@ -124,6 +132,30 @@ impl Footprint {
         Ok(separated(&self.points, &other.points, gap))
     }
 }
+impl super::Printer {
+    /// Check an already placed mesh against the same convex corner clearance
+    /// used in the scene preview, including an optional brim.
+    pub fn avoids_excluded_corner(
+        self,
+        vertices: &[[f64; 3]],
+        brim_mm: f64,
+    ) -> Result<bool, String> {
+        let Some(hi) = self.excluded_corner_mm() else {
+            return Ok(true);
+        };
+        if !brim_mm.is_finite() || brim_mm < 0. || vertices.iter().flatten().any(|v| !v.is_finite())
+        {
+            return Err("Invalid print coordinates or brim".into());
+        }
+        let points = hull(vertices.iter().map(|v| [v[0], v[1]]).collect());
+        if points.len() < 3 {
+            return Err("No printable XY footprint".into());
+        }
+        Footprint::new(None, "part".into(), points)
+            .clear(&Footprint::rectangle([0.; 2], hi), brim_mm)
+    }
+}
+
 impl Scene {
     pub(crate) fn reserved_areas<'a>(
         &self,
@@ -189,11 +221,7 @@ impl Scene {
         let mut reserves = vec![];
         let mut total_faces = 0;
         for (lo, hi) in self.reserved_areas(opts) {
-            reserves.push(Footprint::new(
-                None,
-                "reserved area".into(),
-                vec![lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]],
-            ))
+            reserves.push(Footprint::rectangle(lo, hi))
         }
         for p in &self.parts {
             let mesh = match p.placed_mesh() {
