@@ -3,27 +3,16 @@
 use super::*;
 use egui::StrokeKind;
 
-const SWATCHES: [(&str, &str); 11] = [
-    ("Red", "#E53E2D"),
-    ("Orange", "#F47D00"),
-    ("Yellow", "#F5CE00"),
-    ("Lime", "#84BB07"),
-    ("Green", "#00A321"),
-    ("Teal", "#388B85"),
-    ("Sky blue", "#0A9BDC"),
-    ("Blue", "#1849B6"),
-    ("Purple", "#804994"),
-    ("White", "#FFFFFF"),
-    ("Black", "#202020"),
-];
+use crate::assistant::FILAMENT_SWATCHES as SWATCHES;
 
 fn swatches(ui: &mut Ui, color_hex: &mut String) {
     let w = ui.available_width();
     let span = (w / SWATCHES.len() as f32).min(45.);
     let radius = (span * 0.35).min(16.);
+    let middle = (SWATCHES.len() - 1) as f32 * 0.5;
     let (bounds, _) = ui.allocate_exact_size(vec2(w, 43.), Sense::hover());
     for (i, (name, hex)) in SWATCHES.iter().enumerate() {
-        let center = bounds.center() + vec2(span * (i as f32 - 5.), 0.);
+        let center = bounds.center() + vec2(span * (i as f32 - middle), 0.);
         let hit = Rect::from_center_size(center, vec2(span, 43.));
         let response = ui
             .interact(hit, ui.id().with(name), Sense::click())

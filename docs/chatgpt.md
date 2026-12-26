@@ -57,7 +57,7 @@ The [earlier Assistant example](evidence/assistant-history.png) uses a simulated
 
 ## Ask for a color change
 
-1. In **Filaments → Inventory**, mark the spools on hand as in stock. In **Models**, select an existing part.
+1. In **Filaments**, check that the spools you want to use appear on your shelf. Use **Inventory → Restore spool** if needed. In **Models**, select an existing part.
 2. Open **Assistant**. Layerwork includes your available colors and current assignments automatically.
 3. Ask for one color, or give a direction, distance and color for each band. For a tall part, try “Make the top 10 mm red and the rest blue.” Use color names from your own shelf. Ask for any other edits to this part separately.
 4. Press **Enter**. The message includes available profile names, revision IDs, hex colors and the current color arrangement. Spool labels and lot fields stay local. Avoid personal information in profile names.

@@ -26,10 +26,6 @@ impl Stock {
                 .trays
                 .values()
                 .any(|plan| plan.as_ref().is_ok_and(|plan| plan.contains(id)))
-            || self
-                .tests
-                .iter()
-                .any(|t| t.test.profile_id.as_ref() == Some(id))
         {
             return;
         }
@@ -69,7 +65,7 @@ impl Stock {
 
 #[derive(Default)]
 pub(super) struct State {
-    pub drafts: BTreeMap<String, FilamentStock>,
+    pub drafts: BTreeMap<String, String>,
     include_archived: bool,
     filter: String,
 }
@@ -113,12 +109,33 @@ fn chip(ui: &mut egui::Ui, f: &Filament, spool: &FilamentStock, interactive: boo
     .clicked()
 }
 
+enum Change {
+    Label(String),
+    Archive,
+    Restore,
+}
+
+impl Change {
+    fn apply(self, spool: &mut FilamentStock) {
+        match self {
+            Self::Label(label) => spool.spool_label = label,
+            Self::Archive => spool.archived = true,
+            Self::Restore => {
+                // Older and imported spools can be unavailable without
+                // being archived. Only an explicit restore brings them back.
+                spool.archived = false;
+                spool.available = true;
+            }
+        }
+    }
+}
+
 fn spool_card(
     ui: &mut egui::Ui,
     stock: &Stock,
     row: &ProfileRecord,
-    draft: &mut FilamentStock,
-) -> bool {
+    label: &mut String,
+) -> Option<Change> {
     let profile = &stock.profiles[&row.id];
     let stored = &stock.shelf.spools[&row.filament_id];
     ui.horizontal_wrapped(|ui| {
@@ -139,42 +156,40 @@ fn spool_card(
             ui.weak("Spool archived");
         } else if row.archived {
             ui.weak("No active revision");
-        } else if stored.is_available() {
-            ui.colored_label(crate::skin::GREEN, "In stock");
-        } else {
-            ui.weak("Out of stock");
+        } else if !stored.available {
+            ui.weak("Off the shelf");
         }
     });
     if row.archived {
-        ui.label("Unarchive a revision in Library to make its color selectable.");
+        ui.label("Unarchive a revision in Profile revisions to make this color selectable.");
     }
     ui.horizontal_wrapped(|ui| {
-        ui.add_enabled(
-            !draft.archived,
-            egui::Checkbox::new(&mut draft.available, "In stock"),
-        );
-        ui.checkbox(&mut draft.archived, "Archive spool");
         ui.label("Spool label");
         let width = ui.max_rect().width().clamp(120., 260.);
         ui.add(
-            line(&mut draft.spool_label, width)
+            line(label, width)
                 .id(egui::Id::new(("spool-label", &row.filament_id)))
                 .hint_text("Optional · shelf or spool name")
                 .char_limit(120),
         );
     });
-    if draft.archived {
-        ui.weak("Archiving hides every revision of this spool from the palette. Availability is remembered.");
-    }
     ui.horizontal_wrapped(|ui| {
-        let changed = draft != stored;
-        let save = ui
-            .add_enabled(changed, egui::Button::new("Save stock"))
-            .clicked();
-        if changed && ui.button("Reset").clicked() {
-            *draft = stored.clone();
+        if *label != stored.spool_label {
+            if ui.button("Save label").clicked() {
+                return Some(Change::Label(label.clone()));
+            }
+            if ui.button("Reset").clicked() {
+                label.clone_from(&stored.spool_label);
+            }
+        } else {
+            if !stored.is_available() && ui.button("Restore spool").clicked() {
+                return Some(Change::Restore);
+            }
+            if !stored.archived && ui.button("Archive spool").clicked() {
+                return Some(Change::Archive);
+            }
         }
-        save
+        None
     })
     .inner
 }
@@ -185,7 +200,7 @@ impl App {
         let part = v.part(self.selected);
         ui.heading("Available colors");
         if stock.shelf.eligible.is_empty() {
-            ui.label("Mark a spool in stock and save it to add a color here.");
+            ui.label("Add a filament or restore a spool below to use its color.");
         } else if v.design.is_none() {
             ui.label("Your spools are available in every project.");
         } else if let Some(p) = part {
@@ -215,7 +230,7 @@ impl App {
         self.tray_editor(ui, v);
         ui.separator();
         ui.heading("Spools");
-        ui.label("Stock and labels apply to every revision of the same filament. Saved designs keep their original settings.");
+        ui.label("Labels and archiving apply to the whole spool. Saved designs keep their original settings.");
         let state = &mut self.filaments.inventory;
         ui.horizontal_wrapped(|ui| {
             ui.add(line(&mut state.filter, 235.).hint_text("Name, color or label"));
@@ -231,25 +246,27 @@ impl App {
             ui.columns(columns, |cols| {
                 for (ui, row) in cols.iter_mut().zip(group) {
                     let spool = &stock.shelf.spools[&row.filament_id];
-                    let mut draft = state
+                    let mut label = state
                         .drafts
                         .remove(&row.filament_id)
-                        .unwrap_or_else(|| spool.clone());
+                        .unwrap_or_else(|| spool.spool_label.clone());
                     ui.push_id(&row.filament_id, |ui| {
                         card(ui, ui.available_width(), |ui| {
-                            if spool_card(ui, stock, row, &mut draft) {
-                                save = Some(draft.clone());
+                            if let Some(change) = spool_card(ui, stock, row, &mut label) {
+                                save = Some((row.filament_id.clone(), change));
                             }
                         });
                     });
-                    if draft != *spool {
-                        state.drafts.insert(row.filament_id.clone(), draft);
+                    if label != spool.spool_label {
+                        state.drafts.insert(row.filament_id.clone(), label);
                     }
                 }
             });
         }
-        if let Some(spool) = save {
+        if let Some((id, change)) = save {
             self.library_job("Save inventory changes", move |b| {
+                let mut spool = b.lib.stock(&id)?;
+                change.apply(&mut spool);
                 b.lib.save_stock(&spool)?;
                 Ok(Notice {
                     saved: Some(Saved::Stock(spool.filament_id)),

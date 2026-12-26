@@ -87,7 +87,7 @@ impl Draft {
             let n = i + 1;
             let f = stock.profile(id)
                 .filter(|f| f.id == *id && stock.is_available(id) && fits(f, printer))
-                .with_context(|| format!("Tray {n} needs an in-stock revision for {name}. Choose another spool or Empty."))?;
+                .with_context(|| format!("Tray {n} needs an available revision for {name}. Choose another spool or Empty."))?;
             ensure!(
                 !self.trays[..i].contains(tray),
                 "Tray {n} repeats a spool. Use each revision once."

@@ -6,12 +6,12 @@ mod trays;
 mod wizard;
 use super::*;
 #[cfg(test)]
-use crate::materials::example_filaments;
-#[cfg(test)]
-use crate::materials::SURFACE;
-use crate::materials::{Joint, Link, MaterialStore, Observation, Process, Properties};
+use crate::materials::{example_filaments, Joint, Observation, SURFACE};
+use crate::materials::{Link, MaterialStore, Process, Properties};
 use layerwork_domain::{BedDecision, BuildSurface, Hardware, Range};
-use layerwork_storage::{MaterialObservation, MaterialTest, ProfileRecord};
+#[cfg(test)]
+use layerwork_storage::MaterialTest;
+use layerwork_storage::ProfileRecord;
 
 pub(super) struct Stock {
     shelf: inventory::Shelf,
@@ -20,7 +20,6 @@ pub(super) struct Stock {
     revisions: Vec<ProfileRecord>,
     processes: Vec<Process>,
     links: Vec<Link>,
-    tests: Vec<MaterialObservation>,
 }
 impl Stock {
     pub(super) fn links(&self) -> &[Link] {
@@ -72,10 +71,14 @@ impl Stock {
             revisions,
             processes,
             links,
-            tests: b.lib.material_tests()?,
         };
         if stock.profiles.contains_key(Filament::LEGACY_ID)
             && !b.lib.managed_stock()?.contains(Filament::LEGACY_ID)
+            && !b
+                .lib
+                .material_tests()?
+                .iter()
+                .any(|t| t.test.profile_id.as_deref() == Some(Filament::LEGACY_ID))
         {
             stock.hide_unused_placeholder();
         }
@@ -86,7 +89,7 @@ impl Stock {
             .map(|f| format!("{} · {}", f.name, short(id)))
             .unwrap_or_else(|| "Choose revision".into())
     }
-    fn choose(&self, ui: &mut egui::Ui, label: &str, id: &mut String, palette_only: bool) {
+    fn choose(&self, ui: &mut egui::Ui, label: &str, id: &mut String) {
         ui.label(label);
         egui::ComboBox::from_id_salt(label)
             .width(ui.available_width().min(330.))
@@ -94,33 +97,23 @@ impl Stock {
             .selected_text(self.name(id))
             .show_ui(ui, |ui| {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                if palette_only && self.palette().next().is_none() {
-                    ui.label("Mark a spool in stock in Inventory first.");
+                if self.palette().next().is_none() {
+                    ui.label("Add a filament or restore a spool in Inventory first.");
                 }
-                for row in self
-                    .revisions
-                    .iter()
-                    .filter(|r| !r.archived && (!palette_only || self.is_available(&r.id)))
-                {
+                for (f, spool) in self.palette() {
                     ui.horizontal(|ui| {
-                        let f = &self.profiles[&row.id];
                         swatch(ui, f);
-                        let detail = self.spool_label(row).unwrap_or(&f.color);
+                        let label = spool.spool_label.trim();
+                        let detail = if label.is_empty() { &f.color } else { label };
                         ui.selectable_value(
                             id,
-                            row.id.clone(),
-                            format!(
-                                "{} · {detail}
-{} · {}",
-                                f.name,
-                                short(&row.id),
-                                self.shelf.status(row)
-                            ),
+                            f.id.clone(),
+                            format!("{} · {detail} · {}", f.name, short(&f.id)),
                         );
                     });
                 }
             });
-        if palette_only && !id.is_empty() && !self.is_available(id) {
+        if !id.is_empty() && !self.is_available(id) {
             ui.label("Choose a current revision from an available spool.");
         }
     }
@@ -178,7 +171,6 @@ pub(super) enum Saved {
     LabelPhoto(Result<layerwork_media::Photo, String>),
     Process(Process),
     Link(Link),
-    Observation,
 }
 #[derive(Default, PartialEq, Clone, Copy, Hash)]
 enum Tab {
@@ -189,7 +181,6 @@ enum Tab {
     Profile,
     Process,
     Pair,
-    Tests,
 }
 #[derive(Default)]
 pub(super) struct Editor {
@@ -210,14 +201,6 @@ pub(super) struct Editor {
     link_target: usize,
     separate_bed: bool,
     link_filter: String,
-    test_profile: String,
-    test_process: Process,
-    test_link: Option<String>,
-    outcome: String,
-    notes: String,
-    pub photo: String,
-    observation: Observation,
-    candidates: String,
 }
 
 pub(super) fn short(id: &str) -> &str {
@@ -276,35 +259,6 @@ pub(super) fn two_cards(ui: &mut egui::Ui, mut draw: impl FnMut(&mut egui::Ui, b
 }
 
 impl Editor {
-    fn follow_up(&mut self, stock: &Stock, row: &MaterialObservation, details: Observation) {
-        let t = &row.test;
-        self.tab = Tab::Tests;
-        self.photo.clear();
-        self.outcome.clear();
-        self.candidates = details
-            .candidates_c
-            .iter()
-            .map(u16::to_string)
-            .collect::<Vec<_>>()
-            .join(", ");
-        self.test_link = None;
-        self.test_profile = t.profile_id.clone().unwrap_or_default();
-        self.observation = details;
-        self.notes = format!("Follow-up to {} · {}", short(&row.id), t.notes);
-        if let Some(p) = stock.processes.iter().find(|p| p.id == t.process_id) {
-            self.test_process = p.clone();
-        }
-    }
-
-    pub(super) fn project_changed(&mut self) {
-        // A bond result is tied to a particular pin on a particular plate.
-        if self.test_link.take().is_some() {
-            self.notes.clear();
-            self.photo.clear();
-            self.outcome.clear();
-        }
-    }
-
     pub(super) fn start_link(&mut self, id: &str, printer: Printer, process: Process) {
         self.tab = Tab::Pair;
         self.link_target = usize::from(!id.is_empty());
@@ -342,29 +296,20 @@ impl Editor {
                 self.wizard = Default::default();
                 self.browser.select(&id);
                 self.tab = Tab::Library;
-                self.parent = Some(id.clone());
-                self.test_profile = id;
+                self.parent = Some(id);
                 self.labels.clear();
                 self.scans.clear();
                 self.duplicate = false;
             }
             Saved::Process(p) => {
-                self.link.process = p.clone();
+                self.link.process = p;
                 self.link.confirmed = false;
-                self.test_process = p;
             }
             Saved::Link(link) => {
                 self.tab = Tab::Library;
                 self.browser.open_link(&link);
-                self.test_link = Some(link.id.clone());
                 self.link = link;
                 self.link.confirmed = false;
-            }
-            Saved::Observation => {
-                self.notes.clear();
-                self.photo.clear();
-                self.observation.confirmed_c = None;
-                self.outcome.clear();
             }
         }
     }
@@ -527,7 +472,7 @@ impl App {
                 design.plate()
             ));
         }
-        ui.label("Manage spool availability and labels in Inventory. Assign colors from the latest active revisions.");
+        ui.label("Manage spool labels and archives in Inventory. Assign colors from the latest active revisions.");
         for row in &stock.revisions {
             if row.archived && !self.filaments.archived {
                 continue;
@@ -552,10 +497,6 @@ impl App {
                     if can_assign { self.assign_actions(ui, f); }
                     if stock.is_available(&row.id) && ui.button("Link filaments").clicked() {self.filaments.start_link(&row.id, v.printer, v.process());}
                     if ui.button("View or revise").clicked(){self.filaments.edit(f.clone(),Some(row.id.clone()));}
-                    if ui.button("Tower test").clicked(){
-                        self.filaments.tab=Tab::Tests;self.filaments.test_link=None;self.filaments.test_profile=row.id.clone();
-                        self.filaments.test_process=v.process();
-                    }
                     if ui.button(if row.archived {"Unarchive revision"}else{"Archive revision"}).clicked() {
                         let id=row.id.clone();let archive=!row.archived;
                         self.library_job(if archive { "Archive filament" } else { "Restore filament" }, move|b|{b.lib.set_profile_archived(&id,archive)?;Ok(note("Updated the library. Existing checkpoints keep their profiles."))});
@@ -565,23 +506,11 @@ impl App {
         }
     }
 
-    fn material_evidence(&mut self, hash: String) {
-        self.library_job("Open material test photo", move |b| {
-            let photo =
-                layerwork_media::decode_photo(&b.lib.material_photo(&hash)?, &Default::default())?;
-            Ok(Notice {
-                assistant: Some(assist::Update::Evidence(photo)),
-                ..note("Local evidence loaded above the editor")
-            })
-        });
-    }
     fn process_ui(&mut self, ui: &mut egui::Ui, v: &LibraryView<'_>) {
         two_cards(ui, |ui, right| {
             if !right {
                 ui.heading("Saved processes");
-                ui.label(
-                    "A process controls the whole project. Changing it requires a new joint test.",
-                );
+                ui.label("Process settings apply to every plate in the project.");
                 for p in &v.stock.processes {
                     ui.separator();
                     ui.strong(&p.name);
@@ -661,255 +590,6 @@ impl App {
                 });
             }
         });
-    }
-}
-
-fn parse_candidates(value: &str) -> Result<Vec<u16>> {
-    value
-        .split([',', ' ', ';'])
-        .filter(|x| !x.is_empty())
-        .map(|s| {
-            s.parse()
-                .context("Enter nozzle candidates as whole numbers separated by commas")
-        })
-        .collect()
-}
-
-impl App {
-    fn observation_ui(&mut self, ui: &mut egui::Ui, v: &LibraryView<'_>) {
-        let stock = v.stock;
-        let mut show = None;
-        let mut choose = false;
-        let mut record = None;
-        let mut save_process = None;
-        let e = &mut self.filaments;
-        two_cards(ui, |ui, right| {
-            if right {
-                ui.heading("Test log");
-                if stock.tests.is_empty() {
-                    ui.weak("Your test photos, conditions and results will appear here.");
-                }
-                for row in &stock.tests {
-                    let t = &row.test;
-                    ui.separator();
-                    let name = t
-                        .profile_id
-                        .as_deref()
-                        .map(|id| stock.name(id))
-                        .unwrap_or_else(|| {
-                            format!("Joint {}", short(t.link_id.as_deref().unwrap_or_default()))
-                        });
-                    ui.strong(format!("{} · {}", name, t.outcome));
-                    ui.label(format!(
-                        "{} · {} · {} mm · {} · process {}",
-                        row.recorded_at,
-                        t.printer,
-                        t.nozzle_mm,
-                        t.surface,
-                        short(&t.process_id)
-                    ));
-                    if let Ok(details) = serde_json::from_slice::<Observation>(&t.details) {
-                        ui.label(format!("{} · {}", details.author, t.notes));
-                        if let Some(j) = details.joint {
-                            ui.label(format!(
-                                "{} mm shank · {}° · {}",
-                                j.pin.shank_mm, j.rotation_deg, j.order
-                            ));
-                        } else {
-                            ui.label(format!(
-                                "Bands · {}   Speed strip · {}",
-                                details.band_map, details.speed_strip
-                            ));
-                            ui.label(format!(
-                                "Candidates · {:?} °C · {}",
-                                details.candidates_c,
-                                details.confirmed_c.map_or_else(
-                                    || "Unresolved".into(),
-                                    |n| format!("Confirmed {n} °C")
-                                )
-                            ));
-                            if details.confirmed_c.is_none()
-                                && !details.candidates_c.is_empty()
-                                && ui.button("Review these candidates").clicked()
-                            {
-                                e.follow_up(stock, row, details);
-                            }
-                        }
-                    }
-                    if let Some(key) = &row.photo_sha256 {
-                        if ui.button(format!("View photo · {}", short(key))).clicked() {
-                            show = Some(key.clone());
-                        }
-                    }
-                }
-                return;
-            }
-            ui.heading("Record a print test");
-            if v.design.is_none() {
-                e.test_link = None;
-            }
-            let current = v.part(self.selected);
-            let attached = current
-                .and_then(|p| v.design?.link(&p.id))
-                .filter(|link| stock.links().contains(link));
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .selectable_label(e.test_link.is_none(), "Temperature tower")
-                    .clicked()
-                {
-                    e.test_link = None;
-                }
-                if let Some(link) = attached {
-                    if ui
-                        .selectable_label(e.test_link.is_some(), "Selected joint")
-                        .clicked()
-                    {
-                        e.test_link = Some(link.id.clone());
-                    }
-                }
-            });
-            let mut details;
-            let printer = v.printer;
-            let hardware = v.hardware.get(printer);
-            let plate = v
-                .design
-                .map_or_else(String::new, |d| format!(" · plate {}", d.plate()));
-            ui.label(format!(
-                "{} · {} mm nozzle · {}{plate}",
-                printer_name(&printer),
-                hardware.nozzle.mm(),
-                hardware.surface.label()
-            ));
-            let (profile_id, link_id, process) = if let Some(id) = &e.test_link {
-                let Some(link) = attached.filter(|l| {
-                    &l.id == id
-                        && Some(&l.process) == v.design.and_then(|d| d.process.as_ref())
-                        && l.printer == printer
-                }) else {
-                    ui.label("Apply the one-pin preview and select that pin before recording a result for this link.");
-                    return;
-                };
-                ui.strong(format!(
-                    "{} + {}",
-                    stock.name(&link.members[0]),
-                    stock.name(&link.members[1])
-                ));
-                ui.label(format!(
-                    "{} · {} °C bed · {} mm/s",
-                    link.process.name, link.bed, link.process.outer_mm_s
-                ));
-                details = Observation {
-                    joint: current.and_then(|p| Joint::from_part(p, v.design?.number(p)).ok()),
-                    ..Default::default()
-                };
-                (None, Some(id.clone()), link.process.clone())
-            } else {
-                stock.choose(ui, "Tested profile", &mut e.test_profile, false);
-                stock.choose_process(ui, &mut e.test_process, hardware);
-                field(ui, "Tower band map", &mut e.observation.band_map);
-                field(
-                    ui,
-                    "Speed strip and observations",
-                    &mut e.observation.speed_strip,
-                );
-                ui.label("Candidate temperatures in °C");
-                if ui.add(line(&mut e.candidates, 282.)).changed() {
-                    e.observation.confirmed_c = None;
-                }
-                let Ok(values) = parse_candidates(&e.candidates) else {
-                    ui.colored_label(
-                        Color32::DARK_RED,
-                        "Enter whole °C values separated by commas",
-                    );
-                    return;
-                };
-                ui.horizontal_wrapped(|ui| {
-                    ui.selectable_value(&mut e.observation.confirmed_c, None, "Unresolved");
-                    for n in &values {
-                        ui.selectable_value(
-                            &mut e.observation.confirmed_c,
-                            Some(*n),
-                            format!("Confirm {n} °C"),
-                        );
-                    }
-                });
-                ui.weak("Confirming a reading records evidence. Revise your profile separately to use it.");
-                details = e.observation.clone();
-                details.candidates_c = values;
-                (Some(e.test_profile.clone()), None, e.test_process.clone())
-            };
-            let compatible = process.validate_for(hardware);
-            let saved = stock.processes.contains(&process);
-            if let Err(err) = &compatible {
-                ui.colored_label(ui.visuals().warn_fg_color, err.to_string());
-            } else if !saved {
-                ui.label("Save this process before recording a test.");
-                if ui.button("Save process revision").clicked() {
-                    save_process = Some((process.clone(), hardware));
-                }
-            }
-            field(ui, "Observer", &mut e.observation.author);
-            details.author = e.observation.author.clone();
-            if e.outcome.is_empty() {
-                e.outcome = "inconclusive".into();
-            }
-            ui.horizontal_wrapped(|ui| {
-                for o in ["inconclusive", "success", "failure"] {
-                    ui.selectable_value(&mut e.outcome, o.to_owned(), o);
-                }
-            });
-            field(ui, "Result and notes", &mut e.notes);
-            field(ui, "Photo (optional)", &mut e.photo);
-            if ui.button("Choose test photo").clicked() {
-                choose = true;
-            }
-            if ui
-                .add_enabled_ui(saved && compatible.is_ok(), |ui| {
-                    primary(ui, "Save observation")
-                })
-                .inner
-            {
-                let test = MaterialTest {
-                    profile_id,
-                    link_id,
-                    process_id: process.id.clone(),
-                    printer: printer_name(&printer).into(),
-                    nozzle_mm: hardware.nozzle.mm(),
-                    surface: hardware.surface.into(),
-                    outcome: e.outcome.clone(),
-                    notes: e.notes.clone(),
-                    details: vec![],
-                };
-                record = Some((
-                    test,
-                    process,
-                    details,
-                    (!e.photo.trim().is_empty()).then(|| PathBuf::from(&e.photo)),
-                ));
-            }
-        });
-        if let Some(key) = show {
-            self.material_evidence(key);
-        }
-        if choose {
-            self.pick(ui.ctx(), Pick::MaterialTest);
-        }
-        if let Some((process, hardware)) = save_process {
-            self.save_process_revision(process, hardware);
-        } else if let Some((mut test, process, details, photo)) = record {
-            self.library_job("Record material test", move |b| {
-                details.validate()?;
-                if let Some(id) = &test.profile_id {
-                    anyhow::ensure!(!id.is_empty(), "Choose the tested profile");
-                }
-                test.details = serde_json::to_vec(&details)?;
-                b.record_test(&test, &process, photo.as_deref())?;
-                Ok(Notice {
-                    saved: Some(Saved::Observation),
-                    ..note("Recorded this result with its test conditions")
-                })
-            });
-        }
     }
 
     fn save_process_revision(&mut self, process: Process, hardware: Hardware) {

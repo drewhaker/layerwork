@@ -264,7 +264,7 @@ impl App {
         }
         ui.strong(&part.name);
         if palette.len() < 2 {
-            ui.label("To split a part, mark at least two compatible spools in stock. Check the printer and wall speed.");
+            ui.label("To split a part, add or restore two compatible spools in Filaments. Check the printer and wall speed.");
             if ui.button("Manage inventory").clicked() {
                 self.open_inventory();
                 return true;

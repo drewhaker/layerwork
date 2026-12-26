@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.0 · 2026-12-26
+
+- Scan a spool or a color swatch to suggest an editable filament color. A printed color code or recognized name takes priority over a photo estimate. Review the source and change the shade before saving.
+- Save a filament directly to the shared shelf. Use **Inventory** to label, archive or restore spools. The filament screens no longer include a stock checkbox or a print test workflow. Existing profiles, calibration evidence and test records are preserved.
+
 ## 0.16.1 · 2026-12-26
 
 - Refresh the Layerwork icon with three warm layers and a gold filament dot. The app header, Assistant, phone transfer and desktop launchers now use the same artwork.

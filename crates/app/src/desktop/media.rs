@@ -14,7 +14,6 @@ pub(super) enum Change {
     Photos(Vec<(String, Photo)>),
     Video(Video),
     Cameras(Vec<PathBuf>),
-    Evidence(Photo),
 }
 pub(super) type Task = Box<dyn FnOnce(&AtomicBool) -> Result<Change> + Send>;
 
@@ -40,7 +39,6 @@ pub(super) struct Attachments {
     devices: Vec<PathBuf>,
     phone: phone::Picker,
     phone_trace: diagnostics::Trace,
-    pub evidence: Option<Still>,
 }
 pub(super) struct Still {
     label: String,
@@ -112,14 +110,6 @@ impl Still {
             .uv(uv)
             .corner_radius(7)
             .paint_at(ui, image_rect);
-    }
-
-    pub(super) fn show(&mut self, ui: &mut egui::Ui) {
-        let [w, h] = self.photo.dimensions();
-        ui.label(format!("{} · {w} × {h} pixels", self.label));
-        let size = egui::vec2(w as f32, h as f32);
-        let factor = (ui.available_width() / size.x).min(320. / size.y).min(1.);
-        self.draw_preview(ui, size * factor);
     }
 }
 
@@ -209,7 +199,6 @@ impl Attachments {
                     "No camera detected. Choose a local photo."
                 );
             }
-            Change::Evidence(p) => self.evidence = Some(Still::new("Local evidence".into(), p)),
         }
         Ok(())
     }
@@ -238,12 +227,10 @@ impl Attachments {
             .collect()
     }
 
-    /// A label saved as local evidence is independent of chat attachments.
     pub(super) fn clear(&mut self) {
         self.stop_phone();
         *self = Self {
             purpose: self.purpose,
-            evidence: self.evidence.take(),
             ..Default::default()
         };
     }
@@ -385,17 +372,6 @@ mod tests {
         };
         assert!(err.to_string().contains("at most eight"));
         assert_eq!(a.count(), 2);
-        Ok(())
-    }
-
-    #[test]
-    fn saved_local_evidence_stays_separate_from_attachments() -> Result<()> {
-        let mut a = Attachments::default();
-        a.received(Change::Evidence(photo()?))?;
-        assert!(a.included()?.is_empty());
-        a.clear();
-        assert!(a.evidence.is_some());
-        assert!(a.included()?.is_empty());
         Ok(())
     }
 }

@@ -172,7 +172,7 @@ impl Attachments {
             (
                 "scan-barcode",
                 "Keep the label in focus",
-                "Include the spool label and any print settings on the box.",
+                "Show the label and the filament or a swatch for a color estimate.",
             )
         } else {
             (

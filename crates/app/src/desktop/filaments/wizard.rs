@@ -1,6 +1,7 @@
 //! Add and revise a filament without losing the shelf or publishing a
 //! partially edited draft. Only Save on the review step touches the library.
 use super::*;
+use crate::assistant::ScannedColor;
 use crate::skin;
 use egui::{vec2, Align, Align2, Layout, Rect, Sense, Stroke, Ui};
 
@@ -26,8 +27,8 @@ enum Method {
 pub(super) struct Wizard {
     step: Step,
     method: Method,
-    pub(super) available: Option<bool>,
     photo: usize,
+    scanned_color: Option<ScannedColor>,
     preview: Option<Result<media::Still, String>>,
     reset_scroll: bool,
 }
@@ -42,12 +43,26 @@ impl Wizard {
         }
     }
 
-    pub(super) fn scanned() -> Self {
+    pub(super) fn scanned(scanned_color: Option<ScannedColor>) -> Self {
         Self {
             step: Step::Review,
+            scanned_color,
             reset_scroll: true,
             ..Default::default()
         }
+    }
+
+    // A scan only suggests a starting swatch. Once the user edits it,
+    // never attribute their choice to the photo, even on a later step.
+    pub(super) fn color_evidence(&mut self, current: &str) -> Option<&str> {
+        if self
+            .scanned_color
+            .as_ref()
+            .is_some_and(|c| !c.hex.eq_ignore_ascii_case(current))
+        {
+            self.scanned_color = None;
+        }
+        self.scanned_color.as_ref().map(|c| c.evidence.as_str())
     }
 
     fn go(&mut self, step: Step) {
@@ -251,7 +266,6 @@ impl Editor {
                 .clicked()
             {
                 self.parent = Some(row.id.clone());
-                self.wizard.available = None;
             }
             ui.checkbox(
                 &mut self.duplicate,
@@ -450,7 +464,6 @@ impl App {
         let parent = e.parent.clone();
         let labels = e.labels.clone();
         let scans = e.scans.clone();
-        let available = e.wizard.available;
         self.library_job("Save filament profile", move |b| {
             profile.check()?;
             if let Some(properties) = &mut profile.settings {
@@ -465,14 +478,12 @@ impl App {
                     }
                 }
             }
-            let id = b.save_revision_with_stock(profile, parent.as_deref(), &labels, available)?;
+            // New spools appear on the shelf. Revising a saved profile keeps
+            // its inventory state, including imported and archived spools.
+            let id = b.save_revision(profile, parent.as_deref(), &labels)?;
             Ok(Notice {
                 saved: Some(Saved::Profile(id)),
-                ..note(if available == Some(false) {
-                    "Profile saved out of stock in Inventory"
-                } else {
-                    "Profile revision saved"
-                })
+                ..note("Profile revision saved")
             })
         });
     }

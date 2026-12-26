@@ -1,6 +1,7 @@
 //! One editable form for both the spool and photo review. Preserve the
 //! printed ranges and any first-layer overrides across both steps.
 use super::*;
+use crate::assistant::ScannedColor;
 use crate::materials::{Claims, STUDIO_FAMILIES};
 use crate::skin;
 use egui::{vec2, Align, Layout, Ui};
@@ -142,7 +143,17 @@ fn suggested(default: u16, range: Option<Range>, limit: u16) -> u16 {
 }
 
 impl Editor {
+    #[cfg(test)]
     pub(in crate::desktop) fn load_scan(&mut self, claims: Claims, images: Vec<Vec<u8>>) {
+        self.load_scan_with_color(claims, images, None);
+    }
+
+    pub(in crate::desktop) fn load_scan_with_color(
+        &mut self,
+        claims: Claims,
+        images: Vec<Vec<u8>>,
+        suggestion: Option<ScannedColor>,
+    ) {
         let defaults = Filament::default();
         let mut f = Filament {
             name: claims.product.clone(),
@@ -156,9 +167,13 @@ impl Editor {
             bed_c: suggested(defaults.bed_c, claims.bed, 100),
             ..defaults
         };
-        let color = claims.color.trim();
-        if color.len() == 7 && color.starts_with('#') && Color32::from_hex(color).is_ok() {
-            f.color = color.to_owned();
+        if let Some(color) = &suggestion {
+            f.color.clone_from(&color.hex);
+        } else {
+            let color = claims.color.trim();
+            if color.len() == 7 && color.starts_with('#') && Color32::from_hex(color).is_ok() {
+                f.color = color.to_owned();
+            }
         }
         self.edit(f, None);
         let t = &mut self.properties.tuning;
@@ -166,7 +181,7 @@ impl Editor {
         t.first_bed_c = suggested(self.profile.bed_c, claims.first_bed, 100);
         self.properties.claims = claims;
         self.scans = images;
-        self.wizard = wizard::Wizard::scanned();
+        self.wizard = wizard::Wizard::scanned(suggestion);
     }
 
     /// With no custom profile name, derive one from the actual spool. A
@@ -247,6 +262,9 @@ impl Editor {
             }
             input(ui, &mut c.color, "Shade");
         });
+        if let Some(source) = self.wizard.color_evidence(&f.color) {
+            ui.small(format!("{source} · {}", f.color));
+        }
         row(ui, "Diameter", |ui| {
             let mut diameter = c.diameter_mm.unwrap_or(p.diameter_mm);
             if ui
@@ -297,27 +315,17 @@ impl Editor {
                 }
             });
         }
-        if review {
-            let spool = self.parent.as_ref().and_then(|parent| {
+        if review
+            && self.parent.as_ref().is_some_and(|id| {
                 v.stock
                     .revisions
                     .iter()
-                    .find(|row| row.id == *parent)
+                    .find(|row| &row.id == id)
                     .and_then(|row| v.stock.shelf.spools.get(&row.filament_id))
-            });
-            ui.separator();
-            if spool.is_some_and(|s| s.archived) {
-                ui.weak("Archived spool. Unarchive it in Inventory to use it.");
-            } else {
-                let stored = spool.is_none_or(|s| s.available);
-                let mut in_stock = self.wizard.available.unwrap_or(stored);
-                if skin::checkbox(ui, &mut in_stock, "In stock").changed() {
-                    self.wizard.available = (in_stock != stored).then_some(in_stock);
-                }
-                if !in_stock {
-                    ui.weak("Available in Inventory, hidden from the shelf.");
-                }
-            }
+                    .is_some_and(|s| !s.is_available())
+            })
+        {
+            ui.weak("This spool stays off the shelf until you restore it in Inventory.");
         }
         let original = p.printer;
         ui.collapsing("Print settings", |ui| {
@@ -428,6 +436,36 @@ mod tests {
         assert_eq!(editor.properties.claims, claims);
         editor.profile.settings = Some(editor.properties);
         editor.profile.check()
+    }
+
+    #[test]
+    fn scanned_swatch_is_editable_without_overwriting_the_printed_shade() {
+        let mut editor = Editor::default();
+        let printed = Claims {
+            product: "Lagoon PLA".into(),
+            material: "PLA".into(),
+            color: "Lagoon".into(),
+            ..Default::default()
+        };
+        let estimate = ScannedColor {
+            hex: "#1A8B82".into(),
+            evidence: "Estimated from filament · photo 2".into(),
+        };
+        editor.load_scan_with_color(printed.clone(), vec![], Some(estimate.clone()));
+        assert_eq!(editor.profile.color, estimate.hex);
+        assert_eq!(
+            editor.wizard.color_evidence(&editor.profile.color),
+            Some(estimate.evidence.as_str())
+        );
+        editor.profile.color = "#112233".into();
+        assert!(editor
+            .wizard
+            .color_evidence(&editor.profile.color)
+            .is_none());
+        let saved = editor.reviewed_filament();
+        assert_eq!(saved.color, "#112233");
+        assert_eq!(saved.properties().claims, printed);
+        assert!(editor.wizard.color_evidence(&estimate.hex).is_none());
     }
 
     #[test]

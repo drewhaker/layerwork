@@ -352,7 +352,7 @@ impl App {
                     shown += 1;
                 }
                 if shown == 0 && attached.is_none() {
-                    ui.label("Link two compatible, in-stock filaments for an inlay.");
+                    ui.label("Link two compatible filaments from your shelf for an inlay.");
                 }
                 if let Some(link) = attached.filter(|l| v.stock.links().contains(l)) {
                     if item(ui, "pencil", "Edit linked profile", false) {
@@ -412,7 +412,7 @@ impl App {
                     count += 1;
                 }
                 if count == 0 {
-                    ui.label("Add or mark compatible spools in stock in Inventory.");
+                    ui.label("Add a compatible spool in Filaments or restore one in Inventory.");
                 }
                 if item(ui, "palette", "Split into colors", false) {
                     self.color_edit = Some(colors::Editor::new(v, part, &v.objects[selected]));

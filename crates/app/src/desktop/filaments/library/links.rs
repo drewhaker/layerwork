@@ -1,5 +1,5 @@
-//! Linked profiles pin both source revisions and a shared process. A result
-//! applies only to the tested machine, process, pin and orientation.
+//! Linked profiles pin both source revisions and a shared process.
+//! Applying one always previews the change on the current build plate.
 mod editor;
 use super::*;
 use crate::desktop::widgets::{hit, rect, rule, text, zone};
@@ -39,55 +39,6 @@ impl Browser {
         self.linked = true;
         self.links.open.insert(link.id.clone(), true);
     }
-}
-
-fn result<'a>(
-    stock: &'a Stock,
-    link: &Link,
-    hardware: Hardware,
-    pin: Option<SelectedPin<'_>>,
-) -> Option<&'a MaterialObservation> {
-    let pin = pin?;
-    let joint = Joint::from_part(pin.part, pin.number).ok()?;
-    stock.tests.iter().find(|r| {
-        let t = &r.test;
-        t.link_id.as_ref() == Some(&link.id)
-            && t.process_id == link.process.id
-            && t.printer == printer_name(&link.printer)
-            && t.nozzle_mm == hardware.nozzle.mm()
-            && t.surface == hardware.surface.studio_name()
-            && serde_json::from_slice::<Observation>(&t.details)
-                .is_ok_and(|o| o.joint.as_ref() == Some(&joint))
-    })
-}
-
-fn badge(ui: &Ui, area: Rect, outcome: Option<&str>) {
-    let (label, bg, fg) = match outcome {
-        Some("success") => ("Passed", skin::SUCCESS_BG, skin::GREEN),
-        Some("failure") => (
-            "Failed",
-            Color32::from_rgb(255, 228, 218),
-            Color32::from_rgb(145, 42, 16),
-        ),
-        Some(_) => ("Inconclusive", skin::LINE, skin::INK),
-        None => (
-            "Untested",
-            Color32::from_rgb(255, 226, 151),
-            Color32::from_rgb(89, 50, 0),
-        ),
-    };
-    let size = if area.width() > 94. { 19. } else { 15. };
-    let w = ui
-        .fonts(|f| {
-            f.layout_no_wrap(label.into(), skin::bold(size), fg)
-                .size()
-                .x
-                + 20.
-        })
-        .min(area.width());
-    let badge = Rect::from_min_size(area.left_center() - vec2(0., 17.), vec2(w, 34.));
-    ui.painter().rect_filled(badge, 7., bg);
-    text(ui, badge, Align::Center, label, skin::bold(size), fg);
 }
 
 fn title(f: &Filament) -> &str {
@@ -357,7 +308,7 @@ impl App {
         }
         ui.add_space(7.);
         if links.is_empty() {
-            ui.label("No linked profiles use this revision. Link two spools to compare settings and prepare a pin test.");
+            ui.label("No linked profiles use this revision. Link two spools to compare settings.");
         }
         for (i, l) in links.iter().enumerate() {
             let Ok(pair) = l.sources(&v.stock.profiles) else {
@@ -365,7 +316,6 @@ impl App {
             };
             ui.push_id(&l.id, |ui| {
                 let part = v.design.and_then(|d| SelectedPin::get(d, self.selected));
-                let outcome = result(v.stock, l, v.hardware.get(l.printer), part);
                 let mut open = *self
                     .filaments
                     .browser
@@ -379,7 +329,7 @@ impl App {
                     let w = ui.available_width();
                     let compact = w < 650.;
                     let (r, _) = ui.allocate_exact_size(
-                        vec2(w, if compact { 110. } else { 72. }),
+                        vec2(w, if compact { 60. } else { 72. }),
                         Sense::hover(),
                     );
                     ui.painter().rect_filled(
@@ -395,50 +345,20 @@ impl App {
                     let size = if compact { 20. } else { 28. };
                     pair_dots(
                         ui,
-                        rect(
-                            r,
-                            if compact { 9. } else { 20. },
-                            0.,
-                            70.,
-                            if compact { 50. } else { r.height() },
-                        ),
+                        rect(r, if compact { 9. } else { 20. }, 0., 70., r.height()),
                         pair,
                         if compact { 10. } else { 15. },
                     );
                     let name = pair_name(pair);
-                    let name_width = ui.fonts(|f| {
-                        f.layout_no_wrap(name.clone(), skin::bold(size), skin::INK)
-                            .size()
-                            .x
-                    });
                     let tx = if compact { 58. } else { 97. };
-                    let bound = if compact { w - 110. } else { w - 432. };
-                    let title = rect(
-                        r,
-                        tx,
-                        0.,
-                        name_width.min(bound),
-                        if compact { 50. } else { r.height() },
-                    );
-                    text(ui, title, Align::Min, &name, skin::bold(size), skin::INK);
-                    let result_area = if compact {
-                        rect(r, 10., 55., 139., 44.)
-                    } else {
-                        rect(r, tx + title.width() + 16., 0., 145., r.height())
-                    };
-                    badge(ui, result_area, outcome.map(|o| o.test.outcome.as_str()));
                     let edit = if compact {
-                        rect(r, w - 118., 55., 108., 44.)
+                        rect(r, w - 86., 8., 78., 44.)
                     } else {
                         rect(r, w - 136., 13., 116., 46.)
                     };
-                    let toggle = rect(
-                        r,
-                        0.,
-                        0.,
-                        if compact { w } else { w - 145. },
-                        if compact { 50. } else { r.height() },
-                    );
+                    let toggle = r.with_max_x(edit.left() - 6.);
+                    let title = rect(r, tx, 0., (toggle.width() - tx - 48.).max(0.), r.height());
+                    text(ui, title, Align::Min, &name, skin::bold(size), skin::INK);
                     let button = hit(ui, "expand", toggle, &name);
                     if button.clicked() {
                         open = !open;
@@ -463,7 +383,7 @@ impl App {
                     if skin::action(
                         &mut edit_ui,
                         "Edit",
-                        "pencil",
+                        if compact { "" } else { "pencil" },
                         edit.width(),
                         edit.height(),
                         false,
@@ -508,141 +428,61 @@ impl App {
                             shared(ui, rect(row, 10., 398., w - 20., 185.), l);
                         }
                     }
-                    self.link_controls(ui, v, l, outcome);
+                    self.link_controls(ui, v, l);
                 });
             });
         }
     }
 }
 
-enum Command {
-    Test,
-    Selected,
-    AllPins,
-    Record,
-}
-
 impl App {
-    fn link_controls(
-        &mut self,
-        ui: &mut Ui,
-        v: &LibraryView<'_>,
-        link: &Link,
-        outcome: Option<&MaterialObservation>,
-    ) {
-        if v.design.is_none() {
-            ui.label("Open an editable project to apply this link or test a pin.");
-            return;
-        }
+    fn link_controls(&mut self, ui: &mut Ui, v: &LibraryView<'_>, link: &Link) {
+        let Some(design) = v.design else { return };
         let selected = self.selected;
-        let pin = v
-            .part(selected)
-            .is_some_and(|p| matches!(p.shape, Shape::Pin(_)));
-        let available = link.members.iter().all(|id| v.stock.is_available(id));
-        let matches = v.printer == link.printer;
-        let compatible = link
+        let pin = SelectedPin::get(design, selected).is_some();
+        let any_pins = design
+            .scene
+            .parts
+            .iter()
+            .any(|part| matches!(part.shape, Shape::Pin(_)));
+        let reason = if !link.members.iter().all(|id| v.stock.is_available(id)) {
+            Some("Restore the spools in Inventory or choose current revisions.")
+        } else if v.printer != link.printer {
+            Some("Switch to the printer saved with this link.")
+        } else if link
             .process
             .validate_for(v.hardware.get(link.printer))
-            .is_ok()
-            && v.stock.processes.contains(&link.process)
-            && link.validate(&v.stock.profiles).is_ok();
-        let valid = available && matches && compatible;
-        let pass = valid && pin && outcome.is_some_and(|o| o.test.outcome == "success");
-        let note = if !available {
-            "Choose current in-stock revisions before applying this link."
-        } else if !matches {
-            "Switch to the printer saved with this link."
-        } else if !compatible {
-            "Choose a saved process for this nozzle and build plate."
-        } else if !pin {
-            "Select a pin in Models to prepare a test."
-        } else if pass {
-            "Bond test passed for this pin and orientation."
+            .is_err()
+            || !v.stock.processes.contains(&link.process)
+            || link.validate(&v.stock.profiles).is_err()
+        {
+            Some("Choose a saved process for this nozzle and build plate.")
+        } else if !any_pins {
+            Some("This profile applies to pins. Choose a plate with pins in Models.")
         } else {
-            "Check the bond before using this link on all pins."
+            None
         };
-        let mut command = None;
-        let mut actions = |ui: &mut Ui| {
-            ui.menu_button(skin::icon("ellipsis", 22.), |ui| {
-                for (label, action, enabled) in [
-                    ("Apply to selected", Command::Selected, valid && pin),
-                    ("Apply to all pins", Command::AllPins, valid),
-                    ("Record result", Command::Record, matches && compatible),
-                ] {
-                    if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
-                        command = Some(action);
-                        ui.close_menu();
+        egui::Frame::new().inner_margin(12).show(ui, |ui| {
+            if let Some(reason) = reason {
+                ui.weak(reason);
+                return;
+            }
+            ui.horizontal_wrapped(|ui| {
+                for (label, all) in [("Apply to selected", false), ("Apply to all pins", true)] {
+                    if ui
+                        .add_enabled_ui(all || pin, |ui| skin::action(ui, label, "", 0., 44., !all))
+                        .inner
+                        .on_disabled_hover_text("Select a pin in Models first.")
+                        .clicked()
+                    {
+                        let id = link.id.clone();
+                        self.stage("Preview linked filaments", move |b| {
+                            b.link_preview(&id, selected, false, all)
+                        });
                     }
                 }
-            })
-            .response
-            .on_hover_text("Apply this link or record a test");
-            if ui
-                .add_enabled_ui(valid && pin, |ui| {
-                    skin::action(ui, "Prepare one-pin test", "", 0., 46., true)
-                })
-                .inner
-                .clicked()
-            {
-                command = Some(Command::Test);
-            }
-        };
-        egui::Frame::new()
-            .inner_margin(13)
-            .outer_margin(14)
-            .corner_radius(9.)
-            .fill(if pass { skin::SUCCESS_BG } else { skin::NOTICE })
-            .show(ui, |ui| {
-                let w = ui.available_width();
-                ui.set_width(w);
-                let message = |ui: &mut Ui| {
-                    ui.label(
-                        skin::icon(
-                            if pass {
-                                "circle-check"
-                            } else {
-                                "triangle-alert"
-                            },
-                            28.,
-                        )
-                        .color(if pass {
-                            skin::GREEN
-                        } else {
-                            Color32::from_rgb(175, 103, 6)
-                        }),
-                    );
-                    ui.add(
-                        egui::Label::new(skin::strong(note, if w >= 1000. { 21. } else { 17. }))
-                            .wrap(),
-                    );
-                };
-                if w >= 930. {
-                    ui.horizontal(|ui| {
-                        message(ui);
-                        ui.with_layout(Layout::right_to_left(Align::Center), actions);
-                    });
-                } else {
-                    ui.horizontal(message);
-                    ui.horizontal_wrapped(&mut actions);
-                }
             });
-        let Some(cmd) = command else {
-            return;
-        };
-        let id = link.id.clone();
-        if let Command::Record = cmd {
-            self.filaments.tab = Tab::Tests;
-            self.filaments.test_link = Some(id);
-        } else {
-            self.stage("Preview linked filaments", move |b| {
-                b.link_preview(
-                    &id,
-                    selected,
-                    matches!(cmd, Command::Test),
-                    matches!(cmd, Command::AllPins),
-                )
-            });
-        }
+        });
     }
 }
 
@@ -651,7 +491,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pair_entry_points_preserve_revisions_and_results_are_context_specific() -> Result<()> {
+    fn pair_entry_points_keep_saved_revisions_and_legacy_observations() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let b = Bench::create(&temp.path().join("joint"), true, temp.path())?;
         let [a, c] = example_filaments();
@@ -691,48 +531,10 @@ mod tests {
             details: serde_json::to_vec(&printed)?,
         };
         b.lib.record_material_test(&test, None)?;
-        let stock = Stock::read(&b)?;
-        let hardware = Hardware::default();
-        assert_eq!(
-            result(&stock, &link, hardware, Some(pin)).unwrap().test,
-            test
-        );
-        let changed_surface = Hardware {
-            surface: BuildSurface::Smooth,
-            ..hardware
-        };
-        assert!(result(&stock, &link, changed_surface, Some(pin)).is_none());
-        let changed_nozzle = Hardware {
-            nozzle: layerwork_domain::Nozzle::Mm06,
-            ..hardware
-        };
-        assert!(result(&stock, &link, changed_nozzle, Some(pin)).is_none());
-        assert!(result(&stock, &link, hardware, None).is_none());
-        assert!(result(
-            &stock,
-            &link,
-            hardware,
-            Some(SelectedPin {
-                number: Some(3),
-                ..pin
-            })
-        )
-        .is_none());
-        let mut turned = pin.part.clone();
-        turned.placement.rotation_deg += 90.;
-        assert!(result(
-            &stock,
-            &link,
-            hardware,
-            Some(SelectedPin {
-                part: &turned,
-                ..pin
-            })
-        )
-        .is_none());
-        let mut changed = link.clone();
-        changed.process.id = "another".into();
-        assert!(result(&stock, &changed, hardware, Some(pin)).is_none());
+        editor.edit_link(&link);
+        editor.link.bed += 1;
+        assert_eq!(Stock::read(&b)?.links(), &[link]);
+        assert_eq!(b.lib.material_tests()?[0].test, test);
         Ok(())
     }
 }

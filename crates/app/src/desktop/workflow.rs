@@ -156,7 +156,7 @@ impl Desktop {
         assert!(self.targets.contains_key(name));
         self.replace("#388B85", color);
         self.click("Review filament");
-        assert!(self.targets.contains_key("In stock"));
+        assert!(!self.targets.contains_key("In stock"));
         self.click("Save filament");
     }
 
@@ -526,10 +526,9 @@ fn printer_defaults_are_per_model_and_only_apply_to_new_projects() -> Result<()>
                 profile.properties().surface,
                 BuildSurface::SuperTack.studio_name()
             );
-            d.click("Add test");
-            assert!(d.targets.contains_key("Standard · 0.10 mm · Unsaved"));
-            d.click("Save process revision");
-            assert!(!d.targets.contains_key("Save process revision"));
+            d.click(crate::skin::glyph("ellipsis"));
+            d.click("Processes");
+            d.click("Save process");
             let store = crate::materials::open_library(&data_dir()?)?;
             let (_, bytes) = store.processes()?.remove(0);
             let process: crate::materials::Process = serde_json::from_slice(&bytes)?;
@@ -672,12 +671,16 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
                 include_bytes!("../../../../packaging/layerwork.png"),
                 &Default::default(),
             )?;
+            let winding = layerwork_media::decode_photo(
+                include_bytes!("../../../storage/tests/test-photo.png"),
+                &Default::default(),
+            )?;
             d.app
                 .assistant
                 .attachments()
                 .received(media::Change::Photos(vec![
-                    ("Front".into(), photo.clone()),
-                    ("Back".into(), photo),
+                    ("Front".into(), photo),
+                    ("Back".into(), winding),
                 ]))?;
             d.draw(vec![]);
             d.click("Account settings");
@@ -687,14 +690,18 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
             assert!(!d.app.manage_account);
             assert_eq!(d.app.assistant.attachments().count(), 2);
             d.app.assistant.fixture(|body, images| {
-            assert_eq!(images.len(), 2);
-            let request: Value = serde_json::from_str(body)?;
-            Ok(json!({
+                assert_eq!(images.len(), 2);
+                let request: Value = serde_json::from_str(body)?;
+                Ok(json!({
                 "request_id": request["request_id"], "source_sha256": request["source_sha256"],
                 "rationale": "Both sides read.", "assumptions": [], "affected_ids": [],
-                "operations": [{"tool":"label","fields":{"product":"Cloud blue PLA","material":"PLA"}}],
+                "operations": [{
+                    "tool":"label",
+                    "fields":{"product":"Cloud blue PLA","material":"PLA","color":"Lagoon"},
+                    "color_sample":{"source":"filament","photo":2,"x":500,"y":500,"hex":"#409687"}
+                }],
             }).to_string())
-        });
+            });
             d.draw(vec![]);
             assert!(!d.targets.contains_key("Test model"));
             assert!(!d.targets.contains_key("Saved accounts"));
@@ -714,6 +721,13 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
             d.click("Review fields in editor");
             assert!(d.targets.contains_key("Cloud blue PLA"));
             assert!(d.targets.contains_key("Label photo  1 of 2"));
+            assert!(d
+                .targets
+                .contains_key("Estimated from filament · photo 2 · #379784"));
+            d.click("Back");
+            d.replace("#379784", "#123A5B");
+            d.click("Review filament");
+            assert!(!d.targets.keys().any(|s| s.starts_with("Estimated from")));
             d.click(crate::skin::glyph("chevron-right"));
             assert!(d.targets.contains_key("Label photo  2 of 2"));
             d.click(crate::skin::glyph("trash-2"));
@@ -725,6 +739,8 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
             assert_eq!(rows.len(), 1);
             let saved = serde_json::from_slice::<Filament>(&rows[0].profile)?;
             assert_eq!(saved.name, "Cloud blue PLA");
+            assert_eq!(saved.color, "#123A5B");
+            assert_eq!(saved.properties().claims.color, "Lagoon");
             assert_eq!(saved.properties().labels.len(), 1);
             assert!(d.app.view.is_none());
             Ok(())
@@ -749,7 +765,7 @@ fn add_filament_preserves_the_draft_and_only_saves_on_review() -> Result<()> {
             d.click("Enter details");
             d.replace("Profile name", "Dusty plum");
             d.click("Review filament");
-            d.click("In stock");
+            assert!(!d.targets.contains_key("In stock"));
             d.click("Back");
             d.click("Back");
             d.click("Enter details");
@@ -763,7 +779,7 @@ fn add_filament_preserves_the_draft_and_only_saves_on_review() -> Result<()> {
             d.click("Enter details");
             d.replace("Profile name", "Cloud grey");
             d.click("Review filament");
-            d.click("In stock");
+            assert!(!d.targets.contains_key("In stock"));
             d.size = vec2(420., 540.);
             d.draw(vec![]);
             d.click("Back");
@@ -776,13 +792,65 @@ fn add_filament_preserves_the_draft_and_only_saves_on_review() -> Result<()> {
                 serde_json::from_slice::<Filament>(&row.profile)?.name,
                 "Cloud grey"
             );
-            assert!(!library.stock(&row.filament_id)?.available);
-            assert!(!d
+            assert!(library.stock(&row.filament_id)?.is_available());
+            assert!(d
                 .app
                 .standalone_stock
                 .as_ref()
                 .unwrap()
                 .is_available(&row.id));
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn inventory_restores_old_spools_without_losing_labels_or_revisions() -> Result<()> {
+    isolated(
+        "inventory_restores_old_spools_without_losing_labels_or_revisions",
+        |_| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num2);
+            d.add_spool("Slate", "#647787");
+            let library = crate::materials::open_library(&data_dir()?)?;
+            let row = library.profile_records()?.remove(0);
+            let mut unavailable = library.stock(&row.filament_id)?;
+            unavailable.available = false;
+            unavailable.spool_label = "Dry box".into();
+            library.save_stock(&unavailable)?;
+            drop(d);
+
+            let mut d = Desktop::new();
+            d.alt(Key::Num2);
+            d.click(crate::skin::glyph("ellipsis"));
+            d.click("Profile revisions");
+            d.click("View or revise");
+            d.click("Review filament");
+            assert!(!d.targets.contains_key("In stock"));
+            d.click("Save filament");
+            let latest = library.profile_records()?.remove(0);
+            assert_eq!(latest.parent.as_ref(), Some(&row.id));
+            assert_eq!(library.stock(&row.filament_id)?, unavailable);
+            d.click("Open inventory");
+            assert!(!d.targets.contains_key("In stock"));
+            assert!(d.targets.contains_key("AMS Lite trays"));
+            d.replace("Dry box", "Cabinet");
+            d.click("Save label");
+            assert!(!library.stock(&row.filament_id)?.is_available());
+            d.click("Restore spool");
+            let available = library.stock(&row.filament_id)?;
+            assert!(available.is_available());
+            assert_eq!(available.spool_label, "Cabinet");
+            d.click("Archive spool");
+            assert!(library.stock(&row.filament_id)?.archived);
+            d.click("Show archived spools");
+            d.click("Restore spool");
+            assert_eq!(library.stock(&row.filament_id)?, available);
+            let shelf = d.app.standalone_stock.as_ref().unwrap();
+            assert!(shelf.is_available(&latest.id));
+            assert!(!shelf.is_available(&row.id));
+            assert_eq!(shelf.stock_label(&latest.id), Some("Cabinet"));
+            assert_eq!(library.profile_records()?.len(), 2);
             Ok(())
         },
     )
@@ -909,28 +977,85 @@ fn spool_editor_saves_one_temperature_and_preserves_distinct_first_layers() -> R
 }
 
 #[test]
-fn filament_print_tests_start_without_example_readings() -> Result<()> {
+fn filament_shelf_keeps_revisions_without_a_print_test_flow() -> Result<()> {
     isolated(
-        "filament_print_tests_start_without_example_readings",
-        |_home| {
+        "filament_shelf_keeps_revisions_without_a_print_test_flow",
+        |_| {
             let mut desktop = Desktop::new();
             desktop.alt(Key::Num2);
             desktop.add_spool("Stone grey", "#778899");
-            desktop.click("Add test");
-            assert!(desktop
-                .targets
-                .contains_key("Standard · 0.20 mm · Built-in"));
-            for label in [
-                "Tower band map",
-                "Candidate temperatures in °C",
-                "Unresolved",
-            ] {
-                assert!(desktop.targets.contains_key(label), "Missing {label}");
+            for removed in ["Test history", "Add test", "In stock"] {
+                assert!(!desktop.targets.keys().any(|s| s.ends_with(removed)));
             }
-            assert!(!desktop
-                .targets
-                .keys()
-                .any(|s| s.contains("Insignia") || s.starts_with("Confirm 2")));
+            desktop.click(crate::skin::glyph("ellipsis"));
+            assert!(!desktop.targets.contains_key("Print tests"));
+            desktop.click("Profile revisions");
+            assert!(desktop.targets.contains_key("View or revise"));
+            assert!(!desktop.targets.contains_key("Tower test"));
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn linked_filaments_preview_selected_or_all_pins_without_adding_a_plate() -> Result<()> {
+    isolated(
+        "linked_filaments_preview_selected_or_all_pins_without_adding_a_plate",
+        |_| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num6);
+            d.open_legacy_project()?;
+            d.app.act("Save a linked profile", |bench| {
+                let [body, inlay] = crate::materials::example_filaments();
+                let link = bench.save_link(crate::materials::Link {
+                    members: [bench.save_profile(body)?, bench.save_profile(inlay)?],
+                    printer: bench.design.scene.printer,
+                    confirmed: true,
+                    rationale: "Common bed and wall speed".into(),
+                    ..Default::default()
+                })?;
+                Ok(Notice {
+                    saved: Some(filaments::Saved::Link(link)),
+                    ..Default::default()
+                })
+            });
+            d.size = vec2(1586., 1150.);
+            d.draw(vec![]);
+            let saved = d.view().stock.links()[0].id.clone();
+            let before = d.view().design.clone();
+            d.alt(Key::Num2);
+            assert!(d.targets.contains_key("Linked profiles (1)"));
+            for removed in [
+                "Prepare one-pin test",
+                "Record result",
+                "Untested",
+                "Passed",
+                "Failed",
+            ] {
+                assert!(!d.targets.keys().any(|text| text.ends_with(removed)));
+            }
+            for (button, expected) in [("Apply to selected", 1), ("Apply to all pins", 5)] {
+                d.click(button);
+                let preview = d
+                    .app
+                    .preview
+                    .as_ref()
+                    .context("Expected a link preview")?
+                    .design();
+                assert_eq!(preview.nonempty_plates(), before.nonempty_plates());
+                assert_eq!(
+                    preview
+                        .links
+                        .values()
+                        .filter(|inlay| inlay.profile.id == saved)
+                        .count(),
+                    expected
+                );
+                d.click("Discard");
+                assert_eq!(d.view().design.links, before.links);
+                assert!(!d.view().dirty);
+                d.alt(Key::Num2);
+            }
             Ok(())
         },
     )

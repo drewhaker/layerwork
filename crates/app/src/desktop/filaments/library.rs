@@ -1,8 +1,6 @@
-//! Current stock is a shelf of physical spools. Revision history and recorded
-//! evidence remain accessible independently of what is available today.
+//! The shelf contains current spools. History keeps older revisions accessible.
 mod links;
 mod shelf;
-mod tests_log;
 use super::*;
 use crate::skin;
 use egui::{pos2, vec2, Align, Align2, Layout, Rect, Sense, Stroke, Ui};
@@ -22,8 +20,6 @@ pub(super) struct Browser {
     order: Sort,
     linked: bool,
     links: links::State,
-    open_test: Option<String>,
-    evidence_visible: bool,
     last_tab: Option<Tab>,
 }
 
@@ -35,17 +31,15 @@ impl Browser {
         self.last_tab = None;
     }
 
-    fn workspace_scroll(&mut self, tab: Tab, evidence: bool) -> egui::ScrollArea {
+    fn workspace_scroll(&mut self, tab: Tab) -> egui::ScrollArea {
         let previous = self.last_tab.replace(tab);
         // A new form must not inherit the scroll position of its last Save
         // button. Back to the shelf keeps the user's place in the details.
         let opening = previous.is_none() || (previous != Some(tab) && tab != Tab::Library);
-        let reveal = evidence && !self.evidence_visible;
-        self.evidence_visible = evidence;
         let scroll = egui::ScrollArea::vertical()
             .id_salt(("filament-workspace", tab))
             .auto_shrink([false, false]);
-        if opening || reveal {
+        if opening {
             scroll.vertical_scroll_offset(0.)
         } else {
             scroll
@@ -141,10 +135,7 @@ impl App {
             tab => tab,
         };
         let margin = ((ui.available_width() * 0.02) as i8).clamp(10, 28);
-        let scroll = self
-            .filaments
-            .browser
-            .workspace_scroll(tab, self.assistant.media.evidence.is_some());
+        let scroll = self.filaments.browser.workspace_scroll(tab);
         scroll.show(ui, |ui| {
             egui::Frame::new()
                 .inner_margin(egui::Margin {
@@ -166,7 +157,6 @@ impl App {
                                 Tab::Inventory => "Inventory",
                                 Tab::Process => "Processes",
                                 Tab::Pair => "Linked profiles",
-                                Tab::Tests => "Print tests",
                                 Tab::Library | Tab::Profile => unreachable!(),
                             };
                             ui.label(skin::strong(heading, 30.));
@@ -174,19 +164,12 @@ impl App {
                         });
                         ui.separator();
                     }
-                    if let Some(evidence) = &mut self.assistant.media.evidence {
-                        evidence.show(ui);
-                        if ui.button("Close photo").clicked() {
-                            self.assistant.media.evidence = None;
-                        }
-                    }
                     match tab {
                         Tab::Library | Tab::Profile => self.library_ui(ui, v),
                         Tab::Revisions => self.revisions_ui(ui, v),
                         Tab::Inventory => self.inventory_ui(ui, v),
                         Tab::Process => self.process_ui(ui, v),
                         Tab::Pair => self.link_ui(ui, v),
-                        Tab::Tests => self.observation_ui(ui, v),
                     }
                 });
         });
@@ -199,17 +182,11 @@ impl App {
                 (Tab::Revisions, "Profile revisions"),
                 (Tab::Process, "Processes"),
                 (Tab::Pair, "Linked profiles"),
-                (Tab::Tests, "Print tests"),
             ] {
                 if ui.button(title).clicked() {
                     let editor = &mut self.filaments;
                     if tab == Tab::Pair && editor.link.members.iter().all(String::is_empty) {
                         editor.start_link("", v.printer, v.process());
-                    } else if tab == Tab::Tests
-                        && editor.test_profile.is_empty()
-                        && editor.test_link.is_none()
-                    {
-                        editor.test_process = v.process();
                     }
                     editor.tab = tab;
                     ui.close_menu();
@@ -302,7 +279,7 @@ impl App {
                 if searching {
                     "No matching filaments"
                 } else {
-                    "No spools in stock"
+                    "Your shelf is empty"
                 },
                 29.,
             ));
@@ -311,7 +288,7 @@ impl App {
                     b.query.clear();
                 }
             } else {
-                ui.label("Your library is shared across projects. Add a filament, scan its label, or mark a saved spool in stock.");
+                ui.label("Add a filament, scan a label, or restore a spool from Inventory. Your library is shared across projects.");
                 ui.horizontal_wrapped(|ui| {
                     if skin::action(ui, "Scan box photo", "camera", 0., 46., true).clicked() {
                         self.start_library_scan();
@@ -443,7 +420,6 @@ impl App {
                 ui.colored_label(ui.visuals().warn_fg_color, reason.to_string());
             }
         }
-        self.test_history(ui, v, f);
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             if let (Some(p), Some(design)) = (v.part(self.selected), v.design) {
@@ -460,28 +436,6 @@ impl App {
                 self.filaments.tab = Tab::Revisions;
             }
         });
-    }
-
-    fn test_history(&mut self, ui: &mut Ui, v: &LibraryView<'_>, f: &Filament) {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(skin::strong(
-                "Test history",
-                if ui.available_width() < 360. {
-                    22.
-                } else {
-                    28.
-                },
-            ));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if skin::action(ui, "Add test", "plus", 0., 44., true).clicked() {
-                    self.filaments.tab = Tab::Tests;
-                    self.filaments.test_link = None;
-                    self.filaments.test_profile.clone_from(&f.id);
-                    self.filaments.test_process = v.process();
-                }
-            });
-        });
-        self.tower_results(ui, v, f);
     }
 }
 
@@ -595,7 +549,7 @@ mod tests {
             let mut y = -1.;
             let _ = ctx.run(raw, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    let mut scroll = browser.workspace_scroll(tab, false);
+                    let mut scroll = browser.workspace_scroll(tab);
                     if let Some(value) = offset {
                         scroll = scroll.vertical_scroll_offset(value);
                     }
@@ -605,7 +559,7 @@ mod tests {
             y
         };
         assert_eq!(frame(&mut browser, Tab::Library, Some(280.)), 280.);
-        for form in [Tab::Profile, Tab::Tests, Tab::Pair] {
+        for form in [Tab::Profile, Tab::Inventory, Tab::Pair] {
             assert_eq!(frame(&mut browser, form, Some(950.)), 950.);
             assert_eq!(frame(&mut browser, form, None), 950.);
             assert_eq!(frame(&mut browser, Tab::Library, None), 280.);

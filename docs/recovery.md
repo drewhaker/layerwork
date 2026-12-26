@@ -16,7 +16,7 @@ Press **Alt+6** to open [Projects](evidence/manage-project.png). You can also op
 2. Select **Restore** beside the desired backup. Layerwork opens a separate copy with its own export history. It uses your current filament library. Restoring an old backup leaves your stock levels, labels and tray assignments alone.
 3. Check the branch, draft and export history. To return to this copy later, open **Projects → Backups and recovered copies** and select it by name.
 
-If a backup contains filaments you no longer have in your library, open that recovered copy and select **Projects → Import missing filaments**. This copies missing spools and their profile revisions, labels, associated links and test evidence. Existing spools take precedence, including their revision history. Imported spools start out of stock. Open **Filaments → Inventory**, check **Show archived spools** if needed, and mark the spools you have **In stock**. Choose **Save stock**.
+If a backup contains filaments you no longer have in your library, open that recovered copy and select **Projects → Import missing filaments**. This copies missing spools and their profile revisions, labels, associated links and test evidence. Existing spools take precedence, including their revision history. Imported spools start off the shelf. Open **Filaments → Inventory**, enable **Show archived spools** if needed and choose **Restore spool** for each one you have.
 
 A new backup of a recovered project includes its own export history with your current shared library. Keep the original backup if you also need the inventory as it was at that date.
 
@@ -101,16 +101,16 @@ If an export is interrupted, reopen the project. Layerwork checks the reserved o
 
 ## Filament availability
 
-All profile revisions for the same filament share one availability setting and an optional spool label. Use a short physical description such as `Shelf 2 · red spool`. The label can contain up to 120 characters. Review availability when you change spools. A manual stock change leaves profile settings, test results and past exports intact.
+Saving a new filament adds it to the shared shelf. In **Filaments → Inventory**, enter an optional label up to 120 characters, such as `Shelf 2 · red spool`, then choose **Save label**. All revisions of a filament share its label and availability.
 
-Archiving a filament makes it unavailable until you restore it. Restoring it brings back the previous availability setting. Archiving one profile revision affects only that revision. Confirm the physical spool and AMS slot separately during handoff.
+Choose **Archive spool** to hide a spool. Choose **Show archived spools → Restore spool** to make it available again. Use **Restore spool** for older entries marked off the shelf, too. Archiving one profile revision affects only that revision. Confirm the physical spool and AMS slot separately during handoff.
 
 Your [shelf](evidence/empty-shelf.png) starts empty. You can model and save a 3MF using Generic PLA before you have a spool. Only a deliberate stock or tray assignment adds that project material to the library.
 
-After upgrading, the unused built-in PLA entry stays hidden. Saved designs, print tests, tray records, edits, labels and stock changes are preserved. Older example spools added by hand can have the same names as your own spools. If any remain, review the label and use **Inventory → Archive spool → Save stock** to hide the ones you no longer use. Archiving leaves prior exports reproducible.
+After upgrading, the unused built-in PLA entry stays hidden. Saved designs, print tests, tray records, edits, labels and stock changes are preserved. Older example spools added by hand can have the same names as your own spools. If any remain, review the label and use **Inventory → Archive spool** to hide the ones you no longer use. Archiving leaves prior exports reproducible.
 
 Portable backup format 3 added availability, archive status and spool labels. Restoring a format 1 or 2 backup makes existing filaments available with a blank label, except for the old built-in placeholder.
 
 Layerwork has used backup format 4 since 0.6.0. It also saves printer revisions and the last confirmed tray assignments, including their UTC confirmation times. Formats 1–3 remain readable. An earlier slot suggestion may lack a confirmed revision or date. Check each tray in **Filaments → Inventory → AMS Lite trays** before confirming it.
 
-Color assignments belong to the checkpoint, while stock and tray records belong to the shared library. Restoring a branch brings back its original colors. Reproducing a previous export leaves the current printer plan alone. If you bring an existing project to a new library without restoring the backup, check which spools are actually available and mark them in stock before assigning new colors.
+Color assignments belong to the checkpoint, while stock and tray records belong to the shared library. Restoring a branch brings back its original colors. Reproducing a previous export leaves the current printer plan alone. If you bring an existing project to a new library without restoring the backup, restore the spools you have before assigning new colors.
