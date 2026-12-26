@@ -10,7 +10,7 @@ pub fn import_stl(bytes: &[u8], scale_mm: f64) -> Result<Mesh, String> {
     let mut b = Builder::new();
     let mut add = |v: [[f64; 3]; 3]| -> Result<(), String> {
         if b.mesh.triangles.len() >= MAX_TRIANGLES {
-            return Err("STL triangle budget exceeded".into());
+            return Err("This STL exceeds 250,000 triangles. Export a lower-detail model or import fewer parts at once.".into());
         }
         let t = v.map(|p| b.vertex(p.map(|x| x * scale_mm)));
         b.mesh.triangles.push(t);
@@ -21,7 +21,7 @@ pub fn import_stl(bytes: &[u8], scale_mm: f64) -> Result<Mesh, String> {
         .map(|n| u32::from_le_bytes(n.try_into().unwrap()) as usize);
     if binary_count.and_then(|n| n.checked_mul(50)?.checked_add(84)) == Some(bytes.len()) {
         if binary_count.unwrap() > MAX_TRIANGLES {
-            return Err("STL triangle budget exceeded".into());
+            return Err("This STL exceeds 250,000 triangles. Export a lower-detail model or import fewer parts at once.".into());
         }
         for f in bytes[84..].chunks_exact(50) {
             let mut triangle = [[0.; 3]; 3];

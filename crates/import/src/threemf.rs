@@ -140,7 +140,7 @@ fn mesh(node: Node<'_, '_>, scale: f64, remaining: &mut usize) -> Result<Mesh> {
         );
         *remaining = remaining
             .checked_sub(1)
-            .context("3MF triangle budget exceeded")?;
+            .context("This 3MF exceeds 250,000 triangles. Export a lower-detail model or import fewer parts at once.")?;
         triangles.push([
             attribute(t, "v1")?.parse()?,
             attribute(t, "v2")?.parse()?,
@@ -351,7 +351,7 @@ impl Assembly {
                 ensure!(parts.len() < MAX_PARTS, "3MF exceeds 512 parts");
                 *remaining = remaining
                     .checked_sub(mesh.triangles.len())
-                    .context("3MF instances exceed 250,000 triangles")?;
+                    .context("This 3MF exceeds 250,000 triangles. Export a lower-detail model or import fewer parts at once.")?;
                 let name = object
                     .name
                     .clone()

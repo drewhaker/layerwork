@@ -101,7 +101,7 @@ pub fn convert(bytes: &[u8], cancelled: &AtomicBool) -> Result<Vec<ImportedPart>
         Some(4) => bail!("Incomplete STEP assembly or no transferable solids"),
         Some(5) => bail!("Cannot write STEP geometry. Check free temporary disk space."),
         Some(6) => bail!("STEP exceeds 512 solids"),
-        Some(7) => bail!("Invalid STEP solid or more than 250,000 triangles required"),
+        Some(7) => bail!("A STEP solid is invalid or requires more than 250,000 triangles. Repair the solid or export a simpler model."),
         Some(8) => bail!("The STEP converter could not run within its resource limits"),
         Some(127) => bail!("Install the Open CASCADE runtime for STEP import"),
         #[cfg(windows)]
@@ -131,7 +131,7 @@ fn decode(mut input: impl Read) -> Result<Vec<ImportedPart>> {
         ensure!(parts.len() < MAX_PARTS, "Too many converted solids");
         remaining = remaining
             .checked_sub(faces)
-            .context("STEP triangle budget exceeded")?;
+            .context("This STEP exceeds 250,000 triangles. Export a lower-detail model or import fewer parts at once.")?;
         let mut indices = HashMap::new();
         let mut vertices = Vec::new();
         let mut triangles = Vec::with_capacity(faces);

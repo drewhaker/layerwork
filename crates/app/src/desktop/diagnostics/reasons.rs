@@ -198,12 +198,20 @@ fn known(message: &str) -> Option<&'static str> {
         "branch or checkpoint changed externally; reopen the project" =>
             "The branch or checkpoint changed externally. Reopen the project.",
         "Model exceeds 32 MiB" | "Source exceeds 32 MiB" => "The file exceeds the 32 MiB limit.",
+        "This STL exceeds 250,000 triangles" | "This 3MF exceeds 250,000 triangles"
+        | "This STEP exceeds 250,000 triangles" =>
+            "The import exceeds 250,000 triangles. Simplify the model or import fewer parts.",
+        "A STEP solid is invalid or requires more than 250,000 triangles" =>
+            "A STEP solid is invalid or requires more than 250,000 triangles.",
+        "Empty mesh or triangle budget exceeded" =>
+            "The mesh is empty or exceeds the triangle limit.",
         "STEP adapter unavailable" | "Missing or incompatible STEP runtime DLLs"
         | "Install the Open CASCADE runtime for STEP import" =>
             "The STEP converter or runtime is unavailable.",
         "Cannot parse this STEP file" | "Incomplete STEP assembly or no transferable solids" =>
             "The STEP file could not be read as transferable solids.",
-        "Invalid 3MF archive" | "Invalid 3MF XML" | "Missing 3MF package footer" =>
+        "Invalid 3MF archive" | "Inconsistent 3MF archive headers"
+        | "Invalid 3MF XML" | "Missing 3MF package footer" =>
             "The 3MF archive is incomplete or invalid.",
         "Expected an ASCII STL solid or a complete binary STL" | "Malformed binary STL"
         | "Incomplete ASCII STL" => "The STL data is incomplete or invalid.",
@@ -243,6 +251,24 @@ mod tests {
             explain(&malformed.into()),
             "JSON was incomplete, malformed or incompatible."
         );
+    }
+
+    #[test]
+    fn triangle_limit_logs_the_recovery_without_filenames() {
+        let mut bytes = vec![0u8; 84 + 250_001 * 50];
+        bytes[80..84].copy_from_slice(&250_001u32.to_le_bytes());
+        let detail = layerwork_domain::import_stl(&bytes, 1.).unwrap_err();
+        for detail in [
+            detail,
+            "This 3MF exceeds 250,000 triangles. /private/model.3mf".into(),
+            "This STEP exceeds 250,000 triangles. /private/model.step".into(),
+        ] {
+            let failure = anyhow!(detail).context("While reading /private/model");
+            assert_eq!(
+                explain(&failure),
+                "The import exceeds 250,000 triangles. Simplify the model or import fewer parts."
+            );
+        }
     }
 
     #[test]
