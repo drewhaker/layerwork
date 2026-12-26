@@ -92,8 +92,24 @@ fn copy_synced(source: &Path, target: &Path) -> Result<()> {
 }
 pub(super) fn file_hash(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
-    io::copy(&mut checked_file(path)?, &mut hash)?;
-    Ok(format!("{:x}", hash.finalize()))
+    let mut file = checked_file(path)?;
+    let mut buffer = [0u8; 16384];
+    loop {
+        let count = match std::io::Read::read(&mut file, &mut buffer) {
+            Ok(count) => count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if count == 0 {
+            break;
+        }
+        hash.update(&buffer[..count]);
+    }
+    Ok(hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 fn blob(store: &Path, key: &str) -> Result<PathBuf> {
     let file = store.join(checked_key(key)?);
@@ -559,6 +575,22 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hash_matches_standard_sha256_across_multiple_buffers() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("data");
+        fs::write(&path, vec![b'a'; 40_000])?;
+        assert_eq!(
+            file_hash(&path)?,
+            "72a2f8d2643328a2e03dcb1b66fdc6610b95ba3019d88d8849ce060d0be634ce"
+        );
+        assert_eq!(
+            crate::digest(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        Ok(())
+    }
 
     #[test]
     fn a_new_folder_created_during_staging_is_preserved_and_the_stage_is_cleaned() -> Result<()> {

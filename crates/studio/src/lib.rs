@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     fs::{self, File},
-    io::{self, Seek, SeekFrom, Write},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process::Command,
     thread,
@@ -191,8 +191,24 @@ fn check(p: &Plate, settings: Option<&ExportSettings>) -> Result<Printer> {
 
 fn checksum(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
-    io::copy(&mut open_regular(path)?, &mut hash)?;
-    Ok(format!("{:x}", hash.finalize()))
+    let mut file = open_regular(path)?;
+    let mut buffer = [0u8; 16384];
+    loop {
+        let count = match file.read(&mut buffer) {
+            Ok(count) => count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if count == 0 {
+            break;
+        }
+        hash.update(&buffer[..count]);
+    }
+    Ok(hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 pub fn write_project(dir: &Path, plate: &Plate) -> Result<Artifact> {
@@ -407,4 +423,19 @@ pub fn launch(executable: &Path, project: &Path, expected_sha256: &str) -> Resul
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod checksum_tests {
+    #[test]
+    fn checksum_matches_standard_sha256_across_multiple_buffers() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("data");
+        std::fs::write(&path, vec![b'a'; 40_000])?;
+        assert_eq!(
+            super::checksum(&path)?,
+            "72a2f8d2643328a2e03dcb1b66fdc6610b95ba3019d88d8849ce060d0be634ce"
+        );
+        Ok(())
+    }
 }
