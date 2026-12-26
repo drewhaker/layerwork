@@ -14,7 +14,7 @@ use diagnostics::Trace;
 use layerwork_chatgpt::{self as chat, Account, Image, Model};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const LABEL_PROMPT: &str = "Read the printed label. Keep missing or uncertain values unknown.";
+const LABEL_PROMPT: &str = "Read the printed label. Keep missing or uncertain fields unknown. If the printed shade is unclear, estimate the color from visible filament or a labeled swatch in the photos.";
 const CHAT_LOG_NOTICE: &str = "Debug logs include chat text";
 #[derive(Clone)]
 pub(super) struct Packet {
@@ -32,7 +32,7 @@ pub(super) enum Update {
     Intent(Intent),
     LocalPins(&'static str),
     LocalPair(Box<Pending>),
-    Label(Box<crate::materials::Claims>, Vec<Vec<u8>>),
+    Label(assistant::ScannedLabel, Vec<Vec<u8>>),
 }
 enum ResultData {
     Login(Account),
@@ -562,6 +562,7 @@ impl Packet {
         } else {
             Request::capture(b, input, selected, &labels)?
         };
+        let request = request.with_label_previews(photos);
         let images = media::encode(photos)?;
         anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
         Ok(Self {
@@ -689,9 +690,10 @@ impl App {
                     a.focus_prompt = true;
                 }
             }
-            Update::Label(fields, images) => {
+            Update::Label(scan, images) => {
                 a.invalidate();
-                self.filaments.load_scan(*fields, images);
+                self.filaments
+                    .load_scan_with_color(*scan.printed, images, scan.color);
                 self.panel = Panel::Materials;
             }
         }

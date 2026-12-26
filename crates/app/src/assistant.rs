@@ -4,7 +4,6 @@ mod context;
 mod label_color;
 mod modeling;
 use crate::{
-    materials::Claims,
     review::{Base, NewBranch, Review},
     workbench::{printer_name, Bench, Design, Filament},
 };
@@ -88,7 +87,7 @@ enum Source {
 pub struct LabelReading {
     pub description: String,
     reply_end: usize,
-    pub fields: Option<Box<Claims>>,
+    pub fields: Option<ScannedLabel>,
 }
 
 impl LabelReading {
@@ -792,7 +791,7 @@ impl Operation {
 pub enum Outcome {
     Message(String),
     InspectExport,
-    ReviewLabel(Box<Claims>),
+    ReviewLabel(ScannedLabel),
 }
 pub enum Answer {
     Explanation(String),
@@ -1041,7 +1040,7 @@ impl Request {
         );
         let (description, reply_end, mut operations) = self.checked(text)?;
         let fields = match operations.pop() {
-            Some(Operation::Label(label)) => Some(label.printed),
+            Some(Operation::Label(label)) => Some(label),
             None => None,
             _ => bail!("Only printed label fields are allowed"),
         };
@@ -1322,7 +1321,7 @@ impl Pending {
                     .record_test(&self.base.head, &id, &outcome, &notes, None)?;
                 "Saved checkpoint observation".into()
             }
-            Operation::Label(label) => return Ok(Outcome::ReviewLabel(label.printed)),
+            Operation::Label(label) => return Ok(Outcome::ReviewLabel(label)),
             Operation::PrepareExport {} => return Ok(Outcome::InspectExport),
             _ => bail!("Only a reviewed design preview may edit a model"),
         };
@@ -1505,8 +1504,9 @@ mod tests {
             "Example suggestion\nAssumption · Dimensions are millimeters"
         );
         let fields = reading.fields.unwrap();
-        assert_eq!(fields.product, "Matte PLA");
-        assert_eq!(fields.nozzle, None);
+        assert_eq!(fields.printed.product, "Matte PLA");
+        assert_eq!(fields.printed.nozzle, None);
+        assert_eq!(fields.color.unwrap().hex, "#E53E2D");
         assert!(reading
             .description
             .contains("Approximate printed color · #E53E2D"));
@@ -1557,8 +1557,9 @@ mod tests {
         let Outcome::ReviewLabel(claims) = action.accept(&mut b)? else {
             panic!()
         };
-        assert_eq!(claims.nozzle, None);
-        assert_eq!(claims.bed.unwrap().min, 55.);
+        assert_eq!(claims.printed.nozzle, None);
+        assert_eq!(claims.printed.bed.unwrap().min, 55.);
+        assert!(claims.color.is_none());
         assert_eq!(b.lib.profiles()?, before);
         Ok(())
     }

@@ -75,7 +75,7 @@ impl Scan {
     fn into_editor(
         self,
         log: &diagnostics::Log,
-    ) -> Option<(Box<crate::materials::Claims>, Vec<Vec<u8>>)> {
+    ) -> Option<(assistant::ScannedLabel, Vec<Vec<u8>>)> {
         let Stage::Read(packet, reading) = self.stage else {
             return None;
         };
@@ -214,7 +214,7 @@ impl App {
             Stage::Attach if reviewing => ("Review photos", 1268.),
             Stage::Attach => ("Add photos", 1090.),
             Stage::Waiting(_) => ("Scanning label", 740.),
-            Stage::Read(..) => ("Printed details", 740.),
+            Stage::Read(..) => ("Scan results", 740.),
         };
         let count = scan.media.count();
         let subtitle = if count == 0 {
@@ -276,7 +276,7 @@ impl App {
                                 ui.label(&reading.description);
                                 ui.separator();
                                 if reading.fields.is_some() {
-                                    ui.label("Check these details against the box. Opening the editor replaces the unsaved profile form.");
+                                    ui.label("Check the color and printed details before saving. Opening the editor replaces the unsaved profile form.");
                                     let label = if ui.available_width() < 300. { "Open editor" } else { "Review fields in editor" };
                                     edit = action(ui, label, "check", 0., 47., true).clicked();
                                 }
@@ -300,8 +300,9 @@ impl App {
         }
         let scan = self.assistant.end_scan();
         if edit {
-            if let Some((claims, images)) = scan.and_then(|s| s.into_editor(&self.log)) {
-                self.filaments.load_scan(*claims, images);
+            if let Some((label, images)) = scan.and_then(|s| s.into_editor(&self.log)) {
+                self.filaments
+                    .load_scan_with_color(*label.printed, images, label.color);
                 self.panel = Panel::Materials;
                 self.error = false;
                 self.status = "Check the scanned values and print settings before saving".into();
@@ -440,6 +441,91 @@ mod tests {
             .to_string(),
             None,
         ))
+    }
+
+    fn sample_reply(packet: &Packet) -> Result<String> {
+        let request: Value = serde_json::from_str(&packet.request.text)?;
+        Ok(json!({
+            "request_id":request["request_id"],
+            "source_sha256":request["source_sha256"],
+            "rationale":"Read the label and inspect the strand.",
+            "assumptions":[], "affected_ids":[],
+            "operations":[{
+                "tool":"label","fields":{"product":"Test PLA","material":"PLA"},
+                "color_sample":{"source":"filament","photo":2,"x":500,"y":500,"hex":"#409687"}
+            }]
+        })
+        .to_string())
+    }
+
+    #[test]
+    fn a_cropped_second_photo_supplies_the_same_preview_in_both_scan_paths() -> Result<()> {
+        let cancel = AtomicBool::new(false);
+        let label = layerwork_media::decode_photo(
+            include_bytes!("../../../../../packaging/layerwork.png"),
+            &cancel,
+        )?;
+        let strand = layerwork_media::decode_photo(
+            include_bytes!("../../../../storage/tests/test-photo.png"),
+            &cancel,
+        )?
+        .crop(layerwork_media::Crop {
+            x: 1,
+            y: 0,
+            width: 1,
+            height: 2,
+        })?;
+        let photos = [("Label".into(), label), ("Spool".into(), strand)];
+        let packet = Arc::new(Packet::for_label(
+            LABEL_PROMPT.into(),
+            &photos,
+            &cancel,
+            Trace::default(),
+        )?);
+        let mut a = Assistant::default();
+        a.begin_scan()?;
+        let scan = a.scan.as_mut().unwrap();
+        scan.wait_for(packet.clone());
+        scan.read(&sample_reply(&packet)?)?;
+        let Stage::Read(_, reading) = &scan.stage else {
+            panic!("Expected scan review")
+        };
+        assert!(reading
+            .description
+            .contains("Estimated from filament · photo 2 · #379784"));
+        assert!(!reading.reply_text().contains("#379784"));
+        let (label, saved) = a.end_scan().and_then(|s| s.into_editor(&a.log)).unwrap();
+        assert_eq!(saved.len(), 2);
+        assert_eq!(
+            layerwork_media::decode_photo(&saved[1], &cancel)?.dimensions(),
+            [1, 2]
+        );
+        assert!(label.printed.color.is_empty());
+        assert_eq!(label.color.as_ref().unwrap().hex, "#379784");
+
+        // Chat uses its own packet and explicit approval. Neither path may
+        // invent printed fields or save a profile before the editor opens.
+        let dir = tempfile::tempdir()?;
+        let mut bench = Bench::create(&dir.path().join("pins"), true, dir.path())?;
+        let input = Input {
+            prompt: "Add this spool".into(),
+            ..Default::default()
+        };
+        let chat = Packet::prepare(&bench, &input, 0, &photos, None, &cancel, Trace::default())?;
+        let before = bench.lib.profiles()?;
+        let Answer::Approval(review) =
+            chat.request
+                .interpret_with_progress(&bench, &sample_reply(&chat)?, |_| {})?
+        else {
+            panic!("Expected a label suggestion")
+        };
+        let Outcome::ReviewLabel(accepted) = review.accept(&mut bench)? else {
+            panic!("Expected editor fields")
+        };
+        assert_eq!(accepted.printed, label.printed);
+        assert_eq!(accepted.color, label.color);
+        assert_eq!(bench.lib.profiles()?, before);
+        Ok(())
     }
 
     fn queue(a: &mut Assistant, result: ResultData) {
@@ -740,8 +826,8 @@ mod tests {
         assert!(a.response.is_none());
         assert_eq!(a.attachments().count(), 0);
         let (fields, images) = a.end_scan().and_then(|s| s.into_editor(&a.log)).unwrap();
-        assert_eq!(fields.color, "Sky");
-        assert_eq!(fields.nozzle, None);
+        assert_eq!(fields.printed.color, "Sky");
+        assert_eq!(fields.printed.nozzle, None);
         assert_eq!(images.len(), 2);
         assert_eq!(images[0], packet.images[0].bytes);
         assert_eq!(images[1], packet.images[1].bytes);
