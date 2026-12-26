@@ -227,6 +227,17 @@ fn local_debug_logs() -> Result<()> {
         d.click("Delete logs");
         assert_eq!(d.app.log.read()?, "");
         assert!(!path.join("debug.log").exists());
+        // A crash can leave text on disk without one complete displayable
+        // event. The user can still erase it without first opting in.
+        std::fs::write(path.join("enabled"), b"")?;
+        std::fs::write(path.join("debug.log"), b"{\"text\":\"interrupted")?;
+        d.click("Refresh");
+        assert!(d.app.log.read()?.is_empty());
+        assert!(d.app.log.has_logs());
+        d.click("Clear logs");
+        d.click("Delete logs");
+        assert!(!d.app.log.has_logs());
+        assert!(!path.join("enabled").exists());
         d.click("Done");
         assert!(!Desktop::new().app.log.is_enabled());
         Ok(())

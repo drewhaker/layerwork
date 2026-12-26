@@ -231,7 +231,7 @@ impl Viewer {
                 }
                 if ui
                     .add_enabled(
-                        !self.rows.is_empty() || !self.error.is_empty(),
+                        !self.rows.is_empty() || !self.error.is_empty() || log.has_logs(),
                         egui::Button::new("Clear logs"),
                     )
                     .clicked()

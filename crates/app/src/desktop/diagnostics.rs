@@ -85,6 +85,10 @@ impl Log {
         self.session()?.store.read()
     }
 
+    pub(super) fn has_logs(&self) -> bool {
+        self.0.as_ref().is_some_and(|s| s.store.has_logs())
+    }
+
     pub(super) fn clear(&self) -> Result<()> {
         let session = self.session()?;
         session.store.clear()?;
