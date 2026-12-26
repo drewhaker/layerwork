@@ -81,6 +81,9 @@ const HEADLINES: &[&str] = &[
     "Choose a location outside existing projects, backups and restored copies.",
     "Could not lock settings.",
     "Enter the executable name or path.",
+    "Choose the Studio .exe file.",
+    "Choose Bambu Studio.app or the Studio executable inside the app.",
+    "Choose a regular Studio project file.",
     "Choose an STL, 3MF or STEP model.",
     "Remove another attachment to keep at most eight stills.",
     "Reduce the total resolution of these images.",
@@ -242,6 +245,17 @@ mod tests {
         assert_eq!(
             explain(&anyhow!("Plate 3 · The plate is empty")),
             "Select one to 36 nonempty build plates."
+        );
+    }
+
+    #[test]
+    fn studio_launch_failure_preserves_the_cause_without_the_private_path() {
+        let failure =
+            anyhow!("Could not launch Studio. Locate the executable and retry the saved export")
+                .context("/private/design.3mf was saved. Studio launch failed");
+        assert_eq!(
+            explain(&failure),
+            "Studio failed to launch. Check the executable in Studio settings."
         );
     }
 

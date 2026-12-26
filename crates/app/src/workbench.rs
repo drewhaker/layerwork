@@ -1,6 +1,6 @@
 //! Local project workflows shared by the desktop and command-line entry points.
 use crate::materials::{open_library, MaterialStore};
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use layerwork_domain::{import_stl, Mesh, Part, Placement, Printer, Scene, Shape};
 use layerwork_storage::{Library, PrinterRevision, Project};
 use layerwork_studio as studio;
@@ -519,10 +519,9 @@ impl Bench {
             .export_event(id, "launch_requested", "Opening the recorded project file")?;
         if let Err(e) = studio::launch(exe, &record.path, &record.digest) {
             self.lib.export_event(id, "launch_failed", &e.to_string())?;
-            bail!(
-                "{} was saved. Studio launch failed: {e}",
-                record.path.display()
-            );
+            return Err(e).with_context(|| {
+                format!("{} was saved. Studio launch failed", record.path.display())
+            });
         }
         Ok(())
     }
@@ -769,7 +768,12 @@ mod tests {
         assert_eq!(b.design.scene.parts.len(), 5);
         let plan = BTreeMap::from([(saved, None)]);
         let a = b.export(&rev, 1, None, &plan, &out)?;
-        assert!(b.launch(&a.id, &tmp.path().join("Missing Studio")).is_err());
+        let failed = b
+            .launch(&a.id, &tmp.path().join("Missing Studio"))
+            .unwrap_err();
+        assert!(failed.is::<std::io::Error>());
+        assert!(format!("{failed:#}")
+            .contains("was saved. Studio launch failed: Could not launch Studio."));
         assert!(a.path.is_file());
         drop(b);
         let b = Bench::open(&project, &data)?;
