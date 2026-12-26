@@ -1,6 +1,7 @@
 //! The model sees a bounded read-only snapshot. Only this allowlist can turn
 //! a response into a proposal. All mutation paths require a second, local act.
 mod context;
+mod modeling;
 use crate::{
     materials::Claims,
     review::{Base, NewBranch, Review},
@@ -9,6 +10,7 @@ use crate::{
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use layerwork_domain::{Axis, Edit, Part, PinRecipe, Placement, Shape};
 use layerwork_storage::digest;
+use modeling::{Feature, Primitive};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -429,6 +431,20 @@ enum Operation {
         plate: usize,
     },
     AddPlate {},
+    AddSolid {
+        name: String,
+        xyz: [f64; 3],
+        base: Primitive,
+        #[serde(default)]
+        features: Vec<Feature>,
+    },
+    ModifySolid {
+        id: String,
+        features: Vec<Feature>,
+    },
+    Remove {
+        id: String,
+    },
     AddBox {
         name: String,
         size_mm: [f64; 3],
@@ -524,6 +540,9 @@ impl Operation {
         match self {
             Self::SelectPlate { .. } => "Selected a plate for the proposal",
             Self::AddPlate {} => "Proposed adding a build plate",
+            Self::AddSolid { .. } => "Proposed building a solid",
+            Self::ModifySolid { .. } => "Proposed changing solid features",
+            Self::Remove { .. } => "Proposed removing a part",
             Self::AddBox { .. } => "Proposed adding a box",
             Self::AddCylinder { .. } => "Proposed adding a cylinder",
             Self::AddPin { .. } => "Proposed adding a pin",
@@ -565,6 +584,8 @@ impl Operation {
     fn target(&self) -> Option<&str> {
         match self {
             Self::ResizePin { id, .. }
+            | Self::ModifySolid { id, .. }
+            | Self::Remove { id }
             | Self::ResizeBox { id, .. }
             | Self::Move { id, .. }
             | Self::Rotate { id, .. }
@@ -615,6 +636,21 @@ impl Operation {
         let edit = match self {
             Self::SelectPlate { plate } => return d.select(plate),
             Self::AddPlate {} => return d.add_plate(),
+            Self::AddSolid {
+                name,
+                xyz,
+                base,
+                features,
+            } => add(name, modeling::build(base.shape()?, features)?, xyz)?,
+            Self::ModifySolid { id, features } => {
+                ensure!(
+                    !features.is_empty(),
+                    "Choose at least one feature to add or cut"
+                );
+                let shape = modeling::build(current(&id)?.shape.clone(), features)?;
+                Edit::Reshape { id, shape }
+            }
+            Self::Remove { id } => Edit::Remove { id },
             Self::AddBox { name, size_mm, xyz } => add(name, Shape::Box { size: size_mm }, xyz)?,
             Self::AddCylinder {
                 name,
@@ -1208,6 +1244,7 @@ mod tests {
     mod colors;
     mod history;
     mod snapshot;
+    mod solids;
 
     fn make_request(b: &Bench, intent: Intent) -> Result<Request> {
         Request::capture(

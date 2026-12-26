@@ -7,6 +7,10 @@ Design and photo-based modeling tools
 {"tool":"add_box","name":"Bracket","size_mm":[40,20,6],"xyz":[30,30,0]}
 {"tool":"add_cylinder","name":"Peg","diameter_mm":8,"height_mm":12,"xyz":[50,50,0]}
 {"tool":"add_pin","name":"Pin","shank_mm":8.9,"xyz":[60,60,0]}
+{"tool":"add_solid","name":"Mount","xyz":[30,30,0],"base":{"kind":"box","size_mm":[40,20,5]},"features":[{"operation":"join","xyz":[24,10,4],"shape":{"kind":"cylinder","diameter_mm":12,"height_mm":10}},{"operation":"cut","xyz":[24,10,-1],"shape":{"kind":"cylinder","diameter_mm":5,"height_mm":16}}]}
+{"tool":"modify_solid","id":"...","features":[{"operation":"cut","xyz":[8,6,-1],"shape":{"kind":"box","size_mm":[5,10,12]}}]}
+Base and feature shapes also support {"kind":"sphere","diameter_mm":8} and {"kind":"extrusion","outline_mm":[[0,0],[40,0],[40,12],[36,12],[36,5],[0,5]],"height_mm":20}. Draw a single non-crossing XY polygon (3–128 vertices, no duplicate or straight intermediate points). Extrude toward +Z. Model hooks, clips, straps and arms as a continuous side profile printed on its side, with width as height_mm. For a snap-in hanger include the mating tongue, clearance, retaining lip and load-bearing arm in the profile, or join overlapping solids. Use available measurements, state unverified fits and suggest a small test print. Do not substitute a box for a functional shape. For cavities or attachment holes cut through the part. Each feature uses local xyz relative to the base, optional rotation_deg around Z and operation "join" or "cut". Omit features for a single primitive, otherwise give up to 8. Overlap joined shapes and extend through-cuts beyond surfaces. Use modify_solid to add features to an existing part.
+{"tool":"remove","id":"..."} only for explicitly requested removal.
 {"tool":"resize_pin","id":"...","shank_mm":8.8} (also optional head_mm, slot_mm and lip_mm)
 {"tool":"resize_box","id":"...","size_mm":[40,22,6]}
 {"tool":"move","id":"...","xyz":[30,22,0],"rotation_deg":0}
