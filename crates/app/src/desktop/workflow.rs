@@ -9,6 +9,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod holder;
+
 struct Desktop {
     app: App,
     ctx: egui::Context,
