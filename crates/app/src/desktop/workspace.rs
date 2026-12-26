@@ -13,6 +13,7 @@ mod canvas;
 mod dimensions;
 mod inspector;
 mod placement;
+mod plates;
 mod timeline;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -63,6 +64,7 @@ pub(super) struct State {
     size: Option<dimensions::EditSize>,
     size_folded: bool,
     placement: Option<placement::Placement>,
+    overview: Option<plates::Overview>,
     pub branch_review: Option<Box<BranchReview>>,
 }
 
@@ -168,6 +170,7 @@ impl App {
         self.editor_dialog(ui.ctx(), v);
         self.placement_dialog(ui.ctx(), v);
         self.branch_dialog(ui.ctx());
+        self.plate_overview(ui.ctx(), v);
     }
 
     fn side(&mut self, ui: &mut Ui, v: &View) {

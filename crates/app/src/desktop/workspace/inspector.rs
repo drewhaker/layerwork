@@ -27,7 +27,7 @@ fn title(ui: &mut Ui, label: &str, small: bool) {
     );
 }
 
-fn color_bead(ui: &Ui, center: Pos2, hex: &str, rad: f32) {
+pub(super) fn color_bead(ui: &Ui, center: Pos2, hex: &str, rad: f32) {
     let color = Color32::from_hex(hex).unwrap_or(Color32::GRAY);
     let [r, g, b, _] = color.to_array();
     ui.painter()

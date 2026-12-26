@@ -378,8 +378,12 @@ impl App {
         );
         let mut switch = None;
         let mut manage = false;
-        if self.preview.as_ref().is_none_or(|p| p.assisted) {
+        let can_switch = self.preview.as_ref().is_none_or(|p| p.assisted);
+        let mut overview = false;
+        if can_switch {
             popup(ui, &picker, 243., |ui| {
+                overview = item(ui, "layout-grid", "View all plates", false);
+                ui.separator();
                 for n in 1..=design.count() {
                     if item(ui, "layers", &format!("Plate {n}"), n == design.plate())
                         && n != design.plate()
@@ -397,45 +401,81 @@ impl App {
         } else {
             picker.on_hover_text("Review or discard the preview before switching plates");
         }
-        let plus = hit(
-            ui,
-            "add plate",
-            rect(floor, x + choice.width() + 13., y, 40., 40.),
-            "Add plate",
-        );
-        let add = can_edit && plus.clicked();
-        surface(ui, &plus, false);
-        paint_icon(
-            ui,
-            plus.rect.center(),
-            "plus",
-            24.,
-            if can_edit { INK } else { Color32::GRAY },
-        );
-        plus.on_hover_text(if can_edit {
-            "Add build plate"
-        } else {
-            "Return to the current design to add plates"
-        });
+        let mut at = x + choice.width() + 20.;
+        let mut add = false;
+        if can_edit {
+            let plus = hit(
+                ui,
+                "add plate",
+                rect(floor, at - 7., y, 40., 40.),
+                "Add plate",
+            );
+            surface(ui, &plus, false);
+            paint_icon(ui, plus.rect.center(), "plus", 24., INK);
+            add = plus.on_hover_text("Add build plate").clicked();
+            at += 52.;
+        }
+        // Reserve the view cube and enough space for the camera toolbar
+        // before choosing between a full label and the compact grid button.
+        let right = if compact { w - 80. } else { w - 297. };
+        if design.count() > 1 && can_switch {
+            let start = at - 8.;
+            let width = if right - start >= 298. { 169. } else { 40. };
+            let button = rect(floor, start, y, width, 40.);
+            let r =
+                hit(ui, "all plates", button, "View all plates").on_hover_text("View all plates");
+            surface(ui, &r, false);
+            paint_icon(
+                ui,
+                button.left_center() + vec2(20., 0.),
+                "layout-grid",
+                22.,
+                INK,
+            );
+            if width > 40. {
+                text(
+                    ui,
+                    rect(button, 39., 0., width - 45., 40.),
+                    Align::Min,
+                    "View all plates",
+                    bold(18.),
+                    INK,
+                );
+            }
+            overview |= r.clicked();
+            at = start + width + 15.;
+        }
+        if overview {
+            self.model_state.overview = Some(plates::Overview::new(
+                ui.ctx(),
+                v,
+                design,
+                past,
+                self.preview.is_some(),
+            ));
+            self.log
+                .start("View all plates")
+                .succeed("Opened the plate overview");
+        }
         let empty = sheet.objects.is_empty();
         let fit = sheet.errors.is_empty();
         let warning = if fit { "Fits" } else { "Check" };
         let printer = printer_name(&design.scene.printer);
         let status = if empty {
-            "Empty".to_string()
-        } else if compact && w < 393. {
-            warning.to_string()
+            "Empty".to_owned()
         } else {
             format!("{warning} {printer}")
         };
-        let at = x + choice.width() + 72.;
-        let status_area = rect(
-            floor,
-            at,
-            y,
-            (w - at - if compact { 80. } else { 0. }).clamp(24., 159.),
-            40.,
-        );
+        let slot = (right - at).max(24.);
+        let measure =
+            |label: &str| ui.fonts(|f| f.layout_no_wrap(label.into(), regular(20.), INK).size().x);
+        let label = if !empty && measure(&status) + 35. > slot {
+            warning
+        } else {
+            &status
+        };
+        let status_width = measure(label);
+        let status_area = rect(floor, at, y, (status_width + 43.).min(slot), 40.);
         let good = if empty {
             MUTED
         } else if fit {
@@ -458,15 +498,18 @@ impl App {
             17.,
             PAPER,
         );
-        text(
-            ui,
-            rect(status_area, 35., 0., status_area.width() - 35., 40.),
-            Align::Min,
-            &status,
-            regular(20.),
-            if fit { INK } else { good },
-        );
-        let health = hit(ui, "check fit", status_area, "Check print volume");
+        if status_area.width() >= status_width + 35. {
+            text(
+                ui,
+                rect(status_area, 35., 0., status_area.width() - 35., 40.),
+                Align::Min,
+                label,
+                regular(20.),
+                if fit { INK } else { good },
+            );
+        }
+        let health = hit(ui, "check fit", status_area, "Check print volume")
+            .on_hover_text(format!("{status} · Check print volume"));
         popup(ui, &health, 335., |ui| {
             ui.label(strong("Build volume", 21.));
             ui.label(format!(
@@ -494,7 +537,9 @@ impl App {
                 38.,
             )
         } else {
-            let left = (w * 0.47).clamp(297., 410.);
+            let left = (w * 0.47)
+                .clamp(297., 410.)
+                .max(at + status_area.width() + 12.);
             rect(
                 floor,
                 left,
