@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0 · 2026-12-26
+
+- Choose among 16 Bambu Lab printers in Settings, project creation and Studio review. Each printer keeps its own nozzle, surface and tray plan. Existing A1 and A1 mini projects retain their settings.
+- See the actual rectangular build plate and its excluded corner where applicable. Placement, packing, Assistant context and 3MF export use the selected printer’s width, depth and printable height.
+- On dual-nozzle printers the preview uses the full plate. Check the reach of each nozzle in Bambu Studio before slicing.
+
 ## 0.19.0 · 2026-12-26
 
 - Choose the Bambu Studio executable in **Settings → Locations**. Browse for a program, enter its path or choose **Auto** to restore detection. Layerwork checks a new location before saving it.
