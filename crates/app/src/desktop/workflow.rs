@@ -998,6 +998,70 @@ fn filament_shelf_keeps_revisions_without_a_print_test_flow() -> Result<()> {
 }
 
 #[test]
+fn linked_filaments_preview_selected_or_all_pins_without_adding_a_plate() -> Result<()> {
+    isolated(
+        "linked_filaments_preview_selected_or_all_pins_without_adding_a_plate",
+        |_| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num6);
+            d.open_legacy_project()?;
+            d.app.act("Save a linked profile", |bench| {
+                let [body, inlay] = crate::materials::example_filaments();
+                let link = bench.save_link(crate::materials::Link {
+                    members: [bench.save_profile(body)?, bench.save_profile(inlay)?],
+                    printer: bench.design.scene.printer,
+                    confirmed: true,
+                    rationale: "Common bed and wall speed".into(),
+                    ..Default::default()
+                })?;
+                Ok(Notice {
+                    saved: Some(filaments::Saved::Link(link)),
+                    ..Default::default()
+                })
+            });
+            d.size = vec2(1586., 1150.);
+            d.draw(vec![]);
+            let saved = d.view().stock.links()[0].id.clone();
+            let before = d.view().design.clone();
+            d.alt(Key::Num2);
+            assert!(d.targets.contains_key("Linked profiles (1)"));
+            for removed in [
+                "Prepare one-pin test",
+                "Record result",
+                "Untested",
+                "Passed",
+                "Failed",
+            ] {
+                assert!(!d.targets.keys().any(|text| text.ends_with(removed)));
+            }
+            for (button, expected) in [("Apply to selected", 1), ("Apply to all pins", 5)] {
+                d.click(button);
+                let preview = d
+                    .app
+                    .preview
+                    .as_ref()
+                    .context("Expected a link preview")?
+                    .design();
+                assert_eq!(preview.nonempty_plates(), before.nonempty_plates());
+                assert_eq!(
+                    preview
+                        .links
+                        .values()
+                        .filter(|inlay| inlay.profile.id == saved)
+                        .count(),
+                    expected
+                );
+                d.click("Discard");
+                assert_eq!(d.view().design.links, before.links);
+                assert!(!d.view().dirty);
+                d.alt(Key::Num2);
+            }
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn shared_filaments() -> Result<()> {
     isolated("shared_filaments", filament_steps)
 }
