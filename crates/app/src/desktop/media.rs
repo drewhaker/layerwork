@@ -42,7 +42,7 @@ pub(super) struct Still {
     texture: Option<egui::TextureHandle>,
 }
 impl Still {
-    fn new(label: String, photo: Photo) -> Self {
+    pub(super) fn new(label: String, photo: Photo) -> Self {
         let [width, height] = photo.dimensions();
         Self {
             label,
@@ -74,7 +74,13 @@ impl Still {
         })
     }
 
-    fn summary(&mut self, ui: &mut egui::Ui, index: usize) -> bool {
+    /// Show exactly the selected pixels, with letterboxing for a different aspect ratio.
+    pub(super) fn draw_preview(&mut self, ui: &mut egui::Ui, size: egui::Vec2) {
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        self.paint_preview(ui, rect);
+    }
+
+    fn paint_preview(&mut self, ui: &egui::Ui, rect: egui::Rect) {
         let [width, height] = self.photo.dimensions();
         let c = self.crop;
         let uv = egui::Rect::from_min_max(
@@ -84,14 +90,19 @@ impl Still {
                 (c.y + c.height) as f32 / height as f32,
             ),
         );
-        let (rect, image) = ui.allocate_exact_size(egui::Vec2::splat(60.), egui::Sense::click());
         let size = egui::vec2(c.width as f32, c.height as f32);
-        let image_rect =
-            egui::Rect::from_center_size(rect.center(), size * (60. / size.max_elem()));
+        let scale = (rect.size() / size).min_elem();
+        let image_rect = egui::Rect::from_center_size(rect.center(), size * scale);
         ui.painter()
             .rect_filled(rect, 7., ui.visuals().faint_bg_color);
         ui.painter()
             .image(self.texture(ui).id(), image_rect, uv, Color32::WHITE);
+    }
+
+    fn summary(&mut self, ui: &mut egui::Ui, index: usize) -> bool {
+        let c = self.crop;
+        let (rect, image) = ui.allocate_exact_size(egui::Vec2::splat(60.), egui::Sense::click());
+        self.paint_preview(ui, rect);
         if image
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text("View and crop")
@@ -158,25 +169,25 @@ impl Still {
         } else {
             ui.label(format!("{} · {w} × {h} pixels", self.label));
         }
-        let image = self.texture(ui);
+        let image = self.texture(ui).clone();
         let size = image.size_vec2();
         let factor = (ui.available_width() / size.x).min(320. / size.y).min(1.);
+        if !self.editing {
+            self.draw_preview(ui, size * factor);
+            return;
+        }
         let photo = egui::Image::new((image.id(), size * factor));
-        let display = if self.editing {
-            let response = ui
-                .add(photo.sense(egui::Sense::drag()))
-                .on_hover_cursor(egui::CursorIcon::Crosshair);
-            if response.dragged() {
-                if let Some((a, b)) =
-                    ui.input(|i| i.pointer.press_origin().zip(i.pointer.interact_pos()))
-                {
-                    self.crop = drag_crop(response.rect, [w, h], a, b);
-                }
+        let response = ui
+            .add(photo.sense(egui::Sense::drag()))
+            .on_hover_cursor(egui::CursorIcon::Crosshair);
+        if response.dragged() {
+            if let Some((a, b)) =
+                ui.input(|i| i.pointer.press_origin().zip(i.pointer.interact_pos()))
+            {
+                self.crop = drag_crop(response.rect, [w, h], a, b);
             }
-            response.rect
-        } else {
-            ui.add(photo).rect
-        };
+        }
+        let display = response.rect;
         if !self.complete() {
             let x = display.width() / w as f32;
             let y = display.height() / h as f32;
@@ -277,6 +288,10 @@ impl Attachments {
     }
     pub(super) fn count(&self) -> usize {
         self.photos.len()
+    }
+
+    pub(super) fn reviewing(&self) -> bool {
+        self.count() > 0 && !self.phone_active()
     }
 
     /// Take precisely the visible selection. The immutable Photo views share

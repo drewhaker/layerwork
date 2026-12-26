@@ -6,6 +6,7 @@ use crate::{
     skin::{action, bold, paint_icon, regular, strong, MUTED, PAPER},
 };
 use egui::{vec2, Align, Rect, Sense, Stroke, StrokeKind, Ui};
+mod photos;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Dialog {
@@ -668,10 +669,10 @@ impl App {
         }
         let mut close = false;
         let size = ctx.screen_rect().size();
-        let title = match dialog {
-            Dialog::Attachments => "Photos and video",
-            Dialog::Approval => "Review changes",
-            Dialog::Names => "Create branch and tag",
+        let (title, contents): (&str, fn(&mut Self, &mut Ui)) = match dialog {
+            Dialog::Attachments => return self.photo_dialog(ctx),
+            Dialog::Approval => ("Review changes", Self::approval_ui),
+            Dialog::Names => ("Create branch and tag", Self::reference_names),
         };
         let id = egui::Id::new(("request", dialog));
         let response = egui::Modal::new(id)
@@ -696,31 +697,12 @@ impl App {
                     });
                 });
                 ui.separator();
-                let footer =
-                    if dialog == Dialog::Attachments && !self.assistant.media.phone_active() {
-                        60.
-                    } else {
-                        0.
-                    };
                 egui::ScrollArea::vertical()
                     .id_salt(dialog)
-                    .max_height((size.y - 172. - footer).max(120.))
-                    .show(ui, |ui| match dialog {
-                        Dialog::Attachments => self.attachment_controls(ui),
-                        Dialog::Approval => self.approval_ui(ui),
-                        Dialog::Names => self.reference_names(ui),
-                    });
-                if dialog == Dialog::Attachments
-                    && self.assistant.flight.is_none()
-                    && !self.assistant.media.phone_active()
-                    && action(ui, "Done", "check", ui.available_width(), 48., true).clicked()
-                {
-                    self.assistant.focus_prompt = true;
-                    close = true;
-                }
+                    .max_height((size.y - 172.).max(120.))
+                    .show(ui, |ui| contents(self, ui));
             });
         if !self.busy && self.picker.is_none() && (close || response.should_close()) {
-            self.assistant.media.stop_phone();
             self.assistant.dialog = None;
         }
     }
