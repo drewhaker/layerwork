@@ -14,7 +14,7 @@ fn photo_title(kind: Pick) -> &'static str {
 pub(super) fn choose(kind: Pick) -> Result<Vec<String>> {
     let mut cmd = std::process::Command::new("zenity");
     cmd.arg("--file-selection");
-    let multiple = matches!(kind, Pick::AiPhoto);
+    let multiple = matches!(kind, Pick::AiPhoto | Pick::ModelFile);
     if multiple {
         // Zenity returns normalized absolute paths. Separating them with "/"
         // gives "//" at each boundary without reserving a filename character.
@@ -24,7 +24,7 @@ pub(super) fn choose(kind: Pick) -> Result<Vec<String>> {
         Pick::ModelFile => {
             cmd.args([
                 "--file-filter=Models | *.stl *.STL *.3mf *.3MF *.step *.STEP *.stp *.STP",
-                "--title=Import model",
+                "--title=Choose models to preview",
             ]);
         }
         Pick::AiVideo => {
@@ -57,7 +57,7 @@ fn selection(output: &str, multiple: bool) -> Result<Vec<String>> {
     if !multiple {
         return Ok(vec![paths.to_owned()]);
     }
-    let paths = paths.strip_prefix('/').context("Choose local photos")?;
+    let paths = paths.strip_prefix('/').context("Choose local files")?;
     Ok(paths.split("//").map(|path| format!("/{path}")).collect())
 }
 
@@ -66,7 +66,7 @@ pub(super) fn choose(kind: Pick) -> Result<Vec<String>> {
     let file = rfd::FileDialog::new();
     let file = match kind {
         Pick::ModelFile => file
-            .set_title("Import model")
+            .set_title("Choose models to preview")
             .add_filter("Models", &["stl", "3mf", "step", "stp"]),
         Pick::AiVideo => file
             .set_title("Choose local video")
@@ -76,7 +76,7 @@ pub(super) fn choose(kind: Pick) -> Result<Vec<String>> {
             .add_filter("Photos", &["jpg", "jpeg", "png", "webp"]),
         Pick::Studio => file.set_title("Locate Bambu Studio"),
     };
-    let paths = if matches!(kind, Pick::AiPhoto) {
+    let paths = if matches!(kind, Pick::AiPhoto | Pick::ModelFile) {
         file.pick_files().unwrap_or_default()
     } else {
         file.pick_file().into_iter().collect()

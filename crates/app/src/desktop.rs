@@ -380,7 +380,7 @@ impl App {
                         match kind {
                             Pick::AiVideo => self.inspect_clip(ctx, path.into()),
                             Pick::AiPhoto => self.attach_photos(ctx, paths),
-                            Pick::ModelFile => self.catalog.choose(path.clone()),
+                            Pick::ModelFile => self.catalog.choose_files(paths),
                             Pick::Photo => self.photo = path.clone(),
                             Pick::Label => self.filaments.labels.push(path.into()),
                             Pick::MaterialTest => self.filaments.photo = path.clone(),
