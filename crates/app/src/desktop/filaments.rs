@@ -208,6 +208,7 @@ pub(super) struct Editor {
     process: Option<Process>,
     link: Link,
     link_target: usize,
+    separate_bed: bool,
     link_filter: String,
     test_profile: String,
     test_process: Process,
@@ -307,6 +308,7 @@ impl Editor {
     pub(super) fn start_link(&mut self, id: &str, printer: Printer, process: Process) {
         self.tab = Tab::Pair;
         self.link_target = usize::from(!id.is_empty());
+        self.separate_bed = false;
         self.link_filter.clear();
         self.link = Link {
             members: [id.to_owned(), String::new()],
@@ -319,6 +321,7 @@ impl Editor {
     pub(super) fn edit_link(&mut self, link: &Link) {
         self.tab = Tab::Pair;
         self.link_target = 0;
+        self.separate_bed = false;
         self.link_filter.clear();
         self.link = link.clone();
         self.link.confirmed = false;
