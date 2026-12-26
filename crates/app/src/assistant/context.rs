@@ -5,10 +5,17 @@ mod materials;
 use super::*;
 use layerwork_domain::Scene;
 
+#[derive(Clone)]
+pub(super) struct PlateScope {
+    pub parts: BTreeSet<String>,
+    pub complete: bool,
+}
+
 pub(super) struct Snapshot {
     pub text: String,
     pub targets: BTreeSet<String>,
     pub full_plate: bool,
+    pub others: Vec<(usize, PlateScope)>,
     pub available_colors: Vec<SharedColor>,
 }
 
@@ -80,7 +87,7 @@ fn plate(d: &Design, scene: &Scene, number: usize) -> Result<Value> {
         .take(if active { 8 } else { 2 })
         .collect::<Vec<_>>());
     Ok(
-        json!({"plate":number,"printer":printer_name(&scene.printer),
+        json!({"plate":number,"full_plate":false,"printer":printer_name(&scene.printer),
         "bed_mm":[scene.printer.limit_mm(),scene.printer.limit_mm(),scene.printer.limit_mm()],
         "spacing_mm":scene.spacing_mm,"fit":summary,"part_count":parts.len(),"parts":parts}),
     )
@@ -171,18 +178,28 @@ pub(super) fn snapshot(
     let mut colors = materials::add(b, d, pinned, &mut data)?;
     limits::fit(&mut data)?;
 
-    // Derive permissions from the exact transmitted subset. Other plates,
-    // omitted parts and incompatible stock cannot become operation targets.
-    let targets: BTreeSet<String> = data["project"]["parts"]
-        .as_array()
+    // Derive permissions from the exact transmitted subset after compaction.
+    // Whole-plate operations need all IDs, including on non-active plates.
+    let scope = |plate: &mut Value| {
+        let parts: BTreeSet<String> = plate["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|part| part["id"].as_str())
+            .filter(|id| !id.is_empty())
+            .map(String::from)
+            .collect();
+        let complete = plate["part_count"] == parts.len();
+        plate["full_plate"] = json!(complete);
+        PlateScope { parts, complete }
+    };
+    let active = scope(&mut data["project"]);
+    let others = data["project"]["other_plates"]
+        .as_array_mut()
         .unwrap()
-        .iter()
-        .filter_map(|part| part["id"].as_str())
-        .filter(|id| !id.is_empty())
-        .map(String::from)
+        .iter_mut()
+        .map(|plate| (plate["plate"].as_u64().unwrap() as usize, scope(plate)))
         .collect();
-    let full_plate = targets.len() == d.scene.parts.len();
-    data["project"]["full_plate"] = json!(full_plate);
     if !pinned {
         colors.truncate(data["available_colors"].as_array().unwrap().len());
         colors.retain(|color| color.compatible);
@@ -192,8 +209,9 @@ pub(super) fn snapshot(
         .context("Project context exceeds the ChatGPT request limits")?;
     Ok(Snapshot {
         text,
-        targets,
-        full_plate,
+        targets: active.parts,
+        full_plate: active.complete,
+        others,
         available_colors: colors,
     })
 }

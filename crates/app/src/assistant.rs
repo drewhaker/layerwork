@@ -103,6 +103,8 @@ pub struct Request {
     has_stills: bool,
     targets: BTreeSet<String>,
     full_plate: bool,
+    plate: usize,
+    others: Vec<(usize, context::PlateScope)>,
 }
 fn bounded(s: &str, max: usize) -> Result<()> {
     ensure!(
@@ -241,6 +243,8 @@ impl Request {
             has_stills: true,
             targets: BTreeSet::new(),
             full_plate: false,
+            plate: 0,
+            others: vec![],
         })
     }
 
@@ -354,6 +358,8 @@ impl Request {
             has_stills: !media.is_empty(),
             targets: snapshot.targets,
             full_plate: snapshot.full_plate,
+            plate: d.plate(),
+            others: snapshot.others,
         })
     }
     fn source_sha256(&self) -> &str {
@@ -416,6 +422,10 @@ struct Response {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
+    SelectPlate {
+        plate: usize,
+    },
+    AddPlate {},
     AddBox {
         name: String,
         size_mm: [f64; 3],
@@ -506,6 +516,8 @@ impl Operation {
     // or any other automatically supplied project and operation fields.
     fn proposal(&self) -> &'static str {
         match self {
+            Self::SelectPlate { .. } => "Selected a plate for the proposal",
+            Self::AddPlate {} => "Proposed adding a build plate",
             Self::AddBox { .. } => "Proposed adding a box",
             Self::AddCylinder { .. } => "Proposed adding a cylinder",
             Self::AddPin { .. } => "Proposed adding a pin",
@@ -593,6 +605,8 @@ impl Operation {
                 .context("Part is missing from this plate")
         };
         let edit = match self {
+            Self::SelectPlate { plate } => return d.select(plate),
+            Self::AddPlate {} => return d.add_plate(),
             Self::AddBox { name, size_mm, xyz } => add(name, Shape::Box { size: size_mm }, xyz)?,
             Self::AddCylinder {
                 name,
@@ -741,8 +755,7 @@ impl Request {
             .filter_map(|op| op.target().map(str::to_owned))
             .collect::<BTreeSet<_>>();
         ensure!(
-            targets.is_subset(&self.targets)
-                && r.affected_ids.len() == targets.len()
+            r.affected_ids.len() == targets.len()
                 && r.affected_ids.into_iter().collect::<BTreeSet<_>>() == targets,
             "The response targets parts outside the active plate or its stated change list"
         );
@@ -758,7 +771,10 @@ impl Request {
             kind != Intent::Label || self.has_stills,
             "Attach a label photo before reading a spool"
         );
-        for op in &r.operations {
+        let (mut allowed, mut complete) = (&self.targets, self.full_plate);
+        let empty = BTreeSet::new();
+        let mut plate_count = self.others.len() + 1;
+        for (index, op) in r.operations.iter().enumerate() {
             ensure!(
                 op.intent() == kind,
                 "The proposal falls outside the selected request type"
@@ -769,9 +785,37 @@ impl Request {
                     "A saved checkpoint only permits a branch or tag proposal"
                 );
             }
+            match op {
+                Operation::SelectPlate { plate } => {
+                    ensure!(
+                        self.intent == Intent::Auto && (1..=plate_count).contains(plate),
+                        "Choose a build plate from this project"
+                    );
+                    ensure!(
+                        index + 1 < r.operations.len(),
+                        "Choose a plate before a design operation"
+                    );
+                    (allowed, complete) = if *plate == self.plate {
+                        (&self.targets, self.full_plate)
+                    } else if let Some((_, other)) = self.others.iter().find(|(n, _)| n == plate) {
+                        (&other.parts, other.complete)
+                    } else {
+                        (&empty, true)
+                    };
+                }
+                Operation::AddPlate {} => {
+                    plate_count += 1;
+                    (allowed, complete) = (&empty, true);
+                }
+                _ => {}
+            }
+            ensure!(
+                op.target().is_none_or(|id| allowed.contains(id)),
+                "The response targets parts outside the active plate or its stated change list"
+            );
             if matches!(op, Operation::Variants { .. } | Operation::Arrange { .. }) {
                 ensure!(
-                    self.full_plate,
+                    complete,
                     "This operation requires every part on the active plate"
                 );
             }
@@ -909,10 +953,10 @@ impl Request {
             if !required.is_empty() {
                 d.check_color_process()?;
             }
-            let title = if base.plate == b.design.plate() {
+            let title = if d.count() == 1 {
                 "Review suggested changes".into()
             } else {
-                format!("Review changes on plate {}", base.plate)
+                format!("Review changes · Plate {}", d.plate())
             };
             let mut review = Review::new(b, title, d)?;
             review.require_stock(required);

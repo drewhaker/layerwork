@@ -50,3 +50,35 @@ fn one_composer_routes_questions_designs_history_tests_labels_and_exports() -> R
     assert!(b.project.tests("HEAD")?.is_empty());
     Ok(())
 }
+
+#[test]
+fn operations_can_use_other_plates_without_borrowing_the_wrong_part_ids() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut b = Bench::create(&temp.path().join("fixture"), true, temp.path())?;
+    let mut design = b.design.clone();
+    design.add_plate()?;
+    b.draft(design)?;
+    let request = make_request(&b, Intent::Auto)?;
+    let apply = |ops| request.interpret(&b, &reply(&request, ops, &["pin-3"]));
+    assert!(apply(json!([pin(9.)])).is_err());
+    assert!(apply(json!([{"tool":"select_plate","plate":3},pin(9.)])).is_err());
+    assert!(apply(json!([{"tool":"select_plate","plate":1},pin(9.),{"tool":"select_plate","plate":2},pin(9.1)])).is_err());
+    let Answer::Draft(review) = apply(json!([
+        {"tool":"select_plate","plate":1},pin(9.),{"tool":"add_plate"},
+        {"tool":"add_box","name":"Base","size_mm":[40,20,6],"xyz":[30,30,0]}
+    ]))?
+    else {
+        panic!()
+    };
+    assert_eq!(b.design.count(), 2);
+    assert_eq!(b.design.plate(), 2);
+    b.accept(*review)?;
+    assert_eq!(b.design.nonempty_plates(), [1, 3]);
+    assert_eq!(b.design.plate(), 3);
+    let original = &b.design.plates().next().unwrap().parts[0];
+    assert!(matches!(original.shape,Shape::Pin(p) if p.shank_mm == 9.));
+    b.undo()?;
+    assert_eq!(b.design.count(), 2);
+    assert_eq!(b.design.plate(), 2);
+    Ok(())
+}

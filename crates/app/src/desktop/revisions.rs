@@ -171,7 +171,7 @@ impl App {
         let title = if featured {
             "Previewing 5 pins".to_owned()
         } else if p.assisted {
-            "Previewing changes".into()
+            format!("Preview · Plate {}", p.design().plate())
         } else {
             p.review.title.clone()
         };
