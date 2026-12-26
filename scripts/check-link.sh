@@ -7,7 +7,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 export XDG_DATA_HOME="$scratch/private library"
 project="$scratch/Joint test"
-result=$("$app" joint-demo "$project" "$scratch/exports")
+result=$("$app" test joint-demo "$project" "$scratch/exports")
 python3 - "$scratch/exports" <<'PY'
 import json, pathlib, sys, zipfile
 directory, = pathlib.Path(sys.argv[1]).iterdir()

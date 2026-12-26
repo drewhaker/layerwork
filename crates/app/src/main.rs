@@ -21,11 +21,7 @@ const HELP: &str = "Layerwork · local print design
 
 layerwork [gui [PROJECT]]
 layerwork new PROJECT
-layerwork demo PROJECT
-layerwork spice-demo NEW_PROJECT OUTPUT_DIR
-layerwork joint-demo NEW_PROJECT OUTPUT_DIR
-layerwork plates-demo NEW_PROJECT OUTPUT_DIR
-layerwork color-demo NEW_PROJECT OUTPUT_DIR
+layerwork test --help
 layerwork import PROJECT FILE MM_PER_STL_UNIT [--apply]
 layerwork commit PROJECT MESSAGE
 layerwork inspect PROJECT
@@ -34,9 +30,6 @@ layerwork duplicate PROJECT REVISION DEST NAME
 layerwork archive PROJECT
 layerwork unarchive PROJECT
 layerwork compare PROJECT FROM TO
-layerwork tests PROJECT REVISION
-layerwork record-test PROJECT REVISION PART_ID OUTCOME NOTE [PHOTO]
-layerwork five-pins PROJECT
 layerwork export PROJECT REVISION OUTPUT_DIR [PLATE]
 layerwork export-plates PROJECT REVISION OUTPUT_DIR all|1,3,...
 layerwork reproduce PROJECT EXPORT_ID OUTPUT_DIR
@@ -46,13 +39,25 @@ layerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE
 
 export leaves multiple filaments unassigned. export-plates preserves your
 plate order and uses matching saved tray assignments. A single material
-without a slot uses the external spool. Confirm the mapping in Studio.
+without a slot uses the external spool. Confirm the mapping in Studio.";
 
-Use a temporary library for CLI test projects. joint-demo and plates-demo
-save A1/A3 slot assignments. color-demo saves four spools and uses A1–A4.
-spice-demo reproduces an earlier two-plate project with its original
-A1/A3 slots and leaves your inventory and tray plan intact.
-Review your AMS assignments in Studio.";
+const TEST_HELP: &str = "Layerwork · tests and sample projects
+
+Print history:
+  layerwork test list PROJECT REVISION
+  layerwork test record PROJECT REVISION PART_ID OUTCOME NOTE [PHOTO]
+
+Sample projects and fixtures:
+  layerwork test demo NEW_PROJECT
+  layerwork test five-pins PROJECT
+  layerwork test spice-demo NEW_PROJECT OUTPUT_DIR
+  layerwork test joint-demo NEW_PROJECT OUTPUT_DIR
+  layerwork test plates-demo NEW_PROJECT OUTPUT_DIR
+  layerwork test color-demo NEW_PROJECT OUTPUT_DIR
+
+Use a temporary XDG_DATA_HOME for sample projects. joint-demo and plates-demo
+save A1/A3 slot assignments; color-demo saves four spools and A1–A4.
+spice-demo leaves inventory and tray plans intact. Review assignments in Studio.";
 
 fn export_selection(
     b: &Bench,
@@ -106,7 +111,17 @@ fn report_export(file: &workbench::Exported) {
 }
 
 fn run() -> Result<()> {
-    let args: Vec<String> = env::args().skip(1).collect();
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    if args.len() >= 2 && args[0] == "test" {
+        let command = match args[1].as_str() {
+            "list" => Some("tests"),
+            "record" => Some("record-test"),
+            _ => None,
+        };
+        if let Some(command) = command {
+            args.splice(0..2, [command.to_owned()]);
+        }
+    }
     let s: Vec<_> = args.iter().map(String::as_str).collect();
     match s.as_slice() {
         [] | ["gui"] => desktop::run(None),
@@ -115,24 +130,28 @@ fn run() -> Result<()> {
             println!("{HELP}");
             Ok(())
         }
+        ["test"] | ["test", "--help" | "-h"] => {
+            println!("{TEST_HELP}");
+            Ok(())
+        }
         ["--version"] => {
             println!("{}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         ["restore", backup, dest] => layerwork_storage::restore(Path::new(backup), Path::new(dest)),
-        ["spice-demo", p, out] => {
+        ["test", "spice-demo", p, out] => {
             let mut b = Bench::create(Path::new(p), true, &data_dir()?)?;
             b.finish_spice_sample()?;
             let a = export_selection(&b, "HEAD", Path::new(out), "all")?;
             println!("{}  {}  {}", a.id, a.digest, a.path.display());
             Ok(())
         }
-        ["color-demo", p, out] => {
+        ["test", "color-demo", p, out] => {
             let a = color_demo::create(Path::new(p), Path::new(out))?;
             println!("{}  {}  {}", a.id, a.digest, a.path.display());
             Ok(())
         }
-        [mode @ ("joint-demo" | "plates-demo"), p, out] => {
+        ["test", mode @ ("joint-demo" | "plates-demo"), p, out] => {
             let mut b = Bench::create(Path::new(p), true, &data_dir()?)?;
             let [a, c] = materials::example_filaments();
             let body = b.save_profile(a)?;
@@ -174,8 +193,8 @@ fn run() -> Result<()> {
             println!("{}  {}  {}", a.id, a.digest, a.path.display());
             Ok(())
         }
-        [mode @ ("demo" | "new"), p] => {
-            let b = Bench::create(Path::new(p), *mode == "demo", &data_dir()?)?;
+        ["new", p] => {
+            let b = Bench::create(Path::new(p), false, &data_dir()?)?;
             println!(
                 "Created {} at {}",
                 b.project.name(),
@@ -183,7 +202,50 @@ fn run() -> Result<()> {
             );
             Ok(())
         }
-        [command, p, tail @ ..] => {
+        ["test", "demo", p] => {
+            let b = Bench::create(Path::new(p), true, &data_dir()?)?;
+            println!(
+                "Created {} at {}",
+                b.project.name(),
+                b.project.root().display()
+            );
+            Ok(())
+        }
+        ["test", "five-pins", p] => {
+            let mut b = Bench::open(Path::new(p), &data_dir()?)?;
+            for message in &b.recovery {
+                eprintln!("{message}");
+            }
+            b.writable()?;
+            anyhow::ensure!(
+                b.project.draft()?.is_none(),
+                "Resolve the existing draft first"
+            );
+            b.pins()?;
+            println!("{}", b.commit("Five pin sizes")?);
+            Ok(())
+        }
+        ["test", ..] => bail!("{TEST_HELP}"),
+        [command, p, tail @ ..]
+            if matches!(
+                *command,
+                "import"
+                    | "commit"
+                    | "inspect"
+                    | "rename"
+                    | "duplicate"
+                    | "archive"
+                    | "unarchive"
+                    | "compare"
+                    | "tests"
+                    | "record-test"
+                    | "export"
+                    | "export-plates"
+                    | "reproduce"
+                    | "backup"
+                    | "launch"
+            ) =>
+        {
             let mut b = Bench::open(Path::new(p), &data_dir()?)?;
             for message in &b.recovery {
                 eprintln!("{message}");
@@ -300,14 +362,6 @@ fn run() -> Result<()> {
                     for r in b.lib.exports(b.project.id())? {
                         println!("{}  {}  {}", r.id, r.state, r.path.display());
                     }
-                }
-                ("five-pins", []) => {
-                    anyhow::ensure!(
-                        b.project.draft()?.is_none(),
-                        "Resolve the existing draft first"
-                    );
-                    b.pins()?;
-                    println!("{}", b.commit("Five pin sizes")?);
                 }
                 ("export", [rev, out, tail @ ..]) if tail.len() <= 1 => {
                     let mut d = workbench::Design::read_supported(&b.project.scene(rev)?)?;

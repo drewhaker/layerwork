@@ -98,8 +98,8 @@ try {
     Invoke-Setup $First
     Assert-Install ''
     Set-Content -LiteralPath $Marker -Value $RunId
-    $null = Invoke-Layerwork @('demo', $Project)
-    $null = Invoke-Layerwork @('five-pins', $Project)
+    $null = Invoke-Layerwork @('test', 'demo', $Project)
+    $null = Invoke-Layerwork @('test', 'five-pins', $Project)
     $Libraries = @(Get-ChildItem -LiteralPath $ProfileRoot -Recurse -File -Filter 'library.sqlite3')
     if ($Libraries.Count -ne 1) { throw 'Expected one library under the test profile.' }
     $Library = $Libraries[0].FullName

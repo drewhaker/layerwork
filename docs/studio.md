@@ -29,7 +29,7 @@ This is a compatibility record for a former desktop sample. For a repeatable ter
 
 ```sh
 demo=$(mktemp -d)
-XDG_DATA_HOME="$demo/data" layerwork spice-demo "$demo/Spice rack" "$demo/output"
+XDG_DATA_HOME="$demo/data" layerwork test spice-demo "$demo/Spice rack" "$demo/output"
 ```
 
 On December 25, 2026, Bambu Studio 02.09.02.65 opened [both plates together](evidence/studio-spice-rack.png). The CLI and desktop **Save Project as** preserved all 11 objects, 16 meshes, 9,362 faces, object names, assignments and 31 checked project settings. Maximum vertex shift was 0.000006 mm.
