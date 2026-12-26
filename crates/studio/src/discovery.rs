@@ -86,7 +86,6 @@ fn windows_installation(roots: impl IntoIterator<Item = PathBuf>) -> PathBuf {
     fallback
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn runnable(path: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -94,7 +93,7 @@ fn runnable(path: &Path) -> bool {
         path.metadata()
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     }
-    #[cfg(windows)]
+    #[cfg(not(unix))]
     {
         path.is_file()
     }
@@ -126,6 +125,30 @@ fn mac_installation(roots: impl IntoIterator<Item = PathBuf>) -> PathBuf {
         }
     }
     PathBuf::from("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio")
+}
+
+/// Validate a *new* manual preference without starting a process. Do not
+/// search the project folder or accept an invocation with extra arguments.
+pub fn validate_executable(value: &Path) -> anyhow::Result<()> {
+    let path = launch_path(value)?;
+    if path.is_absolute() {
+        anyhow::ensure!(
+            runnable(&path),
+            "Choose an existing Bambu Studio executable with permission to run"
+        );
+        return Ok(());
+    }
+    #[cfg(unix)]
+    if path.file_name().is_some_and(|file| path == Path::new(file)) {
+        let search = std::env::var_os("PATH").unwrap_or_default();
+        if std::env::split_paths(&search)
+            .filter(|dir| dir.is_absolute())
+            .any(|dir| runnable(&dir.join(&path)))
+        {
+            return Ok(());
+        }
+    }
+    anyhow::bail!("Choose the full path to Bambu Studio or use automatic detection")
 }
 
 // A previous installation may have saved the historical Linux default.

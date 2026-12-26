@@ -18,19 +18,81 @@ use std::{fs, path::PathBuf};
 fn preference_path() -> Result<PathBuf> {
     Ok(preferences::config_dir()?.join("studio-path"))
 }
-pub(super) fn preferred_executable() -> String {
-    std::env::var("LAYERWORK_STUDIO")
-        .ok()
-        .or_else(|| fs::read_to_string(preference_path().ok()?).ok())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| layerwork_studio::default_executable().display().to_string())
+/// The review can still choose a different executable for one session. A
+/// settings edit stays local to the form until the user chooses Save changes.
+pub(super) struct Location {
+    saved: String,
+    pub(super) draft: String,
+    automatic: String,
+    from_environment: Option<String>,
 }
-fn save_preference(value: &str) -> Result<()> {
-    anyhow::ensure!(
-        !value.trim().is_empty() && !value.contains(['\n', '\r']),
-        "Enter the executable name or path"
-    );
-    preferences::write_config(&preference_path()?, value.as_bytes())
+
+impl Location {
+    pub(super) fn load() -> Self {
+        let saved = preference_path()
+            .ok()
+            .and_then(|path| fs::read_to_string(path).ok())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_default();
+        Self {
+            draft: saved.clone(),
+            saved,
+            automatic: layerwork_studio::default_executable().display().to_string(),
+            from_environment: std::env::var("LAYERWORK_STUDIO")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
+        }
+    }
+
+    pub(super) fn executable(&self) -> String {
+        self.from_environment.clone().unwrap_or_else(|| {
+            if self.saved.is_empty() {
+                self.automatic.clone()
+            } else {
+                self.saved.clone()
+            }
+        })
+    }
+
+    pub(super) fn hint(&self) -> &str {
+        &self.automatic
+    }
+
+    pub(super) fn overridden(&self) -> bool {
+        self.from_environment.is_some()
+    }
+
+    pub(super) fn pending(&self) -> Result<Option<String>> {
+        if self.saved == self.draft {
+            return Ok(None);
+        }
+        Self::normalize(&self.draft).map(Some)
+    }
+
+    fn normalize(value: &str) -> Result<String> {
+        anyhow::ensure!(
+            !value.chars().any(char::is_control),
+            "Enter the executable name or path"
+        );
+        let value = value.trim();
+        if value.is_empty() {
+            return Ok(String::new());
+        }
+        let mut path = PathBuf::from(value);
+        if let Ok(rest) = path.strip_prefix("~") {
+            path = crate::platform::home()?.join(rest);
+        }
+        layerwork_studio::validate_executable(&path)?;
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    pub(super) fn remember(&mut self, value: String) -> Result<()> {
+        // Empty is the existing on-disk representation of automatic discovery.
+        preferences::write_config(&preference_path()?, value.as_bytes())?;
+        self.draft.clone_from(&value);
+        self.saved = value;
+        Ok(())
+    }
 }
 
 pub(super) struct Entry {

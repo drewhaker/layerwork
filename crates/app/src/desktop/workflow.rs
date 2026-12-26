@@ -112,6 +112,10 @@ impl Desktop {
     }
 
     fn click_at(&mut self, pos: Pos2) {
+        self.try_click_at(pos).unwrap();
+    }
+
+    fn try_click_at(&mut self, pos: Pos2) -> Result<()> {
         let mut events = vec![Event::PointerMoved(pos)];
         events.extend([true, false].map(|pressed| Event::PointerButton {
             pos,
@@ -119,7 +123,7 @@ impl Desktop {
             button: egui::PointerButton::Primary,
             modifiers: Modifiers::NONE,
         }));
-        self.draw(events);
+        self.try_draw(events)
     }
 
     fn replace(&mut self, label: &str, value: &str) {
@@ -428,6 +432,65 @@ fn logging_during_preview() -> Result<()> {
         assert!(!log.contains("No changes applied"));
         Ok(())
     })
+}
+
+#[test]
+fn studio_path_from_settings_is_checked_before_saving_and_resettable() -> Result<()> {
+    isolated(
+        "studio_path_from_settings_is_checked_before_saving_and_resettable",
+        |home| {
+            let mut d = Desktop::new();
+            let initial = d.app.exe.clone();
+            let pref = preferences::config_dir()?.join("studio-path");
+            d.click("Settings");
+            assert!(d.targets.contains_key("Browse"));
+            assert!(d.targets.contains_key("Auto"));
+            let missing = home.join("missing").join("studio.exe");
+            d.app.studio_location.draft = missing.to_string_lossy().into_owned();
+            let error = d.try_click_at(d.targets["Save changes"]).unwrap_err();
+            assert!(error.to_string().contains("Studio executable"));
+            assert!(d.app.error);
+            d.app.error = false;
+            assert_eq!(d.app.exe, initial);
+            assert!(!pref.exists());
+            // Simulate a successful file picker reply. The stand-in executable
+            // must never run during validation or a save.
+            let dir = home.join("My applications");
+            std::fs::create_dir_all(&dir)?;
+            let exe = dir.join("Bambu Studio.exe");
+            std::fs::write(&exe, b"dummy executable")?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert!(layerwork_studio::validate_executable(&exe).is_err());
+                std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700))?;
+            }
+            assert!(layerwork_studio::validate_executable(&dir).is_err());
+            let value = exe.to_string_lossy().into_owned();
+            let (tx, rx) = std::sync::mpsc::channel();
+            d.app.picker = Some(rx);
+            tx.send(Ok((Pick::StudioDefault, vec![value.clone()])))
+                .unwrap();
+            d.draw(vec![]);
+            assert_eq!(d.app.studio_location.draft, value);
+            assert_eq!(d.app.exe, initial);
+            d.click("Save changes");
+            assert!(!d.app.error, "{}", d.app.status);
+            assert_eq!(std::fs::read_to_string(&pref)?, value);
+            assert_eq!(d.app.exe, value);
+            drop(d);
+
+            let mut reloaded = Desktop::new();
+            assert_eq!(reloaded.app.exe, value);
+            reloaded.click("Settings");
+            reloaded.click("Auto");
+            assert_eq!(reloaded.app.exe, value);
+            reloaded.click("Save changes");
+            assert_eq!(reloaded.app.exe, initial);
+            assert_eq!(Desktop::new().app.exe, initial);
+            Ok(())
+        },
+    )
 }
 
 #[test]

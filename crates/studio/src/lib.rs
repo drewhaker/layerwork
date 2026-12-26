@@ -21,7 +21,7 @@ mod package;
 mod plan;
 mod settings;
 mod verify;
-pub use discovery::default_executable;
+pub use discovery::{default_executable, validate_executable};
 pub use settings::{ExportSettings, FilamentSettings, ProcessSettings};
 
 /// Bambu Studio's MAX_PHYSICAL_FILAMENT_COUNT (Model.hpp, 9d78c04efd9d).

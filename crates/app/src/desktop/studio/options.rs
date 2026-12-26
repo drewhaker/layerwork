@@ -208,11 +208,22 @@ impl App {
                 self.pick(ui.ctx(), Pick::Studio);
             }
             if ui.button("Remember path").clicked() {
-                let exe = self.exe.clone();
-                self.act("Save Studio location", move |_| {
-                    save_preference(&exe)?;
-                    Ok(keep_review("Saved the Studio path for this user"))
-                });
+                let trace = self.log.start("Save Studio location");
+                match Location::normalize(&self.exe)
+                    .and_then(|path| self.studio_location.remember(path))
+                {
+                    Ok(()) => {
+                        self.exe = self.studio_location.executable();
+                        trace.succeed("Saved the Studio path for this user");
+                        self.error = false;
+                        self.status = "Saved the Studio path for this user".into();
+                    }
+                    Err(error) => {
+                        trace.failed(&error);
+                        self.error = true;
+                        self.status = format!("Could not save the Studio path. {error:#}");
+                    }
+                }
             }
         });
         ui.label("Closing this panel keeps the path for this session. Remember it to reuse it next time.");
