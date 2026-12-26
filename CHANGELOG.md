@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0 · 2026-12-25
+
+- Add multiple photos to a design chat or box scan in one selection. Pair a phone once for up to eight pictures, retake individual photos and crop or remove thumbnails before sending.
+- Import from a local file, MakerWorld or Thingiverse. Paste a link, preview a direct model download or pick a new file on return from a catalog. Retain available credits without a manual form. STL units are tucked under STL options.
+- Preserve full-resolution meshes up to one million triangles per project and 64 MiB per source file. Preview, save and reopen dense models without automatic simplification. Cuts and color regions retain their own smaller limits.
+
 ## 0.13.0 · 2026-12-25
 
 - Merge a project branch into main from its menu or by right-clicking. Review all plates, resolve competing edits and save a two-parent checkpoint that retains source files, materials and both histories.

@@ -1,5 +1,13 @@
 # Release verification
 
+## 0.14.0 · Photo selections, import links and full-resolution geometry
+
+The Ubuntu workspace passed 478 standard tests. The isolated Chromium test sent one photo and a group of photos over loopback. A native Ubuntu chooser selected two files in one action. Tests checked separate crops and removal in both attachment panels and the **Done** control at 460 × 720. A physical phone and a live catalog account were outside these checks.
+
+The native import window showed all three sources at 1,366 × 768, 1,024 × 710 and 460 × 720. The desktop tests followed a pasted listing and a simulated browser download into an import preview. Eight targeted Windows checks and 13 Studio tests ran under Wine.
+
+The [full-resolution round trip](import.md#verification) preserved every vertex and face of an 890,880-triangle STL through draft recovery, checkpointing, 3MF export and reimport. A separate cross-plate import exceeded the budget by one triangle and left the draft and original files alone.
+
 ## 0.13.0 · Branch merges and recovery
 
 The Ubuntu workspace passed 452 standard tests. The [merge walkthrough](testing.md#try-a-merge-and-recover-a-branch) covers a right-click on an inactive branch, an explicit conflict choice, a canceled preview, a two-parent checkpoint on main and recovery of a deleted source. An offline chat fixture exercises the same review and verifies that a wrong confirmation name leaves the branch untouched.
