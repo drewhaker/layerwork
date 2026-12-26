@@ -17,7 +17,7 @@ Use **Settings → Debug logs** when an action fails or the Assistant answers wi
 
 ### Try it without signing in
 
-Start logging and create a blank project. In **Part → Create a part**, change **Block** to **Pin**. Keep the 8.9 mm shank, choose **Preview new part → Apply preview**, then press **Alt+3**. Choose [**Try two looser and two tighter pins**](evidence/fit-preview.png). This preview runs locally without sending a request.
+Start logging and create a blank project. In **Part → Create a part**, change **Block** to **Pin**. Keep the 8.9 mm shank, choose **Preview new part → Apply preview**, then press **Alt+3**. Choose [**Try two looser and two tighter pins**](evidence/kiln-assistant.png). This preview runs locally without sending a request.
 
 Choose **Discard**, return to **Debug logs** and stop logging. Under **Chats**, look for **Preview five pin sizes locally**. You should see both messages and your decision. Expand **Steps** to check what happened. If you closed Layerwork while the preview was open, the entry will explain why the change was lost when you reopened the app.
 
