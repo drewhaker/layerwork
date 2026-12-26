@@ -26,7 +26,6 @@ impl Preview {
         if assisted {
             let before = &b.design;
             let after = &review.next;
-            let clearance = after.effective_clearance(&after.clearance);
             for (index, scene) in after.plates().enumerate() {
                 let number = index + 1;
                 if before.plates().nth(index) == Some(scene)
@@ -41,7 +40,9 @@ impl Preview {
                 let issues = if number == after.plate() {
                     errors.clone()
                 } else {
-                    scene.fit_with(&clearance).errors
+                    scene
+                        .fit_with(&after.clearance_for(scene.printer, &after.clearance))
+                        .errors
                 };
                 all_errors.extend(issues.into_iter().map(|e| format!("Plate {number} · {e}")));
             }

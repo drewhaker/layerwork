@@ -228,9 +228,9 @@ pub(super) struct Handoff {
     slots: Slots,
     selected: BTreeSet<usize>,
     printer: Printer,
-    plans: [Slots; 2],
-    saved: [Recalled; 2],
-    fit: Vec<[layerwork_domain::Fit; 2]>,
+    plans: Vec<Slots>,
+    saved: Vec<Recalled>,
+    fit: Vec<[layerwork_domain::Fit; Printer::ALL.len()]>,
 }
 impl Handoff {
     // Opening Studio is a read operation, including for unsaved edits. The
@@ -268,10 +268,10 @@ impl Handoff {
         }
     }
     fn new(b: &Bench, rev: String, mut design: Design, cancel: &AtomicBool) -> Result<Self> {
-        let saved = [
-            Recalled::read(b, Printer::A1)?,
-            Recalled::read(b, Printer::A1Mini)?,
-        ];
+        let saved = Printer::ALL
+            .into_iter()
+            .map(|p| Recalled::read(b, p))
+            .collect::<Result<Vec<_>>>()?;
         let mut fit = Vec::new();
         let mut previews = Vec::new();
         let active = design.plate();
@@ -279,12 +279,11 @@ impl Handoff {
             anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
             design.select(n)?;
             previews.push(revisions::checked_objects(&design)?.0);
-            let original = design.scene.printer;
-            fit.push([Printer::A1, Printer::A1Mini].map(|p| {
-                design.scene.printer = p;
-                design.fit()
-            }));
-            design.scene.printer = original;
+            fit.push(
+                design
+                    .scene
+                    .fit_catalog(|p| design.clearance_for(p, &design.clearance)),
+            );
         }
         design.select(active)?;
         let available = design.nonempty_plates();
@@ -307,9 +306,9 @@ impl Handoff {
                     (id, slot)
                 })
                 .collect();
-            [example.clone(), example]
+            vec![example; Printer::ALL.len()]
         } else {
-            saved.each_ref().map(|s| s.slots.clone())
+            saved.iter().map(|s| s.slots.clone()).collect()
         };
         let mut h = Self {
             check_action: Some("Check export settings"),
@@ -338,7 +337,7 @@ impl Handoff {
     }
 
     pub(super) fn published(&mut self, receipt: Published) {
-        self.saved[usize::from(receipt.printer == Printer::A1Mini)] = receipt.recalled;
+        self.saved[receipt.printer.index()] = receipt.recalled;
         if receipt.show_history {
             self.dialog = Some(Dialog::History);
         }
@@ -355,7 +354,7 @@ impl Handoff {
     }
 
     fn index(&self) -> usize {
-        usize::from(self.printer == Printer::A1Mini)
+        self.printer.index()
     }
     fn numbers(&self) -> Vec<usize> {
         self.selected.iter().copied().collect()
@@ -718,6 +717,24 @@ mod tests {
         h.set_printer(Printer::A1Mini);
         assert_eq!(h.printer(), Printer::A1Mini);
         assert!(h.slots.values().all(Option::is_none));
+        h.set_printer(Printer::H2DPro);
+        h.assign_slot(&a, Some(1));
+        h.set_printer(Printer::P1S);
+        assert!(h.slots.values().all(Option::is_none));
+        h.assign_slot(&a, Some(3));
+        h.set_printer(Printer::H2DPro);
+        assert_eq!(h.slots[&a], Some(1));
+        for printer in Printer::ALL {
+            h.set_printer(printer);
+            let mut copy = h.design.clone();
+            copy.scene.printer = printer;
+            assert_eq!(h.fit[0][h.index()], copy.fit());
+            if !matches!(printer, Printer::A1 | Printer::H2DPro | Printer::P1S) {
+                assert!(h.slots.values().all(Option::is_none));
+            }
+        }
+        h.set_printer(Printer::P1S);
+        assert_eq!(h.slots[&a], Some(3));
         h.set_printer(Printer::A1);
         assert_eq!(h.slots, slots);
         Ok(())

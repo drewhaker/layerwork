@@ -101,7 +101,7 @@ fn plate(d: &Design, scene: &Scene, number: usize, selected: Option<usize>) -> R
             Ok(row)
         })
         .collect::<Result<Vec<_>>>()?;
-    let fit = scene.fit_with(&d.effective_clearance(&d.clearance));
+    let fit = scene.fit_with(&d.clearance_for(scene.printer, &d.clearance));
     let mut summary = json!({"conflict_count":fit.errors.len(),"warning_count":fit.warnings.len()});
     if !parts.is_empty() {
         summary["min"] = json!(fit.min);

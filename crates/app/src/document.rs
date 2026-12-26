@@ -336,13 +336,19 @@ impl Design {
         &self,
         base: &layerwork_domain::FitOptions,
     ) -> layerwork_domain::FitOptions {
+        self.clearance_for(self.scene.printer, base)
+    }
+    pub fn clearance_for(
+        &self,
+        printer: Printer,
+        base: &layerwork_domain::FitOptions,
+    ) -> layerwork_domain::FitOptions {
         let mut areas = base.clone();
         if self
             .process
             .as_ref()
             .is_some_and(|p| p.settings.prime_tower)
         {
-            let printer = self.scene.printer;
             let depth = printer.bed_mm()[1];
             // Leave 15 mm of clearance left of the configured tower origin.
             let x = if printer.dual_nozzle() { 25. } else { 0. };
