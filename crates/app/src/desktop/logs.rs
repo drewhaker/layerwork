@@ -22,6 +22,7 @@ enum Filter {
 #[derive(Default)]
 pub(super) struct Viewer {
     rows: Vec<Record>,
+    revision: Option<String>,
     filter: Filter,
     page: usize,
     confirming: bool,
@@ -35,19 +36,40 @@ impl Viewer {
         self.confirming = false;
         self.error = "";
         self.notice = "";
-        self.rows.clear();
         log.refresh();
-        match log.read() {
-            Err(_) => self.error = "Could not read the local logs. Check access and try Refresh.",
-            Ok(lines) => {
-                for line in lines.lines() {
-                    match serde_json::from_str(line) {
-                        Ok(row) => self.rows.push(row),
-                        Err(_) => self.error = "An unreadable entry was skipped.",
-                    }
-                }
+        self.revision = None;
+        self.sync(log);
+    }
+
+    // Also watch the actual files while recording is off. Another window
+    // can clear a stopped log without changing the opt-in marker.
+    fn sync(&mut self, log: &Log) -> bool {
+        let Ok(lines) = log.read() else {
+            self.rows.clear();
+            self.revision = None;
+            self.notice = "";
+            self.error = "Could not read the local logs. Check access and try Refresh.";
+            return true;
+        };
+        let revision = layerwork_storage::digest(lines.as_bytes());
+        if self.revision.as_ref() == Some(&revision) {
+            return false;
+        }
+        self.revision = Some(revision);
+        self.rows.clear();
+        self.notice = "";
+        self.error = "";
+        for line in lines.lines() {
+            match serde_json::from_str(line) {
+                Ok(row) => self.rows.push(row),
+                Err(_) => self.error = "An unreadable entry was skipped.",
             }
         }
+        if self.rows.is_empty() {
+            self.page = 0;
+            self.confirming = false;
+        }
+        true
     }
 
     fn toggle(&mut self, log: &Log) {
@@ -100,18 +122,22 @@ impl Viewer {
             .collect()
     }
 
-    fn copy(&mut self, ui: &Ui, with_chat: bool) {
-        let text = clipboard_text(&self.selected(), with_chat);
+    fn copy(&mut self, ui: &Ui, log: &Log, text: String, notice: &'static str) {
+        // Refuse a stale copy, including the short interval between a clear in
+        // another instance and the next refresh of this window.
+        if self.sync(log) {
+            if self.error.is_empty() {
+                self.notice = "The logs changed. Review the updated entries before copying.";
+            }
+            ui.ctx().request_repaint();
+            return;
+        }
         if text.is_empty() {
             self.notice = "No matching events to copy.";
             return;
         }
         ui.ctx().copy_text(text);
-        self.notice = if with_chat {
-            "Copied matching events and chat text. Check for private details before sharing."
-        } else {
-            "Copied matching events without chat text."
-        };
+        self.notice = notice;
     }
 
     fn contents(&mut self, ui: &mut Ui, log: &Log) {
@@ -169,7 +195,7 @@ impl Viewer {
             }
         });
         ui.add_space(4.);
-        self.timeline(ui, log.is_enabled());
+        self.timeline(ui, log);
         ui.add_space(6.);
         if self.confirming {
             ui.label("Delete both debug files, including saved chat text? This cannot be undone.");
@@ -189,17 +215,19 @@ impl Viewer {
                 let selected = self.selected();
                 let can_copy = !selected.is_empty();
                 let has_chat = selected.iter().any(|r| r.chat.is_some());
-                if ui
+                let without_chat = ui
                     .add_enabled(can_copy, egui::Button::new("Copy without chat"))
-                    .clicked()
-                {
-                    self.copy(ui, false);
-                }
-                if ui
+                    .clicked();
+                let with_chat = ui
                     .add_enabled(has_chat, egui::Button::new("Copy with chat"))
-                    .clicked()
-                {
-                    self.copy(ui, true);
+                    .clicked();
+                if without_chat || with_chat {
+                    let notice = if with_chat {
+                        "Copied matching events and chat text. Check for private details before sharing."
+                    } else {
+                        "Copied matching events without chat text."
+                    };
+                    self.copy(ui, log, clipboard_text(&selected, with_chat), notice);
                 }
                 if ui
                     .add_enabled(
@@ -228,7 +256,7 @@ impl Viewer {
         }
     }
 
-    fn timeline(&mut self, ui: &mut Ui, on: bool) {
+    fn timeline(&mut self, ui: &mut Ui, log: &Log) {
         let rows = self.selected();
         // Paginate whole exchanges so a message, reply and decision stay
         // together even when other actions are logged in the meantime.
@@ -239,7 +267,7 @@ impl Viewer {
         };
         let pages = count.div_ceil(per_page).max(1);
         let mut page = self.page.min(pages - 1);
-        let mut copied = false;
+        let mut copy = None;
         if pages > 1 {
             ui.horizontal_wrapped(|ui| {
                 if ui
@@ -282,7 +310,7 @@ impl Viewer {
                                     },
                                     20.,
                                 ));
-                                ui.weak(if on {
+                                ui.weak(if log.is_enabled() {
                                     "Repeat the action, then choose Refresh."
                                 } else {
                                     "Start logging, repeat the action, then check here."
@@ -293,7 +321,13 @@ impl Viewer {
                             // Show the latest prompt and its mode first, even
                             // when the reply is taller than the viewport.
                             for exchange in chats[range].iter().rev() {
-                                copied |= show_exchange(ui, exchange);
+                                let first = exchange[0];
+                                let button = ui.push_id((&first.session, &first.id), |ui| {
+                                    show_exchange(ui, exchange)
+                                });
+                                if button.inner {
+                                    copy = Some(clipboard_text(exchange, true));
+                                }
                                 ui.separator();
                             }
                         } else {
@@ -305,9 +339,13 @@ impl Viewer {
                     });
             });
         self.page = page;
-        if copied {
-            self.notice =
-                "Copied one exchange with chat text and related steps. Review before sharing.";
+        if let Some(text) = copy {
+            self.copy(
+                ui,
+                log,
+                text,
+                "Copied one exchange with chat text and related steps. Review before sharing.",
+            );
         }
     }
 }
@@ -341,7 +379,6 @@ fn show_exchange(ui: &mut Ui, rows: &[&Record]) -> bool {
             .on_hover_text("Copy this exchange, including messages and related steps.")
             .clicked()
         {
-            ui.ctx().copy_text(clipboard_text(rows, true));
             copied = true;
         }
     });
@@ -468,9 +505,15 @@ impl App {
                 .iter()
                 .any(|e| matches!(e, egui::Event::WindowFocused(true)))
         });
+        if self.logs.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_secs(2));
+        }
         if focused || self.log_check.elapsed().as_secs() >= 2 {
             self.log_check = Instant::now();
             self.log.refresh();
+            if let Some(viewer) = &mut self.logs {
+                viewer.sync(&self.log);
+            }
         }
     }
 }
@@ -479,6 +522,39 @@ impl App {
 mod tests {
     use super::*;
     use anyhow::Result;
+
+    #[test]
+    fn stopped_logs_cleared_in_another_window_cannot_be_copied() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let first = Log::new(home.path().join("logs"));
+        first.set_enabled(true)?;
+        first.start("Submit").user_message("Old chat");
+        first.set_enabled(false)?;
+        let mut viewer = Viewer::default();
+        viewer.refresh(&first);
+        viewer.filter = Filter::Chats;
+        viewer.confirming = true;
+        assert!(!viewer.sync(&first));
+        assert!(viewer.confirming);
+        let text = clipboard_text(&viewer.selected(), true);
+        assert!(text.contains("Old chat"));
+        Log::new(home.path().join("logs")).clear()?;
+        let ctx = egui::Context::default();
+        let result = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                viewer.copy(ui, &first, text.clone(), "Copied");
+            });
+        });
+        assert!(!result
+            .platform_output
+            .commands
+            .iter()
+            .any(|cmd| matches!(cmd, egui::OutputCommand::CopyText(_))));
+        assert!(viewer.rows.is_empty());
+        assert!(!viewer.confirming);
+        assert!(viewer.filter == Filter::Chats);
+        Ok(())
+    }
 
     #[test]
     fn one_exchange_preserves_late_results_and_excludes_other_conversations() -> Result<()> {
