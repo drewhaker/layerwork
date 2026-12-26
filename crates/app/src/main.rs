@@ -44,9 +44,9 @@ layerwork backup PROJECT DEST
 layerwork restore BACKUP DEST
 layerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE
 
-export uses one external spool. export-plates preserves your plate order and
-uses the last confirmed slot plan for that printer. With one material and
-no saved slot it uses the external spool.
+export leaves multiple filaments unassigned. export-plates preserves your
+plate order and uses matching saved tray assignments. A single material
+without a slot uses the external spool. Confirm the mapping in Studio.
 
 Use a temporary library for CLI test projects. joint-demo and plates-demo
 save A1/A3 slot assignments. color-demo saves four spools and uses A1–A4.
@@ -92,12 +92,17 @@ fn export_selection(
         } else {
             previous.get(id).copied().flatten()
         };
-        anyhow::ensure!(used.len() == 1 || slot.is_some(),
-            "Confirm a slot for each material on {printer} in the desktop handoff before exporting multiple materials");
         slots.insert(id.clone(), slot);
     }
     drop(d);
     b.export_plates(&rev, &numbers, None, &slots, out)
+}
+
+fn report_export(file: &workbench::Exported) {
+    for warning in &file.warnings {
+        eprintln!("Warning · {warning}");
+    }
+    println!("{}  {}  {}", file.id, file.digest, file.path.display());
 }
 
 fn run() -> Result<()> {
@@ -315,15 +320,15 @@ fn run() -> Result<()> {
                         .map(|id| (id, None))
                         .collect::<BTreeMap<_, _>>();
                     let a = b.export(rev, d.plate(), None, &plan, Path::new(out))?;
-                    println!("{}  {}  {}", a.id, a.digest, a.path.display());
+                    report_export(&a);
                 }
                 ("export-plates", [rev, out, selection]) => {
                     let a = export_selection(&b, rev, Path::new(out), selection)?;
-                    println!("{}  {}  {}", a.id, a.digest, a.path.display());
+                    report_export(&a);
                 }
                 ("reproduce", [id, out]) => {
                     let a = b.reproduce(id, Path::new(out))?;
-                    println!("{}  {}  {}", a.id, a.digest, a.path.display());
+                    report_export(&a);
                 }
                 ("launch", [id, exe]) => b.launch(id, Path::new(exe))?,
                 _ => bail!("{HELP}"),

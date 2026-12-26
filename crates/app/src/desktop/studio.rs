@@ -752,10 +752,13 @@ mod tests {
         assert!(h.material_parts(&body).contains("Plate 1"));
         assert!(h.material_parts(&body).contains("Plate 2"));
         assert!(h.material_parts(&inlay).contains("inlay"));
-        assert!(h
+        let plans = h
             .design
-            .resolve_plates(&h.numbers(), Some(Printer::A1), &h.slots)
-            .is_err());
+            .resolve_plates(&h.numbers(), Some(Printer::A1), &h.slots)?;
+        assert!(plans
+            .iter()
+            .flat_map(|p| &p.warnings)
+            .any(|w| w.contains("unassigned")));
         h.slots = Slots::from([(body, Some(1)), (inlay, Some(3))]);
         assert_eq!(
             h.design

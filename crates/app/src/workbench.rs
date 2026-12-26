@@ -584,7 +584,10 @@ impl Bench {
             .context("The 3MF is saved. Reopen the project to recover its export record.")?;
         // Example materials are project snapshots. Exporting a tutorial
         // must never import example stock or displace a working tray plan.
-        if remember_slots && !slots.keys().any(|id| sample::slot(id).is_some()) {
+        // None is an external spool only for a single material. Never overwrite
+        // the confirmed trays with an incomplete project mapping.
+        let complete = slots.len() == 1 || slots.values().all(Option::is_some);
+        if remember_slots && complete && !slots.keys().any(|id| sample::slot(id).is_some()) {
             self.remember_slots(&printer, &d.profiles, slots)
                 .with_context(|| {
                     format!(
@@ -597,6 +600,7 @@ impl Bench {
             id,
             path: a.path,
             digest: a.sha256,
+            warnings,
         })
     }
 
@@ -696,6 +700,7 @@ pub struct Exported {
     pub id: String,
     pub path: PathBuf,
     pub digest: String,
+    pub warnings: Vec<String>,
 }
 
 #[cfg(test)]
