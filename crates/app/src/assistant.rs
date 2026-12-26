@@ -518,6 +518,12 @@ enum Operation {
     SwitchBranch {
         name: String,
     },
+    MergeIntoMain {
+        name: String,
+    },
+    DeleteBranch {
+        name: String,
+    },
     Tag {
         name: String,
     },
@@ -564,6 +570,8 @@ impl Operation {
             Self::Arrange { .. } => "Proposed arranging the plate",
             Self::Branch { .. } => "Proposed creating a branch",
             Self::SwitchBranch { .. } => "Proposed switching branches",
+            Self::MergeIntoMain { .. } => "Proposed merging a branch into main",
+            Self::DeleteBranch { .. } => "Proposed deleting a branch",
             Self::Tag { .. } => "Proposed adding a tag",
             Self::BranchAndTag { .. } => "Proposed creating a branch and tag",
             Self::Commit { .. } => "Proposed saving a checkpoint",
@@ -609,6 +617,8 @@ impl Operation {
         match self {
             Self::Branch { .. }
             | Self::SwitchBranch { .. }
+            | Self::MergeIntoMain { .. }
+            | Self::DeleteBranch { .. }
             | Self::Tag { .. }
             | Self::BranchAndTag { .. }
             | Self::Commit { .. } => Intent::History,
@@ -774,6 +784,13 @@ pub enum Answer {
     Explanation(String),
     Draft(Box<Review>),
     Approval(Box<Pending>),
+    Branch(BranchAction, String),
+}
+/// These actions open the native review. The model can neither resolve a
+/// conflict nor supply the confirmation for an unmerged branch.
+pub enum BranchAction {
+    Merge(String),
+    Delete(String),
 }
 #[derive(Clone, Copy, Debug)]
 pub struct HistoryPlan<'a> {
@@ -936,14 +953,21 @@ impl Request {
             bounded(&fields, 8192)?;
             let detail = match op {
                 Operation::Branch { name } => format!("Create branch “{name}”"),
-                Operation::SwitchBranch { name } => {
+                Operation::SwitchBranch { name }
+                | Operation::MergeIntoMain { name }
+                | Operation::DeleteBranch { name } => {
                     // Existing names can include a slash or a Unicode
                     // character. They must exactly match a transmitted ref.
                     ensure!(
                         self.branches.contains(name),
                         "Choose a branch included in this request"
                     );
-                    format!("Switch to branch “{name}”")
+                    if matches!(op, Operation::SwitchBranch { .. }) {
+                        format!("Switch to branch “{name}”")
+                    } else {
+                        ensure!(name != "main", "Select a branch other than main");
+                        continue; // Native branch review displays the exact operation.
+                    }
                 }
                 Operation::Tag { name } => format!("Add tag “{name}”"),
                 Operation::BranchAndTag { branch, tag } => {
@@ -1111,6 +1135,12 @@ impl Request {
                 } else {
                     explain.push_str(&format!("\nUses checkpoint {checkpoint} and every saved plate. Any draft stays on its original branch."));
                 }
+            }
+            Operation::MergeIntoMain { name } => {
+                return Ok(Answer::Branch(BranchAction::Merge(name.clone()), explain));
+            }
+            Operation::DeleteBranch { name } => {
+                return Ok(Answer::Branch(BranchAction::Delete(name.clone()), explain));
             }
             Operation::SwitchBranch { name } => {
                 ensure!(name != &base.branch, "You already have that branch open");

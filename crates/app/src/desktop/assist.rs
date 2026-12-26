@@ -686,6 +686,10 @@ impl App {
                     trace.assistant_message(rationale);
                     trace.succeed("Design changes await preview approval. Nothing applied");
                     a.remember(rationale);
+                } else if self.model_state.branch_review.is_some() {
+                    trace.assistant_message(&text);
+                    trace.succeed("Branch changes await review. Nothing applied");
+                    a.remember(&text);
                 } else {
                     trace.assistant_message(&text);
                     trace.succeed("Explanation only. No changes proposed");
@@ -743,6 +747,7 @@ impl App {
         self.assistant.receive(ctx);
         if self.busy
             || self.preview.is_some()
+            || self.model_state.branch_review.is_some()
             || self
                 .view
                 .as_ref()
@@ -769,6 +774,11 @@ impl App {
                 ..Default::default()
             };
             match answer {
+                Answer::Branch(action, text) => {
+                    result = workspace::BranchReview::open(b, action, Some(packet.trace.clone()))?;
+                    result.destination = Some(Panel::Assistant);
+                    result.assistant = Some(Update::Answer(text, packet.trace.clone()));
+                }
                 Answer::Draft(review) => {
                     result.assistant =
                         Some(Update::Answer(review.title.clone(), packet.trace.clone()));

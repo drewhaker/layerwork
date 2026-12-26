@@ -165,6 +165,30 @@ fn fork_before_modeling_saves_all_original_plates_and_imports_only_after_review(
 }
 
 #[test]
+fn branch_reviews_require_a_single_transmitted_non_main_branch() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let b = Bench::create(&temp.path().join("assembly"), true, temp.path())?;
+    let original = b.project.branch()?;
+    let request = make_request(&b, Intent::Auto)?;
+    b.project
+        .create_refs(&b.project.head()?, Some("late"), None)?;
+    for tool in ["merge_into_main", "delete_branch"] {
+        for name in ["main", "refs/heads/main", "late", "missing", "HEAD.."] {
+            let ops = json!([{"tool": tool, "name": name}]);
+            assert!(request.interpret(&b, &reply(&request, ops, &[])).is_err());
+        }
+        let op = json!({"tool":tool, "name":original});
+        for ops in [
+            json!([op, op]),
+            json!([{"tool":tool, "name":original,"typed":original}]),
+        ] {
+            assert!(request.interpret(&b, &reply(&request, ops, &[])).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn chat_switches_only_to_reviewed_branches_and_keeps_each_draft() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let mut b = Bench::create(&temp.path().join("assembly"), true, temp.path())?;

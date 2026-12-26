@@ -1,6 +1,7 @@
 //! Reviewing a branch is separate from accepting an ordinary draft edit.
 //! Only the worker can resolve a new preview or publish a checkpoint.
 use super::*;
+use crate::assistant::BranchAction;
 use crate::document::merge::{Conflict, MergeReview, Side};
 use layerwork_storage::{BranchDeletion, DeletedBranch};
 
@@ -28,17 +29,42 @@ enum Task {
 
 pub(in crate::desktop) struct BranchReview {
     task: Task,
+    trace: Option<diagnostics::Trace>,
+}
+
+impl BranchReview {
+    pub(in crate::desktop) fn assisted(&self) -> bool {
+        self.trace.is_some()
+    }
+
+    pub(in crate::desktop) fn open(
+        b: &Bench,
+        action: BranchAction,
+        trace: Option<diagnostics::Trace>,
+    ) -> Result<Notice> {
+        match action {
+            BranchAction::Merge(name) => Task::merge(b.preview_merge(&name)?, trace),
+            BranchAction::Delete(name) => {
+                b.writable()?;
+                Ok(Task::Delete {
+                    review: b.project.preview_delete_branch(&name)?,
+                    typed: String::new(),
+                }
+                .notice(trace))
+            }
+        }
+    }
 }
 
 impl Task {
-    fn notice(self) -> Notice {
+    fn notice(self, trace: Option<diagnostics::Trace>) -> Notice {
         Notice {
-            branch_review: Some(Box::new(BranchReview { task: self })),
+            branch_review: Some(Box::new(BranchReview { task: self, trace })),
             ..Notice::default()
         }
     }
 
-    fn merge(mut review: MergeReview) -> Result<Notice> {
+    fn merge(mut review: MergeReview, trace: Option<diagnostics::Trace>) -> Result<Notice> {
         let mut plates = vec![];
         let mut selected = 0;
         if let Some(preview) = &mut review.preview {
@@ -56,7 +82,7 @@ impl Task {
             plates,
             selected,
         }
-        .notice())
+        .notice(trace))
     }
 
     fn title(&self) -> &'static str {
@@ -260,7 +286,7 @@ impl App {
         let name = name.to_owned();
         self.model_state.dialog = None;
         self.act("Preview branch merge", move |b| {
-            Task::merge(b.preview_merge(&name)?)
+            BranchReview::open(b, BranchAction::Merge(name), None)
         });
     }
 
@@ -271,12 +297,7 @@ impl App {
         let name = name.to_owned();
         self.model_state.dialog = None;
         self.act("Preview branch deletion", move |b| {
-            b.writable()?;
-            Ok(Task::Delete {
-                review: b.project.preview_delete_branch(&name)?,
-                typed: String::new(),
-            }
-            .notice())
+            BranchReview::open(b, BranchAction::Delete(name), None)
         });
     }
 
@@ -313,7 +334,7 @@ impl App {
                     index: 0,
                     name,
                 }
-                .notice())
+                .notice(None))
             });
         }
     }
@@ -357,21 +378,31 @@ impl App {
                 });
             });
         if submit {
-            match state.task {
+            let BranchReview { task, trace } = *state;
+            match task {
                 Task::Merge { review, .. } if review.ready() => {
-                    self.act("Merge branch into main", move |b| {
-                        let revision = b.merge_into_main(*review)?;
-                        Ok(note(format!("Merged into main · {}", &revision[..8])))
-                    });
+                    self.act(
+                        self.log
+                            .user_action("Merge branch into main", trace.as_ref()),
+                        move |b| {
+                            let revision = b.merge_into_main(*review)?;
+                            Ok(note(format!("Merged into main · {}", &revision[..8])))
+                        },
+                    );
                 }
-                Task::Merge { review, .. } => self.act("Preview merge resolutions", move |b| {
-                    Task::merge(b.resolve_merge(*review)?)
-                }),
-                Task::Delete { review, typed } => self.act("Delete branch", move |b| {
-                    b.writable()?;
-                    b.project.delete_branch(&review, &typed)?;
-                    Ok(note("Branch deleted. Restore it from History tools."))
-                }),
+                Task::Merge { review, .. } => self.act(
+                    self.log
+                        .user_action("Preview merge resolutions", trace.as_ref()),
+                    move |b| Task::merge(b.resolve_merge(*review)?, trace),
+                ),
+                Task::Delete { review, typed } => self.act(
+                    self.log.user_action("Delete branch", trace.as_ref()),
+                    move |b| {
+                        b.writable()?;
+                        b.project.delete_branch(&review, &typed)?;
+                        Ok(note("Branch deleted. Restore it from History tools."))
+                    },
+                ),
                 Task::Restore {
                     deleted,
                     index,
@@ -382,7 +413,11 @@ impl App {
                     Ok(note("Branch restored"))
                 }),
             }
-        } else if !(cancel || modal.should_close()) {
+        } else if cancel || modal.should_close() {
+            self.log
+                .user_action("Cancel branch review", state.trace.as_ref())
+                .cancel("No branch changes applied");
+        } else {
             self.model_state.branch_review = Some(state);
         }
     }

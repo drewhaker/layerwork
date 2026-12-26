@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod branch_chat;
 mod holder;
 
 struct Desktop {

@@ -173,6 +173,7 @@ impl App {
 
     pub(super) fn keys(&mut self, ctx: &egui::Context) {
         if self.busy
+            || self.model_state.branch_review.is_some()
             || self.logs.is_some()
             || self.picker.is_some()
             || self.assistant.welcome

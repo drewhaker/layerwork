@@ -523,10 +523,14 @@ impl App {
                     }
                     self.error = false;
                     if let Some(review) = n.branch_review {
+                        self.panel = if review.assisted() {
+                            Panel::Assistant
+                        } else {
+                            Panel::Model
+                        };
                         self.model_state.branch_review = Some(review);
                         self.model_state.dialog = None;
                         self.model_state.past = None;
-                        self.panel = Panel::Model;
                     }
                     if let Some(stock) = n.standalone_stock {
                         self.standalone_stock = Some(stock);
