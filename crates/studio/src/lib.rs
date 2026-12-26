@@ -237,7 +237,11 @@ fn publish(
     for (name, data) in package::files(&project) {
         zip.start_file(
             name,
-            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+            // The original exporter wrote Unix metadata on every host.
+            // A platform-dependent producer byte breaks receipt replay.
+            SimpleFileOptions::default()
+                .system(zip::System::Unix)
+                .compression_method(CompressionMethod::Deflated),
         )?;
         zip.write_all(data.as_bytes())?;
     }
