@@ -34,6 +34,14 @@ impl Store {
         &self.root
     }
 
+    // An interrupted first write can leave a file with no displayable rows.
+    pub(super) fn has_logs(&self) -> bool {
+        self.exists().unwrap_or(false)
+            && [ACTIVE, PREVIOUS]
+                .iter()
+                .any(|name| self.root.join(name).symlink_metadata().is_ok())
+    }
+
     fn exists(&self) -> Result<bool> {
         match self.root.symlink_metadata() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -351,6 +359,21 @@ mod tests {
         assert_eq!(store.read()?, "{}\n");
         store.append(id, "[]")?;
         assert_eq!(fs::read(log)?, b"{}\n[]\n");
+        Ok(())
+    }
+
+    #[test]
+    fn truncated_files_can_be_cleared_even_with_no_displayable_rows() -> Result<()> {
+        let (_tmp, store, _) = active()?;
+        store.set_enabled(false)?;
+        assert!(!store.has_logs());
+        for name in [ACTIVE, PREVIOUS] {
+            fs::write(store.folder().join(name), b"{\"text\":\"partial")?;
+            assert!(store.read()?.is_empty());
+            assert!(store.has_logs());
+            store.clear()?;
+            assert!(!store.has_logs());
+        }
         Ok(())
     }
 
