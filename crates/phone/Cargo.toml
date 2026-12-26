@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license.workspace = true
 repository.workspace = true
-description = "One-photo local browser transfer for Layerwork"
+description = "One-time local photo transfers from a browser to Layerwork"
 
 [dependencies]
 anyhow = "1"

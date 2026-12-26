@@ -192,6 +192,66 @@ fn one_decoded_photo_then_shutdown_even_with_other_open_connections() {
     assert!(other.poll().is_none());
 }
 
+fn envelope(photos: &[&[u8]]) -> Vec<u8> {
+    let mut bytes = b"LP\x01".to_vec();
+    bytes.push(photos.len() as u8);
+    for photo in photos {
+        bytes.extend_from_slice(&(photo.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(photo);
+    }
+    bytes
+}
+
+#[test]
+fn batch_rejects_bad_counts_incomplete_entries_and_unframed_data() {
+    let jpg: &[u8] = b"\xff\xd8\xffexample";
+    let good = envelope(&[jpg, jpg]);
+    assert_eq!(photos(jpg, 1).unwrap(), vec![jpg]);
+    for i in 0..good.len() {
+        assert!(photos(&good[..i], MAX_PHOTOS).is_err());
+    }
+    for bytes in [
+        &b"LP\x01\x02\xff\xff\xff\xff"[..],
+        &envelope(&[]),
+        &envelope(&[jpg]),
+        &envelope(&[jpg, b""]),
+        &envelope(&[jpg, b"wrong"]),
+        &[good.as_slice(), jpg].concat(),
+        &envelope(&[jpg; MAX_PHOTOS + 1]),
+    ] {
+        assert!(photos(bytes, MAX_PHOTOS).is_err());
+    }
+    assert_eq!(
+        photos(&envelope(&[jpg; MAX_PHOTOS]), MAX_PHOTOS)
+            .unwrap()
+            .len(),
+        MAX_PHOTOS
+    );
+    assert!(Session::start_batch(&loopback(), 0, |_, _| Ok(())).is_err());
+    assert!(Session::start_batch(&loopback(), MAX_PHOTOS + 1, |_, _| Ok(())).is_err());
+}
+
+#[test]
+fn only_one_complete_selection_is_delivered_in_order() -> Result<()> {
+    let session = Session::start_batch(&loopback(), 2, |photos, _| {
+        ensure!(photos.iter().all(|p| p.ends_with(&[0xff, 0xd9])));
+        Ok(photos.iter().map(|p| p.to_vec()).collect::<Vec<_>>())
+    })?;
+    let browser = Browser::scan(&session);
+    let get = format!("GET {} HTTP/1.1\r\nHost: {}", browser.path, browser.address);
+    assert!(browser.request(&get, &[]).contains("data-slots=\"2\""));
+    let a = b"\xff\xd8\xffA\xff\xd9";
+    let b = b"\xff\xd8\xffB\xff\xd9";
+    for invalid in [envelope(&[a, b, a]), envelope(&[a, &b[..4]])] {
+        browser.post(&browser.encrypt(&invalid), 422);
+        assert!(session.poll().is_none());
+    }
+    browser.post(&browser.encrypt(&envelope(&[b, a])), 204);
+    assert_eq!(session.result.recv_timeout(WAIT)??, vec![b, a]);
+    assert!(TcpStream::connect_timeout(&browser.address, WAIT).is_err());
+    Ok(())
+}
+
 #[test]
 fn a_second_upload_cannot_replace_the_first() {
     let session = listen();
@@ -242,7 +302,8 @@ fn closing_picker_wakes_an_idle_receiver_and_cancels_partial_uploads() {
 
 #[test]
 fn deadline_closes_idle_sockets_without_waiting_for_another_frame() {
-    let session = Session::listen(loopback(), Duration::from_millis(100), |_, _| Ok(())).unwrap();
+    let session =
+        Session::listen(loopback(), Duration::from_millis(100), 1, |_, _| Ok(())).unwrap();
     let browser = Browser::scan(&session);
     let _idle = browser.connect();
     let error = session.result.recv_timeout(WAIT).unwrap().unwrap_err();

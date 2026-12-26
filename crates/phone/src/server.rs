@@ -15,7 +15,6 @@ use std::{
     cell::Cell,
     convert::Infallible,
     net::SocketAddr,
-    sync::LazyLock,
     time::{Duration, Instant},
 };
 use tokio::{
@@ -24,11 +23,12 @@ use tokio::{
     time::timeout,
 };
 
-// Leave room for an authenticated 8 MiB JPEG, its nonce and its tag.
+// The same 8 MiB ceiling applies to one image or an entire selection.
 const MAX_BODY: usize = 8 * 1024 * 1024 + NONCE_LEN + 16;
 const MAX_CONNECTIONS: usize = 6;
-static PAGE: LazyLock<Bytes> = LazyLock::new(|| {
+fn page(slots: usize) -> Bytes {
     include_str!("../web/index.html")
+        .replace("<!--SLOTS-->", &slots.to_string())
         .replace(
             "<!--LOGO-->",
             include_str!("../../../packaging/layerwork.svg"),
@@ -36,7 +36,7 @@ static PAGE: LazyLock<Bytes> = LazyLock::new(|| {
         .replace("/*CIPHER*/", include_str!("../web/chacha20poly1305.min.js"))
         .replace("/*CAPTURE*/", include_str!("../web/capture.js"))
         .into()
-});
+}
 
 pub(super) struct Server {
     network: Network,
@@ -45,6 +45,7 @@ pub(super) struct Server {
     key: LessSafeKey,
     deadline: Instant,
     upload: Semaphore,
+    page: Bytes,
 }
 
 impl Server {
@@ -54,6 +55,7 @@ impl Server {
         path: String,
         secret: &[u8],
         deadline: Instant,
+        slots: usize,
     ) -> Result<Self> {
         let key = UnboundKey::new(&CHACHA20_POLY1305, secret)
             .map_err(|_| anyhow!("Cannot set up phone encryption"))?;
@@ -64,6 +66,7 @@ impl Server {
             key: LessSafeKey::new(key),
             deadline,
             upload: Semaphore::new(1),
+            page: page(slots),
         })
     }
 
@@ -78,8 +81,8 @@ impl Server {
         loop {
             tokio::select! {
                 Some(result) = connections.next(), if !connections.is_empty() => {
-                    if let Some(photo) = result {
-                        return Ok(photo);
+                    if let Some(selection) = result {
+                        return Ok(selection);
                     }
                 }
                 incoming = listener.accept(), if connections.len() < MAX_CONNECTIONS => {
@@ -101,7 +104,7 @@ impl Server {
         let service = service_fn(|request| async {
             let status = self.request(request, decode, &accepted).await;
             let body = if status == StatusCode::OK {
-                PAGE.clone()
+                self.page.clone()
             } else {
                 Bytes::new()
             };
@@ -122,7 +125,7 @@ impl Server {
             .max_buf_size(16 * 1024)
             .timer(TokioTimer::new())
             .header_read_timeout(Duration::from_secs(5));
-        // Finish writing the acknowledgement before returning the photo.
+        // Finish writing the acknowledgement before returning the selection.
         // A malformed, idle or disconnected peer cannot end the pairing.
         let _ = timeout(
             Duration::from_secs(30),
@@ -185,10 +188,10 @@ impl Server {
         }
         let (nonce, encrypted) = bytes.split_at_mut(NONCE_LEN);
         let nonce = Nonce::try_assume_unique_for_key(nonce).expect("fixed size nonce");
-        let Ok(jpeg) = self.key.open_in_place(nonce, Aad::empty(), encrypted) else {
+        let Ok(payload) = self.key.open_in_place(nonce, Aad::empty(), encrypted) else {
             return StatusCode::FORBIDDEN;
         };
-        let Ok(photo) = decode(jpeg) else {
+        let Ok(selection) = decode(payload) else {
             return StatusCode::UNPROCESSABLE_ENTITY;
         };
         if Instant::now() >= self.deadline {
@@ -196,7 +199,7 @@ impl Server {
         }
         // No other pending connection may win while Hyper flushes this 204.
         permit.forget();
-        accepted.set(Some(photo));
+        accepted.set(Some(selection));
         StatusCode::NO_CONTENT
     }
 }

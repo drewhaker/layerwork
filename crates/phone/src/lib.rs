@@ -1,4 +1,4 @@
-//! A temporary, one-photo inbox. The desktop chooses one private interface and
+//! A temporary, one-transfer inbox. The desktop chooses one private interface and
 //! supplies its own image decoder. No camera drivers or OS-specific media APIs.
 use anyhow::{anyhow, ensure, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -20,6 +20,39 @@ mod server;
 mod tests;
 
 const LIFETIME: Duration = Duration::from_secs(3 * 60);
+pub const MAX_PHOTOS: usize = 8;
+
+// One still is sent as a JPEG. A selection uses the LP v1 envelope, followed
+// by a count and a big-endian byte length before each JPEG. Validate the
+// entire envelope before any image decoding or attachment takes place.
+fn photos(mut bytes: &[u8], slots: usize) -> Result<Vec<&[u8]>> {
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        return Ok(vec![bytes]);
+    }
+    let (&count, payload) = bytes
+        .strip_prefix(b"LP\x01")
+        .and_then(<[u8]>::split_first)
+        .context("Invalid photo selection")?;
+    ensure!((2..=slots).contains(&usize::from(count)), "Too many photos");
+    let mut result = Vec::with_capacity(usize::from(count));
+    bytes = payload;
+    for _ in 0..count {
+        let (header, payload) = bytes
+            .split_first_chunk::<4>()
+            .context("Missing photo size")?;
+        let (photo, rest) = payload
+            .split_at_checked(u32::from_be_bytes(*header) as usize)
+            .context("Incomplete photo")?;
+        ensure!(
+            photo.starts_with(&[0xff, 0xd8, 0xff]),
+            "Expected a JPEG photo"
+        );
+        result.push(photo);
+        bytes = rest;
+    }
+    ensure!(bytes.is_empty(), "Unexpected extra photos");
+    Ok(result)
+}
 
 #[derive(Clone)]
 pub struct Network {
@@ -109,12 +142,27 @@ impl<T: Send + 'static> Session<T> {
         network: &Network,
         decode: impl Fn(&[u8], &AtomicBool) -> Result<T> + Send + 'static,
     ) -> Result<Self> {
-        Self::listen(network.clone(), LIFETIME, decode)
+        Self::listen(network.clone(), LIFETIME, 1, decode)
+    }
+
+    /// Accept a single, authenticated selection. The receiver enforces the
+    /// advertised attachment budget even if the page is out of date. A
+    /// rejected selection can be corrected and sent again using the same code.
+    pub fn start_batch(
+        network: &Network,
+        slots: usize,
+        decode: impl Fn(&[&[u8]], &AtomicBool) -> Result<T> + Send + 'static,
+    ) -> Result<Self> {
+        ensure!((1..=MAX_PHOTOS).contains(&slots), "Invalid photo limit");
+        Self::listen(network.clone(), LIFETIME, slots, move |bytes, flag| {
+            decode(&photos(bytes, slots)?, flag)
+        })
     }
 
     fn listen(
         network: Network,
         lifetime: Duration,
+        slots: usize,
         decode: impl Fn(&[u8], &AtomicBool) -> Result<T> + Send + 'static,
     ) -> Result<Self> {
         let listener = TcpListener::bind((network.ip, 0))
@@ -129,7 +177,7 @@ impl<T: Send + 'static> Session<T> {
         let path = format!("/{}", URL_SAFE_NO_PAD.encode(token));
         let url = format!("http://{address}{path}#{}", URL_SAFE_NO_PAD.encode(secret));
         let deadline = Instant::now() + lifetime;
-        let server = server::Server::new(network, address, path, secret, deadline)?;
+        let server = server::Server::new(network, address, path, secret, deadline, slots)?;
         let (stop, stopped) = oneshot::channel();
         let (tx, result) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
