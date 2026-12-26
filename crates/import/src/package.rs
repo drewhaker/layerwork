@@ -65,6 +65,8 @@ impl Package {
         );
         let mut zip = ZipArchive::new(Cursor::new(bytes)).context("Invalid 3MF archive")?;
         ensure!(zip.len() <= MAX_ENTRIES, "3MF exceeds 1,024 entries");
+        zip.validate_header_consistency()
+            .context("Inconsistent 3MF archive headers")?;
         let mut names = HashSet::new();
         let mut models = BTreeMap::new();
         let mut settings = None;
@@ -75,7 +77,7 @@ impl Package {
 
         for index in 0..zip.len() {
             let entry = zip.by_index(index)?;
-            let name = entry.name().to_owned();
+            let name = entry.name()?.into_owned();
             safe_path(name.strip_suffix('/').unwrap_or(&name))?;
             ensure!(
                 names.insert(name.to_ascii_lowercase()),

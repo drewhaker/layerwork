@@ -7,14 +7,14 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     fs::{self, File},
-    io::{self, Write},
+    io::{self, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process::Command,
     thread,
     time::Duration,
 };
 use uuid::Uuid;
-use zip::{write::FileOptions, CompressionMethod, ZipWriter};
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
 mod discovery;
 mod package;
@@ -237,11 +237,23 @@ fn publish(
     for (name, data) in package::files(&project) {
         zip.start_file(
             name,
-            FileOptions::default().compression_method(CompressionMethod::Deflated),
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
         )?;
         zip.write_all(data.as_bytes())?;
     }
-    zip.finish()?.sync_all()?;
+    let mut file = zip.finish()?;
+    // Receipts include the ZIP producer version. Keep the original 4.6
+    // designation in our own central directory so existing exports replay
+    // byte for byte. The required extraction version remains unchanged.
+    let directory = zip::ZipArchive::new(open_regular(&staging)?)?;
+    for index in 0..directory.len() {
+        let header = directory.by_index_data(index)?.central_header_start();
+        file.seek(SeekFrom::Start(header + 4))?;
+        file.write_all(&[46])?;
+    }
+    drop(directory);
+    file.sync_all()?;
+    drop(file);
     verify::read_back(&staging, &project)?;
     let sha256 = checksum(&staging)?;
     let mut assignments = Vec::new();

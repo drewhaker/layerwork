@@ -9,5 +9,6 @@ repository.workspace = true
 anyhow = "1"
 layerwork-domain = { path = "../domain" }
 roxmltree = "0.20"
-zip = { version = "0.6.6", default-features = false, features = ["deflate"] }
+flate2.workspace = true
+zip.workspace = true
 tempfile = "3"

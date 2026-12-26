@@ -6,3 +6,9 @@ resolver = "2"
 [workspace.package]
 license = "Apache-2.0"
 repository = "https://github.com/mahaker1219/layerwork"
+
+[workspace.dependencies]
+# Select the same DEFLATE implementation for standalone crates and the desktop.
+# Export receipts are byte-for-byte reproducible across upgrades.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }

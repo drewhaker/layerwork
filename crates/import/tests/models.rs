@@ -4,7 +4,7 @@ use std::{
     fs,
     io::{Cursor, Write},
 };
-use zip::{write::FileOptions, ZipWriter};
+use zip::{write::SimpleFileOptions, ZipWriter};
 
 const START: &str = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Target="/3D/plate.model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Id="root"/></Relationships>"#;
@@ -37,9 +37,9 @@ fn import(model: &str, extras: &[(&str, &str)]) -> Result<Imported> {
     .chain(extras)
     {
         if *content == "SYMLINK" {
-            writer.add_symlink(*name, "private", FileOptions::default())?;
+            writer.add_symlink(*name, "private", SimpleFileOptions::default())?;
         } else {
-            writer.start_file(*name, FileOptions::default())?;
+            writer.start_file(*name, SimpleFileOptions::default())?;
             writer.write_all(content.as_bytes())?;
         }
     }
