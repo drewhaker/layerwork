@@ -8,6 +8,7 @@ struct Screen {
     ctx: egui::Context,
     bounds: Rect,
     targets: BTreeMap<String, egui::Pos2>,
+    fills: Vec<Color32>,
 }
 
 impl Screen {
@@ -19,6 +20,7 @@ impl Screen {
             ctx,
             bounds: Rect::from_min_size(egui::Pos2::ZERO, vec2(w, h)),
             targets: BTreeMap::new(),
+            fills: Vec::new(),
         }
     }
 
@@ -53,7 +55,11 @@ impl Screen {
                 });
         });
         self.targets.clear();
+        self.fills.clear();
         for drawing in frame.shapes {
+            if let egui::Shape::Rect(rect) = &drawing.shape {
+                self.fills.push(rect.fill);
+            }
             if let egui::Shape::Text(t) = drawing.shape {
                 let pos = t.pos + t.galley.size() * 0.5;
                 if drawing.clip_rect.contains(pos) && self.bounds.contains(pos) {
@@ -65,6 +71,30 @@ impl Screen {
         }
         action
     }
+}
+
+#[test]
+fn selection_keeps_the_saved_spool_color_and_export_requires_a_plate() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut bench = Bench::create(&dir.path().join("Pins"), false, dir.path())?;
+    let mut design = Design::new(Scene::pins());
+    let spool = design.profiles.get_mut(&Filament::default().id).unwrap();
+    spool.color = "#E5BE21".into();
+    bench.draft(design)?;
+    let view = View::read(&bench)?;
+    let mut review = Handoff::current(&bench, &AtomicBool::new(false))?;
+    let mut desktop = Screen::new(1460., 924.);
+    assert_eq!(desktop.frame(&mut review, &view, ""), None);
+    for fill in [PAPER, INSET, ACTION, Color32::from_rgb(229, 190, 33)] {
+        assert!(desktop.fills.contains(&fill));
+    }
+    for label in ["Plate 1", "", "Generate and open", "Save 3MF only"] {
+        assert_eq!(desktop.frame(&mut review, &view, label), None);
+    }
+    assert!(desktop.targets.contains_key("Choose a build plate"));
+    assert!(review.numbers().is_empty());
+    assert!(bench.lib.exports(bench.project.id())?.is_empty());
+    Ok(())
 }
 
 #[test]

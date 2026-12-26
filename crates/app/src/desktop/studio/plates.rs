@@ -53,7 +53,7 @@ impl Handoff {
                     Align2::RIGHT_CENTER,
                     "Select all",
                     regular(22. * scale),
-                    ACCENT,
+                    ACTION,
                 );
                 ui.painter().hline(
                     text.x_range(),
@@ -64,7 +64,7 @@ impl Handoff {
                         } else {
                             0.8
                         },
-                        ACCENT,
+                        ACTION,
                     ),
                 );
                 if r.clicked() {
@@ -178,9 +178,9 @@ impl Handoff {
         let compact = rect.width() < 445. && rect.height() < STACKED_MIN_HEIGHT;
         let stacked = rect.width() < 445. && !compact;
         let (fill, stroke) = if selected {
-            (WASH, Color32::TRANSPARENT)
+            (INSET, Color32::TRANSPARENT)
         } else {
-            (Color32::WHITE, LINE)
+            (PAPER, LINE)
         };
         outline(ui, response, fill, stroke);
         let small = rect.width() < 670.;
@@ -206,7 +206,7 @@ impl Handoff {
             ui.painter().vline(
                 split,
                 rect.shrink2(vec2(0., rect.height() * 0.20)).y_range(),
-                Stroke::new(1., Color32::from_rgb(200, 222, 216)),
+                Stroke::new(1., LINE),
             );
             let text = Rect::from_min_max(
                 pos2(split + if small { 14. } else { 23. } * scale, rect.top()),
@@ -219,7 +219,7 @@ impl Handoff {
         let checkbox =
             Rect::from_min_size(rect.min + vec2(14., 18.) * scale, vec2(box_size, box_size));
         if selected {
-            ui.painter().rect_filled(checkbox, 6, ACCENT);
+            ui.painter().rect_filled(checkbox, 6, ACTION);
             paint_icon(
                 ui,
                 checkbox.center(),
@@ -231,7 +231,7 @@ impl Handoff {
             ui.painter().rect(
                 checkbox,
                 6,
-                Color32::WHITE,
+                PAPER,
                 Stroke::new(1.6, MUTED),
                 StrokeKind::Inside,
             );
@@ -268,7 +268,7 @@ impl Handoff {
         }
         let fits = self.fit[index][self.index()].errors.is_empty();
         let (symbol, description, color) = if fits {
-            ("check", "Fits", FITS)
+            ("check", "Fits", ACTION)
         } else {
             (
                 "triangle-alert",

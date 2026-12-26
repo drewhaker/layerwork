@@ -2,10 +2,6 @@
 //! on a desktop and become a single scroll area on narrow displays.
 use super::*;
 
-pub(super) const ACCENT: Color32 = Color32::from_rgb(0, 111, 93);
-pub(super) const WASH: Color32 = Color32::from_rgb(233, 250, 243);
-pub(super) const FITS: Color32 = Color32::from_rgb(0, 118, 55);
-
 pub(super) fn row(ui: &mut Ui, height: f32) -> Rect {
     ui.allocate_space(vec2(ui.available_width(), height)).1
 }
@@ -39,7 +35,7 @@ pub(super) fn hit(ui: &Ui, rect: Rect, id: impl std::hash::Hash, label: &str) ->
 pub(super) fn outline(ui: &Ui, response: &Response, fill: Color32, normal: Color32) {
     let active = response.hovered() || response.has_focus();
     let stroke = if active {
-        Stroke::new(1.8, ACCENT)
+        Stroke::new(1.8, ACTION)
     } else {
         Stroke::new(1.3, normal)
     };
@@ -82,7 +78,7 @@ impl Handoff {
         };
         let margin = (w * 0.0205).clamp(12., 30.);
         let foot = bounds.bottom() - if w < 610. { 98. } else { 95. * scale };
-        ui.painter().rect_filled(bounds, 0, Color32::WHITE);
+        ui.painter().rect_filled(bounds, 0, PAPER);
         let mut canvas = pane(ui, "studio-review", bounds);
         let footer = Rect::from_min_max(pos2(bounds.left(), foot), bounds.max);
         let body = Rect::from_min_max(
@@ -178,7 +174,7 @@ impl Handoff {
                 vec2(44., 44.),
             );
             let r = hit(ui, icon_rect, icon, label).on_hover_text(label);
-            outline(ui, &r, Color32::WHITE, Color32::TRANSPARENT);
+            outline(ui, &r, PAPER, Color32::TRANSPARENT);
             paint_icon(ui, icon_rect.center(), icon, (26. * scale).max(21.), MUTED);
             if r.clicked() {
                 self.dialog = Some(dialog);
@@ -207,7 +203,7 @@ impl Handoff {
             self.rev
         ));
         let color = if r.hovered() || r.has_focus() {
-            ACCENT
+            ACTION
         } else {
             MUTED
         };
@@ -277,7 +273,7 @@ impl Handoff {
             &summary,
             regular(if narrow { 16. } else { 23. * scale }),
             if valid {
-                MUTED
+                INK
             } else {
                 ui.visuals().error_fg_color
             },
