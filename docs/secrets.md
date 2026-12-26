@@ -13,6 +13,8 @@ Setup verifies the [Gitleaks 8.30.1 release](https://github.com/gitleaks/gitleak
 
 ## If a commit is blocked
 
+Debug logs can include messages and replies in plain text. Keep the local `debug-logs/` directory out of Git. For a reproduction, use synthetic messages and screenshots from an isolated profile. [How to test logging](testing.md#check-debug-logging)
+
 Use the reported path, line and rule to find the value locally. Remove it, stage the correction and retry. Never paste credentials into logs or an issue. Revoke or rotate any exposed credential immediately. Protect local configuration and review staged changes yourself. A pattern scanner can miss secrets, and local hooks can be skipped.
 
 ## Test or scan history
