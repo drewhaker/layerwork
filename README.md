@@ -130,7 +130,7 @@ Choose **Connect ChatGPT**, sign in and select a model. **Enter and the send arr
 
 Review proposed edits before applying them. Requests can use your plan or credits. Live sign-in and inference still need verification. [Account setup and privacy](docs/chatgpt.md) · [Ask for a color change or split](docs/chatgpt.md#ask-for-a-color-change) · [If your design did not change](docs/chatgpt.md#if-a-message-did-not-change-the-design)
 
-**Troubleshooting an action or a reply?** Choose **Settings → Debug logs → Start logging**, repeat the action, then stop logging. [Follow an action through the log](docs/debug-logs.md) or copy the results with or without chat text. Logging is off by default. While it is on, new messages and replies are saved in plain text on this computer across projects and restarts.
+**Troubleshooting an action or a reply?** Choose **Settings → Debug logs → Start logging**, repeat the action, then stop logging. Check **Problems** for an error or **Chats → Steps** for the outcome of a request. [Copy a single exchange or share results without chat](docs/debug-logs.md). Logging is off by default. While it is on, new messages and replies are saved in plain text on this computer across projects and restarts.
 
 **ChatGPT weekly** above the prompt shows the percentage of your account’s weekly **Codex** allowance used. Choose **Check via Codex** with the [Codex CLI](https://developers.openai.com/codex/cli/) installed and signed in to ChatGPT. Click the reading to see the remaining allowance and reset time or to stop checking. Other ChatGPT limits can differ. [How weekly usage works](docs/chatgpt.md#weekly-usage)
 
