@@ -11,6 +11,7 @@ pub const LINE: Color32 = Color32::from_rgb(220, 195, 181);
 pub const AMBER: Color32 = Color32::from_rgb(255, 171, 0);
 pub const TOP: Color32 = Color32::from_rgb(71, 17, 34);
 pub const GREEN: Color32 = Color32::from_rgb(26, 102, 72);
+pub const SUCCESS_BG: Color32 = Color32::from_rgb(205, 224, 210);
 pub const PAPER: Color32 = Color32::from_rgb(254, 246, 238);
 pub const INSET: Color32 = Color32::from_rgb(249, 235, 225);
 pub const BORDER: Color32 = Color32::from_rgb(195, 160, 143);
@@ -97,6 +98,9 @@ pub fn install(ctx: &egui::Context) {
         v.text_cursor.stroke.color = ACTION;
         v.warn_fg_color = Color32::from_rgb(156, 79, 0);
         v.error_fg_color = Color32::from_rgb(171, 37, 28);
+        v.code_bg_color = INSET;
+        v.window_shadow.color = Color32::from_rgba_unmultiplied(56, 21, 10, 55);
+        v.popup_shadow.color = Color32::from_rgba_unmultiplied(56, 21, 10, 44);
         for w in [
             &mut v.widgets.noninteractive,
             &mut v.widgets.inactive,
@@ -205,6 +209,32 @@ pub fn action(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn kiln_text_and_primary_actions_keep_contrast_on_warm_surfaces() {
+        for (ink, paper) in [
+            (INK, PAPER),
+            (INK, SELECTED),
+            (MUTED, PAPER),
+            (MUTED, INSET),
+            (ACTION, SELECTED),
+            (ACTION, PAPER),
+            (GREEN, SUCCESS_BG),
+            (Color32::WHITE, ACTION),
+            (Color32::WHITE, ACTION_HOVER),
+            (PAPER, TOP),
+        ] {
+            let luminance = |c: Color32| {
+                let [r, g, b, _] = egui::Rgba::from(c).to_array();
+                0.2126 * r + 0.7152 * g + 0.0722 * b
+            };
+            let a = luminance(ink);
+            let b = luminance(paper);
+            assert!(
+                (a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5,
+                "{ink:?} on {paper:?}"
+            );
+        }
+    }
     #[test]
     fn bundled_faces_render_the_workspace_controls() {
         let ctx = egui::Context::default();
