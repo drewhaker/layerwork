@@ -1,4 +1,5 @@
 //! A revision owns every plate, its part assignments and their immutable profiles.
+pub(crate) mod merge;
 use crate::workbench::Filament;
 use anyhow::{ensure, Context, Result};
 use layerwork_domain::Scene;

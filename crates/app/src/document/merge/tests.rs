@@ -1,0 +1,183 @@
+use super::*;
+use crate::materials::{example_filaments, Link};
+use layerwork_domain::{Axis, Edit};
+use std::path::Path;
+
+fn project(root: &Path) -> Result<Bench> {
+    let mut b = Bench::create(&root.join("Layout"), false, root)?;
+    let mut design = Design::new(Scene::pins());
+    design.add_plate()?;
+    design.select(1)?;
+    b.draft(design)?;
+    b.commit("Base with two plates")?;
+    Ok(b)
+}
+
+fn start(b: &mut Bench) -> Result<()> {
+    b.project.fork("test", "main")?;
+    b.reload()
+}
+fn main(b: &mut Bench) -> Result<()> {
+    b.project.switch("main")?;
+    b.reload()
+}
+
+#[test]
+fn independent_plates_profiles_and_assets_merge_as_complete_parts() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut b = project(tmp.path())?;
+    let [a, c] = example_filaments();
+    let ids = [b.save_profile(a)?, b.save_profile(c)?];
+    let link = b.save_link(Link {
+        members: ids.clone(),
+        rationale: "Verify inlay".into(),
+        confirmed: true,
+        ..Link::default()
+    })?;
+    start(&mut b)?;
+    b.accept(b.link_preview(&link.id, 0, false, false)?)?;
+    let plan = ColorPlan {
+        axis: Axis::Z,
+        offsets_mm: vec![8.],
+        profiles: ids.to_vec(),
+    };
+    b.accept(b.color_preview("pin-3", &plan)?)?;
+    let mut d = b.design.clone();
+    d.add_plate()?;
+    d.wall_speed = 43.;
+    b.draft(d)?;
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+    let source = Source {
+        author: "Workshop".into(),
+        license: "CC BY".into(),
+        ..Default::default()
+    };
+    b.accept(b.import_preview(&path, 0.4, source, &Default::default())?)?;
+    let imported = b.design.scene.parts[0].clone();
+    let source_hash = b.design.sources[&imported.id].clone();
+    let incoming = b.commit("Incoming colors, inlay and separate plate")?;
+    main(&mut b)?;
+    let mut next = b.design.clone();
+    next.add_plate()?;
+    next.select(1)?;
+    next.move_part("pin-2", 3)?;
+    next.clearance.brim_mm = 0.5;
+    b.draft(next)?;
+    let previous = b.commit("Independent main plate")?;
+    let review = b.preview_merge("test")?;
+    assert!(review.conflicts.is_empty());
+    assert!(review.ready());
+    assert!(!review.preview.as_ref().unwrap().changes.is_empty());
+    assert_eq!(b.project.head()?, previous);
+    let merged = b.merge_into_main(review)?;
+    assert_eq!(b.project.resolve("main^1")?, previous);
+    assert_eq!(b.project.resolve("main^2")?, incoming);
+    assert_eq!(b.project.resolve("test")?, incoming);
+    assert_eq!(
+        b.project.asset(&merged, &source_hash)?,
+        std::fs::read(path)?
+    );
+    drop(b);
+    let b = Bench::open(&tmp.path().join("Layout"), tmp.path())?;
+    assert_eq!(b.design.count(), 4);
+    let plates = b.design.plates().collect::<Vec<_>>();
+    assert_eq!(plates[2].parts[0].id, "pin-2");
+    assert_eq!(plates[3].parts, [imported.clone()]);
+    assert_eq!(b.design.source(&imported.id).unwrap().author, "Workshop");
+    assert_eq!(b.design.wall_speed, 43.);
+    assert_eq!(b.design.clearance.brim_mm, 0.5);
+    assert_eq!(b.design.colors["pin-3"], plan);
+    assert_eq!(b.design.links["pin-1"].profile, link);
+    for id in ids {
+        assert!(b.design.profiles.contains_key(&id));
+    }
+    assert!(!b.edits.can_undo());
+    assert!(b.preview_merge("test").is_err());
+    Ok(())
+}
+
+#[test]
+fn conflicts_require_explicit_review_and_cannot_publish_after_a_new_draft() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut b = project(tmp.path())?;
+    start(&mut b)?;
+    let mut d = b.design.clone();
+    d.scene.parts[0].name = "Alternative".into();
+    d.apply_edit(Edit::Remove { id: "pin-2".into() })?;
+    d.scene.parts.last_mut().unwrap().name = "Keep incoming".into();
+    d.wall_speed = 50.;
+    b.draft(d)?;
+    b.commit("Revise one and delete another")?;
+    main(&mut b)?;
+    let mut d = b.design.clone();
+    d.scene.parts[0].name = "Original".into();
+    d.scene.parts[1].name = "Moved".into();
+    d.wall_speed = 32.;
+    b.draft(d)?;
+    let main_tip = b.commit("Change both on main")?;
+    let mut review = b.preview_merge("test")?;
+    assert!(!review.ready());
+    assert_eq!(review.conflicts.len(), 3);
+    for conflict in &mut review.conflicts {
+        assert!(!conflict.title.is_empty());
+        assert_ne!(conflict.main, conflict.branch);
+        conflict.choice = Some(if conflict.key == "part-pin-2" {
+            Side::Main
+        } else {
+            Side::Branch
+        });
+    }
+    assert!(!review.ready());
+    let mut review = b.resolve_merge(review)?;
+    assert!(review.ready());
+    review.conflicts[0].choice = Some(Side::Main);
+    assert!(!review.ready());
+    let review = b.resolve_merge(review)?;
+    let design = &review.preview.as_ref().unwrap().design;
+    assert_eq!(design.scene.parts[0].name, "Alternative");
+    assert_eq!(design.scene.parts[1].name, "Moved");
+    assert_eq!(design.scene.parts.last().unwrap().name, "Keep incoming");
+    assert_eq!(design.wall_speed, 32.);
+    let mut changed = b.design.clone();
+    changed.wall_speed = 49.;
+    b.draft(changed)?;
+    assert!(b.merge_into_main(review).is_err());
+    assert_eq!(b.project.head()?, main_tip);
+    assert_eq!(b.design.wall_speed, 49.);
+    b.undo()?;
+    let mut review = b.preview_merge("test")?;
+    for c in &mut review.conflicts {
+        c.choice = Some(Side::Branch);
+    }
+    let review = b.resolve_merge(review)?;
+    b.merge_into_main(review)?;
+    assert!(!b.design.scene.parts.iter().any(|p| p.id == "pin-2"));
+    assert_eq!(b.design.wall_speed, 50.);
+    Ok(())
+}
+
+#[test]
+fn removed_plate_and_concurrent_work_require_a_complete_layout_choice() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut b = project(tmp.path())?;
+    start(&mut b)?;
+    let mut d = b.design.clone();
+    d.select(2)?;
+    d.remove_empty()?;
+    b.draft(d)?;
+    let incoming = b.commit("Remove second plate")?;
+    main(&mut b)?;
+    let mut d = b.design.clone();
+    d.move_part("pin-1", 2)?;
+    b.draft(d)?;
+    let old = b.commit("Use second plate")?;
+    let mut review = b.preview_merge("test")?;
+    assert_eq!(review.conflicts[0].key, "whole");
+    review.conflicts[0].choice = Some(Side::Branch);
+    let review = b.resolve_merge(review)?;
+    b.merge_into_main(review)?;
+    assert_eq!(b.design.count(), 1);
+    assert_eq!(b.project.resolve("main^1")?, old);
+    assert_eq!(b.project.resolve("main^2")?, incoming);
+    Ok(())
+}
