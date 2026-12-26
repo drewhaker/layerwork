@@ -20,6 +20,18 @@ pub(super) struct Scan {
 }
 
 impl Scan {
+    pub(super) fn close_review(&self) {
+        let Stage::Read(packet, reading) = &self.stage else {
+            return;
+        };
+        if reading.fields.is_some() {
+            packet
+                .trace
+                .step("Discard label scan")
+                .cancel("Layerwork closed before the label fields were reviewed");
+        }
+    }
+
     pub(super) fn reset(&mut self) {
         self.media.stop_phone();
         if let Stage::Read(packet, _) = &self.stage {
@@ -305,7 +317,7 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
 
-    fn packet() -> Result<Arc<Packet>> {
+    fn packet(trace: Trace) -> Result<Arc<Packet>> {
         let cancel = AtomicBool::new(false);
         let photo = layerwork_media::decode_photo(
             include_bytes!("../../../../../packaging/layerwork.png"),
@@ -315,7 +327,7 @@ mod tests {
             LABEL_PROMPT.into(),
             &[("Photo".into(), photo)],
             &cancel,
-            Trace::default(),
+            trace,
         )?))
     }
 
@@ -374,6 +386,61 @@ mod tests {
         };
         a.approval = Some(action);
         a.packet = Some(Arc::new(packet));
+        Ok(())
+    }
+
+    #[test]
+    fn window_close_ends_a_pending_suggestion_or_label_without_reviving_an_old_request(
+    ) -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let bench = Bench::create(&dir.path().join("pins"), true, dir.path())?;
+        let mut a = Assistant::default();
+        a.log = diagnostics::Log::new(dir.path().join("logs"));
+        a.log.set_enabled(true)?;
+        pending_suggestion(&mut a, &bench)?;
+        a.close_reviews(None);
+        assert!(a
+            .log
+            .read()?
+            .contains("Layerwork closed before the suggestion was approved"));
+        assert!(!bench
+            .project
+            .branches()?
+            .iter()
+            .any(|name| name == "private-branch"));
+        a.log.clear()?;
+        a.close_reviews(None);
+        assert!(a.log.read()?.is_empty());
+
+        a.approval = None;
+        a.packet = None;
+        a.begin_scan()?;
+        let packet = packet(a.log.start("Prepare label scan"))?;
+        a.scan.as_mut().unwrap().wait_for(packet.clone());
+        queue(&mut a, reply(&packet)?);
+        a.receive(&egui::Context::default());
+        a.close_reviews(None);
+        let records = a
+            .log
+            .read()?
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?;
+        let reply = records.iter().find(|r| r.chat.is_some()).unwrap();
+        let outcome = records.last().unwrap();
+        assert_eq!(reply.id, outcome.id);
+        assert_eq!(outcome.action, "Discard label scan");
+        assert_eq!(outcome.status, "canceled");
+        assert!(outcome
+            .reason
+            .as_ref()
+            .unwrap()
+            .contains("Layerwork closed"));
+        a.log.set_enabled(false)?;
+        a.log.set_enabled(true)?;
+        let before = a.log.read()?;
+        a.close_reviews(None);
+        assert_eq!(a.log.read()?, before);
         Ok(())
     }
 
@@ -582,7 +649,7 @@ mod tests {
     fn closed_scan_drops_late_answers_and_a_broken_response_cannot_be_applied() -> Result<()> {
         let ctx = egui::Context::default();
         let mut a = Assistant::default();
-        let packet = packet()?;
+        let packet = packet(Trace::default())?;
         a.begin_scan()?;
         a.scan.as_mut().unwrap().wait_for(packet.clone());
         queue(&mut a, reply(&packet)?);

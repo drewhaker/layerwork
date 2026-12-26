@@ -851,6 +851,10 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.frame(ctx);
     }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.assistant.close_reviews(self.preview.as_ref());
+    }
 }
 impl App {
     fn frame(&mut self, ctx: &egui::Context) {
