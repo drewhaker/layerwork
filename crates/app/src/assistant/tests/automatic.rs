@@ -10,6 +10,8 @@ fn one_composer_routes_questions_designs_history_tests_labels_and_exports() -> R
     };
     let request = Request::capture(&b, &input, 0, &["Photo 1".into()])?;
     assert_eq!(request.intent, Intent::Auto);
+    assert!(request.instructions().contains("one complete JSON object"));
+    assert!(request.instructions().contains("add_box"));
     assert!(matches!(
         request.interpret(&b, &reply(&request, json!([]), &[]))?,
         Answer::Explanation(_)

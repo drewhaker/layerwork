@@ -127,7 +127,7 @@ impl Assistant {
             let (text, weekly) = chat::complete_with_usage(
                 &target.account,
                 &target.model,
-                assistant::INSTRUCTIONS,
+                packet.request.instructions(),
                 &packet.request.text,
                 &packet.images,
                 cancel,

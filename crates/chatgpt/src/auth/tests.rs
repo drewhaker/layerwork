@@ -259,8 +259,12 @@ async fn first_login_to_stream_and_signout_uses_only_the_selected_profile() -> R
     let signer = Signer::new()?;
     let store = Memory::new(Vault::empty());
     let cancel = AtomicBool::new(false);
+    let answer = json!({"request_id":"test","source_sha256":"example","rationale":"Finished",
+        "assumptions":[],"affected_ids":[],"operations":[]})
+    .to_string();
     let event = json!({"type":"response.completed","response":{"status":"completed","output":[
-        {"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":"Finished"}]}
+        {"type":"message","phase":"commentary","content":[{"type":"output_text","text":"Checking the photo"}]},
+        {"type":"reasoning"},{"type":"message","phase":"final_answer","content":[{"type":"output_text","text":answer}]}
     ]}});
     let (service, seen) = script(vec![
         ok(credentials(Some(signer.token(json!({}))?), ACTIVE)),
@@ -293,13 +297,13 @@ async fn first_login_to_stream_and_signout_uses_only_the_selected_profile() -> R
         &service,
         &token,
         &choices[0].slug,
-        "Rules",
+        "Return one JSON object",
         "Example",
         &[image],
         &cancel,
     )
     .await?;
-    assert_eq!(text.0, "Finished");
+    assert_eq!(text.0, answer);
     assert!(text.1.is_none());
     assert!(sign_out(&service, &store, &account.id, &cancel).await?);
     let saved = store.load().await?;
@@ -332,6 +336,7 @@ async fn first_login_to_stream_and_signout_uses_only_the_selected_profile() -> R
     }
     let payload: Value = serde_json::from_str(&requests[4].body)?;
     assert_eq!(payload["model"], "eligible");
+    assert_eq!(payload["text"]["format"]["type"], "json_object");
     assert_eq!(payload["store"], false);
     assert_eq!(payload["stream"], true);
     assert!(requests[6]

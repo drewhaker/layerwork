@@ -100,7 +100,7 @@ fn request_body(slug: &str, instructions: &str, prompt: &str, images: &[Image]) 
             && images.iter().map(|i| i.bytes.len()).sum::<usize>() <= 16 * 1024 * 1024,
         "Attach up to eight stills totaling 16 MiB or less"
     );
-    let mut content = vec![json!({"type":"input_text","text":prompt})];
+    let mut content = Vec::with_capacity(images.len() + 1);
     for image in images {
         image.check()?;
         let url = format!(
@@ -110,13 +110,20 @@ fn request_body(slug: &str, instructions: &str, prompt: &str, images: &[Image]) 
         );
         content.push(json!({"type":"input_image","image_url":url}));
     }
-    Ok(json!({
+    content.push(json!({"type":"input_text","text":prompt}));
+    let mut body = json!({
         "model":slug,
         "instructions":instructions,
         "input":[{"role":"user","content":content}],
         "store":false,
         "stream":true
-    }))
+    });
+    if !images.is_empty() {
+        // Both Layerwork photo workflows explicitly request a JSON object.
+        // JSON mode constrains syntax only. The app still validates the plan.
+        body["text"] = json!({"format":{"type":"json_object"}});
+    }
+    Ok(body)
 }
 
 pub async fn complete(
@@ -467,15 +474,32 @@ mod tests {
             mime: "image/png".into(),
             bytes: b"\x89PNG\r\n\x1a\nexample".to_vec(),
         };
-        let payload = request_body("model", "Rules", "My prompt", &[image])?;
+        let other = Image {
+            mime: "image/jpeg".into(),
+            bytes: vec![255, 216, 255, 1],
+        };
+        let payload = request_body(
+            "model",
+            "Return one JSON object",
+            "My prompt",
+            &[image, other],
+        )?;
         assert_eq!(payload["store"], false);
         assert_eq!(payload["stream"], true);
-        assert_eq!(payload["input"][0]["content"][1]["type"], "input_image");
-        assert!(payload["input"][0]["content"][1]["image_url"]
+        assert_eq!(payload["text"]["format"]["type"], "json_object");
+        let content = payload["input"][0]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 3);
+        assert_eq!(content[0]["type"], "input_image");
+        assert!(content[0]["image_url"]
             .as_str()
             .unwrap()
             .starts_with("data:image/png;base64,"));
-        assert_eq!(payload.as_object().unwrap().len(), 5);
+        assert_eq!(content[1]["type"], "input_image");
+        assert_eq!(content[1]["image_url"], "data:image/jpeg;base64,/9j/AQ==");
+        assert_eq!(content[2], json!({"type":"input_text","text":"My prompt"}));
+        let plain = request_body("model", "Rules", "Prompt", &[])?;
+        assert!(plain.get("text").is_none());
+        assert_eq!(plain.as_object().unwrap().len(), 5);
         let movie = Image {
             mime: "video/mp4".into(),
             bytes: b"mp4".to_vec(),
