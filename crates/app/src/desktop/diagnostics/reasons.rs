@@ -63,6 +63,11 @@ const HEADLINES: &[&str] = &[
     "The response targets parts outside the active plate or its stated change list.",
     "The suggestion uses a filament outside the shared colors.",
     "This operation requires every part on the active plate.",
+    "Choose 1–3 cuts and one filament for each resulting band.",
+    "Choose different spools for neighboring bands.",
+    "Choose an in-stock color compatible with the printer and process.",
+    "Place the split strictly inside the selected dimension.",
+    "The saved color differs from the library.",
     "Request one change per part being colored.",
     "Review color changes separately from variants or arrangement.",
     "A saved checkpoint only permits a branch or tag proposal.",
@@ -167,6 +172,12 @@ fn known(message: &str) -> Option<&'static str> {
         | "ChatGPT service response too large" => "The response exceeded the size limit.",
         "The proposal falls outside the selected request type" =>
             "The proposed action is outside the selected assistant mode.",
+        "Ask for a smaller proposal" => "The reply exceeds eight operations or 16 assumptions.",
+        "Choose an editable block" => "The proposed resize requires an editable box.",
+        "Only editable pins have shanks" => "The proposed resize requires an editable pin.",
+        _ if message.starts_with("Check ") && message.ends_with(
+            " in Filaments → Inventory. Choose its latest active revision on an available spool."
+        ) => "The selected filament revision is no longer available in Inventory.",
         "No selected part" | "Part no longer exists" | "Part is missing from this plate" =>
             "Select an existing part on this plate.",
         _ if first.starts_with("Use plain text up to ") && first.ends_with(" bytes") =>
@@ -291,6 +302,61 @@ mod tests {
             explain(&wrong_mode),
             "The proposed action is outside the selected assistant mode."
         );
+        Ok(())
+    }
+
+    #[test]
+    fn expired_inventory_selection_omits_the_spool_name() {
+        let error = anyhow!("Check Private. Spool in Filaments → Inventory. Choose its latest active revision on an available spool.");
+        assert_eq!(
+            explain(&error),
+            "The selected filament revision is no longer available in Inventory."
+        );
+    }
+
+    #[test]
+    fn mesh_resize_rejection_identifies_the_unsupported_edit() -> Result<()> {
+        use crate::{assistant::Input, workbench::Bench};
+        let tmp = tempfile::tempdir()?;
+        let mut bench = Bench::create(&tmp.path().join("private"), false, tmp.path())?;
+        let stl =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+        let imported = bench.import_preview(&stl, 0.5, Default::default(), &Default::default())?;
+        bench.accept(imported)?;
+        let before = bench.design.bytes()?;
+        let input = Input {
+            prompt: "Resize this part".into(),
+            ..Default::default()
+        };
+        let request = Request::capture(&bench, &input, 0, &[])?;
+        let packet: Value = serde_json::from_str(&request.text)?;
+        let id = &packet["project"]["parts"][0]["id"];
+        for (operation, step, reason) in [
+            (
+                json!({"tool":"resize_box","id":id,"size_mm":[50,30,10]}),
+                "Proposed resizing a box",
+                "The proposed resize requires an editable box.",
+            ),
+            (
+                json!({"tool":"resize_pin","id":id,"shank_mm":8.8}),
+                "Proposed resizing a pin",
+                "The proposed resize requires an editable pin.",
+            ),
+        ] {
+            let response = json!({
+                "request_id":packet["request_id"], "source_sha256":packet["source_sha256"],
+                "rationale":"private reply", "assumptions":[], "affected_ids":[id],
+                "operations":[operation]
+            });
+            let mut proposed = Vec::new();
+            let error = request
+                .interpret_with_progress(&bench, &response.to_string(), |step| proposed.push(step))
+                .err()
+                .unwrap();
+            assert_eq!(proposed, [step]);
+            assert_eq!(explain(&error), reason);
+        }
+        assert_eq!(bench.design.bytes()?, before);
         Ok(())
     }
 
