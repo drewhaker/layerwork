@@ -244,6 +244,7 @@ pub(super) fn printer_control(ui: &Ui, bounds: Rect, printer: &mut Printer, icon
 
 impl App {
     pub(super) fn new_project(&mut self, ui: &mut Ui) {
+        let page_height = ui.available_height();
         egui::ScrollArea::vertical()
             .id_salt("new-project")
             .auto_shrink([false, false])
@@ -277,17 +278,8 @@ impl App {
                 let divider = fields + if narrow { 193. } else { 119. };
                 let start = divider + if desktop { 91. } else { 68. };
                 let card_width = (width - 14. * (columns - 1) as f32) / columns as f32;
-                let row_height = if desktop {
-                    249.
-                } else {
-                    (card_width * 0.64).clamp(169., 220.)
-                };
                 let gap = 14.;
-                let last = start
-                    + (row_height + gap) * (rows - 1) as f32
-                    + if desktop { 224. } else { row_height };
-                let foot = last
-                    + if desktop { 33. } else { 18. }
+                let below_cards = if desktop { 33. } else { 18. }
                     + if copy {
                         if narrow {
                             140.
@@ -297,7 +289,25 @@ impl App {
                     } else {
                         0.
                     };
-                let height = foot + if narrow { 128. } else { 84. };
+                let footer = if narrow { 128. } else { 84. };
+                // Let the illustrations make room for the checkpoint fields
+                // and footer. Short windows can scroll once cards reach their
+                // minimum height, keeping labels and controls full-sized.
+                let gaps = gap * (rows - 1) as f32;
+                let room = page_height - start - gaps - below_cards - footer;
+                let row_height = if desktop {
+                    ((room + 25.) / rows as f32).clamp(190., 249.)
+                } else {
+                    (room / rows as f32).clamp(165., (card_width * 0.64).clamp(169., 220.))
+                };
+                let last_height = if desktop {
+                    row_height - 25.
+                } else {
+                    row_height
+                };
+                let last = start + (row_height + gap) * (rows - 1) as f32 + last_height;
+                let foot = last + below_cards;
+                let height = foot + footer;
                 let (frame, _) = ui
                     .allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
                 let panel = Align2::CENTER_TOP.align_size_within_rect(vec2(width, height), frame);
@@ -375,8 +385,8 @@ impl App {
                     let row = index / columns;
                     let x = (index % columns) as f32 * (card_width + gap);
                     let y = start + row as f32 * (row_height + gap);
-                    let height = if desktop && row == rows - 1 {
-                        224.
+                    let height = if row == rows - 1 {
+                        last_height
                     } else {
                         row_height
                     };

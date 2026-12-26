@@ -76,14 +76,7 @@ impl Choice {
             (Some(s), _) => (&s.branches, &s.tags, &s.history),
             (_, Some(v)) => (&v.branches, &v.tags, &v.history),
             _ => {
-                text(
-                    ui,
-                    field,
-                    Align::Center,
-                    "Choose a project first",
-                    regular(18.),
-                    MUTED,
-                );
+                text(ui, field, Align::Center, "Checkpoint", regular(18.), MUTED);
                 return;
             }
         };

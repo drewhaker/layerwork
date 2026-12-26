@@ -361,7 +361,7 @@ fn first_run_offers_checkpoint_copies_once_a_project_exists() -> Result<()> {
             d.click("Stand");
             assert!(d.targets.contains_key("Latest checkpoint"));
             d.replace("Drawer organizer", "Stand alternative");
-            d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
+            d.click("Create project");
             assert_ne!(d.view().project_id, original);
             assert_eq!(d.view().name, "Stand alternative");
             assert_eq!(d.app.projects.recent.len(), 2);
