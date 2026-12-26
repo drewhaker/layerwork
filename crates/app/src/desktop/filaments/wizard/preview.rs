@@ -77,6 +77,21 @@ impl Editor {
         self.scans.len() + self.labels.len() + self.properties.labels.len()
     }
 
+    // Keep the on-disk order. A local file picked while an existing photo
+    // is visible must append after it, so Remove still targets that photo.
+    fn remove_label(&mut self, i: usize) {
+        let saved = self.properties.labels.len();
+        if i < saved {
+            self.properties.labels.remove(i);
+        } else if i < saved + self.scans.len() {
+            self.scans.remove(i - saved);
+        } else {
+            self.labels.remove(i - saved - self.scans.len());
+        }
+        self.wizard.photo = i.min(self.label_count().saturating_sub(1));
+        self.wizard.preview = None;
+    }
+
     pub(super) fn visual(&mut self, ui: &mut Ui, height: f32, review: bool) {
         if review && self.label_count() > 0 {
             self.carousel(ui, height);
@@ -174,17 +189,7 @@ impl Editor {
                 .on_hover_text("Remove from this revision")
                 .clicked()
             {
-                if i < self.scans.len() {
-                    self.scans.remove(i);
-                } else if i < self.scans.len() + self.labels.len() {
-                    self.labels.remove(i - self.scans.len());
-                } else {
-                    self.properties
-                        .labels
-                        .remove(i - self.scans.len() - self.labels.len());
-                }
-                self.wizard.photo = i.min(count.saturating_sub(2));
-                self.wizard.preview = None;
+                self.remove_label(i);
             }
         });
     }
@@ -197,31 +202,57 @@ impl App {
             return;
         }
         let i = e.wizard.photo;
-        let scan = e.scans.get(i).cloned();
-        let local = i
-            .checked_sub(e.scans.len())
-            .and_then(|i| e.labels.get(i))
+        let saved = e.properties.labels.get(i).cloned();
+        let scan = i
+            .checked_sub(e.properties.labels.len())
+            .and_then(|i| e.scans.get(i))
             .cloned();
-        let saved = i
-            .checked_sub(e.scans.len() + e.labels.len())
-            .and_then(|i| e.properties.labels.get(i))
+        let local = i
+            .checked_sub(e.properties.labels.len() + e.scans.len())
+            .and_then(|i| e.labels.get(i))
             .cloned();
         self.library_job("Preview filament label", move |b| {
             let cancel = Default::default();
-            let photo = if let Some(bytes) = scan {
-                layerwork_media::decode_photo(&bytes, &cancel)
-            } else if let Some(path) = local {
-                layerwork_media::load_photo(&path, &cancel)
-            } else {
-                let id = saved.context("Choose a label photo")?;
+            let photo = if let Some(id) = saved {
                 b.lib
                     .material_photo(&id)
                     .and_then(|bytes| layerwork_media::decode_photo(&bytes, &cancel))
+            } else if let Some(bytes) = scan {
+                layerwork_media::decode_photo(&bytes, &cancel)
+            } else {
+                layerwork_media::load_photo(&local.context("Choose a label photo")?, &cancel)
             };
             Ok(Notice {
                 saved: Some(Saved::LabelPhoto(photo.map_err(|e| e.to_string()))),
                 ..Notice::default()
             })
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appending_a_file_keeps_the_selected_label_until_removed() {
+        let mut editor = Editor::default();
+        editor.properties.labels.push("existing".into());
+        editor.labels.push("new.png".into());
+        editor.remove_label(0);
+        assert!(editor.properties.labels.is_empty());
+        assert_eq!(editor.labels, [PathBuf::from("new.png")]);
+        assert_eq!(editor.wizard.photo, 0);
+        editor.remove_label(0);
+        assert_eq!(editor.label_count(), 0);
+
+        editor.scans = vec![vec![1], vec![2]];
+        editor.labels.push("extra.jpg".into());
+        editor.remove_label(1);
+        assert_eq!(editor.scans, [vec![1]]);
+        assert_eq!(editor.wizard.photo, 1);
+        editor.remove_label(1);
+        assert!(editor.labels.is_empty());
+        assert_eq!(editor.wizard.photo, 0);
     }
 }
