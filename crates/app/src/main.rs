@@ -46,10 +46,12 @@ layerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE
 
 export uses one external spool. export-plates preserves your plate order and
 uses the last confirmed slot plan for that printer. With one material and
-no saved slot it uses the external spool. joint-demo and plates-demo save
-sample slots A1/A3. color-demo saves four example spools and uses A1–A4
-for a striped pencil cup and tray. spice-demo exports the desktop sample
-with illustrative A1/A3 slots and leaves your inventory and tray plan intact.
+no saved slot it uses the external spool.
+
+Use a temporary library for CLI test projects. joint-demo and plates-demo
+save A1/A3 slot assignments. color-demo saves four spools and uses A1–A4.
+spice-demo reproduces an earlier two-plate project with its original
+A1/A3 slots and leaves your inventory and tray plan intact.
 Review your AMS assignments in Studio.";
 
 fn export_selection(
