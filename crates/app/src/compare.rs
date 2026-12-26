@@ -1,10 +1,24 @@
 //! A text comparison uses the same stable part IDs as the viewport and manifests.
 use crate::workbench::{printer_name, Design};
-use layerwork_domain::{Part, Shape};
+use layerwork_domain::{Part, Printer, Shape};
 use std::collections::BTreeMap;
 
 pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
     let mut changes = Vec::new();
+    for printer in [Printer::A1, Printer::A1Mini] {
+        let old = a.hardware.get(printer);
+        let new = b.hardware.get(printer);
+        if old != new {
+            changes.push(format!(
+                "{} · {} mm nozzle · {} → {} mm nozzle · {}",
+                printer_name(&printer),
+                old.nozzle.mm(),
+                old.surface.label(),
+                new.nozzle.mm(),
+                new.surface.label(),
+            ));
+        }
+    }
     for number in 1..=a.count().max(b.count()) {
         let pair = (a.plates().nth(number - 1), b.plates().nth(number - 1));
         let (Some(old), Some(new)) = pair else {

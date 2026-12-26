@@ -491,6 +491,25 @@ impl Resolver<'_> {
         }
         let mut next = Design::new(scenes[0].clone());
         let sides = [base, main, branch];
+        // A checkpoint includes setups for both printers, including the one
+        // currently used only as a handoff override. Merge independent fields.
+        for printer in [Printer::A1, Printer::A1Mini] {
+            let name = crate::workbench::printer_name(&printer);
+            let setups = sides.map(|d| d.hardware.get(printer));
+            let target = next.hardware.get_mut(printer);
+            target.nozzle = self.choose(
+                format!("nozzle-{name}"),
+                format!("{name} nozzle"),
+                setups.map(|h| h.nozzle),
+                |nozzle, _| format!("{} mm", nozzle.mm()),
+            );
+            target.surface = self.choose(
+                format!("surface-{name}"),
+                format!("{name} build plate"),
+                setups.map(|h| h.surface),
+                |plate, _| plate.label().into(),
+            );
+        }
         next.wall_speed = self.choose(
             "wall-speed".into(),
             "Outer wall speed",

@@ -32,6 +32,58 @@ fn main(b: &mut Bench) -> Result<()> {
 }
 
 #[test]
+fn merge_preserves_each_printers_nozzle_and_surface_across_reopen() -> Result<()> {
+    use layerwork_domain::{BuildSurface, Nozzle};
+    let tmp = tempfile::tempdir()?;
+    let mut b = project(tmp.path())?;
+    start(&mut b)?;
+    let mut incoming = b.design.clone();
+    incoming.hardware.a1.nozzle = Nozzle::Mm06;
+    incoming.hardware.a1_mini.nozzle = Nozzle::Mm02;
+    incoming.hardware.a1_mini.surface = BuildSurface::Smooth;
+    b.draft(incoming)?;
+    b.commit("Nozzles and smooth mini")?;
+
+    main(&mut b)?;
+    let mut primary = b.design.clone();
+    primary.hardware.a1.surface = BuildSurface::Engineering;
+    primary.hardware.a1_mini.nozzle = Nozzle::Mm08;
+    primary.hardware.a1_mini.surface = BuildSurface::SuperTack;
+    let mut expected = primary.hardware;
+    expected.a1.nozzle = Nozzle::Mm06;
+    expected.a1_mini.nozzle = Nozzle::Mm02;
+    b.draft(primary)?;
+    let old = b.commit("Engineering and SuperTack")?;
+    let mut review = b.preview_merge("test")?;
+    assert_eq!(review.conflicts.len(), 2);
+    assert!(!review.ready());
+    for conflict in &mut review.conflicts {
+        conflict.choice = Some(match conflict.title.as_str() {
+            "A1 mini nozzle" => Side::Branch,
+            "A1 mini build plate" => Side::Main,
+            other => panic!("Unexpected conflict {other}"),
+        });
+    }
+    let review = b.resolve_merge(review)?;
+    let proposal = review.preview.as_ref().context("Missing preview")?;
+    assert_eq!(proposal.design.hardware, expected);
+    for label in [
+        "0.6 mm nozzle",
+        "Engineering Plate",
+        "0.2 mm nozzle",
+        "Cool Plate SuperTack",
+    ] {
+        assert!(proposal.changes.iter().any(|change| change.contains(label)));
+    }
+    assert_eq!(b.project.head()?, old);
+    b.merge_into_main(review)?;
+    drop(b);
+    let b = Bench::open(&tmp.path().join("Layout"), tmp.path())?;
+    assert_eq!(b.design.hardware, expected);
+    Ok(())
+}
+
+#[test]
 fn independent_plates_profiles_and_assets_merge_as_complete_parts() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let mut b = project(tmp.path())?;
