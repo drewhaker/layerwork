@@ -3,14 +3,13 @@
 mod layers;
 mod relief;
 mod shadow;
-use super::{egui, pos2, vec2, Color32, Object, Pos2, Projection, Rect, Vec2};
+use super::{egui, pos2, vec2, Color32, Object, Pos2, Projection, Rect, Selection, Vec2};
 use egui::{ColorImage, Painter, TextureHandle, TextureOptions};
 
 // Bound CPU storage regardless of window size or system zoom. At most
 // 1.5 million output pixels * 4 samples * 12 bytes = 72 MiB per camera.
 const MAX_PIXELS: usize = 1536 * 1024;
 const EMPTY: u32 = u32::MAX;
-const SELECTED: Color32 = crate::skin::AMBER;
 const INVALID: Color32 = Color32::from_rgb(185, 46, 28);
 
 fn resolution(size: Vec2, ppp: f32, max_side: usize) -> [usize; 2] {
@@ -150,7 +149,7 @@ impl Raster {
     // Outline the visible silhouette, including holes. Keep the stroke outside
     // the part on the floor and just inside it where another part is behind it.
     // Hidden faces, internal caps and boundaries between colors cannot add ink.
-    fn outline(&mut self, objects: &[Object], selected: usize, density: f32) {
+    fn outline(&mut self, objects: &[Object], selected: usize, accent: Color32, density: f32) {
         if !objects
             .iter()
             .enumerate()
@@ -171,7 +170,7 @@ impl Raster {
                 let color = if objects[owner as usize].invalid {
                     INVALID
                 } else if owner as usize == selected {
-                    SELECTED
+                    accent
                 } else {
                     continue;
                 };
@@ -306,7 +305,7 @@ struct Frame {
     projection: Projection,
     size: [usize; 2],
     extent: Vec2,
-    selected: Option<usize>,
+    selected: Option<(usize, Color32)>,
     objects: Vec<(u64, bool, bool, bool)>,
 }
 
@@ -319,10 +318,10 @@ impl Frame {
         for wire in [false, true] {
             if wire {
                 raster.relief(density, self.projection.scale);
-                let Some(selected) = self.selected else {
+                let Some((selected, accent)) = self.selected else {
                     break;
                 };
-                raster.outline(objects, selected, density);
+                raster.outline(objects, selected, accent, density);
             }
             for (index, object) in objects
                 .iter()
@@ -448,7 +447,10 @@ impl Cache {
         rect: Rect,
         projection: Projection,
         objects: &[Object],
-        selected: &mut usize,
+        Selection {
+            index: selected,
+            accent,
+        }: Selection<'_>,
         click: Option<Pos2>,
     ) {
         let ctx = painter.ctx();
@@ -475,7 +477,7 @@ impl Cache {
             },
             size: resolution(region.size(), ppp, ctx.input(|i| i.max_texture_side)),
             extent: region.size(),
-            selected: Some(*selected),
+            selected: Some((*selected, accent)),
             objects: objects
                 .iter()
                 .map(|o| (o.revision, o.visible, o.wire, o.invalid))

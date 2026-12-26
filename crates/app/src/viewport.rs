@@ -19,6 +19,13 @@ pub struct Plate {
     pub clearance: layerwork_domain::FitOptions,
 }
 
+/// A selection can change on click. Its accent belongs to the active tool,
+/// independent of the stock color used to paint the mesh.
+pub struct Selection<'a> {
+    pub index: &'a mut usize,
+    pub accent: Color32,
+}
+
 fn filament_color(s: &str) -> Option<Color32> {
     let hex = s.strip_prefix('#')?;
     if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -487,7 +494,10 @@ impl Camera {
         self.draw_workspace(
             ui,
             objects,
-            selected,
+            Selection {
+                index: selected,
+                accent: crate::skin::ORANGE,
+            },
             &Plate {
                 size_mm: bed,
                 clearance: Default::default(),
@@ -587,7 +597,7 @@ impl Camera {
         &mut self,
         ui: &mut egui::Ui,
         objects: &[Object],
-        selected: &mut usize,
+        selection: Selection<'_>,
         plate: &Plate,
         height: f32,
         pin_diameter_mm: Option<f64>,
@@ -597,6 +607,10 @@ impl Camera {
             Sense::click_and_drag(),
         );
         let rect = response.rect.round_to_pixels(painter.pixels_per_point());
+        let Selection {
+            index: selected,
+            accent,
+        } = selection;
         let before = *selected;
         let previous = (self.yaw, self.pitch, self.zoom, self.pan);
         let cube = cube::Cube::new(rect);
@@ -611,8 +625,17 @@ impl Camera {
         let view = self.projection(rect.size(), objects, plate.size_mm);
         environment::draw(&painter, rect, view, plate);
         environment::rulers(&painter, rect, view, plate.size_mm);
-        self.raster
-            .draw(&painter, rect, view, objects, selected, click);
+        self.raster.draw(
+            &painter,
+            rect,
+            view,
+            objects,
+            Selection {
+                index: selected,
+                accent,
+            },
+            click,
+        );
         if let (Some(diameter), Some(object)) = (
             pin_diameter_mm
                 .filter(|v| view.pitch.0 > 0.04 && v.is_finite() && *v > 0. && *selected == before),
@@ -621,7 +644,14 @@ impl Camera {
             if let Some(anchor) = environment::anchor(view, object, diameter, |p| {
                 self.raster.owner_at(p) == Some(*selected)
             }) {
-                environment::diameter(&painter, rect, rect.min + anchor, diameter, &self.raster);
+                environment::diameter(
+                    &painter,
+                    rect,
+                    rect.min + anchor,
+                    diameter,
+                    accent,
+                    &self.raster,
+                );
             }
         }
         cube.draw(&painter, hover, self.axis);

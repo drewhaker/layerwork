@@ -289,6 +289,7 @@ pub(super) fn diameter(
     rect: Rect,
     anchor: Pos2,
     mm: f64,
+    accent: Color32,
     raster: &super::raster::Cache,
 ) {
     if rect.width() < 250. || rect.height() < 235. {
@@ -348,9 +349,9 @@ pub(super) fn diameter(
             .clamp(callout.left() + 14. * scale, callout.right() - 14. * scale),
         callout.bottom(),
     );
-    let stroke = Stroke::new(3. * scale, skin::AMBER);
+    let stroke = Stroke::new(3. * scale, accent);
     painter.line_segment([anchor, foot], stroke);
-    painter.circle_filled(anchor, 6. * scale, skin::AMBER);
+    painter.circle_filled(anchor, 6. * scale, accent);
     painter.rect(
         callout,
         8. * scale,

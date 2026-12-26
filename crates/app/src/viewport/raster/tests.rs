@@ -1,4 +1,5 @@
 use super::*;
+use crate::skin::{AMBER, ORANGE};
 use layerwork_domain::Mesh;
 
 fn v(x: f32, y: f32, z: f32) -> Vertex {
@@ -130,12 +131,21 @@ fn only_visible_solids_contribute_outlines_or_selection() {
         projection: projection(),
         size: [24, 24],
         extent: vec2(24., 24.),
-        selected: Some(1),
+        selected: Some((1, ORANGE)),
         objects: vec![],
     };
     let image = frame.render(&objects, &mut raster);
     assert!(!image.pixels.contains(&INVALID));
-    assert!(image.pixels.contains(&SELECTED));
+    assert!(image.pixels.contains(&ORANGE));
+    let assistant = Frame {
+        selected: Some((1, AMBER)),
+        objects: vec![],
+        ..frame
+    };
+    assert!(assistant != frame);
+    let highlighted = assistant.render(&objects, &mut raster);
+    assert!(highlighted.pixels.contains(&AMBER));
+    assert!(!highlighted.pixels.contains(&ORANGE));
     assert_eq!(raster.pick(vec2(10., 10.)), Some(1));
     assert_eq!(raster.pick(vec2(6., 10.)), None);
 
@@ -178,13 +188,13 @@ fn an_overlapping_part_keeps_its_outline_without_painting_the_part_behind_it() {
             };
         }
     }
-    raster.outline(&objects, 1, 2.);
+    raster.outline(&objects, 1, ORANGE, 2.);
     let row = &raster.samples[20 * raster.width..21 * raster.width];
     assert_eq!(row[9].color, Color32::GRAY);
-    assert_eq!(row[10].color, SELECTED);
+    assert_eq!(row[10].color, ORANGE);
     assert_eq!(row[19].color, Color32::GREEN);
     assert_eq!(row[20].color, Color32::BLUE);
-    assert_eq!(row[29].color, SELECTED);
+    assert_eq!(row[29].color, ORANGE);
     assert_eq!(row[30].color, Color32::GRAY);
     assert_eq!(raster.pick(vec2(9., 20.)), Some(0));
     assert_eq!(raster.pick(vec2(10., 20.)), Some(1));
@@ -194,16 +204,12 @@ fn an_overlapping_part_keeps_its_outline_without_painting_the_part_behind_it() {
 fn amber_stock_gets_a_contrasting_rim_with_the_original_color_inside() {
     let mut raster = Raster::default();
     raster.reset([20, 20]);
-    raster.triangle(
-        [v(10., 0., 1.), v(10., 40., 1.), v(40., 20., 1.)],
-        0,
-        SELECTED,
-    );
-    raster.outline(&[face(0.)], 0, 2.);
+    raster.triangle([v(10., 0., 1.), v(10., 40., 1.), v(40., 20., 1.)], 0, AMBER);
+    raster.outline(&[face(0.)], 0, AMBER, 2.);
     let row = &raster.samples[20 * raster.width..21 * raster.width];
-    assert_eq!(row[9].color, SELECTED);
-    assert!(row[10].color.r() < SELECTED.r());
-    assert_eq!(row[11].color, SELECTED);
+    assert_eq!(row[9].color, AMBER);
+    assert!(row[10].color.r() < AMBER.r());
+    assert_eq!(row[11].color, AMBER);
     assert_eq!(raster.pick(vec2(9., 20.)), None);
     assert_eq!(raster.pick(vec2(10., 20.)), Some(0));
 }
@@ -222,7 +228,10 @@ fn scrolling_and_picking_reuse_texture_but_repainting_and_overlay_changes_refres
                 Rect::from_min_size(offset, vec2(24., 24.)),
                 projection(),
                 objects,
-                &mut selected,
+                Selection {
+                    index: &mut selected,
+                    accent: ORANGE,
+                },
                 click,
             );
         });
@@ -303,7 +312,7 @@ fn print_texture_follows_the_model_and_fades_out_on_caps_and_at_card_scale() {
             },
             size: [16, 16],
             extent: vec2(16., 16.),
-            selected: Some(3),
+            selected: Some((3, ORANGE)),
             objects: vec![],
         };
         let mut image = raster.resolve();
@@ -350,7 +359,7 @@ fn floor_reflections_follow_each_filament_without_tinting_other_parts() {
         },
         size: [100, 56],
         extent: vec2(100., 56.),
-        selected: Some(0),
+        selected: Some((0, ORANGE)),
         objects: vec![],
     };
     let floor = |color| {
@@ -443,7 +452,10 @@ fn cropped_frames_keep_local_picking_when_camera_and_canvas_both_move() {
                     ..projection()
                 },
                 &objects,
-                &mut selected,
+                Selection {
+                    index: &mut selected,
+                    accent: ORANGE,
+                },
                 Some(offset + pan + vec2(6., 6.)),
             );
         });

@@ -270,7 +270,14 @@ impl App {
         self.camera.draw_workspace(
             &mut scene,
             sheet.objects,
-            &mut self.selected,
+            crate::viewport::Selection {
+                index: &mut self.selected,
+                accent: if self.panel == Panel::Assistant {
+                    AMBER
+                } else {
+                    crate::skin::ORANGE
+                },
+            },
             &crate::viewport::Plate {
                 size_mm: design.scene.printer.limit_mm(),
                 clearance: design.effective_clearance(&design.clearance),

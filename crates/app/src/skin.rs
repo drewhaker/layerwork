@@ -8,6 +8,7 @@ pub const ACTION: Color32 = Color32::from_rgb(170, 47, 23);
 pub const MUTED: Color32 = Color32::from_rgb(106, 72, 66);
 pub const SELECTED: Color32 = Color32::from_rgb(254, 221, 201);
 pub const LINE: Color32 = Color32::from_rgb(220, 195, 181);
+pub const ORANGE: Color32 = Color32::from_rgb(239, 73, 16);
 pub const AMBER: Color32 = Color32::from_rgb(255, 171, 0);
 pub const TOP: Color32 = Color32::from_rgb(71, 17, 34);
 pub const GREEN: Color32 = Color32::from_rgb(26, 102, 72);
