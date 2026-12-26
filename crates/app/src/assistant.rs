@@ -1522,6 +1522,13 @@ mod tests {
         for ops in [
             json!([op, op]),
             json!([{"tool":"label","fields":{"diameter_mm":-1}}]),
+            json!([{"tool":"label","fields":{"color":false}}]),
+            json!([{"tool":"label","fields":{"color":null,"unknown":null}}]),
+            json!([{"tool":"label","fields":{"lot":null,"bed":{"min":55,"max":65,"extra":null}}}]),
+            json!([{"tool":"label","fields":{"lot":null,"bed":{"min":65,"max":55}}}]),
+            json!([{"tool":"label","fields":{"nozzle":"210°C"}}]),
+            json!([{"tool":"label","fields":{"product":"/private/path"}}]),
+            json!([{"tool":"label","fields":null}]),
             json!([{"tool":"prepare_export"}]),
             json!([{"tool":"tag","name":"unexpected"}]),
         ] {

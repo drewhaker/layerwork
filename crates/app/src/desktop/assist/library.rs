@@ -451,7 +451,7 @@ mod tests {
             "rationale":"Read the label and inspect the strand.",
             "assumptions":[], "affected_ids":[],
             "operations":[{
-                "tool":"label","fields":{"product":"Test PLA","material":"PLA"},
+                "tool":"label","fields":{"product":"Test PLA","material":"PLA","color":null,"lot":null,"bed":null},
                 "color_sample":{"source":"filament","photo":2,"x":500,"y":500,"hex":"#409687"}
             }]
         })
@@ -501,6 +501,7 @@ mod tests {
             [1, 2]
         );
         assert!(label.printed.color.is_empty());
+        assert!(label.printed.lot.is_empty() && label.printed.bed.is_none());
         assert_eq!(label.color.as_ref().unwrap().hex, "#379784");
 
         // Chat uses its own packet and explicit approval. Neither path may
