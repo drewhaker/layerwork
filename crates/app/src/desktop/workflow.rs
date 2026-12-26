@@ -627,7 +627,9 @@ fn chat_follows_navigation_without_retargeting_a_pending_edit() -> Result<()> {
             assert_eq!(d.view().design.plate(), 2);
             release.send(())?;
             let until = Instant::now() + Duration::from_secs(8);
-            while d.app.preview.is_none() {
+            // A worker can publish the preview after egui has painted the
+            // frame. Wait for the actual button before simulating a click.
+            while d.app.preview.is_none() || !d.targets.contains_key("Discard") {
                 d.draw(vec![]);
                 assert!(Instant::now() < until, "Missing plate preview");
             }
