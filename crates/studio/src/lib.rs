@@ -24,6 +24,10 @@ mod verify;
 pub use discovery::default_executable;
 pub use settings::{ExportSettings, FilamentSettings, ProcessSettings};
 
+/// Bambu Studio's MAX_PHYSICAL_FILAMENT_COUNT (Model.hpp, 9d78c04efd9d).
+/// Each distinct revision gets a project index, independent of loaded trays.
+pub const MAX_PROJECT_FILAMENTS: usize = 32;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Plate {
     pub project_id: String,
@@ -42,7 +46,8 @@ pub struct Material {
     pub color: String,
     pub nozzle_c: u16,
     pub bed_c: u16,
-    /// A suggested physical slot (1–4). None represents one external spool.
+    /// A suggested physical tray (1–4). None means an external spool for a
+    /// single-filament project, or an unassigned tray for multiple filaments.
     pub slot: Option<u8>,
 }
 
@@ -86,8 +91,8 @@ fn check(p: &Plate) -> Result<()> {
         "Plate must contain 1–1024 parts"
     );
     ensure!(
-        (1..=4).contains(&p.materials.len()),
-        "Choose one to four materials"
+        (1..=MAX_PROJECT_FILAMENTS).contains(&p.materials.len()),
+        "Choose 1–{MAX_PROJECT_FILAMENTS} project filaments"
     );
     ensure!(
         p.outer_wall_mm_s > 0. && p.outer_wall_mm_s <= 500.,
@@ -120,11 +125,6 @@ fn check(p: &Plate) -> Result<()> {
             ensure!(
                 (1..=4).contains(&slot) && slots.insert(slot),
                 "Invalid or duplicate AMS slot"
-            );
-        } else {
-            ensure!(
-                p.materials.len() == 1,
-                "External spool requires one material"
             );
         }
     }
@@ -310,6 +310,37 @@ fn publish(
     }
     if let Some(s) = &project.settings {
         manifest["settings"] = serde_json::to_value(s)?;
+    }
+    if project.materials.len() > 1 {
+        // Review information belongs in the receipt. Studio extruder numbers
+        // are project indices and must never imply physical tray assignments.
+        let unassigned: Vec<_> = project
+            .materials
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| m.slot.is_none().then_some(i + 1))
+            .collect();
+        let bed_differs = project
+            .materials
+            .windows(2)
+            .any(|m| m[0].bed_c != m[1].bed_c);
+        let first_differs = project.settings.as_ref().map_or(bed_differs, |s| {
+            s.filaments
+                .windows(2)
+                .any(|f| f[0].first_bed_c != f[1].first_bed_c)
+        });
+        manifest["filament_review"] = json!({
+            "filament_count":project.materials.len(),
+            "unassigned_material_indices":unassigned,
+            "first_layer_bed_temperatures_differ":first_differs,
+            "bed_temperatures_differ":bed_differs,
+        });
+        if let Value::String(advisory) = &mut manifest["advisory"] {
+            advisory.push_str(" Multiple filaments. Review compatibility, bed temperatures and purging for each plate before slicing.");
+            if !unassigned.is_empty() {
+                advisory.push_str(" Assign the remaining filaments in Studio.");
+            }
+        }
     }
     let mut f = File::create_new(temp.path().join("manifest.json"))?;
     serde_json::to_writer_pretty(&mut f, &manifest)?;

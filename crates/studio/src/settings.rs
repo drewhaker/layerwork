@@ -52,11 +52,6 @@ impl ExportSettings {
         );
         for (material, profile) in plate.materials.iter().zip(&self.filaments) {
             ensure!(
-                material.bed_c == plate.materials[0].bed_c
-                    && profile.first_bed_c == self.filaments[0].first_bed_c,
-                "Review a common bed temperature for each printing stage"
-            );
-            ensure!(
                 (1..=300).contains(&profile.first_nozzle_c)
                     && (1..=100).contains(&profile.first_bed_c),
                 "{}: first layer temperature outside supported bounds",

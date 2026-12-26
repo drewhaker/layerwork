@@ -472,7 +472,7 @@ fn reject_conflicting_settings_and_broken_component_membership() {
     for case in 0..10 {
         let mut s = grouped_settings();
         match case {
-            0 => s.filaments[1].first_bed_c = 60,
+            0 => s.filaments[1].first_bed_c = 101,
             1 => s.filaments[0].flow_ratio = f64::NAN,
             2 => s.filaments[1].measured_k = Some(0.021),
             3 => s.process.layer_height_mm = 0.52,
@@ -559,18 +559,21 @@ fn grouped_parts_share_a_single_build_item_and_keep_distinct_extruders() {
 fn refuse_invalid_fit_references_and_slot_conflicts_before_writing() {
     let temp = tempfile::tempdir().unwrap();
     let base = sample(true);
-    for change in 0..4 {
+    for change in 0..5 {
         let mut p = base.clone();
         match change {
             0 => p.parts[0].vertices[0][0] = 300.,
             1 => p.parts[0].triangles[0][0] = 77,
             2 => p.materials[1].slot = Some(1),
-            _ => p.materials[1].slot = None,
+            3 => p.materials[1].slot = Some(5),
+            _ => p.materials[1].slot = Some(0),
         }
         assert!(write_project(temp.path(), &p).is_err());
     }
     assert_eq!(temp.path().read_dir().unwrap().count(), 0);
 }
+
+mod filaments;
 
 #[test]
 fn retry_preserves_artifact_and_passes_one_absolute_argument() {

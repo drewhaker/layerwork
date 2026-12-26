@@ -120,7 +120,7 @@ impl<'a> Project<'a> {
             }
         }
         let mut groups_before = settings.groups.len();
-        let mut slots: HashSet<_> = first.materials.iter().map(|m| m.slot).collect();
+        let mut slots: HashSet<_> = first.materials.iter().filter_map(|m| m.slot).collect();
         let shared = project
             .settings
             .as_mut()
@@ -147,11 +147,6 @@ impl<'a> Project<'a> {
                 plate.outer_wall_mm_s == first.outer_wall_mm_s && local.process == settings.process,
                 "Plate {number} requires different process settings"
             );
-            ensure!(
-                plate.materials[0].bed_c == first.materials[0].bed_c
-                    && local.filaments[0].first_bed_c == settings.filaments[0].first_bed_c,
-                "Plate {number} requires different bed temperatures"
-            );
             let mut materials = Vec::with_capacity(plate.materials.len());
             for (material, profile) in plate.materials.iter().zip(&local.filaments) {
                 let global = if let Some(i) = project
@@ -167,17 +162,15 @@ impl<'a> Project<'a> {
                     i
                 } else {
                     ensure!(
-                        project.materials.len() < 4,
-                        "Choose at most four project material revisions"
+                        project.materials.len() < MAX_PROJECT_FILAMENTS,
+                        "Plate {number} exceeds the project limit of {MAX_PROJECT_FILAMENTS} filaments"
                     );
-                    ensure!(
-                        material.slot.is_some() && !slots.contains(&None),
-                        "An external spool requires one material across all plates"
-                    );
-                    ensure!(
-                        slots.insert(material.slot),
-                        "Plate {number} reuses another material's slot"
-                    );
+                    if let Some(slot) = material.slot {
+                        ensure!(
+                            slots.insert(slot),
+                            "Plate {number} reuses another material's slot"
+                        );
+                    }
                     let i = project.materials.len();
                     project.materials.push(material);
                     shared.filaments.push(profile.clone());
