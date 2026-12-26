@@ -112,6 +112,14 @@ impl App {
                     INK,
                 );
                 let logging = self.log.is_enabled();
+                text(
+                    ui,
+                    field(0., if narrow { 63. } else { 86. }, w, 23.),
+                    Align::Min,
+                    concat!("Layerwork ", env!("CARGO_PKG_VERSION")),
+                    regular(16.),
+                    MUTED,
+                );
                 let width = if w < 348. {
                     94.
                 } else if tight {
