@@ -87,15 +87,25 @@ impl Store {
         if !self.exists()? {
             return Ok(None);
         }
-        let Some(mut marker) = self.existing(ENABLED)? else {
+        let Some(marker) = self.existing(ENABLED)? else {
             return Ok(None);
         };
+        Self::ticket(marker)?
+            .context("Invalid debug log setting")
+            .map(Some)
+    }
+
+    // A malformed setting is distinct from an I/O failure or an unsafe path.
+    // Clear can safely remove a malformed marker and leave logging off.
+    fn ticket(mut marker: File) -> Result<Option<Uuid>> {
+        if marker.metadata()?.len() != 36 {
+            return Ok(None);
+        }
         let mut bytes = [0; 36];
-        ensure!(marker.metadata()?.len() == 36, "Invalid debug log setting");
         marker.read_exact(&mut bytes)?;
-        let id = Uuid::try_parse_ascii(&bytes).context("Invalid debug log setting")?;
-        ensure!(id.get_version_num() == 4, "Invalid debug log setting");
-        Ok(Some(id))
+        Ok(Uuid::try_parse_ascii(&bytes)
+            .ok()
+            .filter(|id| id.get_version_num() == 4 && id.get_variant() == uuid::Variant::RFC4122))
     }
 
     fn new_generation(&self) -> Result<()> {
@@ -147,8 +157,12 @@ impl Store {
         }
         let _guard = self.lock()?;
         self.check_logs()?;
-        if self.enabled()?.is_some() {
-            self.new_generation()?;
+        if let Some(marker) = self.existing(ENABLED)? {
+            if Self::ticket(marker)?.is_some() {
+                self.new_generation()?;
+            } else {
+                self.remove(ENABLED)?;
+            }
         }
         self.remove(ACTIVE)?;
         self.remove(PREVIOUS)?;
@@ -352,6 +366,56 @@ mod tests {
         assert!(store.append(id, "{}").is_err());
         store.set_enabled(false)?;
         assert!(store.read()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn clear_with_damaged_consent_never_requires_opt_in() -> Result<()> {
+        let mut nonstandard = Uuid::new_v4().into_bytes();
+        nonstandard[8] = 0;
+        for damage in [
+            String::new(),
+            "partial".into(),
+            "x".repeat(36),
+            Uuid::nil().to_string(),
+            Uuid::from_bytes(nonstandard).to_string(),
+        ] {
+            let (_tmp, store, id) = active()?;
+            store.append(id, r#"{"text":"private"}"#)?;
+            fs::write(store.folder().join(PREVIOUS), b"{}\n")?;
+            fs::write(store.folder().join(ENABLED), damage)?;
+            assert!(store.enabled().is_err());
+            assert!(store.append(id, "{}").is_err());
+            store.clear()?;
+            assert_eq!(store.enabled()?, None);
+            store.append(id, "{}")?;
+            for name in [ACTIVE, PREVIOUS, ENABLED] {
+                assert!(!store.folder().join(name).exists());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn clear_never_treats_a_linked_marker_as_repairable() -> Result<()> {
+        let (tmp, store, id) = active()?;
+        store.append(id, "{}")?;
+        let marker = store.folder().join(ENABLED);
+        let outside = tmp.path().join("outside");
+        fs::write(&outside, b"untouched")?;
+        fs::remove_file(&marker)?;
+        fs::hard_link(&outside, &marker)?;
+        assert!(store.clear().is_err());
+        assert!(marker.exists());
+        #[cfg(unix)]
+        {
+            fs::remove_file(&marker)?;
+            std::os::unix::fs::symlink(&outside, &marker)?;
+            assert!(store.clear().is_err());
+            assert!(marker.is_symlink());
+        }
+        assert_eq!(store.read()?, "{}\n");
+        assert_eq!(fs::read(&outside)?, b"untouched");
         Ok(())
     }
 
