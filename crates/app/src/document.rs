@@ -404,7 +404,8 @@ impl Design {
             _ => None,
         };
         let removed = match &edit {
-            Edit::Assign { id, .. } | Edit::Remove { id } => Some(id.clone()),
+            Edit::Assign { id, .. } => Some((id.clone(), false)),
+            Edit::Remove { id } => Some((id.clone(), true)),
             _ => None,
         };
         Proposal::edit_with(
@@ -415,9 +416,12 @@ impl Design {
         .map_err(anyhow::Error::msg)?
         .apply(&mut self.scene)
         .map_err(anyhow::Error::msg)?;
-        if let Some(id) = removed {
+        if let Some((id, deleted)) = removed {
             self.links.remove(&id);
             self.colors.remove(&id);
+            if deleted {
+                self.set_source(&id, None, None);
+            }
         }
         if let Some((id, link)) = cloned_link {
             self.links.insert(id, link);
@@ -500,6 +504,35 @@ mod tests {
         let mut broken = next.clone();
         broken.origins.clear();
         assert!(Design::read(&broken.bytes()?).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn deleting_a_part_releases_only_its_own_source_reference() -> Result<()> {
+        use layerwork_domain::Edit;
+        let mut d = Design::new(Scene::pins());
+        let id = d.scene.parts[0].id.clone();
+        let key = d.register_source(Source::default());
+        d.set_source(&id, Some("b".repeat(64)), Some(key.clone()));
+        d.apply_edit(Edit::Duplicate {
+            id: id.clone(),
+            new_id: "copy".into(),
+            offset_mm: [0., 35., 0.],
+        })?;
+        d.add_plate()?;
+        d.select(1)?;
+        d.move_part("copy", 2)?;
+        d.select(1)?;
+        d.apply_edit(Edit::Remove { id: id.clone() })?;
+        let mut d = Design::read(&d.bytes()?)?;
+        assert!(!d.sources.contains_key(&id));
+        assert!(d.source(&id).is_none());
+        assert_eq!(d.origin_refs["copy"], key);
+        assert!(d.source("copy").is_some());
+        d.select(2)?;
+        d.apply_edit(Edit::Remove { id: "copy".into() })?;
+        assert!(d.sources.is_empty());
+        assert!(d.origins.is_empty());
         Ok(())
     }
 
