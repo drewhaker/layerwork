@@ -230,6 +230,39 @@ fn camera_bar(ui: &Ui, rect: Rect, camera: &mut Camera, selected: Option<&Object
 }
 
 impl App {
+    /// Navigation acts on the visible version only. A checkpoint stays pinned
+    /// and an assistant proposal stays separate from the working draft.
+    pub(super) fn select_plate(&mut self, number: usize) {
+        if self.busy {
+            return;
+        }
+        if let Some(past) = &self.model_state.past {
+            if past.design.plate() != number {
+                self.view_checkpoint(past.rev.clone(), number);
+            }
+        } else if let Some(preview) = self.preview.as_mut() {
+            if !preview.assisted || preview.design().plate() == number {
+                return;
+            }
+            if let Err(error) = preview.show_plate(number) {
+                self.status = error.to_string();
+                self.error = true;
+            } else {
+                self.selected = super::initial(preview.design());
+                self.camera.fit_parts();
+            }
+        } else if self
+            .view
+            .as_ref()
+            .is_some_and(|v| v.design.plate() != number)
+        {
+            self.act("Select build plate", move |b| {
+                b.design.select(number)?;
+                Ok(Notice::default())
+            });
+        }
+    }
+
     pub(super) fn canvas(&mut self, ui: &mut Ui, v: &View) {
         let bounds = ui.max_rect();
         let past = self.model_state.past.as_ref();
@@ -476,8 +509,7 @@ impl App {
             &mut self.camera,
             sheet.objects.get(self.selected),
         );
-        let rev = past.map(|p| p.rev.clone());
-        if let Some(rev) = &rev {
+        if let Some(rev) = past.map(|p| &p.rev) {
             let strip = rect(bounds, 12., if compact { 5. } else { 18. }, w - 24., 43.);
             ui.painter().rect(
                 strip,
@@ -541,22 +573,7 @@ impl App {
             }
         }
         if let Some(n) = switch {
-            if let Some(p) = self.preview.as_mut() {
-                if let Err(error) = p.show_plate(n) {
-                    self.status = error.to_string();
-                    self.error = true;
-                } else {
-                    self.selected = super::initial(p.design());
-                    self.camera.fit_parts();
-                }
-            } else if let Some(rev) = rev {
-                self.view_checkpoint(rev, n);
-            } else {
-                self.act("Select build plate", move |b| {
-                    b.design.select(n)?;
-                    Ok(Notice::default())
-                });
-            }
+            self.select_plate(n);
         }
         if add {
             self.act("Add build plate", |b| {
