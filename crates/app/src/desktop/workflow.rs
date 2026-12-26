@@ -496,7 +496,15 @@ fn explain_rejected_chat_edit() -> Result<()> {
         d.click("Create project");
         d.alt(Key::Num3);
         d.app.log.set_enabled(true)?;
+        // A previous conversation in the profile is separate from this
+        // project's active chat, even when debug logging is still enabled.
+        d.app
+            .log
+            .start("Previous chat")
+            .user_message("Old private exchange");
+        assert!(d.app.log.read()?.contains("Old private exchange"));
         d.app.assistant.fixture(|body, _| {
+            assert!(!body.contains("Old private exchange"));
             let data: Value = serde_json::from_str(body)?;
             Ok(json!({
                 "request_id": data["request_id"], "source_sha256": data["source_sha256"],
@@ -676,6 +684,42 @@ fn chat_steps(_home: PathBuf) -> Result<()> {
     assert!(rows
         .iter()
         .any(|r| r.id == *turns[4].0 && r.action == "Discard preview" && r.status == "succeeded"));
+    d.click("Clear conversation");
+    assert!(d.app.log.read()?.contains("Describe this plate"));
+    d.alt(Key::Num6);
+    d.click("Back up project and library");
+    let restore = d
+        .targets
+        .keys()
+        .find(|name| name.contains("Restore Design chat"))
+        .expect("Expected a backup for the test project")
+        .clone();
+    d.click(&restore);
+    assert!(d.view().recovered);
+    check_no_chat_files(&data_dir()?.join("backups"))?;
+    check_no_chat_files(d.view().root.parent().unwrap())?;
+    assert!(d.app.log.read()?.contains("A sample reply"));
+    Ok(())
+}
+
+// Check both the portable backup and its restored project and data folder.
+fn check_no_chat_files(folder: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        assert_ne!(entry.file_name(), "debug-logs");
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            check_no_chat_files(&entry.path())?;
+        } else if kind.is_file() {
+            let bytes = std::fs::read(entry.path())?;
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(
+                !text.contains("Describe this plate") && !text.contains("A sample reply"),
+                "Chat found in {}",
+                entry.path().display()
+            );
+        }
+    }
     Ok(())
 }
 

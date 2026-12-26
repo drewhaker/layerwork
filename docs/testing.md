@@ -28,8 +28,8 @@ From a source checkout, `cargo test --locked -p layerwork desktop::workflow::man
 1. In the isolated desktop above, choose **Settings → Debug logs**. Confirm logging starts off. Choose **Start logging**, then **Done**.
 2. Open **Create new**, leave the name empty and press **Create project**. Open **Debug logs** with **Ctrl+Shift+L**. Under **Problems**, the failed creation should say **Enter a project name**. Enter a name, create the project and check **All activity** for a separate successful action.
 3. Restart the isolated app. The setting and events should persist. Choose **Stop logging**, perform a new action, then check that the log has stayed unchanged. Choose **Clear logs → Delete logs**.
-4. From a source checkout, run `cargo test --locked -p layerwork desktop::workflow::send_chat_once` to test all three send controls with an offline reply. The test checks both sides of the conversation, action IDs, the specific proposal, discard and exclusion of automatic project context.
-5. Run `cargo test --locked -p layerwork desktop::workflow::explain_rejected_chat_edit` to check how the log explains a proposed edit in read-only **Ask** mode. [Reading a real exchange](debug-logs.md)
+4. From a source checkout, run `cargo test --locked -p layerwork desktop::workflow::send_chat_once` to test all three send controls with offline replies. It checks the chat text, action IDs, proposal, discard and exclusion of automatic project context. It also clears the conversation and verifies that saved messages stay in the log and out of both a backup and its restored copy.
+5. Run `cargo test --locked -p layerwork desktop::workflow::explain_rejected_chat_edit` to check how the log explains a proposed edit in read-only **Ask** mode. This test checks that a previous message only present in the logs stays out of the request. [Reading a real exchange](debug-logs.md)
 
 ## Check the shared filament library
 
