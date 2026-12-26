@@ -396,8 +396,7 @@ impl App {
                         rule(ui, p, p + vec2(19., 0.));
                     }
                     let tile = rect(row, indent, 2., row.width() - indent, 42.);
-                    let actions = expanded || **branch != "main";
-                    let r = hit(ui, ("branch", branch), target(tile, actions), branch);
+                    let r = hit(ui, ("branch", branch), target(tile, true), branch);
                     let selected = **branch == v.branch;
                     if selected || r.hovered() || r.has_focus() {
                         ui.painter().rect_filled(
@@ -419,22 +418,20 @@ impl App {
                     );
                     text(
                         ui,
-                        rect(
-                            tile,
-                            46.,
-                            0.,
-                            tile.width() - if actions { 92. } else { 78. },
-                            42.,
-                        ),
+                        rect(tile, 46., 0., tile.width() - 92., 42.),
                         Align::Min,
                         branch,
                         if selected { bold(20.) } else { regular(20.) },
                         INK,
                     );
-                    if actions {
-                        self.entry_actions(ui, tile, v, format!("refs/heads/{branch}"), branch);
-                    } else if selected {
-                        paint_icon(ui, tile.right_center() - vec2(20., 0.), "check", 23., GREEN);
+                    let rev = format!("refs/heads/{branch}");
+                    self.entry_actions(ui, tile, v, rev.clone(), branch);
+                    // Open after drawing the menu, so the click outside the
+                    // ellipsis doesn't close it in the same frame.
+                    if r.secondary_clicked() {
+                        let id = ui.make_persistent_id(("ref menu", &rev)).with("choices");
+                        ui.memory_mut(|m| m.open_popup(id));
+                        ui.ctx().request_repaint();
                     }
                     if r.on_hover_text(*branch).clicked() {
                         if selected {

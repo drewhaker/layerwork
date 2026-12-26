@@ -1437,6 +1437,31 @@ fn history_tools(d: &mut Desktop) {
 }
 
 #[test]
+fn right_click_on_an_inactive_branch_opens_actions_without_switching() -> Result<()> {
+    isolated(
+        "right_click_on_an_inactive_branch_opens_actions_without_switching",
+        |_| {
+            let mut d = conflicting_branches();
+            let pos = d.targets["taller"];
+            let mut events = vec![Event::PointerMoved(pos)];
+            events.extend([true, false].map(|pressed| Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Secondary,
+                modifiers: Modifiers::NONE,
+            }));
+            d.draw(events);
+            assert!(d.targets.contains_key("Delete branch…"));
+            d.click("Merge into main");
+            assert!(d.targets.contains_key("Keep main"));
+            d.click("Cancel");
+            assert_eq!(d.view().branch, "main");
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn branch_review_resolution_deletion_and_restore() -> Result<()> {
     isolated("branch_review_resolution_deletion_and_restore", |_| {
         let mut d = conflicting_branches();
