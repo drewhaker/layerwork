@@ -7,6 +7,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod download;
+pub use download::Download;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Catalog {
     MakerWorld,
@@ -75,7 +78,9 @@ impl Catalog {
     /// information the file or browser actually provided.
     pub fn validate(self, source: &Source) -> Result<()> {
         ensure!(
-            Self::listing(&source.url).is_some_and(|(site, url)| site == self && url == source.url),
+            Self::listing(&source.url).is_some_and(|(site, url)| site == self && url == source.url)
+                || Download::parse(&source.url)
+                    .is_some_and(|d| d.site == self && d.public_url() == source.url),
             "Choose a direct HTTPS model page on {}",
             self.name()
         );
@@ -101,8 +106,8 @@ pub fn add_metadata(source: &mut Source, metadata: layerwork_import::Metadata) {
     if source.license.is_empty() && plain(&metadata.license, 512) {
         source.license = metadata.license;
     }
-    if source.url.is_empty() {
-        if let Some((_, url)) = Catalog::listing(&metadata.origin) {
+    if let Some((site, url)) = Catalog::listing(&metadata.origin) {
+        if source.url.is_empty() || Download::parse(&source.url).is_some_and(|d| d.site == site) {
             source.url = url;
             source.retrieved = today();
         }

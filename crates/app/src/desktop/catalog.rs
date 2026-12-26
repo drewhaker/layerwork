@@ -3,7 +3,7 @@
 use super::widgets::{hit, item, popup, rect, rule, surface, text, zone};
 use super::*;
 use crate::{
-    discovery::{self, Catalog},
+    discovery::{self, Catalog, Download},
     document::Source,
     skin::{action, bold, paint_icon, regular, strong, GREEN, LINE, MINT, MUTED, PAPER},
 };
@@ -26,6 +26,7 @@ impl Tab {
 pub(super) struct Search {
     tab: Tab,
     query: String,
+    download: Option<Download>,
     path: String,
     scale: f64,
     paste_deadline: Option<f64>,
@@ -37,6 +38,7 @@ impl Default for Search {
         Self {
             tab: Tab::default(),
             query: String::new(),
+            download: None,
             path: String::new(),
             scale: 1.,
             paste_deadline: None,
@@ -59,6 +61,9 @@ impl Search {
     }
 
     pub(super) fn choose(&mut self, path: String) {
+        if self.download.take().is_some() {
+            self.query.clear();
+        }
         self.path = path;
         self.scale = 1.;
         self.feedback.clear();
@@ -77,13 +82,21 @@ impl Search {
     fn link(&mut self, input: &str) -> bool {
         if let Some((site, url)) = Catalog::listing(input) {
             self.switch(Tab::Site(site));
+            self.download = None;
             self.query = url;
-            self.feedback.clear();
-            true
+        } else if let Some(file) = Download::parse(input) {
+            self.switch(Tab::Site(file.site));
+            self.path.clear();
+            self.scale = 1.;
+            self.query = file.public_url().into();
+            self.download = Some(file);
         } else {
-            self.feedback = "Use a MakerWorld or Thingiverse model link.".into();
-            false
+            self.feedback =
+                "Choose a MakerWorld or Thingiverse model page or direct file link.".into();
+            return false;
         }
+        self.feedback.clear();
+        true
     }
 
     fn source(&self) -> Source {
@@ -299,7 +312,23 @@ impl App {
 
     fn open_catalog(&mut self) {
         let s = &mut self.catalog;
-        if s.query.contains("://") && !s.link(&s.query.clone()) {
+        if s.download.is_none() && s.query.contains("://") && !s.link(&s.query.clone()) {
+            return;
+        }
+        if let Some(file) = s.download.take() {
+            let scale = s.scale;
+            let plate = s.plate.unwrap_or(1);
+            self.stage_cancellable("Download model", move |b, cancel| {
+                let bytes = file.fetch(cancel)?;
+                let name = Path::new(&file.name);
+                let model = layerwork_import::read_bytes(name, bytes, scale, cancel)?;
+                let source = Source {
+                    url: file.public_url().to_owned(),
+                    retrieved: discovery::today(),
+                    ..Default::default()
+                };
+                b.review_import(plate, name, scale, source, model)
+            });
             return;
         }
         let Some(site) = s.tab.site() else { return };
@@ -406,19 +435,38 @@ impl App {
         let w = ui.available_width();
         if let Some(site) = site {
             ui.label(strong(format!("Find a model on {}", site.name()), 23.));
-            let label = if s.query.contains("://") {
+            let label = if s.download.is_some() {
+                "Get model"
+            } else if s.query.contains("://") {
                 "Open"
             } else {
                 "Search"
             };
             ui.horizontal(|ui| {
-                let enter = ui
-                    .add(line(&mut s.query, w - 152.).hint_text("Search models or paste a link"))
-                    .lost_focus()
-                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                search = action(ui, label, "arrow-up-right", 136., 44., true).clicked() || enter;
+                let response =
+                    ui.add(line(&mut s.query, w - 175.).hint_text("Search models or paste a link"));
+                if response.changed() {
+                    s.download = None;
+                    s.feedback.clear();
+                }
+                let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let icon = if s.download.is_some() {
+                    "download"
+                } else {
+                    "arrow-up-right"
+                };
+                search = action(ui, label, icon, 158., 44., true).clicked() || enter;
             });
-            ui.label("Download a model in your browser. Drop the file below or choose it here.");
+            if let Some(file) = &s.download {
+                ui.label(format!(
+                    "Download {} to preview it on your plate.",
+                    file.name
+                ));
+            } else {
+                ui.label(
+                    "Model pages open in your browser. You can also paste a direct file link.",
+                );
+            }
         }
         let file = Path::new(&s.path)
             .file_name()
@@ -478,7 +526,12 @@ impl App {
             regular(18.),
             TEAL,
         );
-        if file.to_ascii_lowercase().ends_with(".stl") {
+        if s.download
+            .as_ref()
+            .map_or(file, |d| d.name.as_str())
+            .to_ascii_lowercase()
+            .ends_with(".stl")
+        {
             ui.collapsing("STL options", |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Millimeters per file unit");
@@ -561,6 +614,18 @@ mod tests {
         form.switch(Tab::File);
         assert!(form.source().url.is_empty());
         assert_eq!(form.plate, Some(2));
+    }
+
+    #[test]
+    fn direct_links_exclude_temporary_query_data_from_the_form_and_clear_on_file_selection() {
+        let url = "https://cdn.thingiverse.com/assets/12/clip.stl";
+        let mut s = Search::default();
+        assert!(s.link(&format!("{url}?temporary=value")));
+        assert_eq!(s.query, url);
+        assert_eq!(s.download.as_ref().unwrap().name, "clip.stl");
+        assert_eq!(s.tab.site(), Some(Catalog::Thingiverse));
+        s.choose("local.stl".into());
+        assert!(s.query.is_empty() && s.download.is_none() && s.source().url.is_empty());
     }
 
     #[test]
