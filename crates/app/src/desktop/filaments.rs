@@ -73,7 +73,9 @@ impl Stock {
             links,
             tests: b.lib.material_tests()?,
         };
-        if !b.lib.managed_stock()?.contains(&Filament::default().id) {
+        if stock.profiles.contains_key(Filament::LEGACY_ID)
+            && !b.lib.managed_stock()?.contains(Filament::LEGACY_ID)
+        {
             stock.hide_unused_placeholder();
         }
         Ok(stock)

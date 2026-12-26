@@ -77,7 +77,9 @@ mod tests {
         let old = open_library(&home.path().join("old"))?;
         let store = MaterialStore { lib: &live };
         let old_store = MaterialStore { lib: &old };
-        let mut existing = live.stock(&Filament::default().id)?;
+        let seed = Filament::legacy_placeholder();
+        live.save_profile(&seed.id, &serde_json::to_vec(&seed)?)?;
+        let mut existing = live.stock(&seed.id)?;
         existing.spool_label = "Label added after backup".into();
         live.save_stock(&existing)?;
         let [a, b] = example_filaments();

@@ -195,6 +195,8 @@ fn transferred_profile_retains_the_saved_color_and_tuning_without_claiming_stock
     assert!(b.lib.profile(&id).is_err());
     let default = Filament::default();
     assert!(b.assign(0, &default.id).is_err());
+    b.lib
+        .import_profile_snapshots(&[(&default.id, serde_json::to_vec(&default)?)])?;
     let example = b
         .lib
         .profile_records()?

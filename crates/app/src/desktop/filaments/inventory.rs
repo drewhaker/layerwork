@@ -9,7 +9,7 @@ impl Stock {
     /// and export. Remove only the untouched placeholder from the editor's
     /// revision list. The full lookup map and backup data stay intact.
     pub(super) fn hide_unused_placeholder(&mut self) {
-        let seed = Filament::default();
+        let seed = Filament::legacy_placeholder();
         let id = &seed.id;
         if self.profile(id) != Some(&seed)
             || !self
@@ -270,7 +270,9 @@ mod tests {
         let data = root.path();
         let lib = crate::materials::open_library(data)?;
         let materials = MaterialStore { lib: &lib };
-        let seed = Filament::default();
+        let seed = Filament::legacy_placeholder();
+        assert!(lib.profile_records()?.is_empty());
+        lib.save_profile(&seed.id, &serde_json::to_vec(&seed)?)?;
         let before = lib.profile_records()?;
         let inventory = Stock::load(materials)?;
         assert!(inventory.visible_spools(&State::default()).is_empty());
@@ -329,7 +331,8 @@ mod tests {
         for slot in [None, Some(2)] {
             let root = tempfile::tempdir()?;
             let lib = crate::materials::open_library(root.path())?;
-            let seed = Filament::default();
+            let seed = Filament::legacy_placeholder();
+            lib.save_profile(&seed.id, &serde_json::to_vec(&seed)?)?;
             assert!(Stock::load(MaterialStore { lib: &lib })?
                 .revisions
                 .is_empty());

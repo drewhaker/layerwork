@@ -3,6 +3,49 @@ use layerwork_domain::MAX_PROJECT_TRIANGLES;
 use layerwork_import::{Imported, ImportedPart};
 
 #[test]
+fn new_and_legacy_imports_keep_their_project_material_without_seeding_spools() -> Result<()> {
+    for legacy in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let project = dir.path().join("Bench");
+        let mut bench = Bench::create(&project, false, dir.path())?;
+        assert!(bench.lib.profile_records()?.is_empty());
+        assert!(!bench.design.bytes()?.windows(8).any(|s| s == b"example-"));
+        let starter = if legacy {
+            let f = Filament::legacy_placeholder();
+            let mut d = bench.design.clone();
+            d.schema = 7;
+            d.profiles = BTreeMap::from([(f.id.clone(), f.clone())]);
+            bench.project.commit(&d.bytes()?, "Legacy project")?;
+            bench.reload()?;
+            f
+        } else {
+            Filament::default()
+        };
+        let file = dir.path().join("Holder.stl");
+        fs::write(
+            &file,
+            include_bytes!("../../../../fixtures/gallery/snap-in-holder.stl"),
+        )?;
+        bench.accept(bench.import_preview(
+            &file,
+            1.,
+            Default::default(),
+            &Default::default(),
+        )?)?;
+        bench.commit("Imported model")?;
+        drop(bench);
+        let reopened = Bench::open(&project, dir.path())?;
+        assert!(reopened.lib.profile_records()?.is_empty());
+        assert_eq!(
+            reopened.design.used(),
+            std::collections::BTreeSet::from([starter.id.clone()])
+        );
+        assert_eq!(reopened.design.profiles[&starter.id], starter);
+    }
+    Ok(())
+}
+
+#[test]
 fn plates_share_a_triangle_budget_before_any_import_assets_are_queued() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let project = dir.path().join("assembly");

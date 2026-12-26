@@ -120,6 +120,16 @@ impl Design {
         }
     }
 
+    /// New geometry inherits the project's original fallback. An old
+    /// model and a newly added part must share one manual tray assignment.
+    pub fn starter_material(&self) -> String {
+        if self.profiles.contains_key(Filament::LEGACY_ID) {
+            Filament::LEGACY_ID.into()
+        } else {
+            Filament::GENERIC_ID.into()
+        }
+    }
+
     pub fn read(bytes: &[u8]) -> Result<Self> {
         let mut design: Self = serde_json::from_slice(bytes)?;
         ensure!(design.schema > 0, "Invalid design schema");

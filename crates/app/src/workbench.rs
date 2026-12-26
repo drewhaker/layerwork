@@ -35,8 +35,8 @@ pub struct Filament {
 impl Default for Filament {
     fn default() -> Self {
         Self {
-            id: "example-pla-v1".into(),
-            name: "Example PLA · Lagoon".into(),
+            id: Self::GENERIC_ID.into(),
+            name: "Generic PLA".into(),
             family: "PLA".into(),
             color: "#388B85".into(),
             nozzle_c: 210,
@@ -46,6 +46,19 @@ impl Default for Filament {
     }
 }
 impl Filament {
+    pub const GENERIC_ID: &'static str = "generic-pla-v1";
+    pub const LEGACY_ID: &'static str = "example-pla-v1";
+
+    /// Earlier versions embedded this exact revision in every project and
+    /// also inserted it into every library. Never rewrite a saved checkpoint.
+    pub(crate) fn legacy_placeholder() -> Self {
+        Self {
+            id: Self::LEGACY_ID.into(),
+            name: "Example PLA · Lagoon".into(),
+            ..Self::default()
+        }
+    }
+
     pub fn check(&self) -> Result<()> {
         ensure!(
             !self.name.trim().is_empty() && !self.family.trim().is_empty(),
@@ -358,8 +371,9 @@ impl Bench {
         }
         let file_name = source.file_name.clone();
         let record = design.register_source(source);
+        let material = design.starter_material();
         for item in input.parts {
-            let part = mesh_part(item.mesh, item.name, Filament::default().id);
+            let part = mesh_part(item.mesh, item.name, material.clone());
             design.set_source(&part.id, Some(hash.clone()), Some(record.clone()));
             design.scene.parts.push(part);
         }

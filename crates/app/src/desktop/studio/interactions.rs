@@ -97,14 +97,14 @@ fn plate_and_slot_controls_do_not_publish_and_an_invalid_fit_disables_both_actio
     let invalid = desktop.log.read()?;
     assert!(invalid.contains("Some parts do not fit the selected printer."));
     assert_eq!(invalid.matches("Change export printer").count(), 2);
-    for label in ["", "A3", "", "1 · Example PLA", ""] {
+    for label in ["", "A3", "", "1 · Generic PLA", ""] {
         assert_eq!(desktop.frame(&mut h, &view, label), None);
     }
     assert_eq!(h.slots[&Filament::default().id], Some(3));
     let ready = desktop.log.read()?;
     assert_eq!(ready.matches("Change export printer").count(), 4);
     assert!(ready.contains("Assign export filament slot"));
-    assert!(!ready.contains("Example PLA"));
+    assert!(!ready.contains("Generic PLA"));
     assert_eq!(desktop.frame(&mut h, &view, "Save 3MF only"), Some(false));
     assert_eq!(
         desktop.frame(&mut h, &view, "Generate and open"),

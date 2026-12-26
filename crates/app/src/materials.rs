@@ -535,15 +535,13 @@ impl Design {
     }
 }
 
-/// A shelf is usable before the first project is created. Opening it again
-/// verifies the immutable examples without resetting stock or archive flags.
+/// A new library has a standard process and no spools. Generic PLA lives
+/// in each new project until a tray assignment or stock action is saved.
 pub(crate) fn open_library(data: &Path) -> Result<Library> {
     let lib = Library::open(&data.join("library.sqlite3"))?;
     if !lib.is_read_only() {
         let process = Process::default();
         lib.save_process(&process.id, &serde_json::to_vec(&process)?)?;
-        let filament = Filament::default();
-        lib.save_profile(&filament.id, &serde_json::to_vec(&filament)?)?;
     }
     Ok(lib)
 }
@@ -846,12 +844,15 @@ mod tests {
     }
 
     #[test]
-    fn a_standalone_library_keeps_stock_revisions_and_examples_on_reopen() -> Result<()> {
+    fn a_fresh_library_starts_empty_and_preserves_prior_stock_on_reopen() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let data = tmp.path().join("layerwork");
         let library = open_library(&data)?;
         assert!(library.recent_projects()?.is_empty());
-        let example = Filament::default().id;
+        assert!(library.profile_records()?.is_empty());
+        let legacy = Filament::legacy_placeholder();
+        library.save_profile(&legacy.id, &serde_json::to_vec(&legacy)?)?;
+        let example = legacy.id;
         let mut stock = library.stock(&example)?;
         assert!(!stock.is_available());
         stock.available = true;

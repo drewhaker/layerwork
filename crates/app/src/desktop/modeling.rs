@@ -204,7 +204,7 @@ impl Tools {
                         name: part_name,
                         shape: self.new_shape.clone(),
                         placement: Placement::default(),
-                        material: Filament::default().id,
+                        material: view.design.starter_material(),
                     };
                     if let Ok(bounds) = part.bounds() {
                         part.placement.xyz = [

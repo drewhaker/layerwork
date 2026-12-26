@@ -641,7 +641,7 @@ impl Operation {
                     rotation_deg: 0.,
                     ..Default::default()
                 },
-                material: Filament::default().id,
+                material: d.starter_material(),
             }))
         };
         let current = |id: &str| {
