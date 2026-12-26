@@ -58,7 +58,7 @@ impl Wizard {
 
 fn stepper(ui: &mut Ui, step: Step) {
     let width = ui.available_width();
-    let compact = width < 540.;
+    let compact = width < 540. || ui.ctx().screen_rect().height() < 800.;
     let (row, _) =
         ui.allocate_exact_size(vec2(width, if compact { 35. } else { 48. }), Sense::hover());
     let span = width.min(750.) / 3.;
@@ -188,7 +188,15 @@ impl Editor {
                 let left = width * 0.505;
                 ui.allocate_ui_with_layout(vec2(left, 0.), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(left);
-                    self.visual(ui, 410., review);
+                    self.visual(
+                        ui,
+                        if ui.ctx().screen_rect().height() < 800. {
+                            350.
+                        } else {
+                            410.
+                        },
+                        review,
+                    );
                     pick = self.label_details(ui);
                 });
                 ui.add_space(7.);
@@ -316,14 +324,16 @@ impl Editor {
     ) -> Intent {
         let step = self.wizard.step;
         let screen = ctx.screen_rect().size();
-        let compact = screen.x < 680. || screen.y < 690.;
+        let compact = screen.x < 680. || screen.y < 800.;
         let margin = if compact { 12 } else { 34 };
         let width = (screen.x - 2. * margin as f32 - 28.).min(if step == Step::Method {
             1220.
         } else {
             1060.
         });
-        let height = (screen.y - 64.).min(if step == Step::Method { 728. } else { 718. });
+        // Reserve room for both printed ranges so expanding them keeps the
+        // print settings disclosure in view without shifting the dialog.
+        let height = (screen.y - 48.).min(if step == Step::Method { 728. } else { 766. });
         let offset = ((screen.y - height - 64.) / 2.).clamp(0., 95.);
         let id = egui::Id::new("filament-wizard");
         let frame =

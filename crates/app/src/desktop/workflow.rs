@@ -789,6 +789,32 @@ fn add_filament_preserves_the_draft_and_only_saves_on_review() -> Result<()> {
 }
 
 #[test]
+fn filament_ranges_leave_print_settings_and_review_in_view() -> Result<()> {
+    isolated(
+        "filament_ranges_leave_print_settings_and_review_in_view",
+        |_| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num2);
+            d.click("Add new");
+            d.click("Enter manually");
+            d.click("Enter details");
+            for label in ["Nozzle", "Bed"] {
+                d.click_at(Pos2::new(d.targets["Range"].x, d.targets[label].y));
+                assert!(d.targets["Range °C"].y > d.targets[label].y);
+            }
+            for size in [vec2(1586., 992.), vec2(1280., 720.)] {
+                d.size = size;
+                d.draw(vec![]);
+                for label in ["Print settings", "Review filament"] {
+                    assert!(d.targets.contains_key(label), "Missing {label} at {size:?}");
+                }
+            }
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn spool_editor_saves_one_temperature_and_preserves_distinct_first_layers() -> Result<()> {
     isolated(
         "spool_editor_saves_one_temperature_and_preserves_distinct_first_layers",

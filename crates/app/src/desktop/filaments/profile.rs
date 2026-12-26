@@ -197,7 +197,8 @@ impl Editor {
 
     pub(super) fn profile_fields(&mut self, ui: &mut Ui, v: &LibraryView<'_>, review: bool) {
         ui.spacing_mut().interact_size.y = 38.;
-        ui.spacing_mut().item_spacing = vec2(7., 6.);
+        let short = ui.ctx().screen_rect().height() < 800.;
+        ui.spacing_mut().item_spacing = vec2(7., if short { 3. } else { 6. });
         ui.spacing_mut().button_padding = vec2(8., 5.);
         let hint = self.suggested_name();
         let f = &mut self.profile;
