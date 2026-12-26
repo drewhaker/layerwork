@@ -200,6 +200,12 @@ impl App {
             });
         }
         let values = &mut form.as_mut().unwrap().values;
+        if self.model_state.size_folded {
+            // A collapsed section still owns unapplied input. Keep the
+            // Preview and Reset buttons available until the user resolves it.
+            return *values != layout.original;
+        }
+        ui.add_space(if small { 6. } else { 7. });
         let width = ui.available_width();
         let h = if small { 41. } else { 46. };
         for (i, label) in layout.labels.iter().enumerate() {

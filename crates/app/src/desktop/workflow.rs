@@ -1152,3 +1152,49 @@ fn ask_about_a_comparison_is_visible_removable_and_only_sent_once() -> Result<()
         },
     )
 }
+
+fn project_with_box() -> Desktop {
+    let mut d = Desktop::new();
+    d.click("Create new");
+    d.replace("Drawer organizer", "Layout test");
+    d.click("Create project");
+    d.app.act("Add test box", |b| {
+        let part = layerwork_domain::Part {
+            id: "block".into(),
+            name: "Block".into(),
+            shape: Shape::Box {
+                size: [24., 16., 12.],
+            },
+            placement: layerwork_domain::Placement {
+                xyz: [45., 50., 0.],
+                rotation_deg: 0.,
+            },
+            material: Filament::default().id,
+        };
+        b.accept(b.edit_preview(layerwork_domain::Edit::Add(part))?)?;
+        Ok(note("Block added"))
+    });
+    d.draw(vec![]);
+    d
+}
+
+#[test]
+fn folding_dimensions_retains_unapplied_input() -> Result<()> {
+    isolated("folding_dimensions_retains_unapplied_input", |_| {
+        let mut d = project_with_box();
+        d.replace("24 mm", "28");
+        d.click("Dimensions");
+        assert!(!d.targets.contains_key("Width"));
+        d.click("Dimensions");
+        assert!(d.targets.contains_key("Width"));
+        d.click("Preview edit");
+        d.click("Apply preview");
+        assert_eq!(
+            d.view().design.scene.parts[0].shape,
+            Shape::Box {
+                size: [28., 16., 12.]
+            }
+        );
+        Ok(())
+    })
+}

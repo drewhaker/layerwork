@@ -58,6 +58,7 @@ pub(super) struct State {
     focus_name: bool,
     branch_message: String,
     size: Option<dimensions::EditSize>,
+    size_folded: bool,
 }
 
 fn name(raw: &str) -> &str {
