@@ -18,28 +18,6 @@ pub(super) fn draw(ui: &Ui, center: Pos2, name: &str, size: f32, color: Color32)
         ));
     };
     match name {
-        "layerwork" => {
-            // The three courses share the same outline, even at fractional DPI.
-            paint.add(Shape::closed_line(
-                vec![
-                    p(1., 6.5),
-                    p(12., 1.),
-                    p(23., 6.5),
-                    p(23., 17.5),
-                    p(12., 23.),
-                    p(1., 17.5),
-                ],
-                stroke,
-            ));
-            for y in [6.5, 12.] {
-                paint.add(Shape::line(
-                    vec![p(1., y), p(12., y + 5.5), p(23., y)],
-                    stroke,
-                ));
-            }
-            paint.circle_filled(p(18.5, 7.4), scale * 2.3, TOP);
-            paint.circle_filled(p(18.5, 7.4), scale * 1.65, AMBER);
-        }
         "git-branch" => {
             for pt in [p(6.5, 5.), p(6.5, 18.8), p(17.5, 8.)] {
                 paint.circle_stroke(pt, 2.35 * scale, stroke);

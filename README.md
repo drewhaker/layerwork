@@ -1,4 +1,4 @@
-<p align="left"><img src="packaging/layerwork.svg" width="72" height="72" alt="Layerwork’s stacked plate logo"></p>
+<p align="left"><img src="packaging/layerwork.svg" width="72" height="72" alt="Layerwork’s layered L and gold filament dot"></p>
 
 # Layerwork
 
