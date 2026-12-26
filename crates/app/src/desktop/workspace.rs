@@ -6,6 +6,7 @@ use crate::skin::{
 };
 use egui::{vec2, Align, Rect, Sense, Stroke, StrokeKind, Ui};
 
+mod branch;
 mod canvas;
 mod dimensions;
 mod inspector;
@@ -55,6 +56,7 @@ pub(super) struct State {
     pub expanded: bool,
     branches_folded: bool,
     focus_name: bool,
+    branch_message: String,
     size: Option<dimensions::EditSize>,
 }
 
@@ -242,6 +244,7 @@ impl App {
         }
         self.model_state.dialog = Some(d);
         self.model_state.focus_name = true;
+        self.model_state.branch_message.clear();
         if matches!(d, Dialog::Branch | Dialog::Tag | Dialog::History) {
             self.comparison = None;
             self.ref_name.clear();
@@ -285,6 +288,7 @@ impl App {
                         if !matches!(self.panel,Panel::Model|Panel::History) || self.color_edit.is_some(){close=true;}
                     }
                     Dialog::History=>self.history(ui,v),
+                    Dialog::Branch=>close |= self.branch_editor(ui,v),
                     Dialog::Discard=>{
                         ui.label("This removes the current branch’s saved draft and returns to the latest checkpoint.");
                         if action(ui,"Discard draft","trash-2",0.,46.,false).clicked(){
@@ -300,23 +304,22 @@ impl App {
                             return;
                         }
                         if !save {
-                            ui.label(if dialog==Dialog::Branch {"The new branch will contain every plate and part at the selected checkpoint."}else{"A tag names a saved checkpoint."});
+                            ui.label("A tag names a saved checkpoint.");
                             if v.dirty {ui.weak("Your draft stays on the current branch. Save a checkpoint first to include those changes.");}
                         }
-                        let label=if save{"What changed?"}else if dialog==Dialog::Branch{"Branch name"}else{"Tag name"};
+                        let label=if save{"What changed?"}else{"Tag name"};
                         let value=if save {&mut self.message}else{&mut self.ref_name};
                         let field=ui.add(line(value,ui.available_width()-28.).hint_text(label).margin(egui::Margin::symmetric(12,2)));
                         if self.model_state.focus_name{field.request_focus();self.model_state.focus_name=false;}
                         let enabled=!value.trim().is_empty();
                         if !save{self.revision.field(ui,v);}
-                        let submit=ui.add_enabled_ui(enabled,|ui|action(ui,title,if save{"bookmark"}else if dialog==Dialog::Branch{"git-branch"}else{"tag"},ui.available_width(),48.,true)).inner;
+                        let submit=ui.add_enabled_ui(enabled,|ui|action(ui,title,if save{"bookmark"}else{"tag"},ui.available_width(),48.,true)).inner;
                         if enabled&&(submit.clicked()||field.lost_focus()&&ui.input(|i|i.key_pressed(egui::Key::Enter))){
                             let name=self.ref_name.trim().to_owned();
                             let rev=self.revision.value().to_owned();
                             let message=self.message.trim().to_owned();
                             self.act(title, move|b| match dialog{
                                 Dialog::Checkpoint=>Ok(note(format!("Committed {}",b.commit(&message)?))),
-                                Dialog::Branch=>{b.project.fork(&name,&rev)?;b.reload()?;Ok(note(if b.design.count()==1 {format!("Created branch {name}")}else{format!("Created {name} with all {} plates",b.design.count())}))},
                                 _=>{b.project.tag(&name,&rev)?;Ok(note(format!("Tagged {name}")))}
                             });
                             close=true;

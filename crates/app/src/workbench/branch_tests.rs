@@ -62,6 +62,34 @@ fn three_plates(dir: &Path) -> Result<Bench> {
 }
 
 #[test]
+fn live_fork_commits_the_draft_only_with_consent_and_a_valid_name() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut b = three_plates(dir.path())?;
+    let original = b.project.head()?;
+    let mut d = b.design.clone();
+    d.add_plate()?;
+    b.draft(d)?;
+    let draft = b.design.bytes()?;
+    assert!(b.fork_current("existing", None).is_err());
+    assert!(b.fork_current("main", Some("Do not commit")).is_err());
+    assert_eq!(b.project.head()?, original);
+    assert!(b.project.draft()?.is_some());
+    b.fork_current(FORK, Some("Include the fourth plate"))?;
+    assert_eq!(b.project.branch()?, FORK);
+    assert_eq!(b.design.bytes()?, draft);
+    assert_eq!(b.project.head()?, b.project.resolve(PARENT)?);
+    assert_ne!(b.project.head()?, original);
+    assert!(b.project.draft()?.is_none());
+    switch(&mut b, PARENT)?;
+    assert_eq!(b.design.bytes()?, draft);
+    b.design.select(1)?;
+    b.fork_current("clean-fork", None)?;
+    assert_eq!(b.design.plate(), 1);
+    assert_eq!(b.project.head()?, b.project.resolve(PARENT)?);
+    Ok(())
+}
+
+#[test]
 fn fork_copies_every_plate_and_isolates_changes_to_geometry_and_materials() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut b = three_plates(dir.path())?;

@@ -238,6 +238,32 @@ impl Bench {
             .context("Checkpoint was committed. Reopen to refresh the project list.")?;
         Ok(rev)
     }
+    /// Start from the live branch, including all of its plates and pending
+    /// imports. A draft is never silently left behind or silently committed.
+    pub fn fork_current(&mut self, name: &str, checkpoint: Option<&str>) -> Result<()> {
+        self.writable()?;
+        self.project.check_new_refs(Some(name), None)?;
+        let dirty = self.project.draft()?.is_some();
+        ensure!(
+            dirty == checkpoint.is_some(),
+            "The draft changed. Review the branch again."
+        );
+        let active = self.design.plate();
+        let head = if let Some(message) = checkpoint {
+            self.commit(message)?
+        } else {
+            self.project.head()?
+        };
+        self.project.fork(name, &head).with_context(|| {
+            if dirty {
+                "Checkpoint saved. Could not create the branch."
+            } else {
+                "Could not create the branch."
+            }
+        })?;
+        self.reload()?;
+        self.design.select(active)
+    }
     pub fn import_preview(
         &self,
         path: &Path,

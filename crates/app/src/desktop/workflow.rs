@@ -534,6 +534,51 @@ fn filament_steps(home: PathBuf) -> Result<()> {
 }
 
 #[test]
+fn branch_prompt_keeps_the_draft_until_confirmed() -> Result<()> {
+    isolated("branch_prompt_keeps_the_draft_until_confirmed", |_| {
+        let mut d = Desktop::new();
+        d.replace("Drawer organizer", "Branch example");
+        d.click("Create project");
+        d.app.act("Add build plate", |b| {
+            let mut next = b.design.clone();
+            next.add_plate()?;
+            b.draft(next)?;
+            Ok(note("Added plate"))
+        });
+        d.draw(vec![]);
+        let original = d.view().head.clone();
+        for cancel in [true, false] {
+            d.app.open_editor(workspace::Dialog::Branch);
+            d.draw(vec![]);
+            d.draw(vec![Event::Text("headphone-holder".into())]);
+            assert!(d.targets.contains_key("Save a checkpoint on main?"));
+            d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
+            assert_eq!(d.view().head, original);
+            assert!(d.view().dirty);
+            if cancel {
+                d.click("Cancel");
+                assert!(d.view().dirty);
+                assert_eq!(d.view().branch, "main");
+            } else {
+                d.click("Save checkpoint and create branch");
+            }
+        }
+        assert_eq!(d.view().branch, "headphone-holder");
+        assert_eq!(d.view().design.count(), 2);
+        assert!(!d.view().dirty);
+        let new_head = d.view().head.clone();
+        assert_ne!(new_head, original);
+        d.app.switch_to("main".into(), None);
+        d.draw(vec![]);
+        assert_eq!(d.view().head, new_head);
+        d.app.open_editor(workspace::Dialog::Branch);
+        d.draw(vec![]);
+        assert!(!d.targets.contains_key("Save a checkpoint on main?"));
+        Ok(())
+    })
+}
+
+#[test]
 fn local_pin_chat() -> Result<()> {
     isolated("local_pin_chat", |_home| {
         let mut d = Desktop::new();
