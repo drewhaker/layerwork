@@ -387,7 +387,7 @@ fn publish(
     };
     before_publish(&artifact)?;
     rename_noreplace(temp.path(), &dest)?;
-    let _ = temp.into_path();
+    let _ = temp.keep();
     sync_directory(&dir)?;
     Ok(artifact)
 }

@@ -846,13 +846,13 @@ smallvec 1.16.7 / LICENSE-APACHE
 smol_str 0.2.2 / LICENSE-APACHE
 socket2 0.6.7 / LICENSE-APACHE
 stable_deref_trait 1.2.1 / LICENSE-APACHE
-tempfile 3.10.1 / LICENSE-APACHE
+tempfile 3.27.0 / LICENSE-APACHE
 ttf-parser 0.25.1 / LICENSE-APACHE
 unicode-segmentation 1.14.0 / LICENSE-APACHE
 unicode-width 0.1.14 / LICENSE-APACHE
 unicode-xid 0.2.6 / LICENSE-APACHE
 url 2.5.9 / LICENSE-APACHE
-uuid 1.8.0 / LICENSE-APACHE
+uuid 1.30.0 / LICENSE-APACHE
 vcpkg 0.2.15 / LICENSE-APACHE
 version_check 0.9.5 / LICENSE-APACHE
 weezl 0.1.12 / LICENSE-APACHE
@@ -10905,7 +10905,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ========================================================================
-tempfile 3.10.1 / LICENSE-MIT
+tempfile 3.27.0 / LICENSE-MIT
 
 Copyright (c) 2015 Steven Allen
 
@@ -12316,7 +12316,7 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 
 ========================================================================
-uuid 1.8.0 / LICENSE-MIT
+uuid 1.30.0 / LICENSE-MIT
 
 Copyright (c) 2014 The Rust Project Developers
 Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
