@@ -1,0 +1,92 @@
+name: Notify Matrix
+
+on:
+  issues:
+    types: [opened, reopened, closed]
+  pull_request_target:
+    types: [opened, reopened, closed]
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Existing public Layerwork issue or pull request to share
+        type: number
+        required: true
+
+# This workflow can use a room webhook for fork PRs. Never check out code, run
+# scripts from the repository, load artifacts, or interpolate event text in code.
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      github.repository == 'mahaker1219/layerwork' &&
+      github.event.repository.private == false &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Share the public title and link with the Layerwork room
+        env:
+          MATRIX_WEBHOOK_URL: ${{ secrets.MATRIX_WEBHOOK_URL }}
+        shell: bash
+        run: |
+          python3 -I - <<'PY'
+          import http.client
+          import json
+          import os
+          import re
+          from urllib.parse import urlsplit
+
+          repo = "mahaker1219/layerwork"
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
+              event = json.load(stream)
+
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              number = int(event["inputs"]["number"])
+              if number <= 0:
+                  raise SystemExit("Enter a positive issue or pull request number.")
+              # The public Issues API also returns pull requests. No GitHub token needed.
+              api = http.client.HTTPSConnection("api.github.com", timeout=15)
+              api.request("GET", f"/repos/{repo}/issues/{number}",
+                          headers={"User-Agent": "Layerwork-Matrix"})
+              response = api.getresponse()
+              if response.status != 200:
+                  raise SystemExit(f"GitHub lookup failed (HTTP {response.status}).")
+              item = json.load(response)
+              is_pr = "pull_request" in item
+              action = "merged" if item.get("pull_request", {}).get("merged_at") else item["state"]
+          else:
+              is_pr = "pull_request" in event
+              item = event["pull_request"] if is_pr else event["issue"]
+              number = int(item["number"])
+              action = "merged" if item.get("merged") else event["action"]
+
+          # Limit untrusted text to a short, single-line title without mentions or links.
+          title = "".join(c if c.isprintable() else " " for c in item["title"])
+          title = re.sub(r"(?i)(?:\w+://|www\.|matrix:)\S+", "[link]", title)
+          title = " ".join(title.split()).replace("@", "＠").replace("<", "‹").replace(">", "›")
+          if len(title) > 140:
+              title = title[:139].rstrip() + "…"
+          kind, path = ("PR", "pull") if is_pr else ("Issue", "issues")
+          link = f"https://github.com/{repo}/{path}/{number}"
+          text = f"Layerwork · {kind} #{number} {action} — {title}\n{link}"
+
+          # Keep the secret URL, response body and exception details out of Actions logs.
+          webhook = os.environ.get("MATRIX_WEBHOOK_URL", "").strip()
+          if not webhook:
+              raise SystemExit("Set the MATRIX_WEBHOOK_URL repository secret to enable notifications.")
+          try:
+              url = urlsplit(webhook)
+              if url.scheme != "https" or not url.hostname or url.username or url.fragment:
+                  raise ValueError()
+              connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=20)
+              target = (url.path or "/") + ("?" + url.query if url.query else "")
+              connection.request("POST", target, json.dumps({"text": text}).encode(),
+                                 {"Content-Type": "application/json", "User-Agent": "Layerwork-Matrix"})
+              status = connection.getresponse().status
+          except (OSError, ValueError, http.client.HTTPException):
+              raise SystemExit("Unable to reach the Matrix webhook over HTTPS.") from None
+          if not 200 <= status < 300:
+              raise SystemExit(f"Matrix webhook rejected the notification (HTTP {status}).")
+          print(f"Matrix webhook accepted {kind} #{number} ({action}).")
+          PY
