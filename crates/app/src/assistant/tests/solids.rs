@@ -115,3 +115,53 @@ fn malformed_features_and_injected_geometry_never_reach_a_draft() -> Result<()> 
     assert!(b.project.draft()?.is_none());
     Ok(())
 }
+
+#[test]
+fn percentage_is_absolute_and_new_cuts_keep_their_physical_dimensions() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut b = Bench::create(&temp.path().join("Scaled"), false, temp.path())?;
+    let mut next = b.design.clone();
+    next.apply_edit(Edit::Add(Part {
+        id: "plate".into(),
+        name: "Mount".into(),
+        shape: Shape::Box {
+            size: [40., 20., 4.],
+        },
+        placement: Placement {
+            xyz: [40., 40., 0.],
+            ..Default::default()
+        },
+        material: Filament::default().id,
+    }))?;
+    next.scale_part("plate", 0.75)?;
+    b.draft(next)?;
+    let r = make_request(&b, Intent::Auto)?;
+    let scale = |percent| json!({"tool":"scale","id":"plate","percent":percent});
+    assert!(r
+        .interpret(&b, &reply(&r, json!([scale(0)]), &["plate"]))
+        .is_err());
+    let cut = json!({"tool":"modify_solid","id":"plate","features":[
+        {"operation":"cut","xyz":[35,15,-1],"shape":{"kind":"box","size_mm":[10,10,10]}}
+    ]});
+    let Answer::Draft(review) =
+        r.interpret(&b, &reply(&r, json!([scale(200), cut]), &["plate"]))?
+    else {
+        panic!()
+    };
+    b.accept(*review)?;
+    let data: Value = serde_json::from_str(&make_request(&b, Intent::Auto)?.text)?;
+    let p = &data["project"]["parts"][0];
+    assert_eq!(p["scale_percent"], 200.);
+    assert_eq!(p["size"], json!([80., 40., 8.]));
+    assert_eq!(
+        p["feature"]["tool_placement"]["xyz"],
+        json!([35., 15., -1.])
+    );
+    assert_eq!(
+        p["surface_samples"][0]["crossings_mm"],
+        json!([20., 55., 65., 100.])
+    );
+    b.undo()?;
+    assert_eq!(b.design.scene.parts[0].placement.scale, 0.75);
+    Ok(())
+}

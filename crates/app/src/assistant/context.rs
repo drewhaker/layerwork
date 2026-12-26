@@ -39,7 +39,11 @@ fn geometry(part: &Part, sample: bool) -> Result<Value> {
         }
         Shape::Boolean {
             op, tool_placement, ..
-        } => json!({"boolean":op,"tool_placement":tool_placement}),
+        } => json!({"boolean":op,"tool_placement":Placement {
+            xyz:tool_placement.xyz.map(|mm|mm*scale),
+            rotation_deg:tool_placement.rotation_deg,
+            scale:tool_placement.scale * scale
+        }}),
         Shape::Section {
             axis,
             offset_mm,
@@ -52,7 +56,7 @@ fn geometry(part: &Part, sample: bool) -> Result<Value> {
         Shape::Oriented { xyzw, .. } => json!({"orientation_xyzw":xyzw}),
     };
     let mut row = json!({"id":part.id, "name":part.name, "feature":feature,
-        "size":b.size(),"min":b.min,"max":b.max,"placement":part.placement});
+        "size":b.size(),"min":b.min,"max":b.max,"placement":part.placement,"scale_percent":scale*100.});
     if let Shape::Extrude { outline, .. } = &part.shape {
         if outline.len() <= 128 {
             row["feature"]["local_outline_mm"] = json!(outline

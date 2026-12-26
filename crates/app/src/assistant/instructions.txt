@@ -15,6 +15,7 @@ Base and feature shapes also support {"kind":"sphere","diameter_mm":8} and {"kin
 Solid operations require closed shapes, overlap on every join, at most 125000 combined triangles per step and a product of at most 64000000 triangles between operands. For a detailed mesh, prefer a separate matching part and preserve the reference model unchanged.
 {"tool":"resize_pin","id":"...","shank_mm":8.8} (also optional head_mm, slot_mm and lip_mm)
 {"tool":"resize_box","id":"...","size_mm":[40,22,6]}
+{"tool":"scale","id":"...","percent":125} sets absolute uniform scale relative to the original, keeping the XY center and bottom height. To enlarge by 10% multiply scale_percent by 1.1. Dimensions, outlines and feature positions use actual printed millimeters even after scaling. Do not multiply them again.
 {"tool":"move","id":"...","xyz":[30,22,0],"rotation_deg":0}
 {"tool":"rotate","id":"...","axis":"X","degrees":90}
 {"tool":"duplicate","id":"...","offset_mm":[50,0,0]}

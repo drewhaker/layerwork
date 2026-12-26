@@ -72,7 +72,7 @@ pub(super) struct Feature {
     shape: Primitive,
 }
 
-pub(super) fn build(mut base: Shape, features: Vec<Feature>) -> Result<Shape> {
+pub(super) fn build(mut base: Shape, features: Vec<Feature>, scale: f64) -> Result<Shape> {
     ensure!(features.len() <= 8, "Use at most eight features in a solid");
     let count = features.len();
     let has_join = features.iter().any(|f| matches!(f.operation, Method::Join));
@@ -80,10 +80,12 @@ pub(super) fn build(mut base: Shape, features: Vec<Feature>) -> Result<Shape> {
         base = Shape::Boolean {
             base: Box::new(base),
             tool: Box::new(feature.shape.shape()?),
+            // Model-supplied dimensions are physical. Convert to the
+            // target's local space exactly once, before its outer scale.
             tool_placement: Placement {
-                xyz: feature.xyz,
+                xyz: feature.xyz.map(|mm| mm / scale),
                 rotation_deg: feature.rotation_deg,
-                ..Default::default()
+                scale: scale.recip(),
             },
             op: match feature.operation {
                 Method::Join => BooleanOp::Union,

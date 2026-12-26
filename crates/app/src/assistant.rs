@@ -443,6 +443,10 @@ enum Operation {
         id: String,
         features: Vec<Feature>,
     },
+    Scale {
+        id: String,
+        percent: f64,
+    },
     Remove {
         id: String,
     },
@@ -543,6 +547,7 @@ impl Operation {
             Self::AddPlate {} => "Proposed adding a build plate",
             Self::AddSolid { .. } => "Proposed building a solid",
             Self::ModifySolid { .. } => "Proposed changing solid features",
+            Self::Scale { .. } => "Proposed scaling a part",
             Self::Remove { .. } => "Proposed removing a part",
             Self::AddBox { .. } => "Proposed adding a box",
             Self::AddCylinder { .. } => "Proposed adding a cylinder",
@@ -586,6 +591,7 @@ impl Operation {
         match self {
             Self::ResizePin { id, .. }
             | Self::ModifySolid { id, .. }
+            | Self::Scale { id, .. }
             | Self::Remove { id }
             | Self::ResizeBox { id, .. }
             | Self::Move { id, .. }
@@ -643,14 +649,22 @@ impl Operation {
                 xyz,
                 base,
                 features,
-            } => add(name, modeling::build(base.shape()?, features)?, xyz)?,
+            } => add(name, modeling::build(base.shape()?, features, 1.)?, xyz)?,
             Self::ModifySolid { id, features } => {
                 ensure!(
                     !features.is_empty(),
                     "Choose at least one feature to add or cut"
                 );
-                let shape = modeling::build(current(&id)?.shape.clone(), features)?;
+                let part = current(&id)?;
+                let shape = modeling::build(part.shape.clone(), features, part.placement.scale)?;
                 Edit::Reshape { id, shape }
+            }
+            Self::Scale { id, percent } => {
+                ensure!(
+                    (0.01..=1_000_000.).contains(&percent),
+                    "Enter a positive scale between 0.01% and 1000000%"
+                );
+                return d.scale_part(&id, percent / (current(&id)?.placement.scale * 100.));
             }
             Self::Remove { id } => Edit::Remove { id },
             Self::AddBox { name, size_mm, xyz } => add(name, Shape::Box { size: size_mm }, xyz)?,
