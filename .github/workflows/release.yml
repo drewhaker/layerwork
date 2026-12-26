@@ -2,19 +2,17 @@ name: Draft Layerwork release
 on:
   push:
     tags: ['[0-9]+.[0-9]+.[0-9]+']
-  workflow_dispatch:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  prepare:
-    if: github.ref_type == 'tag'
+  candidate:
+    if: github.ref_type == 'tag' && github.event.deleted != true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -24,10 +22,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Match an annotated release tag to successful main CI
+      - name: Match an annotated tag on main to the app, formula and changelog
         id: candidate
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -35,16 +31,28 @@ jobs:
           sha=$(git rev-parse HEAD)
           test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$sha"
           git merge-base --is-ancestor "$sha" origin/main
+          cd packaging/release
+          python3 -B -c 'import prepare, sys; prepare.release_notes(prepare.ROOT, sys.argv[1])' "$GITHUB_REF_NAME"
           echo "commit=$sha" >> "$GITHUB_OUTPUT"
-          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&head_sha=$sha&status=success" \
-            --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | first | .id')
-          if [[ ! "$run_id" =~ ^[0-9]+$ ]]; then
-            echo 'Run Verify Layerwork on main for the exact commit before tagging.' >&2
-            exit 1
-          fi
-          echo "Using $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id at $sha"
-          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/packages" \
-            --name ubuntu --name macos --name windows --name brew-linux --name brew-macos
+
+  verify:
+    needs: candidate
+    uses: ./.github/workflows/ci.yml
+
+  prepare:
+    needs: [candidate, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.candidate.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '{ubuntu,macos,windows,brew-linux,brew-macos}'
+          path: ${{ runner.temp }}/packages
+          merge-multiple: false
       - name: Check release inputs, select the changelog and write SHA256SUMS
         run: |
           python3 -I packaging/release/prepare.py "$GITHUB_REF_NAME" "$(git rev-parse HEAD)" \
@@ -58,7 +66,7 @@ jobs:
           retention-days: 1
 
   draft:
-    needs: prepare
+    needs: [candidate, prepare]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -72,7 +80,7 @@ jobs:
       - name: Verify checksums and create an unpublished release
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ needs.prepare.outputs.commit }}
+          COMMIT: ${{ needs.candidate.outputs.commit }}
         run: |
           set -euo pipefail
           (cd draft/assets && sha256sum --strict --check SHA256SUMS)

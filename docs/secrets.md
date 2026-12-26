@@ -19,7 +19,7 @@ Use the reported path, line and rule to find the value locally. Remove it, stage
 
 ## Test or scan history
 
-Use a full checkout of all branches and tags in CI. For GitHub Actions set `fetch-depth: 0`. The history check scans all locally available refs and rejects shallow clones.
+GitHub Actions runs the history scan on every branch push, on pull requests and on version tags. Pull requests and version tags also exercise the hook in disposable repositories. Use a full checkout in CI with `fetch-depth: 0`. The history check scans all locally available refs and rejects shallow clones.
 
 ```bash
 bash scripts/setup-secrets.sh --install-only

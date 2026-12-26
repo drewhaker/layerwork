@@ -1,15 +1,8 @@
 name: Verify Layerwork
 on:
-  push:
-    branches: [main]
   pull_request:
-  workflow_dispatch:
-    inputs:
-      platform:
-        description: Branch package preview (main always verifies all packages)
-        type: choice
-        options: [all, ubuntu, macos, windows]
-        default: all
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
 
 permissions:
   contents: read
@@ -28,35 +21,22 @@ env:
 
 jobs:
   safety:
-    name: Secrets and packaging checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Verify the hook and scan all branches and tags
-        run: |
-          bash scripts/setup-secrets.sh --install-only
-          bash scripts/test-secrets.sh
-          bash scripts/check-secrets.sh history
-      - name: Exercise packaging and release checks
-        run: |
-          python3 -B -m unittest discover -s crates/import/step
-          python3 -B -m unittest discover -s packaging/macos
-          python3 -B -m unittest discover -s packaging/release
+    uses: ./.github/workflows/secrets.yml
 
   ubuntu:
     name: Ubuntu 24.04 x64
     needs: safety
-    if: github.ref == 'refs/heads/main' || github.event_name != 'workflow_dispatch' || !inputs.platform || inputs.platform == 'all' || inputs.platform == 'ubuntu'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Exercise packaging and release checks
+        run: |
+          python3 -B -m unittest discover -s crates/import/step
+          python3 -B -m unittest discover -s packaging/macos
+          python3 -B -m unittest discover -s packaging/release
       - name: Install system libraries and test tools
         run: |
           sudo apt-get update
@@ -84,6 +64,7 @@ jobs:
           ./scripts/check-plates.sh
           ./scripts/check-colors.sh
       - name: Build the Ubuntu installer and test the installed application
+        if: github.ref_type == 'tag'
         env:
           CARGO_NET_OFFLINE: 'true'
         run: |
@@ -92,7 +73,7 @@ jobs:
           docker pull ubuntu:24.04
           ./scripts/check-ubuntu.sh dist/*.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.platform == 'ubuntu')
+        if: github.ref_type == 'tag'
         with:
           name: ubuntu
           path: dist/*.deb
@@ -103,7 +84,6 @@ jobs:
   macos:
     name: macOS 15 Apple Silicon
     needs: safety
-    if: github.ref == 'refs/heads/main' || github.event_name != 'workflow_dispatch' || !inputs.platform || inputs.platform == 'all' || inputs.platform == 'macos'
     runs-on: macos-15
     timeout-minutes: 75
     env:
@@ -126,12 +106,12 @@ jobs:
           cargo test --workspace --locked --no-fail-fast
           cargo test -p layerwork-import --locked -- --include-ignored
       - name: Assemble the app, check its libraries and test both archives
-        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.platform == 'macos')
+        if: github.ref_type == 'tag'
         run: |
           python3 packaging/build-release.py
           python3 -B packaging/macos/build.py --helper target/debug/layerwork-step
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.platform == 'macos')
+        if: github.ref_type == 'tag'
         with:
           name: macos
           path: |
@@ -144,7 +124,7 @@ jobs:
   windows-step:
     name: Windows STEP runtime
     needs: safety
-    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.platform == 'windows')
+    if: github.ref_type == 'tag'
     runs-on: windows-2025
     timeout-minutes: 220
     env:
@@ -188,7 +168,6 @@ jobs:
   windows:
     name: Windows x64
     needs: safety
-    if: github.ref == 'refs/heads/main' || github.event_name != 'workflow_dispatch' || !inputs.platform || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
@@ -202,10 +181,10 @@ jobs:
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked --no-fail-fast
       - name: Build the desktop application
-        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.platform == 'windows')
+        if: github.ref_type == 'tag'
         run: python packaging/build-release.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.platform == 'windows')
+        if: github.ref_type == 'tag'
         with:
           name: windows-app
           path: target/release/layerwork.exe
@@ -216,6 +195,7 @@ jobs:
   installer:
     name: Windows per-user installation
     needs: [windows, windows-step]
+    if: github.ref_type == 'tag'
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -250,7 +230,7 @@ jobs:
   homebrew:
     name: Homebrew on ${{ matrix.platform }}
     needs: safety
-    if: github.ref == 'refs/heads/main'
+    if: github.ref_type == 'tag'
     strategy:
       fail-fast: false
       matrix:
@@ -271,7 +251,7 @@ jobs:
             eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           fi
           brew --version
-          packaging/homebrew/check.sh --snapshot --bottle "$RUNNER_TEMP/layerwork-bottles"
+          packaging/homebrew/check.sh --bottle "$RUNNER_TEMP/layerwork-bottles"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: brew-${{ matrix.platform }}

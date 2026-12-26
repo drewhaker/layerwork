@@ -1,4 +1,4 @@
-"""Stage only the six verified archives from a single successful main build.
+"""Stage the six verified packages built by a single release tag workflow.
 
 Usage: python3 packaging/release/prepare.py TAG COMMIT INPUT OUTPUT
 The output directory must not exist. The workflow publishes OUTPUT/assets
