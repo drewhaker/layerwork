@@ -481,7 +481,7 @@ mod tests {
         let payload = request_body(
             "model",
             "Return one JSON object",
-            "My prompt",
+            "Return one JSON object",
             &[image, other],
         )?;
         assert_eq!(payload["store"], false);
@@ -496,7 +496,10 @@ mod tests {
             .starts_with("data:image/png;base64,"));
         assert_eq!(content[1]["type"], "input_image");
         assert_eq!(content[1]["image_url"], "data:image/jpeg;base64,/9j/AQ==");
-        assert_eq!(content[2], json!({"type":"input_text","text":"My prompt"}));
+        assert_eq!(
+            content[2],
+            json!({"type":"input_text","text":"Return one JSON object"})
+        );
         let plain = request_body("model", "Rules", "Prompt", &[])?;
         assert!(plain.get("text").is_none());
         assert_eq!(plain.as_object().unwrap().len(), 5);

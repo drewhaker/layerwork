@@ -11,6 +11,7 @@ fn one_composer_routes_questions_designs_history_tests_labels_and_exports() -> R
     let request = Request::capture(&b, &input, 0, &["Photo 1".into()])?;
     assert_eq!(request.intent, Intent::Auto);
     assert!(request.instructions().contains("one complete JSON object"));
+    assert!(request.text.contains("Return one JSON object"));
     assert!(request.instructions().contains("add_box"));
     assert!(matches!(
         request.interpret(&b, &reply(&request, json!([]), &[]))?,
@@ -70,6 +71,7 @@ fn one_composer_routes_questions_designs_history_tests_labels_and_exports() -> R
         assert_eq!(action.intent(), kind);
     }
     let no_image = Request::capture(&b, &input, 0, &[])?;
+    assert!(!no_image.text.contains("reply_format"));
     let label = reply(
         &no_image,
         json!([{"tool":"label","fields":{"color":"Blue"}}]),

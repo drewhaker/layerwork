@@ -298,7 +298,7 @@ async fn first_login_to_stream_and_signout_uses_only_the_selected_profile() -> R
         &token,
         &choices[0].slug,
         "Return one JSON object",
-        "Example",
+        r#"{"request":"Example","reply_format":"Return one JSON object"}"#,
         &[image],
         &cancel,
     )
@@ -337,6 +337,10 @@ async fn first_login_to_stream_and_signout_uses_only_the_selected_profile() -> R
     let payload: Value = serde_json::from_str(&requests[4].body)?;
     assert_eq!(payload["model"], "eligible");
     assert_eq!(payload["text"]["format"]["type"], "json_object");
+    assert!(payload["instructions"].as_str().unwrap().contains("JSON"));
+    let prompt = &payload["input"][0]["content"][1];
+    assert_eq!(prompt["type"], "input_text");
+    assert!(prompt["text"].as_str().unwrap().contains("JSON"));
     assert_eq!(payload["store"], false);
     assert_eq!(payload["stream"], true);
     assert!(requests[6]

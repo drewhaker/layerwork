@@ -242,6 +242,19 @@ impl Request {
         }
     }
 
+    fn message(id: &str, source: &str, intent: Intent, prompt: &str, media: &[String]) -> Value {
+        let mut data = json!({
+            "request_id": id, "source_sha256": source, "request": prompt,
+            "intent": intent, "stills": media
+        });
+        // JSON mode needs an explicit JSON request in user input too, even
+        // when the user's own prompt only asks about the attached pictures.
+        if !media.is_empty() {
+            data["reply_format"] = json!("Return one JSON object for all attached images");
+        }
+        data
+    }
+
     /// A shelf scan is bound to the attached stills, independent of any
     /// project, account, default printer or current selection.
     pub fn capture_label(prompt: &str, media: &[String], image_hashes: &[String]) -> Result<Self> {
@@ -254,10 +267,8 @@ impl Request {
         // Include the request nonce so two scans do not share a persistent
         // fingerprint of the same box photo.
         let hash = digest(&serde_json::to_vec(&(&id, image_hashes))?);
-        let text = serde_json::to_string_pretty(&json!({
-            "request_id": id, "source_sha256": hash, "request": prompt,
-            "intent": Intent::Label, "stills": media
-        }))?;
+        let text =
+            serde_json::to_string_pretty(&Self::message(&id, &hash, Intent::Label, prompt, media))?;
         bounded(&text, 72 * 1024)?;
         Ok(Self {
             source: Source::Label(hash),
@@ -353,7 +364,7 @@ impl Request {
         let base = b.base()?;
         let checkpoint = pinned.as_ref().map_or(&base.head, |p| &p.revision);
         let source = pinned.as_ref().map_or(&base.hash, |p| &p.source_sha256);
-        let mut data = json!({"request_id":id,"source_sha256":source,"request":input.prompt,"intent":intent,"stills":media});
+        let mut data = Self::message(&id, source, intent, &input.prompt, media);
         data["conversation"] = json!(conversation(input)?);
         data["conversation_omitted"] = json!(input.conversation.len());
         if intent == Intent::Reference
@@ -1542,6 +1553,7 @@ mod tests {
             json!({
                 "request_id": scan.id, "source_sha256": scan.source_sha256(),
                 "request": prompt, "intent": "label", "stills": photos,
+                "reply_format": "Return one JSON object for all attached images",
             })
         );
         assert!(scan.shared_colors().is_empty());
