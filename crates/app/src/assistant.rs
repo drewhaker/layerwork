@@ -862,16 +862,31 @@ impl Request {
         );
         // Some providers put the single JSON payload in a markdown block.
         // Accept that wrapper alone, never code embedded in an explanation.
-        let text = text.trim();
+        let text = text.trim().trim_start_matches('\u{feff}').trim_start();
         let body = text
             .split_once('\n')
-            .filter(|(marker, _)| matches!(marker.trim_end(), "```json" | "```"))
-            .and_then(|(_, rest)| rest.strip_suffix("\n```"))
-            .unwrap_or(text);
-        let mut r: Response = serde_json::from_str(body).map_err(|_| {
-            anyhow!(
-                "Unexpected response format. No changes made. Ask for a smaller change or retry."
-            )
+            .filter(|(marker, _)| {
+                let marker = marker.trim_end();
+                marker == "```" || marker.eq_ignore_ascii_case("```json")
+            })
+            .and_then(|(_, rest)| rest.rsplit_once('\n'))
+            .filter(|(_, marker)| marker.trim() == "```")
+            .map_or(text, |(body, _)| body.trim());
+        // A derived serde struct can also accept a positional array. Only
+        // named fields are part of the protocol. Don't surface serde errors
+        // directly since they can quote arbitrary model or label text.
+        const FORMAT: &str = "Layerwork could not read the ChatGPT reply. No changes made. Ask for one result at a time.";
+        ensure!(body.starts_with('{'), FORMAT);
+        let mut r: Response = serde_json::from_str(body).map_err(|error| {
+            if error.is_eof() {
+                anyhow!("ChatGPT returned a truncated reply. No changes made. Ask for a shorter answer.")
+            } else if !error.is_data() {
+                anyhow!(FORMAT)
+            } else if self.intent == Intent::Label {
+                anyhow!("ChatGPT returned an unsupported label response. Nothing saved. Scan one spool at a time or enter the fields manually.")
+            } else {
+                anyhow!("ChatGPT returned unsupported reply fields. No changes made. Ask for one edit or a description only.")
+            }
         })?;
         ensure!(
             r.request_id == self.id && r.source_sha256 == self.source_sha256(),

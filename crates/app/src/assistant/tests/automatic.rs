@@ -20,10 +20,29 @@ fn one_composer_routes_questions_designs_history_tests_labels_and_exports() -> R
     assert!(matches!(request.interpret(&b, &design)?, Answer::Draft(_)));
     let block = format!("```json\r\n{design}\r\n```");
     assert!(matches!(request.interpret(&b, &block)?, Answer::Draft(_)));
+    let wrapped = format!("\u{feff}```JSON\n{design}\n  ```");
+    assert!(matches!(request.interpret(&b, &wrapped)?, Answer::Draft(_)));
     for mixed in [
         format!("Example\n{block}"),
         format!("{block}\n{block}"),
         format!("{block}\nDo this"),
+        format!("{design}{design}"),
+        format!(r#"{{"request_id":"other",{}"#, &design[1..]),
+        json!([
+            request.id,
+            request.source_sha256(),
+            "Preview",
+            [],
+            ["pin-3"],
+            [pin(8.8)]
+        ])
+        .to_string(),
+        json!({"tool":"resize_pin","id":"pin-3","shank_mm":8.8}).to_string(),
+        reply(
+            &request,
+            json!([{"tool":"resize_pin","arguments":{"id":"pin-3","shank_mm":8.8}}]),
+            &["pin-3"],
+        ),
     ] {
         assert!(request.interpret(&b, &mixed).is_err());
     }

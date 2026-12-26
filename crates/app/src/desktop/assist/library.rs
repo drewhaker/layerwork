@@ -843,7 +843,10 @@ mod tests {
     fn closed_scan_drops_late_answers_and_a_broken_response_cannot_be_applied() -> Result<()> {
         let ctx = egui::Context::default();
         let mut a = Assistant::default();
-        let packet = packet(Trace::default())?;
+        let dir = tempfile::tempdir()?;
+        a.log = diagnostics::Log::new(dir.path().join("logs"));
+        a.log.set_enabled(true)?;
+        let packet = packet(a.log.start("Prepare label scan"))?;
         a.begin_scan()?;
         a.scan.as_mut().unwrap().wait_for(packet.clone());
         queue(&mut a, reply(&packet)?);
@@ -858,9 +861,29 @@ mod tests {
             "Keep for retry".into(),
             still,
         )]))?;
-        queue(&mut a, ResultData::Answer("broken".into(), None));
+        queue(
+            &mut a,
+            ResultData::Answer(
+                r#"{"private":"data:image/jpeg;base64,example"}"#.into(),
+                None,
+            ),
+        );
         a.receive(&ctx);
         assert!(a.error);
+        assert!(a.status.contains("enter the fields manually"));
+        let log = a.log.read()?;
+        assert!(log.contains("ChatGPT returned an unsupported label response."));
+        for value in [
+            "private",
+            "data:image",
+            "base64",
+            "Keep for retry",
+            "source_sha256",
+        ] {
+            assert!(!log.contains(value) && !a.status.contains(value));
+        }
+        a.receive(&ctx);
+        assert!(a.flight.is_none());
         assert_eq!(a.attachments().included()?[0].0, "Keep for retry");
         assert!(a.response.is_none());
         assert!(a.end_scan().and_then(|s| s.into_editor(&a.log)).is_none());
