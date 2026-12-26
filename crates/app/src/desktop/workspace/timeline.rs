@@ -156,7 +156,7 @@ impl App {
         self.revision = Default::default();
         self.model_state.expanded = false;
         self.selected = initial(&v.design);
-        self.camera.fit(None);
+        self.camera.fit_parts();
         if self.panel == Panel::History {
             self.panel = Panel::Model;
         }

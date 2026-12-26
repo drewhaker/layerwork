@@ -205,6 +205,9 @@ impl App {
             if item(ui, "scan", "Fit selection", false) {
                 self.camera.fit(v.objects.get(self.selected));
             }
+            if item(ui, "boxes", "Fit all parts", false) {
+                self.camera.fit_parts();
+            }
         });
     }
 

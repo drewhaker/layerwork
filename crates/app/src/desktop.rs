@@ -462,7 +462,7 @@ impl App {
                         self.studio_revision = "HEAD".into();
                         self.return_panel = Panel::Model;
                         self.return_focus = ReturnFocus::None;
-                        self.camera = Camera::default();
+                        self.camera.fit_parts();
                         self.notes.clear();
                         self.photo.clear();
                         self.message.clear();
@@ -480,7 +480,7 @@ impl App {
                     if let (Some(before), Some(after)) = (&self.view, &v) {
                         if before.design.plate() != after.design.plate() {
                             self.selected = workspace::initial(&after.design);
-                            self.camera.fit(None);
+                            self.camera.fit_parts();
                         }
                         if before.base != after.base {
                             self.model_state.past = None;
@@ -585,7 +585,7 @@ impl App {
                         self.catalog.plate = None;
                         if let Some(index) = v.objects.iter().position(|obj| obj.id == id) {
                             self.selected = index;
-                            self.camera.fit(None);
+                            self.camera.fit(v.objects.get(index));
                             self.model_state.added = Some(workspace::ImportNotice {
                                 id,
                                 label: format!(
@@ -605,7 +605,7 @@ impl App {
                         self.model_state.past = Some(past);
                         self.model_state.dialog = None;
                         self.model_state.expanded = true;
-                        self.camera.fit(None);
+                        self.camera.fit_parts();
                         self.color_edit = None;
                     }
                     if let Some(preview) = &mut self.preview {
@@ -629,12 +629,12 @@ impl App {
                                 .and_then(|id| preview.objects.iter().position(|o| o.id == id))
                             {
                                 self.selected = index;
-                                self.camera.fit(None);
+                                self.camera.fit(preview.objects.get(index));
                             } else if design.plate() != v.design.plate()
                                 || design.scene.parts.len() != v.design.scene.parts.len()
                             {
                                 self.selected = workspace::initial(design);
-                                self.camera.fit(None);
+                                self.camera.fit_parts();
                             }
                         }
                     }

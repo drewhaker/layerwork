@@ -26,12 +26,8 @@ fn gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32) {
 }
 
 pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plate) {
-    gradient(
-        painter,
-        rect,
-        Color32::from_rgb(252, 242, 233),
-        Color32::from_rgb(247, 233, 220),
-    );
+    let sky = Color32::from_rgb(252, 242, 233);
+    gradient(painter, rect, sky, Color32::from_rgb(247, 233, 220));
     let project = |x, y| rect.min + view.project([x, y, 0.]).0;
     let bed = plate.size_mm;
     let edges = |lo: [f64; 2], hi: [f64; 2]| {
@@ -65,7 +61,7 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
             Stroke::NONE,
         ));
     }
-    let spacing = f64::from(interval((22. / view.scale).max(bed as f32 / 400.)));
+    let spacing = f64::from(interval((36. / view.scale).max(bed as f32 / 400.)));
     for n in 1..(bed / spacing).ceil() as i32 {
         let mm = f64::from(n) * spacing;
         let ink = if n % 5 == 0 {
@@ -78,6 +74,19 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
         painter.line_segment([project(mm, 0.), project(mm, bed)], line);
     }
 
+    // Soften distant grid lines behind the tools when a close view extends
+    // off the top of the canvas. Never obscure the rim or safety markings.
+    if view.perspective > 0. && corners.iter().any(|p| p.y < rect.top()) {
+        let start = rect.top() + rect.height() * 0.13;
+        let end = rect.top() + rect.height() * 0.49;
+        painter.rect_filled(rect.with_max_y(start), 0., sky);
+        gradient(
+            painter,
+            rect.with_min_y(start).with_max_y(end),
+            sky,
+            Color32::TRANSPARENT,
+        );
+    }
     let warning = Color32::from_rgb(197, 118, 27);
     let margin = plate.clearance.brim_mm;
     if margin > 0. && margin * 2. < bed {

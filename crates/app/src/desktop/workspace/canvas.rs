@@ -198,7 +198,7 @@ fn camera_bar(ui: &Ui, rect: Rect, camera: &mut Camera, selected: Option<&Object
     for (i, (icon, label)) in [
         ("orbit", "Orbit"),
         ("move", "Pan"),
-        ("scan", "Fit selection · F"),
+        ("scan", "Fit selection · F   /   Fit all parts · Shift+F"),
         ("rotate-ccw", "Reset view · Home"),
     ]
     .into_iter()
@@ -221,6 +221,7 @@ fn camera_bar(ui: &Ui, rect: Rect, camera: &mut Camera, selected: Option<&Object
             match i {
                 0 => camera.set_pan_mode(false),
                 1 => camera.set_pan_mode(true),
+                2 if ui.input(|i| i.modifiers.shift) => camera.fit_parts(),
                 2 => camera.fit(selected),
                 _ => camera.fit(None),
             }
@@ -539,7 +540,7 @@ impl App {
                     self.error = true;
                 } else {
                     self.selected = super::initial(p.design());
-                    self.camera.fit(None);
+                    self.camera.fit_parts();
                 }
             } else if let Some(rev) = rev {
                 self.view_checkpoint(rev, n);

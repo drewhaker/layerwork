@@ -173,6 +173,14 @@ impl Projection {
 const YAW: f32 = 0.475;
 const PITCH: f32 = 0.395;
 
+#[derive(Default, Debug, PartialEq)]
+enum Framing {
+    #[default]
+    Plate,
+    Parts,
+    Selection(String),
+}
+
 pub struct Camera {
     raster: raster::Cache,
     yaw: f32,
@@ -183,7 +191,7 @@ pub struct Camera {
     axis: Option<cube::Axis>,
     contacts: BTreeMap<(u64, u64), Pos2>,
     tap_start: Option<Pos2>,
-    focused: Option<String>,
+    framing: Framing,
 }
 impl Default for Camera {
     fn default() -> Self {
@@ -197,14 +205,24 @@ impl Default for Camera {
             axis: None,
             contacts: BTreeMap::new(),
             tap_start: None,
-            focused: None,
+            framing: Framing::Plate,
         }
     }
 }
 impl Camera {
     pub fn fit(&mut self, object: Option<&Object>) {
+        self.reframe(object.map_or(Framing::Plate, |o| Framing::Selection(o.id.clone())));
+    }
+
+    /// Fit the visible parts as a group. This is separate from Home, which
+    /// always brings the physical plate and its clearance areas into view.
+    pub fn fit_parts(&mut self) {
+        self.reframe(Framing::Parts);
+    }
+
+    fn reframe(&mut self, framing: Framing) {
         *self = Self {
-            focused: object.map(|o| o.id.clone()),
+            framing,
             pan_mode: self.pan_mode,
             ..Self::default()
         };
@@ -216,7 +234,8 @@ impl Camera {
     /// Match Page Up/Down when a card or the part menu changes selection.
     /// An unfitted camera keeps its current pan and zoom.
     pub fn follow_selection(&mut self, object: Option<&Object>) {
-        if self.focused.is_some() && self.focused.as_deref() != object.map(|p| p.id.as_str()) {
+        if matches!(&self.framing, Framing::Selection(id) if Some(id.as_str()) != object.map(|p| p.id.as_str()))
+        {
             self.fit(object);
         }
     }
@@ -348,7 +367,9 @@ impl Camera {
         if input.consume_key(plain, Key::Home) {
             self.fit(None);
         }
-        if input.consume_key(plain, Key::F) {
+        if input.consume_key(Modifiers::SHIFT, Key::F) {
+            self.fit_parts();
+        } else if input.consume_key(plain, Key::F) {
             self.fit(objects.get(*selected).filter(|o| o.visible));
         }
         for (key, forward) in [(Key::PageUp, false), (Key::PageDown, true)] {
@@ -358,7 +379,7 @@ impl Camera {
                     let i = (*selected + if forward { step } else { n - step }) % n;
                     if objects[i].visible && !objects[i].wire {
                         *selected = i;
-                        if self.focused.is_some() {
+                        if matches!(self.framing, Framing::Selection(_)) {
                             self.fit(Some(&objects[i]));
                         }
                         break;
@@ -478,7 +499,8 @@ impl Camera {
 
     fn projection(&self, size: Vec2, objects: &[Object], bed: f64) -> Projection {
         let mut visible = objects.iter().filter(|o| o.visible);
-        let mut scene = Bounds::of(visible.clone()).unwrap_or(Bounds {
+        let parts = Bounds::of(visible.clone());
+        let mut scene = parts.unwrap_or(Bounds {
             low: [0.; 3],
             high: [bed, bed, 0.],
         });
@@ -489,16 +511,15 @@ impl Camera {
             scene.low[i] = scene.low[i].min(0.);
             scene.high[i] = scene.high[i].max(if i < 2 { bed } else { 0. });
         }
-        let focus = self
-            .focused
-            .as_ref()
-            .and_then(|id| visible.find(|o| &o.id == id));
-        let bounds = focus
-            .map(|o| Bounds {
+        let focus = match &self.framing {
+            Framing::Plate => None,
+            Framing::Parts => parts,
+            Framing::Selection(id) => visible.find(|o| &o.id == id).map(|o| Bounds {
                 low: o.bounds[0],
                 high: o.bounds[1],
-            })
-            .unwrap_or(scene);
+            }),
+        };
+        let bounds = focus.unwrap_or(scene);
         let [w, d, h] = bounds.size();
         // Look a little further down at broad, shallow trays and brackets
         // to show their inside surfaces without changing model proportions.
@@ -766,13 +787,45 @@ mod tests {
         press(&mut camera, Key::Plus, Modifiers::NONE);
         assert!(camera.zoom > 1.);
         press(&mut camera, Key::F, Modifiers::NONE);
-        assert_eq!(camera.focused.as_ref(), Some(&objects[0].id));
+        assert_eq!(camera.framing, Framing::Selection(objects[0].id.clone()));
         assert_eq!(press(&mut camera, Key::PageDown, Modifiers::NONE), 2);
-        assert_eq!(camera.focused.as_ref(), Some(&objects[2].id));
+        assert_eq!(camera.framing, Framing::Selection(objects[2].id.clone()));
         assert_eq!(press(&mut camera, Key::PageUp, Modifiers::NONE), 0);
+        press(&mut camera, Key::F, Modifiers::SHIFT);
+        assert_eq!(camera.framing, Framing::Parts);
         press(&mut camera, Key::Home, Modifiers::NONE);
-        assert!(camera.focused.is_none());
+        assert_eq!(camera.framing, Framing::Plate);
         assert_eq!(objects[0].mesh, before);
+    }
+
+    #[test]
+    fn group_framing_keeps_the_whole_row_and_home_restores_the_print_bed() {
+        let mut parts = layerwork_domain::Scene::pins()
+            .parts
+            .into_iter()
+            .map(|p| {
+                let mesh = p.placed_mesh().unwrap();
+                Object::new(p.name, p.id, mesh)
+            })
+            .collect::<Vec<_>>();
+        let mut camera = Camera::default();
+        for size in [vec2(814., 732.), vec2(405., 700.), vec2(750., 300.)] {
+            let home = camera.projection(size, &parts, 256.);
+            camera.fit_parts();
+            let group = camera.projection(size, &parts, 256.);
+            assert!(group.scale > home.scale * 1.5);
+            let safe = Rect::from_min_size(Pos2::ZERO, size).shrink(4.);
+            for point in parts.iter().flat_map(|p| &p.mesh.vertices) {
+                assert!(safe.contains(group.project(*point).0.to_pos2()));
+            }
+            camera.follow_selection(Some(&parts[1]));
+            assert!(camera.projection(size, &parts, 256.) == group);
+            parts[0].visible = false;
+            assert!(camera.projection(size, &parts, 256.).center[0] > group.center[0]);
+            parts[0].visible = true;
+            camera.fit(None);
+            assert!(camera.projection(size, &parts, 256.) == home);
+        }
     }
 
     #[test]
