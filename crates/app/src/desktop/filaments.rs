@@ -4,9 +4,9 @@ mod profile;
 pub(super) mod spool;
 mod trays;
 use super::*;
-use crate::materials::{
-    example_filaments, Joint, Link, MaterialStore, Observation, Process, Properties, SURFACE,
-};
+#[cfg(test)]
+use crate::materials::example_filaments;
+use crate::materials::{Joint, Link, MaterialStore, Observation, Process, Properties, SURFACE};
 use layerwork_domain::{BedDecision, Range};
 use layerwork_storage::{MaterialObservation, MaterialTest, ProfileRecord};
 
@@ -62,7 +62,7 @@ impl Stock {
             .into_iter()
             .map(|l| serde_json::from_slice(&l.body))
             .collect::<Result<_, _>>()?;
-        Ok(Self {
+        let mut stock = Self {
             shelf: inventory::Shelf::from_library(b.lib, &revisions)?,
             trays: trays::read(b),
             profiles,
@@ -70,7 +70,9 @@ impl Stock {
             processes,
             links,
             tests: b.lib.material_tests()?,
-        })
+        };
+        stock.hide_unused_placeholder();
+        Ok(stock)
     }
     fn name(&self, id: &str) -> String {
         self.profile(id)
@@ -138,7 +140,6 @@ pub(super) enum Saved {
     Trays(Printer),
     Profile(String),
     Process(Process),
-    Pair([String; 2]),
     Link(Link),
     Observation,
 }
@@ -305,15 +306,6 @@ impl Editor {
                 self.link.confirmed = false;
                 self.test_process = p;
             }
-            Saved::Pair(members) => {
-                self.tab = Tab::Pair;
-                self.link = Link {
-                    members,
-                    rationale: "Use the lower end of the shared range and the slower wall limit"
-                        .into(),
-                    ..Default::default()
-                };
-            }
             Saved::Link(link) => {
                 self.tab = Tab::Library;
                 self.browser.open_link(&link);
@@ -411,16 +403,6 @@ impl App {
         self.materials(ui, &library);
     }
 
-    fn example_pair(&mut self) {
-        self.library_job("Add example filaments", |b| {
-            let [a, c] = example_filaments();
-            let pair = [b.save_profile(a)?, b.save_profile(c)?];
-            Ok(Notice {
-                saved: Some(Saved::Pair(pair)),
-                ..note("Saved two example revisions. Review them before linking.")
-            })
-        });
-    }
     fn assign_actions(&mut self, ui: &mut egui::Ui, f: &Filament) {
         if ui.button("Assign selection").clicked() {
             let id = f.id.clone();
@@ -474,9 +456,6 @@ impl App {
             }
             if ui.button("Scan box photo").clicked() {
                 self.start_library_scan();
-            }
-            if ui.button("Try PLA+ and Silk PLA").clicked() {
-                self.example_pair();
             }
             ui.checkbox(&mut self.filaments.archived, "Show archived revisions");
         });

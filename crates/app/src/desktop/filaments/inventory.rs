@@ -5,6 +5,34 @@ pub(super) use crate::colors::Shelf;
 use layerwork_storage::FilamentStock;
 
 impl Stock {
+    /// Imported parts still need their original default material for rendering
+    /// and export. Remove only the untouched placeholder from the editor's
+    /// revision list. The full lookup map and backup data stay intact.
+    pub(super) fn hide_unused_placeholder(&mut self) {
+        let seed = Filament::default();
+        let id = &seed.id;
+        if self.profile(id) != Some(&seed)
+            || !self
+                .shelf
+                .spools
+                .get(id)
+                .is_some_and(|s| !s.available && !s.archived && s.spool_label.is_empty())
+            || self
+                .revisions
+                .iter()
+                .any(|r| &r.filament_id == id && &r.id != id)
+            || self.links.iter().any(|l| l.members.contains(id))
+            || self
+                .tests
+                .iter()
+                .any(|t| t.test.profile_id.as_ref() == Some(id))
+        {
+            return;
+        }
+        self.revisions
+            .retain(|r| &r.id != id || &r.filament_id != id || r.parent.is_some() || r.archived);
+    }
+
     pub(in crate::desktop) fn is_available(&self, revision_id: &str) -> bool {
         self.shelf.eligible.contains(revision_id)
     }
@@ -231,6 +259,62 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_untouched_seed_is_hidden_and_saved_colors_still_resolve() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let data = root.path();
+        let lib = crate::materials::open_library(data)?;
+        let materials = MaterialStore { lib: &lib };
+        let seed = Filament::default();
+        let before = lib.profile_records()?;
+        let inventory = Stock::load(materials)?;
+        assert!(inventory.visible_spools(&State::default()).is_empty());
+        assert!(inventory.revisions.is_empty());
+        assert_eq!(inventory.profile(&seed.id), Some(&seed));
+        assert_eq!(lib.profile_records()?, before);
+
+        // User-created copies have their own identity, even with the exact
+        // same name, settings and color as a previous demonstration spool.
+        let handmade = materials.save_profile(seed.clone())?;
+        let [a, b] = example_filaments();
+        let pair = [materials.save_profile(a)?, materials.save_profile(b)?];
+        let inventory = Stock::load(materials)?;
+        assert_eq!(inventory.revisions.len(), 3);
+        for id in [&handmade, &pair[0], &pair[1]] {
+            assert!(inventory.revisions.iter().any(|r| &r.id == id));
+        }
+        let mut stock = lib.stock(&seed.id)?;
+        stock.spool_label = "Top shelf".into();
+        lib.save_stock(&stock)?;
+        assert_eq!(
+            Stock::load(materials)?.stock_label(&seed.id),
+            Some("Top shelf")
+        );
+        stock.spool_label.clear();
+        stock.available = true;
+        lib.save_stock(&stock)?;
+        assert!(Stock::load(materials)?.palette().any(|(f, _)| f == &seed));
+
+        stock.available = false;
+        lib.save_stock(&stock)?;
+        let revision = materials.save_revision(
+            Filament {
+                name: "My spool".into(),
+                ..seed.clone()
+            },
+            Some(&seed.id),
+            &[],
+        )?;
+        let reopened = crate::materials::open_library(data)?;
+        let inventory = Stock::load(MaterialStore { lib: &reopened })?;
+        assert!(inventory.revisions.iter().any(|r| r.id == seed.id));
+        assert!(inventory
+            .revisions
+            .iter()
+            .any(|r| r.id == revision && r.parent.as_ref() == Some(&seed.id)));
+        Ok(())
+    }
 
     #[test]
     fn palette_uses_latest_active_revision_per_spool_even_if_colors_match() -> Result<()> {

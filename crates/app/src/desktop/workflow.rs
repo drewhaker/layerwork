@@ -591,6 +591,7 @@ fn filament_steps(home: PathBuf) -> Result<()> {
     d.click("Filaments");
     assert!(d.app.panel == Panel::Materials);
     assert!(d.app.view.is_none());
+    assert!(!d.targets.contains_key("Try PLA+ and Silk PLA"));
     assert!(!d.targets.contains_key("Assign selection"));
     d.click("Scan");
     assert!(d.targets.contains_key("Scan a label"));

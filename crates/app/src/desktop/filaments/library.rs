@@ -321,9 +321,6 @@ impl App {
                     if skin::action(ui, "Open inventory", "boxes", 0., 46., false).clicked() {
                         self.filaments.tab = Tab::Inventory;
                     }
-                    if ui.button("Try PLA+ and Silk PLA").clicked() {
-                        self.example_pair();
-                    }
                 });
             }
             return;
