@@ -99,8 +99,11 @@ fn fork_before_modeling_saves_all_original_plates_and_imports_only_after_review(
     let mut second = b.design.clone();
     second.add_plate()?;
     b.draft(second)?;
-    let stl =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+    let stl = temp.path().join("assembly.stl");
+    std::fs::write(
+        &stl,
+        include_bytes!("../../../../../fixtures/spice-rack.stl"),
+    )?;
     b.accept(b.import_preview(&stl, 1., Default::default(), &Default::default())?)?;
     let original = b.design.bytes()?;
     let starting_head = b.project.head()?;
