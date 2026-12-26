@@ -289,7 +289,7 @@ fn upgrading_v4_saves_the_old_database_and_initializes_inventory_once() -> Resul
     );
     assert_eq!(
         Connection::open(path)?.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0))?,
-        7
+        8
     );
     Ok(())
 }

@@ -243,12 +243,25 @@ pub(super) fn seed(db: &Connection, records: Option<&[PrinterRecord]>) -> Result
         for record in records {
             insert_printer(db, &record.snapshot, &record.created_at)?;
         }
-        for model in ORIGINAL_PRINTERS {
-            let machine = model.studio_name();
-            let nominal = PrinterRevision::for_printer(model);
+        // Format 4 backups made before schema 8 contain only the original
+        // two machines. Expand those after validating the original registry.
+        // A newer backup must contain the entire catalog, so a missing
+        // nominal record cannot silently acquire a replacement timestamp.
+        let legacy = records.iter().all(|record| {
+            ORIGINAL_PRINTERS
+                .iter()
+                .any(|p| p.studio_name() == record.snapshot.printer_id)
+        });
+        let required = if legacy {
+            ORIGINAL_PRINTERS.as_slice()
+        } else {
+            Printer::ALL.as_slice()
+        };
+        for &model in required {
             ensure!(
-                fetch_printer(db, &nominal.revision_id)?.is_some(),
-                "Missing nominal printer revision for {machine}"
+                fetch_printer(db, &nominal_id(model))?.is_some(),
+                "Missing nominal printer revision for {}",
+                model.studio_name()
             );
         }
         return Ok(());
@@ -256,6 +269,20 @@ pub(super) fn seed(db: &Connection, records: Option<&[PrinterRecord]>) -> Result
     let now = timestamp(db)?;
     for model in ORIGINAL_PRINTERS {
         insert_printer(db, &PrinterRevision::for_printer(model), &now)?;
+    }
+    Ok(())
+}
+
+/// Schema 8 is additive. A migrated library can already contain immutable
+/// presets, including old receipts and restored confirmations, with their
+/// original IDs and timestamps. Never replace or infer any of those.
+pub(super) fn extend_catalog(db: &Connection) -> Result<()> {
+    let now = timestamp(db)?;
+    for printer in Printer::ALL {
+        let nominal = PrinterRevision::for_printer(printer);
+        if fetch_printer(db, &nominal.revision_id)?.is_none() {
+            insert_printer(db, &nominal, &now)?;
+        }
     }
     Ok(())
 }

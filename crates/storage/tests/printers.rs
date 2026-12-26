@@ -146,7 +146,12 @@ fn nominal_surfaces_are_checked_and_immutable() -> Result<()> {
     let path = tmp.path().join("library.sqlite3");
     let db = Library::open(&path)?;
     let seeded = db.printer_revisions()?;
-    assert_eq!(seeded.len(), 2);
+    assert_eq!(seeded.len(), Printer::ALL.len());
+    for printer in Printer::ALL {
+        let nominal = PrinterRevision::nominal(printer.studio_name())?;
+        assert_eq!(db.printer_revision(&nominal.revision_id)?.snapshot, nominal);
+        assert!(db.slot_confirmation(printer.studio_name())?.is_none());
+    }
     for (name, edge) in [("A1", 256.), ("A1 mini", 180.)] {
         let expected = PrinterRevision::nominal(name)?;
         let printer = db.printer_revision(&expected.revision_id)?;
@@ -216,7 +221,7 @@ fn malformed_geometry_cannot_become_a_saved_preset() -> Result<()> {
     trial.usable_z_mm = 180.;
     trial.origin = "top-right".into();
     assert!(db.save_printer_revision(&trial).is_err());
-    assert_eq!(db.printer_revisions()?.len(), 2);
+    assert_eq!(db.printer_revisions()?.len(), Printer::ALL.len());
     Ok(())
 }
 
@@ -324,7 +329,7 @@ fn v5_upgrade_keeps_opaque_plans_verbatim_and_does_not_infer_confirmation() -> R
     let db = Library::open(&path)?;
     assert_eq!(db.slot_plan("A1")?.as_deref(), Some(plan.as_slice()));
     assert!(db.slot_confirmation("A1")?.is_none());
-    assert_eq!(db.printer_revisions()?.len(), 2);
+    assert_eq!(db.printer_revisions()?.len(), Printer::ALL.len());
     let copy = fs::read_dir(tmp.path())?
         .filter_map(Result::ok)
         .map(|e| e.path())
