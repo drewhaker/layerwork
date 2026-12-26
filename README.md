@@ -28,7 +28,7 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 
 - **Project location.** Open [Settings](docs/evidence/kiln-settings.png), edit **Locations → Default project location** and choose **Save changes**. Layerwork starts with `~/Documents/Layerwork`. It creates and renames project folders for you. Existing projects stay where they are.
 - **Bambu Studio.** In [**Settings → Locations**](docs/evidence/kiln-settings.png), use **Browse** to choose the executable, or enter its path. Choose **Auto** to return to automatic detection. **Save changes** applies the location to future launches.
-- **Printer defaults.** Choose **A1** or **A1 mini**, your nozzle diameter (0.2, 0.4, 0.6 or 0.8 mm) and the [build surface](docs/evidence/build-surfaces.png). Save each printer’s settings. Existing projects keep their hardware. [Supported combinations](docs/studio.md#printer-defaults)
+- **Printer defaults.** Choose from [16 Bambu Lab printers](docs/printers.md), your nozzle diameter (0.2, 0.4, 0.6 or 0.8 mm) and the [build surface](docs/evidence/build-surfaces.png). Save each printer’s settings. Existing projects keep their hardware. [Plate sizes and surfaces](docs/printers.md#plate-sizes)
 - **Projects.** Press **Alt+6** to [rename a project](docs/evidence/manage-project.png), copy a checkpoint or archive old work. You can [back up a project and the shared library together](docs/recovery.md).
 
 ## Work with parts and plates
@@ -45,11 +45,11 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 
 ## Use your own filaments
 
-Press [**Alt+2**](docs/evidence/kiln-shelf.png) on the start screen or in any project. Your spools, labels and AMS Lite tray plans are shared across projects for your desktop account. Changing the project location, switching branches or opening a recovery keeps the same shelf. Saved designs keep their original colors.
+Press [**Alt+2**](docs/evidence/kiln-shelf.png) on the start screen or in any project. Your spools, labels and printer tray plans are shared across projects for your desktop account. Changing the project location, switching branches or opening a recovery keeps the same shelf. Saved designs keep their original colors.
 
 1. Open [**Filaments → Add new**](docs/evidence/kiln-method.png). Choose **Enter manually → Enter details** or **Scan a label → Add photos**. The [label scanner](docs/evidence/kiln-scan.png) uses ChatGPT. Manual entry works offline.
 2. Check the [spool color and temperatures](docs/evidence/kiln-details.png). Use **Range** to enter printed limits and expand **Print settings** for maximum printing speed and flow. If you scanned a label, check the suggested color. A printed code or recognized name takes priority. When a photo shows filament or a swatch, Layerwork can estimate the shade from that area. You can edit the color before saving.
-3. Choose [**Review filament**](docs/evidence/kiln-stock.png) → **Save filament**. New spools appear on your shelf immediately. Use **Inventory** for labels and **AMS Lite trays** for loaded spools.
+3. Choose [**Review filament**](docs/evidence/kiln-stock.png) → **Save filament**. New spools appear on your shelf immediately. Use **Inventory** for labels and **Filament trays** for loaded spools.
 4. In **Models**, select a part and open its material menu for a single color. For stripes, choose **Parts on plate → … → Split into colors**. Check the preview, choose **Apply preview**, then save a checkpoint.
 
 If a spool is missing from the shelf, choose **Inventory → Show archived spools → Restore spool**. You can also [recover missing filaments from a backup](docs/recovery.md#back-up-and-restore-in-layerwork).

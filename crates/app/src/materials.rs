@@ -134,7 +134,10 @@ impl Filament {
         Nozzle::try_from(x.nozzle_mm).map_err(anyhow::Error::msg)?;
         let surface = BuildSurface::try_from(x.surface.clone()).map_err(anyhow::Error::msg)?;
         ensure!(
-            surface.supports(x.printer.unwrap_or(Printer::A1)),
+            x.printer.map_or_else(
+                || Printer::ALL.into_iter().any(|p| surface.supports(p)),
+                |p| surface.supports(p)
+            ),
             "The selected printer does not support this build plate"
         );
         ensure!(x.diameter_mm == 1.75, "This printer uses 1.75 mm filament");
@@ -289,7 +292,7 @@ impl Process {
             !self.name.trim().is_empty()
                 && !self.id.is_empty()
                 && BuildSurface::try_from(self.surface.clone())
-                    .is_ok_and(|s| s.supports(Printer::A1)),
+                    .is_ok_and(|s| Printer::ALL.into_iter().any(|p| s.supports(p))),
             "Name the process and choose a supported build plate"
         );
         ensure!(
@@ -642,7 +645,7 @@ impl MaterialStore<'_> {
         };
         ensure!(
             test.process_id == process.id
-                && [Printer::A1, Printer::A1Mini]
+                && Printer::ALL
                     .into_iter()
                     .any(|p| printer_name(&p) == test.printer && hardware.surface.supports(p)),
             "Review the tested printer, plate and process revision."

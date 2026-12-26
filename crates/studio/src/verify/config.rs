@@ -16,29 +16,53 @@ pub(super) fn settings_values(settings: &Value, p: &plan::Project<'_>) -> Result
     let nozzle = hardware.nozzle.mm().to_string();
     let bed_key = p.bed_temperature_key();
     let initial_key = format!("{bed_key}_initial_layer");
-    let edge = match p.printer {
-        "A1" => "256",
-        "A1 mini" => "180",
-        _ => bail!("Unknown printer"),
-    };
+    let model = p.printer.studio_name();
+    let [width, depth, height] = p.printer.volume_mm();
+    let nozzles = if p.printer.dual_nozzle() { 2 } else { 1 };
     ensure!(
-        settings["printer_model"] == format!("Bambu Lab {}", p.printer)
-            && settings["printer_settings_id"]
-                == format!("Bambu Lab {} {nozzle} nozzle", p.printer)
+        settings["printer_model"] == format!("Bambu Lab {model}")
+            && settings["printer_settings_id"] == format!("Bambu Lab {model} {nozzle} nozzle")
             && settings["printer_variant"] == nozzle
             && settings["print_settings_id"] == p.process_preset()
             && settings["printable_area"]
                 == json!([
                     "0x0",
-                    format!("{edge}x0"),
-                    format!("{edge}x{edge}"),
-                    format!("0x{edge}")
+                    format!("{width}x0"),
+                    format!("{width}x{depth}"),
+                    format!("0x{depth}")
                 ])
-            && settings["printable_height"] == edge
+            && number(&settings["printable_height"], height)
             && settings["curr_bed_type"] == hardware.surface.studio_name()
-            && settings["nozzle_diameter"] == json!([nozzle]),
+            && settings["nozzle_diameter"] == json!(vec![&nozzle; nozzles]),
         "Printer, plate or nozzle mismatch"
     );
+    let corner = p.printer.excluded_corner_mm().map(|[x, y]| {
+        json!([
+            "0x0",
+            format!("{x}x0"),
+            format!("{x}x{y}"),
+            format!("0x{y}")
+        ])
+    });
+    ensure!(
+        settings.get("bed_exclude_area") == corner.as_ref(),
+        "Bed exclusion mismatch"
+    );
+    match (
+        p.nozzle_ranges_mm(),
+        settings.get("extruder_printable_area"),
+    ) {
+        (Some(ranges), Some(Value::Array(areas))) if areas.len() == nozzles => {
+            for ([left, right], area) in ranges.into_iter().zip(areas) {
+                ensure!(
+                    area == &format!("{left}x0,{right}x0,{right}x{depth},{left}x{depth}"),
+                    "Nozzle reach mismatch"
+                );
+            }
+        }
+        (None, None) if nozzles == 1 => {}
+        _ => bail!("Nozzle reach count mismatch"),
+    }
     ensure!(
         settings["outer_wall_speed"] == json!([p.outer_wall_mm_s.to_string()]),
         "Outer wall speed mismatch"
@@ -142,10 +166,11 @@ pub(super) fn settings_values(settings: &Value, p: &plan::Project<'_>) -> Result
             "Process profile mismatch"
         );
         if process.prime_tower {
-            let y = if p.printer == "A1" { "206" } else { "130" };
+            let x = if p.printer.dual_nozzle() { "40" } else { "15" };
             for i in 0..p.beds.len() {
                 ensure!(
-                    settings["wipe_tower_x"][i] == "15" && settings["wipe_tower_y"][i] == y,
+                    settings["wipe_tower_x"][i] == x
+                        && number(&settings["wipe_tower_y"][i], depth - 50.),
                     "Prime tower position mismatch on plate {}",
                     i + 1
                 );
@@ -253,5 +278,40 @@ mod tests {
             wrong[key] = value;
             assert!(settings_values(&wrong, &project).is_err(), "{key}");
         }
+
+        let (mut wide, settings) = plates[0].clone();
+        wide.printer = "H2D".into();
+        let project = plan::Project::single(&wide, Some(&settings)).unwrap();
+        let original = package::settings(&project);
+        settings_values(&original, &project).unwrap();
+        for (key, value) in [
+            (
+                "printable_area",
+                json!(["0x0", "350x0", "350x350", "0x350"]),
+            ),
+            ("printable_height", json!("350")),
+            ("nozzle_diameter", json!(["0.4"])),
+            (
+                "extruder_printable_area",
+                json!(["0x0,325x0,325x320,0x320"]),
+            ),
+            ("wipe_tower_x", json!(["15"])),
+            ("bed_exclude_area", json!(["0x0", "18x0", "18x28", "0x28"])),
+        ] {
+            let mut wrong = original.clone();
+            wrong[key] = value;
+            assert!(settings_values(&wrong, &project).is_err(), "{key}");
+        }
+
+        let mut reserved = wide;
+        reserved.printer = "X1 Carbon".into();
+        for v in &mut reserved.parts[0].vertices {
+            v[0] += 30.;
+        }
+        let project = plan::Project::single(&reserved, None).unwrap();
+        let mut wrong = package::settings(&project);
+        settings_values(&wrong, &project).unwrap();
+        wrong.as_object_mut().unwrap().remove("bed_exclude_area");
+        assert!(settings_values(&wrong, &project).is_err());
     }
 }

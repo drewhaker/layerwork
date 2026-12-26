@@ -254,18 +254,13 @@ pub(super) fn printer_control(ui: &Ui, bounds: Rect, printer: &mut Printer, icon
         24.,
         INK,
     );
-    popup(ui, &r, bounds.width() - 16., |ui| {
-        for p in [Printer::A1, Printer::A1Mini] {
-            if item(
-                ui,
-                "printer",
-                &format!("Bambu Lab {}", printer_name(&p)),
-                *printer == p,
-            ) {
-                *printer = p;
-            }
-        }
-    });
+    if let Some(p) =
+        widgets::printer_popup(ui, &r, (bounds.width() - 16.).max(290.), *printer, |p| {
+            printer_name(&p).to_string()
+        })
+    {
+        *printer = p;
+    }
 }
 
 impl App {

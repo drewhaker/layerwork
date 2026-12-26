@@ -178,7 +178,7 @@ impl App {
     fn tools_menu(&mut self, ui: &mut Ui, v: &LibraryView<'_>) {
         ui.menu_button(skin::icon("ellipsis", 24.), |ui| {
             for (tab, title) in [
-                (Tab::Inventory, "Inventory & AMS Lite"),
+                (Tab::Inventory, "Inventory & trays"),
                 (Tab::Revisions, "Profile revisions"),
                 (Tab::Process, "Processes"),
                 (Tab::Pair, "Linked profiles"),

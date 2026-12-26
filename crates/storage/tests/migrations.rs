@@ -137,3 +137,142 @@ fn unknown_schema_permits_read_queries_and_prevents_edits() -> Result<()> {
     assert!(backups(tmp.path())?.is_empty());
     Ok(())
 }
+
+fn v7_library(path: &Path) -> Result<Connection> {
+    use layerwork_domain::{BuildSurface, Hardware, Nozzle};
+    use layerwork_storage::PrinterRevision;
+
+    let db = Connection::open(path)?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    for sql in [
+        include_str!("../migrations/001-library.sql"),
+        include_str!("../migrations/002-projects.sql"),
+        include_str!("../migrations/003-materials.sql"),
+        include_str!("../migrations/004-export-publication.sql"),
+        include_str!("../migrations/005-inventory.sql"),
+        include_str!("../migrations/006-printers.sql"),
+        include_str!("../migrations/007-stock-history.sql"),
+    ] {
+        db.execute_batch(sql)?;
+    }
+    let date = "2025-08-02T12:34:56.789Z";
+    let configured = PrinterRevision::configured(
+        "A1",
+        Hardware {
+            nozzle: Nozzle::Mm06,
+            surface: BuildSurface::Smooth,
+        },
+    )?;
+    for printer in [
+        &PrinterRevision::nominal("A1")?,
+        &PrinterRevision::nominal("A1 mini")?,
+        &configured,
+    ] {
+        // Non-canonical whitespace detects a migration that rewrites a
+        // snapshot even if the deserialized values would still be equal.
+        db.execute(
+            "INSERT INTO printer_revision(printer_id,revision_id,profile,created_at) VALUES(?,?,?,?)",
+            params![printer.printer_id, printer.revision_id, serde_json::to_string_pretty(printer)?, date],
+        )?;
+    }
+    db.execute_batch(
+        "INSERT INTO filament(filament_id) VALUES('blue');
+         INSERT INTO profile_revision(revision_id,filament_id,profile) VALUES('blue','blue',x'7b7d');"
+    )?;
+    db.execute(
+        "INSERT INTO slot_plan(printer_id,plan,confirmed_at,printer_revision_id) VALUES('A1',?,?,?)",
+        params![serde_json::to_vec_pretty(&serde_json::json!({"blue": 3}))?, date, configured.revision_id],
+    )?;
+    db.execute(
+        "INSERT INTO slot_assignment(printer_id,printer_revision_id,slot,profile_revision_id,color,confirmed_at)
+         VALUES('A1',?,3,'blue','#2266AA',?)",
+        params![configured.revision_id,date],
+    )?;
+    db.execute(
+        "INSERT INTO slot_plan(printer_id,plan) VALUES('P1S',?)",
+        [b"opaque plan".as_slice()],
+    )?;
+    Ok(db)
+}
+
+fn original_printers(db: &Connection) -> Result<Vec<(String, String)>> {
+    let mut stmt = db.prepare(
+        "SELECT profile,created_at FROM printer_revision
+         WHERE printer_id IN ('A1', 'A1 mini') ORDER BY revision_id",
+    )?;
+    let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+#[test]
+fn v7_upgrade_preserves_exact_snapshots_and_only_confirms_explicit_plans() -> Result<()> {
+    use layerwork_domain::Printer;
+    use layerwork_storage::PrinterRevision;
+
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("library.sqlite3");
+    let old = v7_library(&path)?;
+    let before = original_printers(&old)?;
+    drop(old);
+
+    let db = Library::open(&path)?;
+    assert_eq!(original_printers(&Connection::open(&path)?)?, before);
+    let upgraded = db.printer_revisions()?;
+    assert_eq!(upgraded.len(), Printer::ALL.len() + 1);
+    let previous = db.slot_confirmation("A1")?.unwrap();
+    assert_eq!(previous.printer_revision_id, "a1-0.6-high-temp-plate-v2");
+    assert_eq!(previous.confirmed_at, "2025-08-02T12:34:56.789Z");
+    assert_eq!(previous.slots[0].slot, Some(3));
+    assert_eq!(db.slot_plan("P1S")?.unwrap(), b"opaque plan");
+    assert!(db.slot_confirmation("P1S")?.is_none());
+    let p1s = PrinterRevision::nominal("P1S")?;
+    let confirmed = db.confirm_slots(&p1s.revision_id, &previous.slots)?;
+    drop(db);
+
+    let reopened = Library::open(&path)?;
+    assert_eq!(reopened.printer_revisions()?, upgraded);
+    assert_eq!(reopened.slot_confirmation("A1")?, Some(previous));
+    assert_eq!(reopened.slot_confirmation("P1S")?, Some(confirmed));
+    let saved = backups(tmp.path())?;
+    assert_eq!(saved.len(), 1);
+    let original = Connection::open(&saved[0])?;
+    assert_eq!(
+        original.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))?,
+        7
+    );
+    assert_eq!(original_printers(&original)?, before);
+    assert_eq!(
+        original.query_row("SELECT count(*) FROM printer_revision", [], |r| r
+            .get::<_, i32>(0))?,
+        3
+    );
+    Ok(())
+}
+
+#[test]
+fn failed_printer_registration_keeps_schema_and_rows_at_v7_for_retry() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("library.sqlite3");
+    let old = v7_library(&path)?;
+    old.execute_batch(
+        "CREATE TRIGGER reject_registration BEFORE INSERT ON printer_revision
+         WHEN NEW.printer_id = 'P1S' BEGIN SELECT RAISE(ABORT,'no registration'); END;",
+    )?;
+    assert!(Library::open(&path).is_err());
+    assert_eq!(
+        old.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))?,
+        7
+    );
+    assert_eq!(
+        old.query_row("SELECT count(*) FROM printer_revision", [], |r| r
+            .get::<_, i32>(0))?,
+        3
+    );
+    old.execute_batch("DROP TRIGGER reject_registration")?;
+    let upgraded = Library::open(&path)?;
+    assert_eq!(
+        upgraded.printer_revisions()?.len(),
+        layerwork_domain::Printer::ALL.len() + 1
+    );
+    Ok(())
+}

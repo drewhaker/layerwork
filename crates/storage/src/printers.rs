@@ -8,7 +8,11 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-const MACHINES: [&str; 2] = ["A1", "A1 mini"];
+// Snapshots from the first two supported machines are embedded in receipts.
+// Keep their identifiers, source strings and unchecked exclusion state stable.
+const ORIGINAL_PRINTERS: [Printer; 2] = [Printer::A1, Printer::A1Mini];
+const PROFILE_SOURCE: &str =
+    "Bambu Studio BBL machine profiles · 9d78c04efd9d0bb9354c1b7ee547a291c5d9f50e";
 type Point = [f64; 2];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,7 +40,7 @@ pub struct PrinterRecord {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SlotAssignment {
-    /// None represents the external spool. AMS Lite slots run from 1 through 4.
+    /// None represents the external spool. The single supported AMS unit has four slots.
     pub slot: Option<u8>,
     pub profile_revision_id: String,
     pub color: String,
@@ -51,32 +55,49 @@ pub struct SlotConfirmation {
     pub slots: Vec<SlotAssignment>,
 }
 
+fn rectangle([x, y]: Point) -> Vec<Point> {
+    vec![[0., 0.], [x, 0.], [x, y], [0., y]]
+}
+
+fn nominal_id(printer: Printer) -> String {
+    let model = printer.studio_name().to_ascii_lowercase().replace(' ', "-");
+    format!("{model}-04-textured-pei-v1")
+}
+
 impl PrinterRevision {
     pub fn nominal(printer_id: &str) -> Result<Self> {
-        let (revision_id, edge) = match printer_id {
-            "A1" => ("a1-04-textured-pei-v1", 256.),
-            "A1 mini" => ("a1-mini-04-textured-pei-v1", 180.),
-            _ => anyhow::bail!("Choose A1 or A1 mini"),
-        };
-        Ok(Self {
-            printer_id: printer_id.into(),
-            revision_id: revision_id.into(),
-            bed_polygon_mm: vec![[0., 0.], [edge, 0.], [edge, edge], [0., edge]],
-            keep_out_polygons_mm: Vec::new(),
-            keep_outs_checked: false,
+        let printer =
+            Printer::from_studio_name(printer_id).context("Choose a supported printer")?;
+        Ok(Self::for_printer(printer))
+    }
+
+    fn for_printer(printer: Printer) -> Self {
+        let corner = printer.excluded_corner_mm();
+        Self {
+            printer_id: printer.studio_name().into(),
+            revision_id: nominal_id(printer),
+            bed_polygon_mm: rectangle(printer.bed_mm()),
+            keep_out_polygons_mm: corner.map(rectangle).into_iter().collect(),
+            keep_outs_checked: corner.is_some(),
             origin: "lower-left".into(),
-            usable_z_mm: edge,
-            nozzle_mm: 0.4,
-            surface: "Textured PEI Plate".into(),
-            source: "Layerwork design v1.0 p. 8 · nominal envelope · Bambu Studio 02.09.02.65"
-                .into(),
-        })
+            usable_z_mm: printer.volume_mm()[2],
+            nozzle_mm: Nozzle::Mm04.mm(),
+            surface: BuildSurface::Textured.into(),
+            source: if ORIGINAL_PRINTERS.contains(&printer) {
+                "Layerwork design v1.0 p. 8 · nominal envelope · Bambu Studio 02.09.02.65"
+            } else {
+                PROFILE_SOURCE
+            }
+            .into(),
+        }
     }
 
     /// Old receipts must resolve to exactly the original nominal revision.
     /// Additional combinations are saved only when first used.
     pub fn configured(printer_id: &str, hardware: Hardware) -> Result<Self> {
-        let mut snapshot = Self::nominal(printer_id)?;
+        let printer =
+            Printer::from_studio_name(printer_id).context("Choose a supported printer")?;
+        let mut snapshot = Self::for_printer(printer);
         if !hardware.is_default() {
             snapshot.nozzle_mm = hardware.nozzle.mm();
             snapshot.surface = hardware.surface.into();
@@ -86,15 +107,19 @@ impl PrinterRevision {
             )
             .to_ascii_lowercase()
             .replace(' ', "-");
-            snapshot.source =
-                "Layerwork printer defaults v2 · Bambu Studio BBL machine profiles".into();
+            if ORIGINAL_PRINTERS.contains(&printer) {
+                snapshot.source =
+                    "Layerwork printer defaults v2 · Bambu Studio BBL machine profiles".into();
+            }
             snapshot.validate()?;
         }
         Ok(snapshot)
     }
 
     pub fn validate(&self) -> Result<()> {
-        let nominal = Self::nominal(&self.printer_id)?;
+        let printer =
+            Printer::from_studio_name(&self.printer_id).context("Choose a supported printer")?;
+        let nominal = Self::for_printer(printer);
         ensure!(
             self.bed_polygon_mm == nominal.bed_polygon_mm
                 && self.origin == nominal.origin
@@ -102,8 +127,6 @@ impl PrinterRevision {
             "Use the nominal bed and lower-left origin"
         );
         Nozzle::try_from(self.nozzle_mm).map_err(anyhow::Error::msg)?;
-        let printer =
-            Printer::from_studio_name(&self.printer_id).context("Choose A1 or A1 mini")?;
         let surface = BuildSurface::try_from(self.surface.clone()).map_err(anyhow::Error::msg)?;
         ensure!(
             surface.supports(printer),
@@ -131,17 +154,27 @@ impl PrinterRevision {
                 && (self.keep_outs_checked || self.keep_out_polygons_mm.is_empty()),
             "Review keep-out areas before saving"
         );
+        // Local fixtures can add exclusions, but cannot drop the machine's
+        // own keep-out from a configured or custom snapshot.
+        ensure!(
+            nominal
+                .keep_out_polygons_mm
+                .iter()
+                .all(|corner| self.keep_out_polygons_mm.contains(corner)),
+            "Preserve the printer's excluded corner"
+        );
         for polygon in &self.keep_out_polygons_mm {
             ensure!(
-                valid_polygon(polygon, nominal.usable_z_mm),
+                valid_polygon(polygon, printer.bed_mm()),
                 "Invalid keep-out polygon on {}",
                 self.printer_id
             );
         }
-        for name in MACHINES {
-            let reserved = Self::nominal(name)?;
+        if self != &nominal {
             ensure!(
-                self.revision_id != reserved.revision_id || *self == reserved,
+                !Printer::ALL
+                    .into_iter()
+                    .any(|model| self.revision_id == nominal_id(model)),
                 "Use a new ID for revised printer settings"
             );
         }
@@ -149,14 +182,18 @@ impl PrinterRevision {
     }
 }
 
-// A keep-out must be a simple nondegenerate polygon on this square bed.
+// A keep-out must be a simple nondegenerate polygon on this bed.
 // The closing edge is implicit. Nonadjacent edges must not cross or touch.
-fn valid_polygon(points: &[Point], edge: f64) -> bool {
+fn valid_polygon(points: &[Point], [width, depth]: Point) -> bool {
     fn orient(a: Point, b: Point, c: Point) -> f64 {
         (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
     }
     let n = points.len();
-    if !(3..=64).contains(&n) || points.iter().flatten().any(|x| !(0.0..=edge).contains(x)) {
+    if !(3..=64).contains(&n)
+        || points
+            .iter()
+            .any(|[x, y]| !(0.0..=width).contains(x) || !(0.0..=depth).contains(y))
+    {
         return false;
     }
     let mut area = 0.;
@@ -206,18 +243,46 @@ pub(super) fn seed(db: &Connection, records: Option<&[PrinterRecord]>) -> Result
         for record in records {
             insert_printer(db, &record.snapshot, &record.created_at)?;
         }
-        for machine in MACHINES {
-            let nominal = PrinterRevision::nominal(machine)?;
+        // Format 4 backups made before schema 8 contain only the original
+        // two machines. Expand those after validating the original registry.
+        // A newer backup must contain the entire catalog, so a missing
+        // nominal record cannot silently acquire a replacement timestamp.
+        let legacy = records.iter().all(|record| {
+            ORIGINAL_PRINTERS
+                .iter()
+                .any(|p| p.studio_name() == record.snapshot.printer_id)
+        });
+        let required = if legacy {
+            ORIGINAL_PRINTERS.as_slice()
+        } else {
+            Printer::ALL.as_slice()
+        };
+        for &model in required {
             ensure!(
-                fetch_printer(db, &nominal.revision_id)?.is_some(),
-                "Missing nominal printer revision for {machine}"
+                fetch_printer(db, &nominal_id(model))?.is_some(),
+                "Missing nominal printer revision for {}",
+                model.studio_name()
             );
         }
         return Ok(());
     }
     let now = timestamp(db)?;
-    for machine in MACHINES {
-        insert_printer(db, &PrinterRevision::nominal(machine)?, &now)?;
+    for model in ORIGINAL_PRINTERS {
+        insert_printer(db, &PrinterRevision::for_printer(model), &now)?;
+    }
+    Ok(())
+}
+
+/// Schema 8 is additive. A migrated library can already contain immutable
+/// presets, including old receipts and restored confirmations, with their
+/// original IDs and timestamps. Never replace or infer any of those.
+pub(super) fn extend_catalog(db: &Connection) -> Result<()> {
+    let now = timestamp(db)?;
+    for printer in Printer::ALL {
+        let nominal = PrinterRevision::for_printer(printer);
+        if fetch_printer(db, &nominal.revision_id)?.is_none() {
+            insert_printer(db, &nominal, &now)?;
+        }
     }
     Ok(())
 }
@@ -258,7 +323,7 @@ impl SlotConfirmation {
             match binding.slot {
                 Some(index) => ensure!(
                     (1..=4).contains(&index) && indices.insert(index),
-                    "Choose distinct AMS Lite slots from 1 to 4"
+                    "Choose distinct AMS slots from 1 to 4"
                 ),
                 None => ensure!(
                     self.slots.len() == 1,

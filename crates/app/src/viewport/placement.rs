@@ -13,11 +13,13 @@ pub struct PlacementMap {
     pinching: bool,
 }
 
-fn plan(size: Vec2, camera: &Camera, bed: f64) -> Projection {
+fn plan(size: Vec2, camera: &Camera, [width, depth]: [f64; 2]) -> Projection {
+    let padding = (size.min_elem() * 0.16).min(46.);
+    let usable = (size - Vec2::splat(padding)).max(Vec2::splat(1.));
     Projection {
-        center: [bed / 2., bed / 2., 0.],
+        center: [width / 2., depth / 2., 0.],
         offset: size * 0.5 + camera.pan,
-        scale: (size.min_elem() - 46.).max(1.) * camera.zoom / bed as f32,
+        scale: (usable.x / width as f32).min(usable.y / depth as f32) * camera.zoom,
         perspective: 0.,
         yaw: (0., 1.),
         pitch: (1., 0.),
@@ -27,6 +29,26 @@ fn plan(size: Vec2, camera: &Camera, bed: f64) -> Projection {
 fn translate(offset: &mut [f64; 2], delta: Vec2, scale: f32) {
     offset[0] += f64::from(delta.x / scale);
     offset[1] -= f64::from(delta.y / scale);
+}
+
+enum Gesture {
+    Drag(Vec2),
+    Place(Pos2),
+}
+
+// Convert the click from map-local pixels into the printer's XY frame.
+// The gesture always repositions the draft, never the committed mesh.
+fn offset_at(
+    point: Vec2,
+    view: Projection,
+    bed: [f64; 2],
+    [lo, hi]: [[f64; 3]; 2],
+) -> Option<[f64; 2]> {
+    let mut target = [view.center[0], view.center[1]];
+    translate(&mut target, point - view.offset, view.scale);
+    (0..2)
+        .all(|i| (0.0..=bed[i]).contains(&target[i]))
+        .then(|| std::array::from_fn(|i| target[i] - (lo[i] + hi[i]) * 0.5))
 }
 
 // Cache a tight, transparent top-down projection for each part. Sample at
@@ -78,10 +100,10 @@ fn paint(
 }
 
 impl PlacementMap {
-    fn interact(&mut self, ui: &Ui, response: &egui::Response) -> Vec2 {
+    fn interact(&mut self, ui: &Ui, response: &egui::Response) -> Option<Gesture> {
         if !response.enabled() || !ui.input(|i| i.focused) {
             self.pinching = false;
-            return Vec2::ZERO;
+            return None;
         }
         let center = response.rect.center();
         if let Some(touch) = ui.input(|i| i.multi_touch()) {
@@ -94,13 +116,13 @@ impl PlacementMap {
                 );
                 self.camera.pan += touch.translation_delta;
             }
-            return Vec2::ZERO;
+            return None;
         }
         // Touch creates mouse events too. In particular, the last finger
         // after a pinch must never translate the part on its way up.
         if self.pinching {
             self.pinching = ui.input(|i| i.pointer.primary_down());
-            return Vec2::ZERO;
+            return None;
         }
         if response.hovered() {
             ui.ctx().set_cursor_icon(if response.dragged() {
@@ -124,12 +146,12 @@ impl PlacementMap {
         }
         if response.dragged_by(PointerButton::Middle) {
             self.camera.pan += response.drag_delta();
+        } else if response.dragged_by(PointerButton::Primary) {
+            return Some(Gesture::Drag(response.drag_delta()));
+        } else if response.clicked_by(PointerButton::Primary) {
+            return response.interact_pointer_pos().map(Gesture::Place);
         }
-        if response.dragged_by(PointerButton::Primary) {
-            response.drag_delta()
-        } else {
-            Vec2::ZERO
-        }
+        None
     }
 
     pub fn draw(
@@ -143,11 +165,20 @@ impl PlacementMap {
     ) {
         let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let rect = response.rect;
-        let delta = self.interact(ui, &response);
-        let view = plan(rect.size(), &self.camera, plate.size_mm);
-        translate(offset, delta, view.scale);
-        environment::draw(&painter, rect, view, plate);
+        let gesture = self.interact(ui, &response);
+        let bed = plate.printer.bed_mm();
+        let view = plan(rect.size(), &self.camera, bed);
         let object = &objects[selected];
+        match gesture {
+            Some(Gesture::Drag(delta)) => translate(offset, delta, view.scale),
+            Some(Gesture::Place(point)) => {
+                if let Some(next) = offset_at(point - rect.min, view, bed, object.bounds) {
+                    *offset = next;
+                }
+            }
+            None => {}
+        }
+        environment::draw(&painter, rect, view, plate);
         let shift = vec2(offset[0] as f32, -offset[1] as f32) * view.scale;
         let scale = view.scale / self.camera.zoom;
         for (index, other) in objects.iter().enumerate() {
@@ -178,8 +209,79 @@ impl PlacementMap {
 mod tests {
     use super::*;
     #[test]
+    fn a_click_repositions_only_the_pending_part_after_pan_and_zoom() {
+        use egui::{Event, Modifiers};
+        let ctx = egui::Context::default();
+        let plate = Plate {
+            printer: layerwork_domain::Printer::H2D,
+            clearance: Default::default(),
+        };
+        let size = vec2(760., 500.);
+        let mut map = PlacementMap::default();
+        map.camera.zoom = 1.7;
+        map.camera.pan = vec2(-120., 30.);
+        let view = plan(size, &map.camera, plate.printer.bed_mm());
+        let part = layerwork_domain::Scene::pins().parts.remove(0);
+        let mesh = part.placed_mesh().unwrap();
+        let objects = [Object::new(part.name, part.id, mesh.clone())];
+        let mut offset = [9., 25.];
+        let mut frame = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        map.draw(ui, &plate, &objects, 0, false, &mut offset);
+                    });
+            });
+            offset
+        };
+        let click = |pos| {
+            let mut events = vec![Event::PointerMoved(pos)];
+            events.extend([true, false].map(|pressed| Event::PointerButton {
+                pos,
+                pressed,
+                button: PointerButton::Primary,
+                modifiers: Modifiers::NONE,
+            }));
+            events
+        };
+        frame(vec![]);
+        let target = [300., 185., 0.];
+        let placed = frame(click(view.project(target).0.to_pos2()));
+        let [lo, hi] = objects[0].bounds;
+        for i in 0..2 {
+            assert!(((lo[i] + hi[i]) / 2. + placed[i] - target[i]).abs() < 0.0001);
+        }
+        assert_eq!(frame(click(pos2(751., 276.))), placed);
+        assert_eq!(objects[0].mesh, mesh);
+    }
+
+    #[test]
+    fn top_view_centers_both_dimensions_without_stretching_the_part() {
+        let bed = layerwork_domain::Printer::H2D.bed_mm();
+        for (size, margin) in [
+            (vec2(760., 520.), 23.),
+            (vec2(300., 600.), 23.),
+            (vec2(500., 500.), 23.),
+            (vec2(340., 136.), 10.88),
+        ] {
+            let view = plan(size, &Camera::default(), bed);
+            let lower = view.project([0.; 3]).0;
+            let upper = view.project([bed[0], bed[1], 0.]).0;
+            assert!(((lower + upper) - size).length() < 0.001);
+            assert!((lower.x.min(upper.y) - margin).abs() < 0.001);
+            let ratio = (upper.x - lower.x) / (lower.y - upper.y);
+            assert!((ratio - 350. / 320.).abs() < 0.0001);
+        }
+    }
+    #[test]
     fn plan_drag_tracks_printer_axes_at_every_zoom() {
-        for bed in [180., 256.] {
+        for bed in layerwork_domain::Printer::ALL.map(|printer| printer.bed_mm()) {
             for zoom in [0.5, 1., 3.] {
                 let camera = Camera {
                     zoom,
@@ -195,6 +297,19 @@ mod tests {
                 for i in 0..2 {
                     assert!((offset[i] + start[i] - end[i]).abs() < 0.0001);
                 }
+                let point = view.project(end).0;
+                let clicked =
+                    offset_at(point, view, bed, [[40., 8., 0.], [46., 12., 10.]]).unwrap();
+                for i in 0..2 {
+                    assert!((clicked[i] - offset[i]).abs() < 0.0001);
+                }
+                assert!(offset_at(
+                    view.project([0., bed[1] + 1., 0.]).0,
+                    view,
+                    bed,
+                    [[0.; 3]; 2]
+                )
+                .is_none());
             }
         }
     }

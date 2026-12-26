@@ -36,6 +36,13 @@ Use the isolated desktop above. All five checks work without a printer or ChatGP
 
 For an optional phone check, follow [Take a photo with a phone](media.md#take-a-photo-with-a-phone). Use **Add more** for a second photo and send both to the computer in one transfer. You can review them on the computer without submitting a chat.
 
+## Check a printer change
+
+1. In **Settings → Printer defaults**, choose H2D Pro, a 0.4 mm nozzle and Smooth PEI. Save changes and restart. Check that the same three values appear. Choose H2C and verify that Smooth PEI is unavailable. Switch back to H2D Pro.
+2. Create a blank project and check the [350 × 320 mm bed](evidence/printer-rectangular.png). Switch to P1S. Create a default block. Its preview should start next to the [yellow exclusion](evidence/printer-exclusion.png) and report **Fits P1S**.
+3. Apply the preview and open Studio review. Switch between P1S and H2D Pro and verify the tray plans stay separate. Select P1S and choose **Save 3MF only**. Open it as a project in Studio. Check the P1S printer, 0.4 mm nozzle and position of the block.
+4. From a checkout, run `cargo test --locked -p layerwork-domain --test layout` and `cargo test --locked -p layerwork-studio --test export printers::` to check the catalog and exported presets. [Compare the dimensions](printers.md#plate-sizes).
+
 ## Test placement and scaling
 
 Create a box on an empty plate. Choose **Move**, drag it near a corner and choose **Apply move**. Use **Duplicate** and **Place copy**, then delete one of the two. Discard the first deletion, approve the second and undo it. Both parts should return.
@@ -195,7 +202,7 @@ Use a temporary home for this optional test. The command sets up four colored sp
 )
 ```
 
-1. Open **Filaments → Inventory → AMS Lite trays**. The A1 plan should show Cobalt, Lagoon, Honey and Coral. Give the A1 mini a single Honey spool in tray 1 and select **Confirm trays**. Switch back to the A1 and verify its four entries. Return to A1 mini and choose **Empty all trays → Clear saved plan**.
+1. Open **Filaments → Inventory → Filament trays**. The A1 plan should show Cobalt, Lagoon, Honey and Coral. Give the A1 mini a single Honey spool in tray 1 and select **Confirm trays**. Switch back to the A1 and verify its four entries. Return to A1 mini and choose **Empty all trays → Clear saved plan**.
 2. In **Models**, select the cup, use **Edit color bands → 1** to preview a single color and discard its preview. The cup should still have four stripes. In **Edit color bands**, try a two-color X split at 40 mm. Apply it and undo it. The [blue tray and four stripes](evidence/studio-color-prepare.png) should still be on their original plates.
 3. In **Assistant**, draft a message asking for a Honey rim 22 mm high with a Cobalt base. Check the note below the message box. Send only if you intend to use your ChatGPT plan. Check the preview before applying changes.
 4. Select **Archive spool** for Coral in **Inventory**. It should disappear from new choices. The old checkpoint should still show a Coral rim. Under **Open in Studio → Export history**, reproduce the original export.
@@ -204,7 +211,7 @@ In a source checkout, `./scripts/check-colors.sh` checks each mesh, common bound
 
 ## Verify the Ubuntu package
 
-With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.19.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
+With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.20.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
 
 ## Assistant and media checks
 

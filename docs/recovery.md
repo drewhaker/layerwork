@@ -111,6 +111,6 @@ After upgrading, the unused built-in PLA entry stays hidden. Saved designs, prin
 
 Portable backup format 3 added availability, archive status and spool labels. Restoring a format 1 or 2 backup makes existing filaments available with a blank label, except for the old built-in placeholder.
 
-Layerwork has used backup format 4 since 0.6.0. It also saves printer revisions and the last confirmed tray assignments, including their UTC confirmation times. Formats 1–3 remain readable. An earlier slot suggestion may lack a confirmed revision or date. Check each tray in **Filaments → Inventory → AMS Lite trays** before confirming it.
+Layerwork has used backup format 4 since 0.6.0. It also saves printer revisions and the last confirmed tray assignments, including their UTC confirmation times. Formats 1–3 remain readable. An earlier slot suggestion may lack a confirmed revision or date. Check each tray in **Filaments → Inventory → Filament trays** before confirming it.
 
 Color assignments belong to the checkpoint, while stock and tray records belong to the shared library. Restoring a branch brings back its original colors. Reproducing a previous export leaves the current printer plan alone. If you bring an existing project to a new library without restoring the backup, restore the spools you have before assigning new colors.

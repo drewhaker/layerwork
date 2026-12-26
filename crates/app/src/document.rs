@@ -10,13 +10,51 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const SCHEMA: u32 = 8;
 pub const MAX_PLATES: usize = 64;
 
-/// A checkpoint keeps both setups so a printer override in Studio is
+// The two original fields keep their exact wire format. New machines are
+// stored by name, so adding or reordering printers cannot move a saved setup.
+mod additional_printers {
+    use super::*;
+    use serde::{Deserializer, Serializer};
+
+    pub type Setups = [Hardware; Printer::ALL.len() - 2];
+
+    pub fn is_empty(setups: &Setups) -> bool {
+        setups.iter().all(Hardware::is_default)
+    }
+
+    pub fn serialize<S: Serializer>(setups: &Setups, serializer: S) -> Result<S::Ok, S::Error> {
+        Printer::ALL[2..]
+            .iter()
+            .zip(setups)
+            .filter(|(_, h)| !h.is_default())
+            .collect::<BTreeMap<_, _>>()
+            .serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Setups, D::Error> {
+        let mut setups = Setups::default();
+        for (p, hardware) in BTreeMap::<Printer, Hardware>::deserialize(d)? {
+            let index = p.index().checked_sub(2).ok_or_else(|| {
+                serde::de::Error::custom("Duplicate hardware entry for A1 series")
+            })?;
+            setups[index] = hardware;
+        }
+        Ok(setups)
+    }
+}
+
+/// A checkpoint keeps all setups so a printer override in Studio is
 /// reproducible even after the desktop's defaults have changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PrinterSetups {
     pub a1: Hardware,
     pub a1_mini: Hardware,
+    #[serde(
+        with = "additional_printers",
+        skip_serializing_if = "additional_printers::is_empty"
+    )]
+    pub additional: additional_printers::Setups,
 }
 
 impl PrinterSetups {
@@ -24,6 +62,7 @@ impl PrinterSetups {
         match printer {
             Printer::A1 => self.a1,
             Printer::A1Mini => self.a1_mini,
+            _ => self.additional[printer.index() - 2],
         }
     }
 
@@ -31,6 +70,7 @@ impl PrinterSetups {
         match printer {
             Printer::A1 => &mut self.a1,
             Printer::A1Mini => &mut self.a1_mini,
+            _ => &mut self.additional[printer.index() - 2],
         }
     }
 
@@ -39,7 +79,7 @@ impl PrinterSetups {
     }
 
     pub fn validate(&self) -> Result<()> {
-        for printer in [Printer::A1, Printer::A1Mini] {
+        for printer in Printer::ALL {
             let surface = self.get(printer).surface;
             ensure!(
                 surface.supports(printer),
@@ -296,14 +336,23 @@ impl Design {
         &self,
         base: &layerwork_domain::FitOptions,
     ) -> layerwork_domain::FitOptions {
+        self.clearance_for(self.scene.printer, base)
+    }
+    pub fn clearance_for(
+        &self,
+        printer: Printer,
+        base: &layerwork_domain::FitOptions,
+    ) -> layerwork_domain::FitOptions {
         let mut areas = base.clone();
         if self
             .process
             .as_ref()
             .is_some_and(|p| p.settings.prime_tower)
         {
-            let edge = self.scene.printer.limit_mm();
-            areas.reserved.push(([0., edge - 64.], [64., edge]));
+            let depth = printer.bed_mm()[1];
+            // Leave 15 mm of clearance left of the configured tower origin.
+            let x = if printer.dual_nozzle() { 25. } else { 0. };
+            areas.reserved.push(([x, depth - 64.], [x + 64., depth]));
         }
         areas
     }

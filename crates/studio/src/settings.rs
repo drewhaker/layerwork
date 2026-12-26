@@ -38,8 +38,7 @@ pub struct ExportSettings {
 }
 
 impl ExportSettings {
-    pub(crate) fn check(&self, plate: &Plate) -> Result<()> {
-        let printer = Printer::from_studio_name(&plate.printer).context("Unknown printer")?;
+    pub(crate) fn check(&self, plate: &Plate, printer: Printer) -> Result<()> {
         ensure!(
             self.hardware.surface.supports(printer),
             "{} does not support {}",
@@ -73,7 +72,7 @@ impl ExportSettings {
                 material.name
             );
             ensure!(profile.measured_k.is_none(),
-                "{}: keep measured K as an observation. The A1 and A1 mini do not accept K overrides through Studio project settings.",material.name);
+                "{}: keep measured K as an observation. Layerwork cannot apply K overrides through Studio project settings.",material.name);
         }
         let p = &self.process;
         let nozzle = self.hardware.nozzle;

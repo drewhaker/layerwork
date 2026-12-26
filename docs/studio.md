@@ -19,14 +19,9 @@ An existing **Remember path** setting carries over. A nonempty `LAYERWORK_STUDIO
 
 ## Printer defaults
 
-In **Settings → Printer defaults**, select a printer, choose the nozzle diameter and [build surface](evidence/build-surfaces.png), and save. Repeat for the other printer. A new project remembers both setups. Existing projects keep the hardware saved with their checkpoints. For earlier designs that means a 0.4 mm nozzle and Textured PEI Plate.
+In **Settings → Printer defaults**, select a printer, choose the nozzle diameter and build surface, and save. Set up each printer you use. A new project remembers these settings. Existing projects keep the hardware saved with their checkpoints. A printer with no saved setup starts with a 0.4 mm nozzle and Textured PEI Plate.
 
-| Printer | Nozzle diameter in mm | Available in Layerwork |
-| --- | --- | --- |
-| [Bambu Lab A1](https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1.json) | 0.2, 0.4, 0.6, 0.8 | Textured PEI, Smooth PEI / High Temp, Cool Plate SuperTack, Cool Plate, Engineering Plate |
-| [Bambu Lab A1 mini](https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1%20mini.json) | 0.2, 0.4, 0.6, 0.8 | Textured PEI, Smooth PEI / High Temp, Cool Plate SuperTack |
-
-The menu shows unavailable surfaces in gray. This includes the 3D Effect Plate for both printers. Check the physical nozzle and plate before slicing. When linking filaments, use a saved process with the same hardware.
+[Compare all 16 printers, plate sizes, exclusions and supported surfaces.](printers.md) The menu shows unavailable surfaces in gray. Check the physical nozzle and plate before slicing. When linking filaments, use a saved process with the same hardware.
 
 ## Two plates from the Spice rack sample
 
@@ -111,6 +106,12 @@ From the repository root, run the unit tests and the Python 3 round trip. Substi
 ```sh
 cargo test --locked -p layerwork-studio
 python3 crates/studio/tests/studio_roundtrip.py "/path/to/BambuStudio.AppImage"
+```
+
+To check the [printer catalog](printers.md), add `--catalog`. This run generates a two-material project for each of 16 printers at four nozzle sizes. Each file goes through Studio’s command-line exporter. The comparison checks the resulting machine, process, build area, material settings and mesh against the original.
+
+```sh
+python3 crates/studio/tests/studio_roundtrip.py "/path/to/BambuStudio.AppImage" --catalog
 ```
 
 To check a particular Layerwork export, append `--project "/path/to/plate.3mf"` to the Python command. To repeat the desktop check, first generate permanent copies of the fixtures.

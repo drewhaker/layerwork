@@ -1,9 +1,8 @@
-//! The user's local record of the AMS Lite. No device access or project edits.
+//! The user's local record of the printer’s four tray assignments. No device access or project edits.
 use super::*;
 use anyhow::ensure;
 use layerwork_storage::{PrinterRevision, SlotAssignment};
 
-const MACHINES: [Printer; 2] = [Printer::A1, Printer::A1Mini];
 type Trays = [Option<String>; 4];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -36,7 +35,7 @@ impl Plan {
             match slot.slot {
                 Some(n @ 1..=4) => plan.trays[usize::from(n - 1)] = id,
                 None => plan.external = id,
-                _ => anyhow::bail!("Unknown AMS Lite tray on {name}"),
+                _ => anyhow::bail!("Unknown tray on {name}"),
             }
         }
         Ok(plan)
@@ -52,7 +51,7 @@ impl Plan {
 
 // A broken tray record should affect only this printer in the tray editor.
 pub(super) fn read(b: MaterialStore<'_>) -> BTreeMap<&'static str, Result<Plan>> {
-    MACHINES
+    Printer::ALL
         .iter()
         .map(printer_name)
         .map(|name| (name, Plan::read(b, name)))
@@ -113,7 +112,7 @@ impl Draft {
             let configured = PrinterRevision::configured(name, hardware)?;
             b.lib.save_printer_revision(&configured)?;
             b.lib.confirm_slots(&configured.revision_id, &slots)?;
-            format!("Saved the AMS Lite trays for {name}")
+            format!("Saved the trays for {name}")
         };
         Ok(Notice {
             saved: Some(Saved::Trays(printer)),
@@ -140,10 +139,9 @@ impl State {
         active: Printer,
     ) -> Option<(Printer, Draft)> {
         let printer = self.printer.get_or_insert(active);
-        ui.horizontal_wrapped(|ui| {
-            for p in MACHINES {
-                ui.selectable_value(printer, p, printer_name(&p));
-            }
+        ui.horizontal(|ui| {
+            ui.strong("Printer");
+            printer_picker(ui, printer);
         });
         let printer = *printer;
         let name = printer_name(&printer);
@@ -278,7 +276,7 @@ fn picker(
 
 impl App {
     pub(super) fn tray_editor(&mut self, ui: &mut egui::Ui, v: &LibraryView<'_>) {
-        egui::CollapsingHeader::new("AMS Lite trays")
+        egui::CollapsingHeader::new("Filament trays")
             .default_open(false)
             .show(ui, |ui| {
                 if let Some((printer, draft)) = self.filaments.trays.show(ui, v.stock, v.printer) {

@@ -6,6 +6,8 @@ use layerwork_studio::{
 use std::fs;
 use std::path::Path;
 
+mod printers;
+
 fn sample(dual: bool) -> Plate {
     let material = Material {
         revision: "pla-r1".into(),

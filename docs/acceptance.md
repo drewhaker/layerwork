@@ -1,5 +1,24 @@
 # Release verification
 
+## 0.20.0 · Printer catalog and upgrades
+
+On Ubuntu 24.04, [Bambu Studio 2.9.2.65](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65) reopened and re-exported all 64 combinations of [printer and nozzle](printers.md) plus the six reference projects. All machine and process IDs matched installed presets. The [comparison](studio.md#repeat-the-checks) passed for every project, including plate dimensions, settings, material assignments and geometry. Studio reported a missing Wayland display in the offline test container. The largest measured vertex shift was 0.000010 mm. Rendered thumbnails and physical prints were outside the scope of this check.
+
+In the desktop, switching from H2D Pro to P1S showed the smaller bed and its [excluded corner](evidence/printer-exclusion.png). The saved block began at X = 18 mm and the 3MF included the 18 × 28 mm exclusion. [Repeat the printer check](testing.md#check-a-printer-change).
+
+The installer upgraded 0.14.0, 0.16.0 and 0.19.0 separately on Ubuntu 24.04. The desktop launcher worked, restored checkpoints reproduced byte-identical exports, and project files, settings and the Studio path survived removal. The 561 standard Rust tests passed. Additional checks covered a dense import, STEP, browser photo transfer and an isolated keyring. The live account test was left off.
+
+## 0.16.1 to 0.19.0 · Desktop workflows
+
+| Version | What we checked on Ubuntu |
+| --- | --- |
+| 0.16.1 | The launcher, app and packaged icons use the new artwork. |
+| 0.17.0 | Offline photo fixtures covered color estimates and manual overrides. Archiving and restoring spools kept the existing revisions. |
+| 0.18.0 | The plate overview distinguished a draft from a checkpoint and opened the selected plate. |
+| 0.19.0 | The Studio executable preference survived a restart. A four-color export with one unassigned tray retained all colors and recorded the incomplete mapping. |
+
+Hands-on checks used Ubuntu 24.04. Windows and macOS still need desktop testing.
+
 ## 0.16.0 · Kiln workspace and guided setup
 
 The Ubuntu workspace passed 522 standard tests. Separate checks covered the [890,880-triangle round trip](import.md#verification), STEP, the keyring upgrade and 18 Python tests for import and packaging. The Ubuntu installer passed checks for the launchers, icons, installed guide links and offline workflows.

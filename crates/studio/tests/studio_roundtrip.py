@@ -117,6 +117,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path, nargs="?", help="Bambu Studio executable")
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--catalog", action="store_true", help="test every printer and nozzle combination")
     modes.add_argument("--project", type=Path, help="test a specific Layerwork export")
     modes.add_argument("--compare", type=Path, nargs=2, metavar=("ORIGINAL", "SAVED"),
                        help="compare a desktop Save Project As copy without starting Studio")
@@ -133,11 +134,12 @@ def main():
         if args.project:
             sources = [args.project.resolve(strict=True)]
         else:
+            fixture = "studio_catalog_plates" if args.catalog else "studio_reference_plates"
             subprocess.run(["cargo", "test", "--locked", "-p", "layerwork-studio",
-                            "studio_reference_plates", "--", "--ignored"],
+                            fixture, "--", "--ignored"],
                            env={**os.environ, "LAYERWORK_REFERENCE_DIR": work}, check=True)
             sources = sorted(root.glob("*/plate-*.3mf"))
-            assert len(sources) == 6
+            assert len(sources) == (64 if args.catalog else 6), len(sources)
         env = {**os.environ, "XDG_CONFIG_HOME": str(root / "config"),
                "XDG_CACHE_HOME": str(root / "cache"), "XDG_DATA_HOME": str(root / "data")}
         for index, source in enumerate(sources):

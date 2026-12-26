@@ -29,7 +29,7 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
     let sky = Color32::from_rgb(252, 242, 233);
     gradient(painter, rect, sky, Color32::from_rgb(247, 233, 220));
     let project = |x, y| rect.min + view.project([x, y, 0.]).0;
-    let bed = plate.size_mm;
+    let bed @ [width, depth] = plate.printer.bed_mm();
     let edges = |lo: [f64; 2], hi: [f64; 2]| {
         [
             project(lo[0], lo[1]),
@@ -38,7 +38,7 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
             project(lo[0], hi[1]),
         ]
     };
-    let corners = edges([0.; 2], [bed; 2]);
+    let corners = edges([0.; 2], bed);
     let tilt = view.pitch.0.abs();
     let rim = Color32::from_rgb(159, 117, 99);
     if tilt < 0.01 {
@@ -61,8 +61,9 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
             Stroke::NONE,
         ));
     }
-    let spacing = f64::from(interval((36. / view.scale).max(bed as f32 / 400.)));
-    for n in 1..(bed / spacing).ceil() as i32 {
+    let longest = width.max(depth);
+    let spacing = f64::from(interval((36. / view.scale).max(longest as f32 / 400.)));
+    for n in 1..(longest / spacing).ceil() as i32 {
         let mm = f64::from(n) * spacing;
         let ink = if n % 5 == 0 {
             Color32::from_rgb(218, 189, 173)
@@ -70,8 +71,12 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
             Color32::from_rgb(235, 216, 201)
         };
         let line = Stroke::new(0.95, ink.gamma_multiply((tilt * 5.).min(1.)));
-        painter.line_segment([project(0., mm), project(bed, mm)], line);
-        painter.line_segment([project(mm, 0.), project(mm, bed)], line);
+        if mm < depth {
+            painter.line_segment([project(0., mm), project(width, mm)], line);
+        }
+        if mm < width {
+            painter.line_segment([project(mm, 0.), project(mm, depth)], line);
+        }
     }
 
     // Soften distant grid lines behind the tools when a close view extends
@@ -89,15 +94,15 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
     }
     let warning = Color32::from_rgb(197, 118, 27);
     let margin = plate.clearance.brim_mm;
-    if margin > 0. && margin * 2. < bed {
+    if margin > 0. && margin * 2. < width.min(depth) {
         painter.add(Shape::closed_line(
-            edges([margin; 2], [bed - margin; 2]).to_vec(),
+            edges([margin; 2], [width - margin, depth - margin]).to_vec(),
             Stroke::new(1., warning),
         ));
     }
-    for &(lo, hi) in &plate.clearance.reserved {
+    for (lo, hi) in plate.reserved_areas() {
         let lo = lo.map(|v| v.max(0.));
-        let hi = hi.map(|v| v.min(bed));
+        let hi = [hi[0].min(width), hi[1].min(depth)];
         if lo[0] < hi[0] && lo[1] < hi[1] {
             let area = edges(lo, hi);
             painter.add(Shape::convex_polygon(
@@ -120,7 +125,7 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
 /// Show millimetre scales for the plane in focus. These measure apparent
 /// lengths, independent of panning. The outline and placement tool show
 /// actual coordinates on the printer bed.
-pub(super) fn rulers(painter: &Painter, rect: Rect, view: Projection, bed: f64) {
+pub(super) fn rulers(painter: &Painter, rect: Rect, view: Projection, limits: [f64; 3]) {
     let size = rect.size();
     if size.x < 385. || size.y < 340. {
         return;
@@ -147,16 +152,13 @@ pub(super) fn rulers(painter: &Painter, rect: Rect, view: Projection, bed: f64) 
                 99.
             },
     );
-    let horizontal = if ortho && view.yaw.0 > 0.99 {
-        "Y (mm)"
-    } else {
-        "X (mm)"
-    };
-    let vertical = if ortho && view.pitch.0 > 0.99 {
-        "Y (mm)"
-    } else {
-        "Z (mm)"
-    };
+    // Side and top views put Y on different rulers. Use the physical axis
+    // for both the caption and the last tick, including non-cubic printers.
+    let axes = [
+        usize::from(ortho && view.yaw.0 > 0.99),
+        1,
+        if ortho && view.pitch.0 > 0.99 { 1 } else { 2 },
+    ];
     let label = |p, align, s| painter.text(p, align, s, skin::regular(16.5 * scale), skin::INK);
     let home = view.project(view.center).0;
     let y_title = at((61. * scale / size.x).max(0.083 - 0.03 * compact), 0.765);
@@ -176,7 +178,13 @@ pub(super) fn rulers(painter: &Painter, rect: Rect, view: Projection, bed: f64) 
         if ortho && i == 1 {
             continue;
         }
-        let mm = if ortho { view.scale } else { pixels_per_mm(i) };
+        let dimension = axes[i];
+        let caption = ["X (mm)", "Y (mm)", "Z (mm)"][dimension].to_owned();
+        let mm = if ortho {
+            view.scale
+        } else {
+            pixels_per_mm(dimension)
+        };
         if mm < 0.02 * view.scale {
             continue;
         }
@@ -184,7 +192,7 @@ pub(super) fn rulers(painter: &Painter, rect: Rect, view: Projection, bed: f64) 
         let step = interval(gap * scale / mm);
         let direction = (end - start).normalized();
         let length = start.distance(end);
-        let count = ((length / mm).min(bed as f32) / step) as usize;
+        let count = ((length / mm).min(limits[dimension] as f32) / step) as usize;
         painter.line_segment([start, end], axis);
         for n in 0..=count {
             let value = step * n as f32;
@@ -205,16 +213,12 @@ pub(super) fn rulers(painter: &Painter, rect: Rect, view: Projection, bed: f64) 
             }
         }
         match i {
-            0 => label(
-                end + vec2(5., 10.) * scale,
-                Align2::LEFT_TOP,
-                horizontal.to_string(),
-            ),
-            1 => label(y_title, Align2::RIGHT_CENTER, "Y (mm)".to_string()),
+            0 => label(end + vec2(5., 10.) * scale, Align2::LEFT_TOP, caption),
+            1 => label(y_title, Align2::RIGHT_CENTER, caption),
             _ => label(
                 end + vec2(10., -13.) * scale,
                 Align2::CENTER_BOTTOM,
-                vertical.to_string(),
+                caption,
             ),
         };
     }
@@ -365,6 +369,93 @@ pub(super) fn diameter(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use layerwork_domain::Printer;
+
+    #[test]
+    fn rectangular_grid_stops_at_the_bed_and_marks_both_kinds_of_exclusions() {
+        let ctx = egui::Context::default();
+        let area = Rect::from_min_size(Pos2::ZERO, vec2(800., 760.));
+        let view = Projection {
+            center: [0.; 3],
+            offset: vec2(20., 720.),
+            scale: 2.,
+            perspective: 0.,
+            yaw: (0., 1.),
+            pitch: (1., 0.),
+        };
+        let render = |plate: &Plate| {
+            let frame = ctx.run(Default::default(), |ctx| {
+                draw(&ctx.debug_painter(), area, view, plate);
+            });
+            let mut grid = vec![];
+            let mut excluded = vec![];
+            for shape in frame.shapes {
+                match shape.shape {
+                    Shape::LineSegment { points, stroke } if stroke.width < 1. => grid.push(points),
+                    Shape::Path(path) if path.fill.a() == 70 => {
+                        excluded.push(Rect::from_points(&path.points));
+                    }
+                    _ => {}
+                }
+            }
+            (grid, excluded)
+        };
+        let mut plate = Plate {
+            printer: Printer::H2D,
+            clearance: Default::default(),
+        };
+        plate.clearance.reserved.push(([330., 310.], [400., 400.]));
+        let (grid, excluded) = render(&plate);
+        let bed = Rect::from_min_max(pos2(20., 80.), pos2(720., 720.));
+        assert_eq!(grid.len(), 17 + 15);
+        assert!(grid.iter().flatten().all(|p| bed.contains(*p)));
+        assert!(grid.contains(&[pos2(700., 720.), pos2(700., 80.)]));
+        assert_eq!(
+            excluded,
+            [Rect::from_min_max(pos2(680., 80.), pos2(720., 100.))]
+        );
+        plate.printer = Printer::P1S;
+        assert_eq!(
+            render(&plate).1,
+            [Rect::from_min_max(pos2(20., 664.), pos2(56., 720.))]
+        );
+        plate.printer = Printer::A1;
+        assert!(render(&plate).1.is_empty());
+    }
+
+    #[test]
+    fn ortho_ticks_stop_at_the_limit_of_each_visible_axis() {
+        use crate::viewport::{cube::Axis, Camera};
+        let ctx = egui::Context::default();
+        skin::install(&ctx);
+        let area = Rect::from_min_size(Pos2::ZERO, vec2(814., 732.));
+        // Distinct caps on a 50 mm grid catch swapped or reused axes.
+        for (axis, expected) in [
+            (Axis::X, [200., 100.]),
+            (Axis::Y, [350., 100.]),
+            (Axis::Z, [350., 200.]),
+        ] {
+            let mut camera = Camera::default();
+            camera.align(axis);
+            let mut view = camera.projection(area.size(), &[], [350., 220.]);
+            view.scale = 1.;
+            let frame = ctx.run(Default::default(), |ctx| {
+                rulers(&ctx.debug_painter(), area, view, [350., 220., 135.]);
+            });
+            let mut caps = vec![];
+            let mut last = 0.;
+            for drawing in frame.shapes {
+                if let Shape::Text(t) = drawing.shape {
+                    if let Ok(value) = t.galley.text().parse::<f32>() {
+                        last = value;
+                    } else {
+                        caps.push(last);
+                    }
+                }
+            }
+            assert_eq!(caps, expected);
+        }
+    }
 
     #[test]
     fn scale_labels_follow_the_camera_and_stay_within_the_build_volume() {
@@ -383,9 +474,9 @@ mod tests {
             }
             let size = vec2(814., 732.);
             let bounds = Rect::from_min_size(Pos2::ZERO, size);
-            let view = camera.projection(size, &[], 180.);
+            let view = camera.projection(size, &[], [180.; 2]);
             let out = ctx.run(Default::default(), |ctx| {
-                rulers(&ctx.debug_painter(), bounds, view, 180.);
+                rulers(&ctx.debug_painter(), bounds, view, [180.; 3]);
             });
             let mut seen = Vec::new();
             for shape in out.shapes {

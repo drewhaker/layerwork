@@ -152,7 +152,7 @@ impl Defaults {
         if self.printer != previous.printer {
             next.printer = self.printer;
         }
-        for printer in [Printer::A1, Printer::A1Mini] {
+        for printer in Printer::ALL {
             let old = previous.hardware.get(printer);
             let edited = self.hardware.get(printer);
             let saved = next.hardware.get_mut(printer);

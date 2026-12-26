@@ -18,6 +18,30 @@ pub(super) struct Tools {
     clearance: FitOptions,
 }
 
+fn starting_position(
+    design: &Design,
+    right_edge: f64,
+    bounds: layerwork_domain::Bounds,
+) -> [f64; 3] {
+    let scene = &design.scene;
+    let brim = design.clearance.brim_mm;
+    let mut x = right_edge + scene.spacing_mm.max(3.) + 2. * brim;
+    let mut y = 5_f64.max(brim);
+    if let Some([width, depth]) = scene.printer.excluded_corner_mm() {
+        // Keep the first part on the current row when possible. A part
+        // spanning the full plate width can start behind the exclusion.
+        if x - brim < width && y - brim < depth {
+            if width + bounds.size()[0] + 2. * brim <= scene.printer.bed_mm()[0] {
+                x = width + brim;
+            } else {
+                x = brim;
+                y = depth + brim;
+            }
+        }
+    }
+    [x - bounds.min[0], y - bounds.min[1], -bounds.min[2]]
+}
+
 impl Default for Tools {
     fn default() -> Self {
         Self {
@@ -207,11 +231,7 @@ impl Tools {
                         material: view.design.starter_material(),
                     };
                     if let Ok(bounds) = part.bounds() {
-                        part.placement.xyz = [
-                            x + view.design.scene.spacing_mm.max(3.) - bounds.min[0],
-                            5. - bounds.min[1],
-                            -bounds.min[2],
-                        ];
+                        part.placement.xyz = starting_position(&view.design, x, bounds);
                     }
                     edit = Some(Edit::Add(part));
                 }
@@ -437,5 +457,35 @@ impl App {
                 });
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod starting_positions {
+    use super::*;
+    use layerwork_domain::Scene;
+
+    #[test]
+    fn a_generated_part_starts_beside_or_behind_the_excluded_corner() {
+        for width in [24., 252.] {
+            let mut design = Design::new(Scene::rack());
+            design.scene.printer = Printer::P1S;
+            design.clearance.brim_mm = 2.;
+            design.scene.parts.truncate(1);
+            let part = &mut design.scene.parts[0];
+            part.shape = Shape::Box {
+                size: [width, 18., 10.],
+            };
+            part.placement = Placement::default();
+            let bounds = part.bounds().unwrap();
+            design.scene.parts[0].placement.xyz = starting_position(&design, 0., bounds);
+            let fit = design.fit();
+            assert!(fit.errors.is_empty(), "{:?}", fit.errors);
+            if width == 24. {
+                assert_eq!(fit.min[0], 20.);
+            } else {
+                assert_eq!(fit.min[1], 30.);
+            }
+        }
     }
 }

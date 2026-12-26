@@ -15,6 +15,7 @@ fn hardware_follows_checkpoint_and_printer_override_through_export_and_replay() 
             nozzle: Nozzle::Mm02,
             surface: BuildSurface::Smooth,
         },
+        ..Default::default()
     };
     let path = dir.path().join("pins");
     let b = Bench::create_configured(&path, true, Printer::A1, setups, dir.path())?;
@@ -279,5 +280,30 @@ fn conflicting_local_revision_retains_the_saved_artifact_and_previous_plan() -> 
         artifact.digest
     );
     assert_eq!(b.lib.slot_confirmation("A1")?, before);
+    Ok(())
+}
+
+#[test]
+fn printer_setups_round_trip_by_name_and_keep_the_original_hardware_format() -> Result<()> {
+    use crate::document::PrinterSetups;
+    use layerwork_domain::{BuildSurface, Nozzle};
+
+    let old = br#"{"a1":{"nozzle_mm":0.4,"surface":"Textured PEI Plate"},"a1_mini":{"nozzle_mm":0.2,"surface":"High Temp Plate"}}"#;
+    let mut setups: PrinterSetups = serde_json::from_slice(old)?;
+    assert_eq!(serde_json::to_vec(&setups)?, old);
+    assert!(setups.get(Printer::P1S).is_default());
+    setups.get_mut(Printer::P1S).surface = BuildSurface::Cool;
+    setups.get_mut(Printer::H2DPro).nozzle = Nozzle::Mm06;
+    let value = serde_json::to_value(setups)?;
+    assert_eq!(value["additional"]["P1S"]["surface"], "Cool Plate");
+    assert_eq!(value["additional"]["H2DPro"]["nozzle_mm"], 0.6);
+    assert_eq!(value["additional"].as_object().unwrap().len(), 2);
+    assert_eq!(serde_json::from_value::<PrinterSetups>(value)?, setups);
+    assert_eq!(setups.a1_mini.nozzle, Nozzle::Mm02);
+    setups.validate()?;
+    setups.get_mut(Printer::H3C).surface = BuildSurface::Smooth;
+    assert!(setups.validate().is_err());
+    let shadowed = json!({"additional":{"A1":{"nozzle_mm":0.4,"surface":"Cool Plate"}}});
+    assert!(serde_json::from_value::<PrinterSetups>(shadowed).is_err());
     Ok(())
 }

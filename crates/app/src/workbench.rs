@@ -80,10 +80,7 @@ impl Filament {
 
 pub use crate::document::Design;
 pub fn printer_name(p: &Printer) -> &'static str {
-    match p {
-        Printer::A1 => "A1",
-        Printer::A1Mini => "A1 mini",
-    }
+    p.studio_name()
 }
 pub fn mesh_part(mesh: Mesh, name: String, material: String) -> Part {
     Part {

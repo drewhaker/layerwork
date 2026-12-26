@@ -1,4 +1,5 @@
 use anyhow::Result;
+use layerwork_domain::Printer;
 use layerwork_storage::{restore, Library, PrinterRevision, Project, SlotAssignment};
 use serde_json::{json, Value};
 use std::{fs, path::Path};
@@ -51,7 +52,7 @@ fn registry_restores_original_dates_checked_areas_and_colors_with_legacy_plans()
     restore(&root.join("backup"), &root.join("copy"))?;
     let after = Library::open(&root.join("copy/data-home/layerwork/library.sqlite3"))?;
     assert_eq!(before.printer_revisions()?, after.printer_revisions()?);
-    assert_eq!(after.printer_revisions()?.len(), 3);
+    assert_eq!(after.printer_revisions()?.len(), Printer::ALL.len() + 1);
     for key in ["A1", "A1 mini", "legacy"] {
         assert_eq!(before.slot_plan(key)?, after.slot_plan(key)?);
         assert_eq!(
@@ -66,6 +67,39 @@ fn registry_restores_original_dates_checked_areas_and_colors_with_legacy_plans()
 }
 
 #[test]
+fn old_format_four_expands_only_the_missing_catalog_entries() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let before = backup(root)?;
+    let manifest = root.join("backup/backup.json");
+    let mut original: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    assert_eq!(original["version"], 4);
+    let records = original["printers"]["revisions"].as_array_mut().unwrap();
+    records.retain(|r| matches!(r["snapshot"]["printer_id"].as_str(), Some("A1" | "A1 mini")));
+    assert_eq!(records.len(), 3);
+    fs::write(&manifest, serde_json::to_vec(&original)?)?;
+    restore(&root.join("backup"), &root.join("copy"))?;
+    let restored = Library::open(&root.join("copy/data-home/layerwork/library.sqlite3"))?;
+    assert_eq!(restored.printer_revisions()?.len(), Printer::ALL.len() + 1);
+    for record in before.printer_revisions()? {
+        let id = &record.snapshot.revision_id;
+        let current = restored.printer_revision(id)?;
+        assert_eq!(current.snapshot, record.snapshot);
+        if matches!(record.snapshot.printer_id.as_str(), "A1" | "A1 mini") {
+            assert_eq!(current.created_at, record.created_at);
+        }
+    }
+    for machine in ["A1", "A1 mini", "legacy", "P1S"] {
+        assert_eq!(restored.slot_plan(machine)?, before.slot_plan(machine)?);
+        assert_eq!(
+            restored.slot_confirmation(machine)?,
+            before.slot_confirmation(machine)?
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn corrupted_registry_never_publishes_a_partial_library() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
@@ -73,6 +107,14 @@ fn corrupted_registry_never_publishes_a_partial_library() -> Result<()> {
     let manifest = root.join("backup/backup.json");
     let valid: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
     let bad = root.join("partial");
+    let mut incomplete = valid.clone();
+    incomplete["printers"]["revisions"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|r| r["snapshot"]["printer_id"] != "P1P");
+    fs::write(&manifest, serde_json::to_vec(&incomplete)?)?;
+    assert!(restore(&root.join("backup"), &bad).is_err());
+    assert!(!bad.exists());
     for (key, value) in [
         ("/printers", Value::Null),
         ("/printers/revisions", json!([])),

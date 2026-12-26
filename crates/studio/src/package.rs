@@ -14,7 +14,7 @@ fn meta(key: &str, value: &str) -> String {
 }
 
 pub(crate) fn settings(p: &Project<'_>) -> Value {
-    let machine = format!("Bambu Lab {}", p.printer);
+    let machine = format!("Bambu Lab {}", p.printer.studio_name());
     let hardware = p.hardware();
     let nozzle = hardware.nozzle.mm().to_string();
     let bed_key = p.bed_temperature_key();
@@ -24,19 +24,32 @@ pub(crate) fn settings(p: &Project<'_>) -> Value {
     let colors: Vec<_> = p.materials.iter().map(|m| m.color.clone()).collect();
     let bed: Vec<_> = p.materials.iter().map(|m| m.bed_c.to_string()).collect();
     let hotend: Vec<_> = p.materials.iter().map(|m| m.nozzle_c.to_string()).collect();
-    let edge = if p.printer == "A1" { "256" } else { "180" };
+    let [width, depth, height] = p.printer.volume_mm();
+    let nozzles = if p.printer.dual_nozzle() { 2 } else { 1 };
     let mut settings = json!({
         "version":"02.09.02.65","printer_model":machine,
         "printer_settings_id":format!("{machine} {nozzle} nozzle"),"printer_variant":nozzle,
-        "nozzle_diameter":[nozzle],"print_settings_id":p.process_preset(),
-        "printable_area":["0x0",format!("{edge}x0"),format!("{edge}x{edge}"),format!("0x{edge}")],
-        "printable_height":edge,"curr_bed_type":hardware.surface.studio_name(),
+        "nozzle_diameter":vec![&nozzle; nozzles],"print_settings_id":p.process_preset(),
+        "printable_area":["0x0",format!("{width}x0"),format!("{width}x{depth}"),format!("0x{depth}")],
+        "printable_height":height.to_string(),"curr_bed_type":hardware.surface.studio_name(),
         "filament_diameter":vec!["1.75";p.materials.len()],"filament_is_support":vec!["0";p.materials.len()],
         "filament_settings_id":names,"filament_ids":vec!["";p.materials.len()],
         "filament_colour":colors,"filament_type":families,"nozzle_temperature":hotend,
         "nozzle_temperature_initial_layer":hotend,(bed_key):bed,
         (first_bed_key.clone()):bed,"outer_wall_speed":[p.outer_wall_mm_s.to_string()]
     });
+    if let Some([x, y]) = p.printer.excluded_corner_mm() {
+        settings["bed_exclude_area"] = json!([
+            "0x0",
+            format!("{x}x0"),
+            format!("{x}x{y}"),
+            format!("0x{y}")
+        ]);
+    }
+    if let Some(ranges) = p.nozzle_ranges_mm() {
+        settings["extruder_printable_area"] = json!(ranges
+            .map(|[left, right]| { format!("{left}x0,{right}x0,{right}x{depth},{left}x{depth}") }));
+    }
     if let Some(options) = &p.settings {
         let values = |field: fn(&FilamentSettings) -> String| {
             Value::Array(
@@ -66,13 +79,10 @@ pub(crate) fn settings(p: &Project<'_>) -> Value {
         settings["enable_support"] = json!(u8::from(process.support).to_string());
         settings["enable_prime_tower"] = json!(u8::from(process.prime_tower).to_string());
         if process.prime_tower {
-            // Project coordinates are relative to the plate's front-left
-            // corner. Studio's default Y of 220 mm is outside an A1 mini.
-            settings["wipe_tower_x"] = json!(vec!["15"; p.beds.len()]);
-            settings["wipe_tower_y"] = json!(vec![
-                if p.printer == "A1" { "206" } else { "130" };
-                p.beds.len()
-            ]);
+            // Place the tower near the back, inside both nozzles' reach.
+            let x = if p.printer.dual_nozzle() { "40" } else { "15" };
+            settings["wipe_tower_x"] = json!(vec![x; p.beds.len()]);
+            settings["wipe_tower_y"] = json!(vec![(depth - 50.).to_string(); p.beds.len()]);
         }
         // Desktop Studio refreshes unmarked keys from installed system presets,
         // even when its CLI round trip preserves our original JSON. Each entry

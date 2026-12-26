@@ -5,6 +5,7 @@ mod hardware;
 mod layout;
 mod material;
 mod mesh;
+mod printer;
 mod solid;
 mod stl;
 
@@ -14,24 +15,10 @@ pub use hardware::*;
 pub use layout::*;
 pub use material::*;
 pub use mesh::*;
+pub use printer::Printer;
 use serde::{Deserialize, Serialize};
 pub use solid::BooleanOp;
 pub use stl::*;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Printer {
-    A1,
-    A1Mini,
-}
-
-impl Printer {
-    pub fn limit_mm(self) -> f64 {
-        match self {
-            Self::A1 => 256.0,
-            Self::A1Mini => 180.0,
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Placement {

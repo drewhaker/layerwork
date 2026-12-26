@@ -62,7 +62,7 @@ struct Plate {
 }
 
 impl Plate {
-    fn next_position(&self, limit: f64, width: f64, depth: f64) -> Option<[f64; 2]> {
+    fn next_position(&self, bed: [f64; 2], width: f64, depth: f64) -> Option<[f64; 2]> {
         // A bottom-left placement lies against the bed edge or the top/right
         // edge of an obstacle. Sweep the sorted occupied intervals at each row.
         let mut rows = vec![0.];
@@ -75,7 +75,7 @@ impl Plate {
         rows.sort_unstable_by(f64::total_cmp);
         rows.dedup();
         for y in rows {
-            if y + depth > limit + FIT_EPSILON {
+            if y + depth > bed[1] + FIT_EPSILON {
                 break;
             }
             let mut x: f64 = 0.;
@@ -87,7 +87,7 @@ impl Plate {
                     x = x.max(hi[0]);
                 }
             }
-            if x + width <= limit + FIT_EPSILON {
+            if x + width <= bed[0] + FIT_EPSILON {
                 return Some([x, y]);
             }
         }
@@ -100,13 +100,17 @@ impl Scene {
     /// rotations, material assignments and the relative order on each new plate.
     pub fn pack_plates(&self, opts: &FitOptions) -> Result<Vec<Scene>, String> {
         self.check_layout(opts)?;
-        let limit = self.printer.limit_mm();
+        let bed = self.printer.bed_mm();
+        let height = self.printer.volume_mm()[2];
         let mut queue = Vec::with_capacity(self.parts.len());
         for (index, part) in self.parts.iter().enumerate() {
             let mesh = part.placed_mesh()?;
             let bounds = mesh.extents();
             let [w, d, h] = bounds.size();
-            if h > limit + FIT_EPSILON || w.max(d) + 2. * opts.brim_mm > limit + FIT_EPSILON {
+            if h > height + FIT_EPSILON
+                || w + 2. * opts.brim_mm > bed[0] + FIT_EPSILON
+                || d + 2. * opts.brim_mm > bed[1] + FIT_EPSILON
+            {
                 return Err(format!(
                     "{} is too large for this orientation. Rotate, split or change printer.",
                     part.name
@@ -116,7 +120,7 @@ impl Scene {
         }
         queue.sort_by(|a, b| b.3.total_cmp(&a.3));
         let mut plates: Vec<Plate> = Vec::new();
-        let mut reserved = opts.reserved.clone();
+        let mut reserved: Vec<_> = self.printer.reserved_areas(opts).collect();
         reserved.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
         for (index, bounds, faces, _) in queue {
             let mut part = self.parts[index].clone();
@@ -128,7 +132,7 @@ impl Scene {
                 if plate.faces + faces > MAX_PLATE_FACES {
                     continue;
                 }
-                if let Some(xy) = plate.next_position(limit, width, depth) {
+                if let Some(xy) = plate.next_position(bed, width, depth) {
                     placement = Some((i, xy));
                     break;
                 }
@@ -140,7 +144,7 @@ impl Scene {
                         occupied: reserved.clone(),
                         ..Default::default()
                     };
-                    let pos = plate.next_position(limit, width, depth).ok_or_else(|| {
+                    let pos = plate.next_position(bed, width, depth).ok_or_else(|| {
                         format!("{} will not fit around the reserved areas", part.name)
                     })?;
                     plates.push(plate);

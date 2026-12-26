@@ -14,6 +14,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/005-inventory.sql"),
     include_str!("../migrations/006-printers.sql"),
     include_str!("../migrations/007-stock-history.sql"),
+    include_str!("../migrations/008-printer-catalog.sql"),
 ];
 
 fn version(connection: &Connection) -> Result<usize> {
@@ -80,8 +81,10 @@ pub(super) fn migrate(
     }
     for (i, migration) in MIGRATIONS.iter().enumerate().skip(from) {
         tx.execute_batch(migration)?;
-        if i + 1 == 6 {
-            crate::printers::seed(&tx, records)?;
+        match i + 1 {
+            6 => crate::printers::seed(&tx, records)?,
+            8 => crate::printers::extend_catalog(&tx)?,
+            _ => {}
         }
         ensure!(version(&tx)? == i + 1, "Unexpected schema after migration");
     }

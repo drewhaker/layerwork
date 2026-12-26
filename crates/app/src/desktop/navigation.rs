@@ -377,7 +377,7 @@ impl App {
             }
         }
         let studio_width = if small { 48. } else { 195. };
-        let printer_width = if w < 975. { 47. } else { 226. };
+        let printer_width = if w < 975. { 47. } else { 295. };
         let end = w - if small { 8. } else { 13. };
         let printer_left = end - studio_width - printer_width - if small { 10. } else { 20. };
         let available = printer_left - x - 8.;
@@ -464,25 +464,20 @@ impl App {
         if let Some(current) = printer.filter(|_| {
             writable && (studio || self.preview.is_none() && self.model_state.past.is_none())
         }) {
-            popup(ui, &r, 270., |ui| {
-                for p in [Printer::A1, Printer::A1Mini] {
-                    let name = format!("Bambu Lab {}", printer_label(p));
-                    if item(ui, "printer", &name, p == current) && p != current {
-                        if studio {
-                            if let Some(h) = &mut self.handoff {
-                                h.set_printer(p);
-                            }
-                        } else {
-                            self.act("Change printer", move |b| {
-                                let mut d = b.design.clone();
-                                d.scene.printer = p;
-                                b.draft(d)?;
-                                Ok(note("Printer updated in draft"))
-                            });
-                        }
+            if let Some(p) = widgets::printer_popup(ui, &r, 345., current, printer_label) {
+                if studio {
+                    if let Some(h) = &mut self.handoff {
+                        h.set_printer(p);
                     }
+                } else {
+                    self.act("Change printer", move |b| {
+                        let mut d = b.design.clone();
+                        d.scene.printer = p;
+                        b.draft(d)?;
+                        Ok(note("Printer updated in draft"))
+                    });
                 }
-            });
+            }
         } else if view.is_none() && r.clicked() {
             self.navigate(Panel::Settings);
         }
@@ -736,7 +731,7 @@ impl App {
             let v=v.as_ref().unwrap();
             if v.readonly {
                 ui.colored_label(Color32::DARK_RED,"This preview can omit newer features. Open with a newer Layerwork before making changes or exporting.");
-                self.camera.draw(ui, &v.objects, &mut self.selected, v.design.scene.printer.limit_mm(), 270.);
+                self.camera.draw(ui, &v.objects, &mut self.selected, v.design.scene.printer, 270.);
                 for (n, scene) in v.design.plates().enumerate() {
                     ui.strong(format!("Plate {} · {}", n+1,printer_name(&scene.printer)));
                     for p in &scene.parts { ui.label(&p.name); }
