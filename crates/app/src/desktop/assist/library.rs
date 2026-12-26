@@ -3,7 +3,8 @@
 use super::*;
 use crate::assistant::LabelReading;
 use crate::skin::{action, icon, strong};
-use egui::{Align, Ui};
+use egui::{vec2, Align, Align2, Layout, Ui};
+use layerwork_phone::MAX_PHOTOS;
 
 #[derive(Default)]
 enum Stage {
@@ -207,41 +208,64 @@ impl App {
         if self.assistant.welcome || self.manage_account {
             return;
         }
-        let title = match scan.stage {
-            Stage::Attach => "Scan a label",
-            Stage::Waiting(_) => "Scanning label",
-            Stage::Read(..) => "Printed details",
+        let reviewing = matches!(scan.stage, Stage::Attach) && scan.media.reviewing();
+        let (title, max_width) = match scan.stage {
+            Stage::Attach if reviewing => ("Review photos", 1268.),
+            Stage::Attach => ("Add photos", 1090.),
+            Stage::Waiting(_) => ("Scanning label", 740.),
+            Stage::Read(..) => ("Printed details", 740.),
         };
-        let show_actions = matches!(scan.stage, Stage::Attach) && !scan.media.phone_active();
+        let count = scan.media.count();
+        let subtitle = if count == 0 {
+            "Filament label scan".to_string()
+        } else {
+            format!("Filament label scan   ·   {count} of {MAX_PHOTOS} photos")
+        };
         let mut close = false;
         let mut edit = false;
         let id = egui::Id::new("library-scan");
         let size = ctx.screen_rect().size();
+        let compact = size.x < 805. || size.y < 630.;
+        let margin = if compact { 12 } else { 32 };
+        let width = (size.x - 2. * margin as f32 - 26.).min(max_width);
+        let offset = if compact {
+            0.
+        } else {
+            ((size.y - 830.) / 2.).clamp(0., 82.)
+        };
+        let frame =
+            egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::symmetric(margin, 16));
         let modal = egui::Modal::new(id)
-            .area(egui::Modal::default_area(id).default_height(size.y - 30.))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(22))
+            .area(egui::Modal::default_area(id).default_height(size.y - 30.).anchor(Align2::CENTER_CENTER, vec2(0., offset)))
+            .frame(frame)
+            .backdrop_color(egui::Color32::from_rgba_unmultiplied(63, 29, 20, 45))
             .show(ctx, |ui| {
                 if self.busy || self.picker.is_some() {
                     ui.disable();
                 }
-                ui.set_width((size.x - 66.).min(740.));
-                ui.set_max_height(size.y - 82.);
+                ui.set_width(width);
+                ui.set_max_height(size.y - 60.);
                 ui.horizontal(|ui| {
-                    ui.label(strong(title, if size.x < 440. { 21. } else { 28. }));
-                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        close = ui.add(egui::Button::new(icon("x", 26.)).frame(false))
+                    ui.label(strong(title, if compact { 25. } else { 40. }));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        close = ui.add(egui::Button::new(icon("x", 29.)).frame(false))
                             .on_hover_text("Close scan")
                             .clicked();
                     });
                 });
+                ui.label(egui::RichText::new(subtitle).size(if compact { 15. } else { 22. }));
                 ui.separator();
-                // Keep the action within reach even after adding several photos.
-                let footer = if show_actions {
-                    if ui.available_width() < 480. { 144. } else { 98. }
-                } else { 0. };
+                // Keep Back and Send reachable while editing large crops.
+                let mut reserved = if compact { 148. } else { 175. };
+                if reviewing {
+                    reserved += if compact { 126. } else { 80. };
+                    if self.assistant.log.is_enabled() {
+                        reserved += 32.;
+                    }
+                }
                 egui::ScrollArea::vertical()
                     .id_salt(title)
-                    .max_height((size.y - 172. - footer).max(74.))
+                    .max_height((size.y - reserved).max(74.))
                     .show(ui, |ui| {
                         let Some(scan) = &self.assistant.scan else { return };
                         match &scan.stage {
@@ -266,8 +290,8 @@ impl App {
                             }
                         }
                     });
-                if show_actions {
-                    self.scan_actions(ui);
+                if reviewing {
+                    self.scan_actions(ui, compact);
                 }
             });
         if self.busy || self.picker.is_some() || !(edit || close || modal.should_close()) {
@@ -293,7 +317,7 @@ impl App {
         self.attachment_controls(ui);
         let a = &mut self.assistant;
         let Some(scan) = &mut a.scan else { return };
-        if !scan.media.phone_active() {
+        if scan.media.reviewing() {
             ui.add_enabled_ui(a.flight.is_none(), |ui| {
                 ui.collapsing("Scan instructions", |ui| {
                     ui.add(
@@ -306,37 +330,73 @@ impl App {
         }
     }
 
-    fn scan_actions(&mut self, ui: &mut Ui) {
+    fn scan_actions(&mut self, ui: &mut Ui, compact: bool) {
         let a = &mut self.assistant;
         let ready = a.connected() && a.model.is_some();
         let checking = a.checking_accounts();
-        let Some(scan) = &a.scan else { return };
-        if scan.media.phone_active() {
+        let Some(scan) = &mut a.scan else { return };
+        if !scan.media.reviewing() {
             return;
         }
         ui.separator();
-        ui.weak("Only the photos and scan instructions go to ChatGPT.");
+        let note = "Only the cropped photos and scan instructions go to ChatGPT.";
         if a.log.is_enabled() {
             ui.label(strong(CHAT_LOG_NOTICE, 16.));
         }
-        let send = ui
-            .add_enabled_ui(a.flight.is_none(), |ui| {
-                if scan.media.count() > 0 && !ready && !checking {
-                    if action(ui, "Account settings", "settings", 0., 44., false)
-                        .on_hover_text("Connect an account and choose a model to scan.")
+        let width = ui.available_width();
+        let mut send = false;
+        let mut buttons = |ui: &mut Ui| {
+            ui.add_enabled_ui(a.flight.is_none(), |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let primary = if compact {
+                        (width - 98.).min(226.)
+                    } else {
+                        240.
+                    };
+                    if !ready && !checking {
+                        if action(ui, "Account settings", "", primary, 48., true)
+                            .on_hover_text("Connect an account and choose a model to scan.")
+                            .clicked()
+                        {
+                            self.manage_account = true;
+                        }
+                    } else {
+                        send = ui
+                            .add_enabled_ui(
+                                ready && !checking && !scan.prompt.trim().is_empty(),
+                                |ui| {
+                                    action(ui, "Send to ChatGPT", "", primary, 48., true).clicked()
+                                },
+                            )
+                            .inner;
+                    }
+                    if action(ui, "Back", "", if compact { 84. } else { 138. }, 48., false)
                         .clicked()
                     {
-                        self.manage_account = true;
+                        scan.media.add_more();
                     }
-                    return false;
-                }
-                ui.add_enabled_ui(
-                    ready && !checking && scan.media.count() > 0 && !scan.prompt.trim().is_empty(),
-                    |ui| action(ui, "Scan label", "scan-barcode", 0., 44., true).clicked(),
-                )
-                .inner
-            })
-            .inner;
+                });
+            });
+        };
+        if compact {
+            ui.small(note);
+            buttons(ui);
+        } else {
+            ui.horizontal(|ui| {
+                ui.label(icon("shield-check", 29.));
+                ui.allocate_ui(vec2(width - 454., 48.), |ui| {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(note).size(if width > 1050. {
+                            19.
+                        } else {
+                            16.
+                        }))
+                        .wrap(),
+                    );
+                });
+                buttons(ui);
+            });
+        }
         if send {
             if let Err(error) = a.send_label(ui.ctx()) {
                 a.status = error.to_string();

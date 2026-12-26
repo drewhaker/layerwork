@@ -670,7 +670,13 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
             d.draw(vec![]);
             assert!(!d.targets.contains_key("Test model"));
             assert!(!d.targets.contains_key("Saved accounts"));
-            d.click("Scan label");
+            assert!(d.targets.contains_key("Review photos"));
+            assert!(d.targets.keys().any(|t| t.contains("2 of 8 photos")));
+            d.click("Back");
+            assert!(d.targets.contains_key("Add photos"));
+            assert_eq!(d.app.assistant.attachments().count(), 2);
+            d.click("Back to photos");
+            d.click("Send to ChatGPT");
             let until = Instant::now() + Duration::from_secs(10);
             while d.app.assistant.sending() {
                 assert!(Instant::now() < until);
@@ -889,9 +895,10 @@ fn filament_steps(home: PathBuf) -> Result<()> {
     assert!(!d.targets.contains_key("Try PLA+ and Silk PLA"));
     assert!(!d.targets.contains_key("Assign selection"));
     d.click("Scan");
-    assert!(d.targets.contains_key("Scan a label"));
+    assert!(d.targets.contains_key("Add photos"));
+    assert!(d.targets.contains_key("Filament label scan"));
     assert!(d.targets.keys().any(|s| s.ends_with("Choose photos")));
-    assert!(d.targets.keys().any(|s| s.ends_with("Scan label")));
+    assert!(!d.targets.contains_key("Send to ChatGPT"));
     for account_control in [
         "Saved accounts",
         "Weekly ChatGPT usage",
@@ -901,7 +908,7 @@ fn filament_steps(home: PathBuf) -> Result<()> {
         assert!(!d.targets.contains_key(account_control));
     }
     d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
-    assert!(!d.targets.contains_key("Scan a label"));
+    assert!(!d.targets.contains_key("Filament label scan"));
     d.add_spool("Ocean blue", "#24528D");
     let store = crate::materials::open_library(&data_dir()?)?;
     let spool = |name: &str| -> Result<_> {
@@ -2006,18 +2013,16 @@ fn attach_local_photos() -> Result<()> {
                 "scan={scan}, {:?}",
                 d.targets.keys()
             );
-            if !scan {
-                d.size = vec2(460., 720.);
-                d.draw(vec![]);
-                d.draw(vec![]);
-                assert!(
-                    d.targets.keys().any(|s| s.ends_with("Back")),
-                    "Unable to finish cropping"
-                );
-                d.size = vec2(1586., 992.);
-                d.draw(vec![]);
-                d.draw(vec![]);
-            }
+            d.size = vec2(460., 720.);
+            d.draw(vec![]);
+            d.draw(vec![]);
+            assert!(
+                d.targets.keys().any(|s| s.ends_with("Back")),
+                "Unable to finish cropping"
+            );
+            d.size = vec2(1586., 992.);
+            d.draw(vec![]);
+            d.draw(vec![]);
             d.click("Done cropping");
             assert!(!d.targets.contains_key("Left"));
             d.click("Remove");
