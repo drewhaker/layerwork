@@ -8,6 +8,7 @@ use std::{
 };
 
 mod download;
+pub mod files;
 pub use download::Download;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +18,13 @@ pub enum Catalog {
 }
 
 impl Catalog {
+    pub fn home(self) -> &'static str {
+        match self {
+            Self::MakerWorld => "https://makerworld.com/",
+            Self::Thingiverse => "https://www.thingiverse.com/",
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::MakerWorld => "MakerWorld",
@@ -78,7 +86,9 @@ impl Catalog {
     /// information the file or browser actually provided.
     pub fn validate(self, source: &Source) -> Result<()> {
         ensure!(
-            Self::listing(&source.url).is_some_and(|(site, url)| site == self && url == source.url)
+            self.home() == source.url
+                || Self::listing(&source.url)
+                    .is_some_and(|(site, url)| site == self && url == source.url)
                 || Download::parse(&source.url)
                     .is_some_and(|d| d.site == self && d.public_url() == source.url),
             "Choose a direct HTTPS model page on {}",
@@ -107,7 +117,10 @@ pub fn add_metadata(source: &mut Source, metadata: layerwork_import::Metadata) {
         source.license = metadata.license;
     }
     if let Some((site, url)) = Catalog::listing(&metadata.origin) {
-        if source.url.is_empty() || Download::parse(&source.url).is_some_and(|d| d.site == site) {
+        if source.url.is_empty()
+            || source.url == site.home()
+            || Download::parse(&source.url).is_some_and(|d| d.site == site)
+        {
             source.url = url;
             source.retrieved = today();
         }

@@ -9,6 +9,8 @@ use crate::{
 };
 use egui::{vec2, Align, Align2, Rect, Sense, Stroke, StrokeKind, Ui};
 
+mod handoff;
+
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
     Site(Catalog),
@@ -27,6 +29,7 @@ pub(super) struct Search {
     tab: Tab,
     query: String,
     download: Option<Download>,
+    handoff: Option<handoff::Recent>,
     path: String,
     scale: f64,
     paste_deadline: Option<f64>,
@@ -39,6 +42,7 @@ impl Default for Search {
             tab: Tab::default(),
             query: String::new(),
             download: None,
+            handoff: None,
             path: String::new(),
             scale: 1.,
             paste_deadline: None,
@@ -67,6 +71,13 @@ impl Search {
         self.path = path;
         self.scale = 1.;
         self.feedback.clear();
+        self.handoff = None;
+    }
+
+    #[cfg(test)]
+    pub(super) fn simulate_browser_return(&mut self) {
+        self.switch(Tab::Site(Catalog::Thingiverse));
+        self.handoff = Some(handoff::Recent::start());
     }
 
     fn switch(&mut self, tab: Tab) {
@@ -96,6 +107,7 @@ impl Search {
             return false;
         }
         self.feedback.clear();
+        self.handoff = None;
         true
     }
 
@@ -333,9 +345,14 @@ impl App {
         }
         let Some(site) = s.tab.site() else { return };
         let query = s.query.trim().to_owned();
+        s.handoff = Some(handoff::Recent::start());
+        s.path.clear();
+        s.scale = 1.;
         self.act("Search online catalog", move |_| {
             if let Some((_, page)) = Catalog::listing(&query) {
                 crate::platform::open(page.as_ref())?;
+            } else if query.is_empty() {
+                crate::platform::open(site.home().as_ref())?;
             } else {
                 site.open_search(&query)?;
             }
@@ -432,6 +449,7 @@ impl App {
         let s = &mut self.catalog;
         let site = s.tab.site();
         let mut search = false;
+        let mut arrival = None;
         let w = ui.available_width();
         if let Some(site) = site {
             ui.label(strong(format!("Find a model on {}", site.name()), 23.));
@@ -447,6 +465,7 @@ impl App {
                     ui.add(line(&mut s.query, w - 175.).hint_text("Search models or paste a link"));
                 if response.changed() {
                     s.download = None;
+                    s.handoff = None;
                     s.feedback.clear();
                 }
                 let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -462,6 +481,8 @@ impl App {
                     "Download {} to preview it on your plate.",
                     file.name
                 ));
+            } else if let Some(recent) = &mut s.handoff {
+                arrival = recent.show(ui);
             } else {
                 ui.label(
                     "Model pages open in your browser. You can also paste a direct file link.",
@@ -566,12 +587,17 @@ impl App {
             self.pick(ui.ctx(), Pick::ModelFile);
         } else if search {
             self.open_catalog();
-        } else if review {
+        } else if review || arrival.is_some() {
             let path = PathBuf::from(&s.path);
             let scale = s.scale;
             let source = s.source();
             let plate = s.plate.unwrap_or(1);
             self.stage_cancellable("Import model", move |b, cancel| {
+                let path = match arrival {
+                    Some(file) => file.checked_path()?,
+                    None => path,
+                };
+                let source = discovery::files::source(&path, source, site);
                 b.import_on(plate, &path, scale, source, cancel)
             });
         }

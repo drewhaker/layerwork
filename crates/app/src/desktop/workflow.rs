@@ -1577,6 +1577,46 @@ fn attach_local_photos() -> Result<()> {
 }
 
 #[test]
+fn review_new_browser_download() -> Result<()> {
+    isolated("review_new_browser_download", |home| {
+        let mut d = Desktop::new();
+        d.replace("Drawer organizer", "Download handoff");
+        d.click("Create project");
+        d.alt(Key::Num5);
+        let folder = home.join("Downloads");
+        std::fs::create_dir_all(&folder)?;
+        let fixture = include_bytes!("../../../../fixtures/gallery/snap-in-holder.stl");
+        d.app.catalog.simulate_browser_return();
+        let path = folder.join("New holder.stl");
+        std::fs::write(&path, fixture)?;
+        std::fs::File::options()
+            .write(true)
+            .open(path)?
+            .set_modified(std::time::SystemTime::now() + Duration::from_secs(1))?;
+        d.draw(vec![]);
+        d.click("Refresh downloads");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !d.targets.keys().any(|s| s.ends_with("New holder.stl")) {
+            assert!(
+                Instant::now() < deadline,
+                "Missing recent download among {:?}",
+                d.targets.keys()
+            );
+            d.draw(vec![]);
+        }
+        d.click("New holder.stl");
+        assert!(d.app.preview.is_some());
+        assert!(d.view().design.scene.parts.is_empty());
+        d.click("Apply preview");
+        let design = &d.view().design;
+        let record = design.source(&design.scene.parts[0].id).unwrap();
+        assert_eq!(record.url, "https://www.thingiverse.com/");
+        assert_eq!(record.file_name, "New holder.stl");
+        Ok(())
+    })
+}
+
+#[test]
 fn import_local_or_paste_model_link() -> Result<()> {
     isolated("import_local_or_paste_model_link", |_home| {
         let mut d = Desktop::new();
