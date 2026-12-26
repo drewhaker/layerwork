@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0 · 2026-12-25
+
+- See the physical edges of your printer’s plate, clearances and a bounded grid when you open a project or import a part.
+- Select a part to move or duplicate it by dragging in a top view, center it, or enter offsets. Preview a deletion and undo changes to the draft.
+- Fold Dimensions and resize with one percentage. Scaling keeps the part centered, preserves its bottom height and adjusts color bands. The Assistant works in printed dimensions, including cuts on scaled parts.
+- Keep your message and the live plate visible together in narrow windows.
+
 ## 0.11.0 · 2026-12-25
 
 - Use one Assistant composer for questions, photos, parts and history. Press Shift+Enter for another line. Attach a History comparison for one message.

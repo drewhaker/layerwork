@@ -3,7 +3,7 @@
 Use [Homebrew](https://brew.sh/) on an Apple Silicon Mac running macOS 15 or later, or on an x86-64 Linux desktop. You need read access to the private repository. Sign in to Git for HTTPS first. The first command should print a commit without prompting for a password.
 
 ```sh
-git ls-remote https://github.com/mahaker1219/layerwork.git refs/tags/0.11.0
+git ls-remote https://github.com/mahaker1219/layerwork.git refs/tags/0.12.0
 brew tap mahaker1219/layerwork https://github.com/mahaker1219/layerwork.git
 brew trust --formula mahaker1219/layerwork/layerwork
 brew install mahaker1219/layerwork/layerwork

@@ -1,5 +1,11 @@
 # Release verification
 
+## 0.12.0 · Place, copy, delete and scale parts
+
+The Ubuntu workspace passed 437 standard tests. Seven desktop and geometry checks plus 13 Studio checks also passed under Wine. In an isolated native window at 460 × 720, the build plate, usage indicator and multiline chat stayed visible together. The typed message survived switching back to 1366 × 768.
+
+[Placement checks](testing.md#test-placement-and-scaling) covered a cancelled move, dragging, duplication, removal, undo, percentage edits and reopened exports. An Assistant proposal scaled a 75% block to 200% and cut a 10 mm slot. Measurements from the result confirmed a 10 mm opening.
+
 ## 0.11.0 · One Assistant across plates and branches
 
 The Ubuntu workspace passed 422 standard tests. The [design conversation checks](testing.md#test-a-design-conversation) use an offline provider. The desktop test measured a slotted mesh on plate 1, proposed a printable-side hook on plate 2 and saved both plates on a new branch after approval. Switching back to main showed the original panel and an empty second plate.
