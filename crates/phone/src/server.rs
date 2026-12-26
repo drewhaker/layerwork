@@ -36,10 +36,6 @@ fn page(slots: usize, purpose: Purpose) -> Bytes {
                 Purpose::Label => "label",
             },
         )
-        .replace(
-            "<!--LOGO-->",
-            include_str!("../../../packaging/layerwork.svg"),
-        )
         .replace("/*CIPHER*/", include_str!("../web/chacha20poly1305.min.js"))
         .replace("/*CAPTURE*/", include_str!("../web/capture.js"))
         .into()
