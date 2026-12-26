@@ -192,3 +192,17 @@ fn rejects_symlinks_in_account_storage() -> Result<()> {
     assert_eq!(fs::read(existing)?, b"unrelated");
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn session_lock_releases_with_duplicate_descriptor_open() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let lock = lock_in(temp.path())?;
+    let duplicate = lock.0.try_clone()?;
+    assert!(lock_in(temp.path()).is_err());
+    drop(lock);
+    let next = lock_in(temp.path())?;
+    drop(next);
+    drop(duplicate);
+    Ok(())
+}
