@@ -36,6 +36,13 @@ cargo test --locked -p layerwork percentage_is_absolute
 cargo test --locked -p layerwork-domain --test scale
 ```
 
+## Try a merge and recover a branch
+
+1. In a disposable project, create a box, apply it and save a checkpoint. Branch from main as `taller`. Set Scale to 150%, apply it and save a checkpoint.
+2. Switch to main. Scale the same box to 75% and save another checkpoint. Right-click `taller` and choose **Merge into main**. Pick **Use taller** and **Preview merge**. Cancel and verify main still has the smaller box.
+3. Repeat and confirm **Merge into main**. Check that main now has the larger box and both branches remain. Choose **… → Delete branch…** for `taller`, confirm, and restore it from **Project history → History tools → Restore deleted branch**.
+4. To check chat without a paid request, run `cargo test --locked -p layerwork branch_chat`. Run `cargo test --locked -p layerwork-storage --test branches` for protection against stale reviews, pending work and losing original files after backup.
+
 ## Check branching and chat continuity
 
 1. In **Settings**, check the version directly below the heading. Create a project, add two plates and import a part. Apply the import preview and leave the draft uncommitted.

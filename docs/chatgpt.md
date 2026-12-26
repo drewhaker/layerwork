@@ -16,6 +16,8 @@ Press **Alt+3** in a project. Ask a question, describe an edit or attach a photo
 
 For an offline edit, select an editable pin and choose **Preview five pin sizes** or **Try two looser and two tighter pins**. These local suggestions work without an account.
 
+Try “Merge the taller branch into main” or “Delete the taller branch” with the name of an existing branch. The Assistant opens the [branch review](recovery.md#merge-delete-or-restore-a-branch). You choose the conflict resolutions and confirm the change. A deletion with unmerged work requires typing the name yourself.
+
 ## Try it on Ubuntu 24.04
 
 Use a graphical session with a default browser and an unlocked Secret Service keyring. For a source build on a standard GNOME desktop, install the integration dependencies with the following command.

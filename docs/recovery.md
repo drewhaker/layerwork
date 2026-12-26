@@ -44,6 +44,16 @@ Use distinct branch and tag names. If an older project already has both named `p
 
 If an external Git command renames or deletes a branch with a pending draft or import, Layerwork stops backup and reuse of that name. Close Layerwork and copy the entire project, including `.git`, to a safe location. Restore the original branch name at the reported checkpoint in the copy. Check the recovered draft and source files before backing up. If the original branch name is unknown, retain both matching folders under `.git/layerwork/drafts` and `.git/layerwork/imports` for recovery.
 
+## Merge, delete or restore a branch
+
+1. Save a checkpoint on each branch with pending work, including imported files. Open the **…** menu next to the branch you want to bring into main, or right-click its name. Choose **Merge into main**.
+2. Layerwork compares the two branches with their last common checkpoint. It combines independent changes. If both changed the same item, choose a version for every conflict and select **Preview merge**. You can revise your choices before saving.
+3. Inspect **Changes to main**, each plate and any fit warnings. **Cancel** leaves both branches alone. **Merge into main** saves a checkpoint with two parents and opens main. The source branch stays available. Resolve any fit problems before exporting.
+
+To remove a branch, switch away from it and select **… → Delete branch…**. If any checkpoints are missing from main, type the exact branch name. You cannot delete main, the open branch or a branch with a pending draft or import.
+
+To recover it, open **Project history → History tools → Restore deleted branch**. Select the saved tip, enter a different name if the old one is already taken, and choose **Restore branch**. New project backups preserve deleted tips and their source files, including unmerged work. Deleting a branch does not erase its contents from project storage.
+
 ## Physical test observations
 
 Record the tested checkpoint and stable part ID, a result of `success`, `failure` or `inconclusive`, and a note describing the physical test. Include the hardware or process differences that affected the result. Attach a local PNG, JPEG or WebP photo up to 16 MiB. Each result has its own ID and date. Return to the tested checkpoint to read its observations.
