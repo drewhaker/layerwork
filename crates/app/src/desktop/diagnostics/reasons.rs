@@ -57,6 +57,9 @@ const HEADLINES: &[&str] = &[
     "ChatGPT is temporarily unavailable.",
     "ChatGPT could not complete the request.",
     "ChatGPT declined this request.",
+    "ChatGPT declined this request or returned unsupported content.",
+    "OpenAI rejected the client registration.",
+    "Assistant worker stopped.",
     "The Codex account does not match this ChatGPT sign-in.",
     "This ChatGPT account did not report a weekly limit.",
     "The response references a different request or design.",
@@ -166,10 +169,14 @@ fn known(message: &str) -> Option<&'static str> {
         | "The draft or checkpoint changed" | "The working draft changed" | "The scene changed" =>
             "The source or selection changed. Retry with the current state.",
         "Unexpected response format" | "Unexpected response format from ChatGPT"
-        | "Malformed ChatGPT event" | "Unexpected action in ChatGPT response" | "Missing ChatGPT event type" =>
+        | "Malformed ChatGPT event" | "Unexpected action in ChatGPT response"
+        | "Missing ChatGPT event type" | "Missing response text" | "Missing ChatGPT text"
+        | "Missing ChatGPT message content" =>
             "The reply did not match the expected response format.",
+        "Empty or oversized ChatGPT response" => "The reply was empty or exceeded 128 KiB.",
         "Response was too long" | "ChatGPT output exceeds 128 KiB" | "ChatGPT event too large"
-        | "ChatGPT service response too large" => "The response exceeded the size limit.",
+        | "ChatGPT service response too large" | "ChatGPT stream exceeds 4 MiB" =>
+            "The response exceeded the size limit.",
         "The proposal falls outside the selected request type" =>
             "The proposed action is outside the selected assistant mode.",
         "Ask for a smaller proposal" => "The reply exceeds eight operations or 16 assumptions.",
@@ -358,6 +365,22 @@ mod tests {
         }
         assert_eq!(bench.design.bytes()?, before);
         Ok(())
+    }
+
+    #[test]
+    fn incomplete_message_and_empty_response_have_distinct_reasons() {
+        for failure in [
+            "Missing response text",
+            "Missing ChatGPT text",
+            "Missing ChatGPT message content",
+        ] {
+            assert_eq!(
+                explain(&anyhow!("{failure}. private details")),
+                "The reply did not match the expected response format."
+            );
+        }
+        let error = anyhow!("Empty or oversized ChatGPT response");
+        assert_eq!(explain(&error), "The reply was empty or exceeded 128 KiB.");
     }
 
     #[test]
