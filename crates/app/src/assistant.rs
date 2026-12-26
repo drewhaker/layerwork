@@ -905,7 +905,8 @@ impl Request {
             let detail = match op {
                 Operation::Branch { name } => format!("Create branch “{name}”"),
                 Operation::SwitchBranch { name } => {
-                    check_name(name)?;
+                    // Existing names can include a slash or a Unicode
+                    // character. They must exactly match a transmitted ref.
                     ensure!(
                         self.branches.contains(name),
                         "Choose a branch included in this request"

@@ -190,5 +190,9 @@ fn chat_switches_only_to_reviewed_branches_and_keeps_each_draft() -> Result<()> 
     assert_eq!(b.project.branch()?, original);
     assert_eq!(b.design.bytes()?, draft);
     assert!(b.project.draft()?.is_some());
+    b.project
+        .create_refs(&b.project.head()?, Some("holder/v2"), None)?;
+    propose(&b, "holder/v2")?.accept(&mut b)?;
+    assert_eq!(b.project.branch()?, "holder/v2");
     Ok(())
 }
