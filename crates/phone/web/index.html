@@ -3,101 +3,221 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#411323">
   <title>Phone camera · Layerwork</title>
   <link rel="icon" href="data:,">
   <style>
-    :root { color-scheme: light; font: 16px/1.45 system-ui, sans-serif; color: #0d1617; background: #f5f8f8 }
-    * { box-sizing: border-box }
-    [hidden] { display: none !important }
-    body { margin: 0; padding: max(22px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)) }
-    main { max-width: 430px; margin: auto }
-    header, .brand, button, .frame { display: flex; align-items: center }
-    header { justify-content: space-between; color: #425350; font-size: .9rem }
-    .brand { gap: 8px; color: #0d1617; font-weight: 720; font-size: 1.18rem; letter-spacing: -.04em }
-    .brand svg { width: 33px; height: 33px }
-    h1 { font-size: clamp(1.65rem, 7.5vw, 2.1rem); line-height: 1.16; letter-spacing: -.045em; margin: 4.5vh 0 10px }
-    p { margin: 0; color: #424a58 }
-    .frame { justify-content: center; margin: 22px 0 18px; border-radius: 18px; overflow: hidden;
-      height: clamp(144px, 32vh, 320px); background: #e3f4ee; border: 1px solid #cce4dc }
-    .frame > svg { height: 85%; max-width: 97% }
-    main.reviewing h1 { margin-top: 18px }
-    main.reviewing .frame { margin: 14px 0 8px; height: clamp(140px, 29vh, 280px); background: #e9eeef; border-color: #d3d9e1 }
-    #preview { display: block; height: 100%; width: 100%; object-fit: contain }
-    button { font: inherit; font-weight: 640; justify-content: center; gap: 10px; cursor: pointer; width: 100%;
-      border: 1px solid #d3d9e1; color: #005b51; background: white; padding: 14px; border-radius: 13px;
-      margin-top: 10px; min-height: 52px; touch-action: manipulation }
-    button.primary { color: white; background: #005b51; border-color: #005b51 }
-    button:active { transform: translateY(1px) }
-    button:focus-visible { outline: 3px solid #008b78; outline-offset: 3px }
-    button:disabled { cursor: wait; opacity: .62 }
-    .review-actions, #photos { display: flex; align-items: center; gap: 6px }
-    .review-actions { justify-content: flex-end; font-size: .94rem }
-    #position { margin-right: auto; color: #425350; font-variant-numeric: tabular-nums }
-    .review-actions button { margin: 0; width: auto; background: none; padding: 0 8px; border: 0; min-height: 44px }
-    #remove { color: #a5221c }
-    #photos { overflow-x: auto; padding: 4px; margin: 0 -4px; scroll-padding: 4px }
-    #photos button { flex: 0 0 54px; margin: 0; min-height: 54px; border-radius: 11px; padding: 3px; border: 2px solid #d3d9e1 }
-    #photos button[aria-pressed="true"] { border-color: #007965; background: #c2e8dc }
-    #photos img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px }
-    main.reviewing #privacy { margin-top: 14px }
-    @media (max-width: 340px) {
-      body { padding-left: 12px; padding-right: 12px }
-      button { padding-inline: 8px }
-      .review-actions { gap: 2px }
+    :root {
+      --wine: #411323; --rust: #a82f16; --paper: #fff7f0; --line: #ca9f89;
+      color-scheme: light; font: 16px/1.35 system-ui, sans-serif; color: var(--wine); background: var(--paper)
     }
-    #message { font-size: .94rem; color: #005b51; margin: 12px 0 0 }
+    * { box-sizing: border-box }
+    [hidden], main[data-purpose="assistant"] .label, main[data-purpose="label"] .part { display: none !important }
+    body { margin: 0; text-align: center }
+    header { background: var(--wine); color: var(--paper); text-align: left;
+      padding: max(13px, env(safe-area-inset-top)) 0 13px; display: flex; justify-content: center; gap: 11px }
+    .brand svg { width: 34px; height: 34px }
+    strong { display: block; font-size: 1.5rem; letter-spacing: -.025em }
+    #purpose { font-size: .96rem }
+    article { max-width: 460px; margin: auto;
+      padding: 0 max(16px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left)) }
+    h1 { font-size: clamp(1.75rem, 9.4vw, 2.5rem); font-weight: 800; line-height: 1.13;
+      letter-spacing: -.04em; margin: clamp(18px, 3.7vh, 34px) 0 }
+    #hint { font-size: 1.18rem; margin: 14px auto clamp(20px, 4vh, 38px) }
+    #frame { border-radius: 25px; overflow: hidden; background: #f3e7dd; aspect-ratio: 1.15; max-height: 43vh; margin: auto }
+    #guide, #preview { display: block; height: 100%; width: 100%; object-fit: contain }
+    .reviewing h1 { margin: clamp(16px, 3vh, 25px) 0 }
+    .reviewing #frame { aspect-ratio: 1.35; max-height: 37vh; border-radius: 15px }
+    button { display: flex; align-items: center; justify-content: center; gap: 12px; cursor: pointer; width: 100%;
+      font: inherit; font-size: 1.13rem; font-weight: 700; color: var(--wine); background: transparent;
+      border: 2px solid var(--line); padding: 10px; border-radius: 15px; margin-top: 12px;
+      min-height: 52px; touch-action: manipulation }
+    button svg { width: 26px; height: 26px; fill: none; stroke: var(--rust); stroke-width: 2;
+      stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0 }
+    button.primary { color: white; background: var(--rust); border-color: var(--rust) }
+    button.primary svg { stroke: currentColor }
+    button:active { transform: translateY(1px) }
+    button:focus-visible { outline: 3px solid var(--wine); outline-offset: 3px }
+    button:disabled { cursor: wait; opacity: .62 }
+    #review, #photos { display: flex; align-items: center; gap: 10px }
+    #review { margin: 12px 0 }
+    #photos { flex: 1; min-width: 0; overflow-x: auto; padding: 4px; margin: 0 -4px }
+    #photos button { flex: 0 0 clamp(70px, 25vw, 108px); margin: 0; aspect-ratio: 1.12;
+      border-radius: 13px; padding: 2px; border: 3px solid transparent }
+    #photos button[aria-pressed="true"] { border-color: var(--rust) }
+    #photos img { width: 100%; height: 100%; object-fit: cover; border-radius: 7px; min-width: 0 }
+    #position { font-weight: 650; font-size: .95rem; font-variant-numeric: tabular-nums }
+    .review-actions button { margin: 0; padding: 0 4px; border: 0; min-height: 42px;
+      justify-content: flex-start; gap: 8px; font-size: 1rem; font-weight: 600 }
+    .review-actions svg { width: 19px; height: 19px; stroke: currentColor }
+    #more[aria-expanded="true"] svg { transform: rotate(45deg) }
+    #message { font-size: .94rem; margin: 12px 0 0 }
     #message:empty { display: none }
-    #message.error { color: #a5221c }
-    footer { font-size: .875rem; line-height: 1.5; color: #536260; text-align: center; margin: 22px 0 0 }
-    @media (max-height: 610px) {
-      h1 { margin-top: 16px } .frame { margin: 14px 0; height: 27vh } button { padding: 10px; min-height: 44px }
+    #message.error { color: var(--rust) }
+    #privacy { font-size: .84rem; line-height: 1.5; color: #72564e; margin: 20px 0 0 }
+    #check { display: block; width: clamp(70px, 24vw, 104px); margin: 6vh auto 0; color: var(--rust) }
+    .transferred h1 { font-size: clamp(1.55rem, 7.5vw, 2rem); margin: 18px 0 }
+    #complete { font-size: 1.15rem; font-weight: 650 }
+    #complete > svg { width: 95%; max-height: 29vh; display: block; margin: 0 auto 4vh }
+    #complete .pair { display: none }
+    #complete.multiple .pair { display: inline }
+    #complete.multiple .single { display: none }
+    @media (max-width: 360px) {
+      button { padding-inline: 4px; font-size: 1rem; gap: 7px }
+      button svg { width: 22px; height: 22px }
+      #photos { gap: 4px }
+    }
+    @media (max-height: 680px) {
+      h1, .reviewing h1 { margin: 14px 0 }
+      #frame, .reviewing #frame { max-height: 32vh }
+      #hint, #privacy { margin: 10px 0 }
+      button { padding-block: 7px; min-height: 44px; margin-top: 8px }
     }
   </style>
 </head>
 <body>
   <main data-slots="<!--SLOTS-->" data-purpose="<!--PURPOSE-->">
-    <header><span class="brand"><!--LOGO-->Layerwork</span><span id="purpose">Phone camera</span></header>
-    <h1 id="title" tabindex="-1">Take a photo</h1>
-    <p id="hint">Get the whole part or label in focus. You can check the photo before sending.</p>
-    <div id="frame" class="frame">
-      <svg id="guide" viewBox="0 0 280 180" fill="none" aria-hidden="true">
-        <g stroke="#007965" stroke-width="3.5" stroke-linecap="round">
-          <path d="M32 55V33q0-9 9-9h22m154 0h22q9 0 9 9v22m0 70v22q0 9-9 9h-22m-154 0H41q-9 0-9-9v-22"/>
-        </g>
-        <path fill="#c2e8dc" d="m79 130 60 32 74-38-67-30z"/>
-        <path fill="#007965" d="m80 61 60 30v60l-60-30z"/>
-        <path fill="#34b499" d="m140 91 60-30v60l-60 30z"/>
-        <path fill="#89e5c9" d="m80 61 60-30 60 30-60 30z"/>
-        <path stroke="#005b51" opacity=".22" stroke-width="2" d="m80 77 60 30 60-30M80 92l60 30 60-30M80 107l60 30 60-30"/>
-        <path fill="#e7a53b" d="M112 39v20a28 14 0 0 0 56 0V39z"/>
-        <ellipse cx="140" cy="39" rx="28" ry="14" fill="#ffe2a7"/>
-        <ellipse cx="140" cy="39" rx="13" ry="6.5" fill="#ad7024"/>
+    <header>
+      <span class="brand" aria-hidden="true"><!--LOGO--></span>
+      <div><strong>Layerwork</strong><span id="purpose">Phone camera</span></div>
+    </header>
+    <article>
+      <svg id="check" viewBox="0 0 100 100" aria-hidden="true" hidden>
+        <circle cx="50" cy="50" r="50" fill="currentColor"/>
+        <path d="m28 51 16 15 29-30" fill="none" stroke="white" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      <img id="preview" alt="Photo to send" hidden>
-    </div>
-    <section id="review" aria-label="Review photos" hidden>
-      <div class="review-actions">
-        <span id="position" aria-live="polite"></span>
-        <button id="retake">Retake</button>
-        <button id="remove">Remove</button>
-      </div>
-      <div id="photos" role="group" aria-label="Selected photos"></div>
-    </section>
-    <p id="message" role="status" aria-live="polite"></p>
-    <noscript>Enable JavaScript and scan the code again to use the camera.</noscript>
-    <div id="controls" hidden>
-      <input id="camera" type="file" accept="image/*" capture="environment" hidden>
-      <input id="library" type="file" accept="image/*" multiple hidden>
-      <button id="send" class="primary" hidden>Send photo to Layerwork</button>
-      <button id="take" class="primary">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <path d="M3 6h4l2-3h6l2 3h4q2 0 2 2v11q0 2-2 2H3q-2 0-2-2V8q0-2 2-2z"/><circle cx="12" cy="13" r="4"/>
+      <h1 id="title" tabindex="-1">Add photos</h1>
+      <!-- Share the illustrations between the guide and receipt. The receipt
+           never needs access to a camera image or a live preview URL. -->
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <defs>
+          <linearGradient id="rim" x2=".2" y2="1">
+            <stop stop-color="#46505b"/><stop offset="1" stop-color="#16181d"/>
+          </linearGradient>
+          <radialGradient id="reel">
+            <stop offset=".52" stop-color="#086964"/><stop offset=".85" stop-color="#0ba9a4"/>
+            <stop offset="1" stop-color="#055b58"/>
+          </radialGradient>
+          <path id="brackets" d="M40 80V56q0-18 18-18h28m168 0h28q18 0 18 18v24m0 136v24q0 18-18 18h-28m-168 0H58q-18 0-18-18v-24"/>
+          <g id="spool">
+            <circle cx="170" cy="300" r="250" fill="url(#rim)" stroke="#76808a" stroke-width="2"/>
+            <circle cx="170" cy="300" r="236" fill="none" stroke="#191d23" stroke-width="5"/>
+            <circle cx="170" cy="300" r="201" fill="url(#reel)" stroke="#182225" stroke-width="5"/>
+            <path d="M170 114a186 186 0 0 0-188 188m188-188a186 186 0 0 1 188 188
+                     M170 130a170 170 0 0 0-170 170m170-170a170 170 0 0 1 170 170
+                     M170 146a154 154 0 0 0-154 154m154-154a154 154 0 0 1 154 154
+                     M170 162a138 138 0 0 0-138 138m138-138a138 138 0 0 1 138 138"
+                  fill="none" stroke="#00464a" stroke-width="9" opacity=".44"/>
+            <path d="M55 114q115-62 230 0l-57 142H112Z" fill="url(#rim)"/>
+            <circle cx="170" cy="300" r="114" fill="url(#rim)"/>
+            <circle cx="170" cy="300" r="94" fill="#16181d" stroke="#58636d" stroke-width="4"/>
+            <circle cx="170" cy="300" r="49" fill="#403933"/>
+            <path d="M88 114Q83 96 99 92q71-22 142 0 16 4 11 22l-23 83q-3 12-16 12h-86q-13 0-16-12Z" fill="#fbf9f8"/>
+            <g fill="#25242a" text-anchor="middle" font-weight="700">
+              <text x="170" y="115" font-size="15" letter-spacing="2">FILAMENT</text>
+              <text x="170" y="146" font-size="28">PLA+</text>
+              <path d="M118 155h104" stroke="#655e5e"/>
+              <text x="170" y="175" font-size="13">1.75 mm · 1 kg</text>
+              <text x="170" y="197" font-size="15">Teal</text>
+            </g>
+          </g>
+          <g id="block" transform="translate(2 34) scale(1.2)">
+            <path fill="#dcc3b3" d="m68 128 72 38 89-45-72-32z"/>
+            <path fill="#007965" d="m70 55 70 35v70l-70-35z"/>
+            <path fill="#34b499" d="m140 90 70-35v70l-70 35z"/>
+            <path fill="#89e5c9" d="m70 55 70-35 70 35-70 35z"/>
+            <path stroke="#005b51" opacity=".25" stroke-width="2" fill="none"
+                  d="m70 72 70 35 70-35M70 90l70 35 70-35M70 108l70 35 70-35"/>
+            <path fill="#db802d" d="M108 32v20a32 16 0 0 0 64 0V32z"/>
+            <ellipse cx="140" cy="32" rx="32" ry="16" fill="#ffe2a7"/>
+            <ellipse cx="140" cy="32" rx="15" ry="7.5" fill="#ad7024"/>
+          </g>
+        </defs>
+      </svg>
+      <div id="frame">
+        <svg id="guide" viewBox="0 0 340 296" aria-hidden="true">
+          <use href="#spool" class="label"/>
+          <use href="#block" class="part"/>
+          <g fill="none" stroke-linecap="round">
+            <use href="#brackets" stroke="white" stroke-width="13"/>
+            <use href="#brackets" stroke="var(--rust)" stroke-width="9"/>
+          </g>
         </svg>
-        <span id="take-label">Take photo</span>
-      </button>
-      <button id="choose">Choose from library</button>
-    </div>
-    <footer id="privacy">Photos go directly to your computer.<br>Use a trusted network and keep the code private.</footer>
+        <img id="preview" alt="Photo to send" hidden>
+      </div>
+      <p id="hint"></p>
+      <section id="review" aria-label="Review photos" hidden>
+        <div id="photos" role="group" aria-label="Selected photos"></div>
+        <div class="review-actions">
+          <span id="position" aria-live="polite"></span>
+          <button id="retake">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8.5 8.5 0 1 0 8.5 8.5M10 1l3 3-3 3m10 0v4m-2-2h4"/></svg>
+            Retake
+          </button>
+          <button id="remove">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6v15h12V6m-8 4v7m4-7v7"/></svg>
+            Remove
+          </button>
+        </div>
+      </section>
+      <p id="message" role="status" aria-live="polite"></p>
+      <noscript>Enable JavaScript and scan the code again to use the camera.</noscript>
+      <div id="controls" hidden>
+        <button id="more" aria-controls="sources" aria-expanded="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-9-9v18"/></svg>
+          <span id="more-label">Add more</span>
+        </button>
+        <div id="sources">
+          <input id="camera" type="file" accept="image/*" capture="environment" hidden>
+          <input id="library" type="file" accept="image/*" multiple hidden>
+          <button id="take" class="primary">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 6h4l2-3h6l2 3h4q2 0 2 2v11q0 2-2 2H3q-2 0-2-2V8q0-2 2-2z"/><circle cx="12" cy="13" r="4"/>
+            </svg>
+            <span id="take-label">Take photo</span>
+          </button>
+          <button id="choose">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 18 6-6 5 5 3-3 4 4"/><circle cx="16" cy="9" r="1.5"/>
+            </svg>
+            Choose from library
+          </button>
+        </div>
+        <button id="send" class="primary" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/>
+          </svg>
+          <span id="send-label"></span>
+        </button>
+      </div>
+      <footer id="privacy">Photos go directly to your computer.<br>Use a trusted network and keep the code private.</footer>
+      <div id="complete" hidden>
+        <svg viewBox="0 0 340 205" aria-hidden="true">
+          <rect x="33" width="274" height="185" rx="9" fill="#302b31"/>
+          <rect x="44" y="11" width="252" height="158" rx="5" fill="white"/>
+          <path d="M44 16q0-5 5-5h242q5 0 5 5v18H44Z" fill="#ddd6d2"/>
+          <circle cx="59" cy="23" r="5" fill="#b33527"/><circle cx="74" cy="23" r="5" fill="#eba334"/>
+          <circle cx="89" cy="23" r="5" fill="#469241"/>
+          <svg x="114" y="51" width="112" height="98" viewBox="0 0 340 296" class="single">
+            <rect width="340" height="296" fill="#f3e7dd"/>
+            <use href="#spool" class="label"/><use href="#block" class="part"/>
+          </svg>
+          <svg x="54" y="51" width="112" height="98" viewBox="0 0 340 296" class="pair">
+            <rect width="340" height="296" fill="#f3e7dd"/>
+            <use href="#spool" class="label"/><use href="#block" class="part"/>
+          </svg>
+          <svg x="174" y="51" width="112" height="98" viewBox="0 0 340 296" class="pair">
+            <rect width="340" height="296" fill="#f3e7dd"/>
+            <g transform="translate(-118 -80) scale(1.6)">
+              <use href="#spool" class="label"/><use href="#block" class="part"/>
+            </g>
+          </svg>
+          <path d="M0 182h340q0 21-22 21H22Q0 203 0 182" fill="#bbb9bf"/>
+          <path d="M137 182h66q0 7-7 7h-52q-7 0-7-7" fill="#78747d"/>
+        </svg>
+        You can close this tab.
+      </div>
+    </article>
   </main>
   <script>/*CIPHER*/</script>
   <script>/*CAPTURE*/</script>
