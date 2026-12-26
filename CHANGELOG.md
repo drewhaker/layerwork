@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.2 · 2026-12-25
+
+- Keep exported 3MF files byte-for-byte reproducible on Windows after the ZIP library update. This is the cross-platform replacement for 0.10.1, whose package checks stopped before a release was created.
+- Fix a timing issue in the desktop check for replies that arrive after switching plates.
+
 ## 0.10.1 · 2026-12-25
 
 - Branch from your draft with **Save checkpoint and create branch**. The original and new branches start with every plate, part, color and import in that checkpoint. Canceling leaves the draft untouched.

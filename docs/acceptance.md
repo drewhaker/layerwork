@@ -1,5 +1,9 @@
 # Release verification
 
+## 0.10.2 · Cross-platform receipt replay
+
+The Windows runner caught a ZIP producer field that differed from the bytes used by earlier Layerwork exports. The exporter now writes the same metadata on each operating system. Standalone, dual-material and inlaid fixtures retain the original expected digests. The delayed Assistant check waits until the Discard button is visible before clicking. The 0.10.1 tag is retained for traceability and has no GitHub release.
+
 ## 0.10.1 · Branches and Assistant continuity
 
 The Ubuntu workspace passed 408 standard tests and strict Clippy. Separate checks covered the isolated keyring, STEP, phone uploads in Chromium and replay of 0.10.0 exports after restoration. A three-plate export from 0.10.0 reproduced byte for byte after the ZIP reader upgrade.
