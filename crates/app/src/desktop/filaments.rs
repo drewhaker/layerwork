@@ -169,7 +169,7 @@ pub(super) struct Editor {
     pub labels: Vec<PathBuf>,
     scans: Vec<Vec<u8>>,
     duplicate: bool,
-    process: Process,
+    process: Option<Process>,
     link: Link,
     link_target: usize,
     link_filter: String,
@@ -618,7 +618,7 @@ impl App {
                     ));
                     ui.horizontal_wrapped(|ui| {
                         if ui.button("Revise").clicked() {
-                            self.filaments.process = p.clone();
+                            self.filaments.process = Some(p.clone());
                         }
                         if v.design.and_then(|d| d.process.as_ref()) == Some(p) {
                             ui.colored_label(TEAL, "In use");
@@ -635,15 +635,29 @@ impl App {
                 return;
             }
             ui.heading("New process revision");
-            let p = &mut self.filaments.process;
-            field(ui, "Process name", &mut p.name);
             let hardware = v.hardware.get(v.printer);
+            let p = self
+                .filaments
+                .process
+                .get_or_insert_with(|| Process::template(hardware));
+            field(ui, "Process name", &mut p.name);
             ui.label(format!(
                 "{} mm nozzle · {}",
                 hardware.nozzle.mm(),
                 hardware.surface.label()
             ));
             number(ui, "Layer height", &mut p.settings.layer_height_mm, " mm");
+            let layers = hardware.nozzle.layer_heights_mm();
+            if !layers.contains(&p.settings.layer_height_mm) {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    format!(
+                        "Choose a layer height between {} and {} mm.",
+                        layers.start(),
+                        layers.end()
+                    ),
+                );
+            }
             number(ui, "Outer wall", &mut p.outer_mm_s, " mm/s");
             number(ui, "Inner wall", &mut p.settings.inner_wall_mm_s, " mm/s");
             number(ui, "First layer", &mut p.settings.first_layer_mm_s, " mm/s");

@@ -132,14 +132,15 @@ impl Design {
             "Review the build plate for this printer"
         );
 
-        let mut process = self.process.clone().unwrap_or_default();
+        let mut process = self
+            .process
+            .clone()
+            .unwrap_or_else(|| crate::materials::Process::template(hardware));
         if self.process.is_some() {
             ensure!(self.wall_speed == process.outer_mm_s && self.clearance.brim_mm==process.settings.brim_mm,"The saved process and draft settings differ. Apply a matching process or save a new one.");
         } else {
             process.outer_mm_s = self.wall_speed;
             process.settings.brim_mm = self.clearance.brim_mm;
-            process.settings.layer_height_mm = hardware.nozzle.mm() / 2.;
-            process.surface = hardware.surface.into();
         }
         process.validate_for(hardware)?;
         let mut checked = BTreeSet::new();

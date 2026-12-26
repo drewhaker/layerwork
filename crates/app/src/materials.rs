@@ -229,6 +229,17 @@ impl Default for Process {
     }
 }
 impl Process {
+    /// An unsaved starting point for a new process or an unpinned handoff.
+    /// Saving a process always creates its own immutable revision.
+    pub fn template(hardware: Hardware) -> Self {
+        let mut process = Self::default();
+        let layer = hardware.nozzle.mm() / 2.;
+        process.settings.layer_height_mm = layer;
+        process.name = format!("Standard · {layer:.2} mm");
+        process.surface = hardware.surface.into();
+        process
+    }
+
     pub fn validate_for(&self, hardware: Hardware) -> Result<()> {
         self.validate()?;
         let range = hardware.nozzle.layer_heights_mm();
@@ -723,6 +734,22 @@ pub fn example_filaments() -> [Filament; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_process_layers_match_the_selected_nozzle() -> Result<()> {
+        assert_eq!(Process::template(Hardware::default()), Process::default());
+        for nozzle in Nozzle::ALL {
+            let hardware = Hardware {
+                nozzle,
+                surface: BuildSurface::Smooth,
+            };
+            let process = Process::template(hardware);
+            process.validate_for(hardware)?;
+            assert_eq!(process.settings.layer_height_mm, nozzle.mm() / 2.);
+            assert_eq!(process.surface, hardware.surface.studio_name());
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_standalone_library_keeps_stock_revisions_and_examples_on_reopen() -> Result<()> {
