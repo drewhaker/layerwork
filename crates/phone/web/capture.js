@@ -5,6 +5,9 @@
   const limit = Number(main.dataset.slots);
   const forLabel = main.dataset.purpose === "label";
   byId("purpose").textContent = forLabel ? "Filament label scan" : "Design assistant";
+  byId("capacity").textContent = limit === 1
+    ? "Transfer one photo directly to your computer."
+    : `Transfer up to ${limit} photos directly to your computer.`;
   const preview = byId("preview");
   const controls = byId("controls");
   const message = byId("message");
@@ -65,7 +68,7 @@
   function inspect(index) {
     current = index;
     preview.src = photos[index].url;
-    byId("position").textContent = photos.length === 1 ? "1 photo" : `${index + 1} of ${photos.length} photos`;
+    preview.alt = `Photo ${index + 1} of ${photos.length} selected`;
     for (const [i, button] of Array.from(strip.children).entries()) {
       button.setAttribute("aria-pressed", String(i === index));
     }
@@ -90,6 +93,7 @@
     byId("guide").toggleAttribute("hidden", !empty);
     more.hidden = empty || count >= limit;
     showSources(empty);
+    byId("position").textContent = limit === 1 ? "1 photo" : `${count} of ${limit} photos`;
     take.classList.toggle("primary", empty);
     byId("take-label").textContent = empty ? "Take photo" : "Take another photo";
     byId("title").textContent = empty ? "Add photos" : "Review photos";

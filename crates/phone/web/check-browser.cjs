@@ -32,6 +32,8 @@ async function test() {
     assert.equal(await page.locator("#purpose").textContent(),
       slots === 4 ? "Filament label scan" : "Design assistant");
     assert.equal(await page.locator("#title").textContent(), "Add photos");
+    assert.match(await page.locator("#capacity").textContent(),
+      slots === 1 ? /one photo/ : new RegExp(`up to ${slots} photos`));
     assert.equal(await page.locator("#hint").textContent(),
       slots === 4 ? "Keep the label in focus." : "Keep the whole part in focus.");
     assert.equal(await page.locator("#more").isVisible(), false);
@@ -119,11 +121,13 @@ async function test() {
       assert.equal(await page.locator("#choose").isVisible(), false);
       stage = "thumbnail inspection and removal";
       await page.getByRole("button", { name: "View photo 2" }).click();
-      assert.equal(await page.locator("#position").textContent(), "2 of 4 photos");
+      assert.equal(await page.locator("#position").textContent(), "4 of 4 photos");
+      assert.equal(await page.locator("#preview").getAttribute("alt"), "Photo 2 of 4 selected");
       assert.equal(await page.locator("#photos button[aria-pressed=true]").getAttribute("aria-label"), "View photo 2");
       await page.getByRole("button", { name: "View photo 4" }).click();
       await page.locator("#remove").click();
-      assert.equal(await page.locator("#position").textContent(), "3 of 3 photos");
+      assert.equal(await page.locator("#position").textContent(), "3 of 4 photos");
+      assert.equal(await page.locator("#preview").getAttribute("alt"), "Photo 3 of 3 selected");
       assert.equal(await page.locator("#more").isVisible(), true);
       assert.equal(await page.locator("#send-label").textContent(), "Send 3 photos to computer");
       await page.evaluate(() => Promise.all([...document.images].map(image => image.decode())));
@@ -136,7 +140,21 @@ async function test() {
       assert.equal(await page.locator("#take").isVisible(), false);
       await page.locator("#remove").click();
       assert.equal(await page.locator("#send").isVisible(), false);
-      await select("#choose", sample, 1);
+      stage = "portrait phone photo";
+      const portrait = await page.evaluate(async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 270;
+        canvas.height = 600;
+        const blob = await new Promise(resolve => canvas.toBlob(resolve));
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+      });
+      await select("#choose", {
+        name: "portrait.png", mimeType: "image/png", buffer: Buffer.from(portrait)
+      }, 1);
+      await page.evaluate(() => Promise.all([...document.images].map(image => image.decode())));
+      assert.equal(await page.locator("#preview").evaluate(image =>
+        image.naturalWidth === 270 && image.naturalHeight === 600 && getComputedStyle(image).objectFit === "contain"), true);
+      assert.equal(await page.locator("#photos img").evaluate(image => image.height < 120), true);
     }
     for (const width of [320, 390]) {
       await page.setViewportSize({width, height: 780});
