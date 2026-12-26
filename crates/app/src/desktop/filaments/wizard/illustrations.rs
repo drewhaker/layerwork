@@ -250,6 +250,13 @@ fn form(ui: &Ui, bounds: Rect) {
     );
 }
 
+fn temperature_label(name: &str, fixed: u16, range: Option<layerwork_domain::Range>) -> String {
+    match range {
+        Some(range) => format!("{name} {}–{} °C", range.min, range.max),
+        None => format!("{name} {fixed} °C"),
+    }
+}
+
 /// A live paper label on the front flange. Never paint a sample brand or
 /// measurements the user has not chosen.
 pub(super) fn spool_label(ui: &Ui, bounds: Rect, filament: &Filament, settings: &Properties) {
@@ -257,8 +264,8 @@ pub(super) fn spool_label(ui: &Ui, bounds: Rect, filament: &Filament, settings: 
     spool::paint(ui, bounds, color);
     let h = bounds.height();
     let label = Rect::from_center_size(
-        bounds.center() + vec2(h * 0.22, 0.),
-        vec2(h * 0.355, h * 0.48),
+        bounds.center() + vec2(h * 0.1575, 0.),
+        vec2(h * 0.48, h * 0.48),
     );
     ui.painter().rect_filled(label, 7., skin::PAPER);
     let c = &settings.claims;
@@ -276,8 +283,8 @@ pub(super) fn spool_label(ui: &Ui, bounds: Rect, filament: &Filament, settings: 
         name.trim(),
         shade,
         &format!("{} mm", settings.diameter_mm),
-        &format!("Nozzle {} °C", filament.nozzle_c),
-        &format!("Bed {} °C", filament.bed_c),
+        &temperature_label("Nozzle", filament.nozzle_c, c.nozzle),
+        &temperature_label("Bed", filament.bed_c, c.bed),
     ];
     for (i, value) in items.into_iter().enumerate() {
         let row = Rect::from_min_size(
@@ -289,6 +296,43 @@ pub(super) fn spool_label(ui: &Ui, bounds: Rect, filament: &Filament, settings: 
         } else {
             skin::regular(h * 0.048)
         };
+        let width = ui.fonts(|fonts| {
+            fonts
+                .layout_no_wrap(value.to_owned(), font.clone(), Color32::BLACK)
+                .size()
+                .x
+        });
+        let mut font = font;
+        if width > row.width() {
+            font.size *= row.width() / width;
+        }
         text(ui, row, Align::Min, value, font, Color32::BLACK);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::temperature_label;
+    use layerwork_domain::Range;
+
+    #[test]
+    fn temperature_label_tracks_current_range_or_fixed_value() {
+        assert_eq!(
+            temperature_label(
+                "Nozzle",
+                210,
+                Some(Range {
+                    min: 220.,
+                    max: 240.
+                })
+            ),
+            "Nozzle 220–240 °C"
+        );
+        assert_eq!(
+            temperature_label("Bed", 55, Some(Range { min: 60., max: 70. })),
+            "Bed 60–70 °C"
+        );
+        assert_eq!(temperature_label("Nozzle", 215, None), "Nozzle 215 °C");
+        assert_eq!(temperature_label("Bed", 60, None), "Bed 60 °C");
     }
 }

@@ -37,6 +37,9 @@ jobs:
 
   verify:
     needs: candidate
+    permissions:
+      contents: read
+      statuses: read
     uses: ./.github/workflows/ci.yml
 
   prepare:

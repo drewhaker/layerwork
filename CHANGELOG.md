@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.3 · 2026-12-26
+
+- Edit filament temperature ranges without an additional single-temperature field. Existing calibrated targets and first-layer overrides are retained where possible.
+
 ## 0.20.2 · 2026-12-26
 
 - Photo requests in Assistant and Filaments now use ChatGPT’s final answer separately from progress messages. You can send several views together and review one result.

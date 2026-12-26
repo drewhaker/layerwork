@@ -45,39 +45,44 @@ fn input(ui: &mut Ui, text: &mut String, hint: impl Into<egui::WidgetText>) {
 }
 
 fn target(ui: &mut Ui, value: &mut u16, range: &mut Option<Range>, limit: u16) {
-    let width = ui.available_width();
-    let w = (width - 106.).max(68.);
-    ui.add_sized([w, 38.], egui::DragValue::new(value).suffix(" °C"))
-        .on_hover_text(format!("Print temperature · 1–{limit} °C"));
+    if range.is_none() {
+        let width = (ui.available_width() - 85.).max(65.);
+        ui.add_sized([width, 38.], egui::DragValue::new(value).suffix(" °C"))
+            .on_hover_text(format!("Print temperature · 1–{limit} °C"));
+    }
     let mut known = range.is_some();
-    if ui
-        .checkbox(&mut known, "Range")
-        .on_hover_text("Enter the minimum and maximum temperatures on the label.")
-        .changed()
-    {
+    if ui.checkbox(&mut known, "Range").changed() {
         *range = known.then_some(Range {
-            min: (*value).into(),
-            max: (*value).into(),
+            min: f64::from(*value),
+            max: f64::from(*value),
         });
     }
 }
 
-fn range_fields(ui: &mut Ui, label: &str, value: u16, range: &mut Option<Range>) {
-    let Some(r) = range else { return };
-    row(ui, label, |ui| {
-        let w = ((ui.available_width() - 33.) * 0.5).max(65.);
-        ui.add_sized([w, 35.], egui::DragValue::new(&mut r.min).suffix(" °C"))
-            .on_hover_text("Minimum");
-        ui.label("–");
-        ui.add_sized([w, 35.], egui::DragValue::new(&mut r.max).suffix(" °C"))
-            .on_hover_text("Maximum");
-    });
-    if !(r.min..=r.max).contains(&f64::from(value)) {
-        ui.colored_label(
-            ui.visuals().warn_fg_color,
-            "Choose a temperature within the range.",
-        );
+fn range_fields(ui: &mut Ui, range: &mut Option<Range>, limit: u16) {
+    if let Some(r) = range {
+        row(ui, "Min / max", |ui| {
+            let w = ((ui.available_width() - 25.) / 2.).max(55.);
+            ui.add_sized([w, 38.], egui::DragValue::new(&mut r.min).suffix(" °C"))
+                .on_hover_text("Minimum");
+            ui.label("–");
+            ui.add_sized([w, 38.], egui::DragValue::new(&mut r.max).suffix(" °C"))
+                .on_hover_text("Maximum");
+        });
+        if !legal_range(*r, limit) {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!("Enter an ordered range containing a whole degree from 1 to {limit} °C."),
+            );
+        }
     }
+}
+
+fn legal_range(range: Range, limit: u16) -> bool {
+    range.min.is_finite()
+        && range.max.is_finite()
+        && range.min <= range.max
+        && range.min.ceil().max(1.) <= range.max.floor().min(f64::from(limit))
 }
 
 fn temperature(
@@ -95,16 +100,20 @@ fn temperature(
         let separate = *first != *value || (first_range.is_some() && first_range != range);
         let shared_range = first_range == range;
         row(ui, label, |ui| target(ui, value, range, limit));
-        range_fields(ui, "Range °C", *value, range);
+        range_fields(ui, range, limit);
         if separate {
-            egui::CollapsingHeader::new(format!("First layer · {first} °C"))
-                .id_salt("first-layer-override")
-                .show(ui, |ui| {
-                    row(ui, "First layer", |ui| {
-                        target(ui, first, first_range, limit)
-                    });
-                    range_fields(ui, "First range", *first, first_range);
+            egui::CollapsingHeader::new(if first_range.is_some() {
+                "First layer · range".to_owned()
+            } else {
+                format!("First layer · {first} °C")
+            })
+            .id_salt("first-layer-override")
+            .show(ui, |ui| {
+                row(ui, "First layer", |ui| {
+                    target(ui, first, first_range, limit)
                 });
+                range_fields(ui, first_range, limit);
+            });
         } else {
             *first = *value;
             if shared_range {
@@ -133,6 +142,9 @@ fn speed(ui: &mut Ui, range: &mut Option<Range>) {
 // ranges stay visible for correction and still fail profile validation.
 fn suggested(default: u16, range: Option<Range>, limit: u16) -> u16 {
     let Some(range) = range else { return default };
+    if !legal_range(range, limit) {
+        return default;
+    }
     let low = range.min.ceil().max(1.) as u16;
     let high = range.max.floor().min(f64::from(limit)) as u16;
     if low > high || (low..=high).contains(&default) {
@@ -201,12 +213,48 @@ impl Editor {
             .join(" · ")
     }
 
+    pub(super) fn temperature_range_error(&self) -> Option<String> {
+        let c = &self.properties.claims;
+        [("Nozzle", c.nozzle, 300), ("Bed", c.bed, 100),
+         ("First nozzle", c.first_nozzle, 300), ("First bed", c.first_bed, 100)]
+            .into_iter()
+            .find_map(|(name, range, limit)| range.filter(|r| !legal_range(*r, limit))
+                .map(|_| format!("{name}: enter an ordered range containing a whole degree from 1 to {limit} °C.")))
+    }
+
     pub(super) fn reviewed_filament(&self) -> Filament {
         let mut filament = self.profile.clone();
         if filament.name.trim().is_empty() {
             filament.name = self.suggested_name();
         }
-        filament.settings = Some(self.properties.clone());
+        let mut properties = self.properties.clone();
+        let shared_nozzle = properties.tuning.first_nozzle_c == filament.nozzle_c
+            && (properties.claims.first_nozzle.is_none()
+                || properties.claims.first_nozzle == properties.claims.nozzle);
+        let shared_bed = properties.tuning.first_bed_c == filament.bed_c
+            && (properties.claims.first_bed.is_none()
+                || properties.claims.first_bed == properties.claims.bed);
+        filament.nozzle_c = suggested(filament.nozzle_c, properties.claims.nozzle, 300);
+        filament.bed_c = suggested(filament.bed_c, properties.claims.bed, 100);
+        properties.tuning.first_nozzle_c = if shared_nozzle {
+            filament.nozzle_c
+        } else {
+            suggested(
+                properties.tuning.first_nozzle_c,
+                properties.claims.first_nozzle,
+                300,
+            )
+        };
+        properties.tuning.first_bed_c = if shared_bed {
+            filament.bed_c
+        } else {
+            suggested(
+                properties.tuning.first_bed_c,
+                properties.claims.first_bed,
+                100,
+            )
+        };
+        filament.settings = Some(properties);
         filament
     }
 
@@ -408,6 +456,105 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn range_mode_renders_only_minimum_and_maximum() {
+        for width in [320., 600.] {
+            for ranged in [false, true] {
+                let ctx = egui::Context::default();
+                skin::install(&ctx);
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(width, 400.),
+                    )),
+                    ..Default::default()
+                };
+                let mut value = 210;
+                let mut range = ranged.then_some(Range {
+                    min: 220.,
+                    max: 240.,
+                });
+                let output = ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        row(ui, "Nozzle", |ui| target(ui, &mut value, &mut range, 300));
+                        range_fields(ui, &mut range, 300);
+                    });
+                });
+                let text: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(
+                    text.iter().filter(|s| s.contains("210 °C")).count(),
+                    usize::from(!ranged),
+                    "{text:?}"
+                );
+                assert_eq!(
+                    text.iter()
+                        .filter(|s| s.contains("220 °C") || s.contains("240 °C"))
+                        .count(),
+                    if ranged { 2 } else { 0 },
+                    "{text:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reviewed_ranges_preserve_calibration_and_separate_first_layer() {
+        let mut editor = Editor::default();
+        editor.profile.nozzle_c = 210;
+        editor.profile.bed_c = 60;
+        editor.properties.tuning.first_nozzle_c = 225;
+        editor.properties.tuning.first_bed_c = 65;
+        editor.properties.claims.nozzle = Some(Range {
+            min: 220.,
+            max: 240.,
+        });
+        editor.properties.claims.bed = Some(Range { min: 55., max: 65. });
+        editor.properties.claims.first_nozzle = Some(Range {
+            min: 220.,
+            max: 230.,
+        });
+        editor.properties.claims.first_bed = Some(Range { min: 70., max: 80. });
+        let saved = editor.reviewed_filament();
+        assert_eq!(saved.nozzle_c, 230);
+        assert_eq!(saved.bed_c, 60);
+        assert_eq!(saved.properties().tuning.first_nozzle_c, 225);
+        assert_eq!(saved.properties().tuning.first_bed_c, 75);
+        assert_eq!(editor.profile.nozzle_c, 210);
+        let encoded = serde_json::to_vec(&saved).unwrap();
+        let reopened: Filament = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(reopened.nozzle_c, 230);
+        assert_eq!(reopened.properties().tuning.first_nozzle_c, 225);
+        assert_eq!(reopened.properties().tuning.first_bed_c, 75);
+        assert!(editor.temperature_range_error().is_none());
+        editor.properties.claims.nozzle = Some(Range {
+            min: 320.,
+            max: 330.,
+        });
+        assert!(editor.temperature_range_error().unwrap().contains("Nozzle"));
+        assert!(!legal_range(
+            Range {
+                min: 300.1,
+                max: 301.
+            },
+            300
+        ));
+        assert!(!legal_range(
+            Range {
+                min: 40.2,
+                max: 40.8
+            },
+            100
+        ));
+        assert!(!legal_range(Range { min: 80., max: 70. }, 100));
+    }
 
     #[test]
     fn scan_prefills_supported_fields_without_rewriting_the_evidence() -> Result<()> {

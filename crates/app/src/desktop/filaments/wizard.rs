@@ -231,6 +231,11 @@ impl Editor {
     }
 
     fn validate_review(&mut self, ui: &mut Ui, stock: &Stock) -> bool {
+        // The range fields show their own error. Adding another widget here
+        // changes the form's identity while the user is editing a value.
+        if self.temperature_range_error().is_some() {
+            return false;
+        }
         let profile = self.reviewed_filament();
         if let Err(error) = profile.check() {
             ui.colored_label(ui.visuals().error_fg_color, error.to_string());
@@ -460,11 +465,15 @@ impl App {
 
     fn save_reviewed_filament(&mut self) {
         let e = &self.filaments;
+        let range_error = e.temperature_range_error();
         let mut profile = e.reviewed_filament();
         let parent = e.parent.clone();
         let labels = e.labels.clone();
         let scans = e.scans.clone();
         self.library_job("Save filament profile", move |b| {
+            if let Some(error) = range_error {
+                anyhow::bail!("{error}");
+            }
             profile.check()?;
             if let Some(properties) = &mut profile.settings {
                 anyhow::ensure!(
@@ -486,5 +495,46 @@ impl App {
                 ..note("Profile revision saved")
             })
         });
+    }
+}
+
+#[cfg(test)]
+mod range_edit_tests {
+    use super::*;
+
+    #[test]
+    fn review_range_edit_keeps_form_identity_across_intermediate_digits() {
+        let stock = Stock {
+            shelf: crate::colors::Shelf {
+                spools: Default::default(),
+                representatives: Default::default(),
+                eligible: Default::default(),
+            },
+            trays: Default::default(),
+            profiles: Default::default(),
+            revisions: vec![],
+            processes: vec![],
+            links: vec![],
+        };
+        let ctx = egui::Context::default();
+        let mut editor = Editor::default();
+        let mut first_id = None;
+        for (maximum, expected) in [(250., true), (2., false), (23., false), (235., true)] {
+            editor.properties.claims.nozzle = Some(Range {
+                min: 220.,
+                max: maximum,
+            });
+            let _ = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    assert_eq!(editor.validate_review(ui, &stock), expected);
+                    let form_id = ui.next_auto_id();
+                    if let Some(first_id) = first_id {
+                        assert_eq!(form_id, first_id);
+                    } else {
+                        first_id = Some(form_id);
+                    }
+                });
+            });
+        }
     }
 }
