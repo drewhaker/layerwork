@@ -6,8 +6,10 @@ mod trays;
 use super::*;
 #[cfg(test)]
 use crate::materials::example_filaments;
-use crate::materials::{Joint, Link, MaterialStore, Observation, Process, Properties, SURFACE};
-use layerwork_domain::{BedDecision, Range};
+#[cfg(test)]
+use crate::materials::SURFACE;
+use crate::materials::{Joint, Link, MaterialStore, Observation, Process, Properties};
+use layerwork_domain::{BedDecision, BuildSurface, Hardware, Range};
 use layerwork_storage::{MaterialObservation, MaterialTest, ProfileRecord};
 
 pub(super) struct Stock {
@@ -338,6 +340,7 @@ struct LibraryView<'a> {
     stock: &'a Stock,
     design: Option<&'a Design>,
     printer: Printer,
+    hardware: crate::document::PrinterSetups,
 }
 
 impl LibraryView<'_> {
@@ -395,6 +398,9 @@ impl App {
         };
         let library = LibraryView {
             stock,
+            hardware: view
+                .as_ref()
+                .map_or(self.defaults.hardware, |v| v.design.hardware),
             printer: view
                 .as_ref()
                 .map_or(self.defaults.printer, |v| v.design.scene.printer),
@@ -516,7 +522,7 @@ impl App {
             ));
         }
         card(ui, ui.available_width(), |ui| {
-            e.profile_fields(ui, &mut pick, &mut show);
+            e.profile_fields(ui, v, &mut pick, &mut show);
             let f = &mut e.profile;
             let dup = v.stock.revisions.iter().find(|row| {
                 let other = &v.stock.profiles[&row.id];
@@ -631,7 +637,12 @@ impl App {
             ui.heading("New process revision");
             let p = &mut self.filaments.process;
             field(ui, "Process name", &mut p.name);
-            ui.label(SURFACE);
+            let hardware = v.hardware.get(v.printer);
+            ui.label(format!(
+                "{} mm nozzle · {}",
+                hardware.nozzle.mm(),
+                hardware.surface.label()
+            ));
             number(ui, "Layer height", &mut p.settings.layer_height_mm, " mm");
             number(ui, "Outer wall", &mut p.outer_mm_s, " mm/s");
             number(ui, "Inner wall", &mut p.settings.inner_wall_mm_s, " mm/s");
@@ -643,8 +654,10 @@ impl App {
                 "Use prime tower for color changes",
             );
             if primary(ui, "Save process") {
-                let p = p.clone();
+                let mut p = p.clone();
+                p.surface = hardware.surface.into();
                 self.library_job("Save print process", move |b| {
+                    p.validate_for(hardware)?;
                     Ok(Notice {
                         saved: Some(Saved::Process(b.save_process(p)?)),
                         ..note("Process saved. Preview to apply it to the project.")
@@ -760,12 +773,15 @@ impl App {
             });
             let mut details;
             let printer = v.printer;
+            let hardware = v.hardware.get(printer);
             let plate = v
                 .design
                 .map_or_else(String::new, |d| format!(" · plate {}", d.plate()));
             ui.label(format!(
-                "{} · 0.4 mm nozzle · Textured PEI{plate}",
-                printer_name(&printer)
+                "{} · {} mm nozzle · {}{plate}",
+                printer_name(&printer),
+                hardware.nozzle.mm(),
+                hardware.surface.label()
             ));
             let (profile_id, link_id, process_id) = if let Some(id) = &e.test_link {
                 let Some(link) = attached.filter(|l| {
@@ -855,8 +871,8 @@ impl App {
                     link_id,
                     process_id,
                     printer: printer_name(&printer).into(),
-                    nozzle_mm: 0.4,
-                    surface: SURFACE.into(),
+                    nozzle_mm: hardware.nozzle.mm(),
+                    surface: hardware.surface.into(),
                     outcome: e.outcome.clone(),
                     notes: e.notes.clone(),
                     details: vec![],

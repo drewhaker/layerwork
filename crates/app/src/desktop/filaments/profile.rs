@@ -133,6 +133,7 @@ impl Editor {
     pub(super) fn profile_fields(
         &mut self,
         ui: &mut Ui,
+        v: &LibraryView<'_>,
         pick: &mut bool,
         show: &mut Option<String>,
     ) {
@@ -187,6 +188,7 @@ impl Editor {
         );
         ui.horizontal_wrapped(|ui| {
             ui.label("Printer");
+            let original = p.printer;
             egui::ComboBox::from_id_salt("hardware-scope")
                 .selected_text(p.printer.as_ref().map_or("A1 and A1 mini", printer_name))
                 .show_ui(ui, |ui| {
@@ -198,9 +200,17 @@ impl Editor {
                         );
                     }
                 });
+            // Keep a saved revision's calibration until its printer is changed.
+            if self.parent.is_none() || p.printer != original {
+                let hardware = v.hardware.get(p.printer.unwrap_or(v.printer));
+                p.nozzle_mm = hardware.nozzle.mm();
+                p.surface = hardware.surface.into();
+            }
+            let surface =
+                BuildSurface::try_from(p.surface.clone()).map_or(p.surface.as_str(), |s| s.label());
             ui.weak(format!(
                 "{} mm nozzle · {} mm filament · {}",
-                p.nozzle_mm, p.diameter_mm, p.surface
+                p.nozzle_mm, p.diameter_mm, surface
             ));
         });
 

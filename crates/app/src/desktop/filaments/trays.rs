@@ -96,7 +96,7 @@ impl Draft {
         Ok(assignments)
     }
 
-    fn save(&self, b: MaterialStore<'_>, printer: Printer) -> Result<Notice> {
+    fn save(&self, b: MaterialStore<'_>, printer: Printer, hardware: Hardware) -> Result<Notice> {
         // Re-read on the worker so an old draft cannot revive an out-of-stock
         // spool or overwrite a more recent Studio confirmation.
         let slots = self.assignments(&Stock::load(b)?, printer)?;
@@ -105,8 +105,9 @@ impl Draft {
             b.lib.clear_slot_plan(name)?;
             format!("Cleared the saved plan for {name}")
         } else {
-            b.lib
-                .confirm_slots(&PrinterRevision::nominal(name)?.revision_id, &slots)?;
+            let configured = PrinterRevision::configured(name, hardware)?;
+            b.lib.save_printer_revision(&configured)?;
+            b.lib.confirm_slots(&configured.revision_id, &slots)?;
             format!("Saved the AMS Lite trays for {name}")
         };
         Ok(Notice {
@@ -276,7 +277,10 @@ impl App {
             .default_open(false)
             .show(ui, |ui| {
                 if let Some((printer, draft)) = self.filaments.trays.show(ui, v.stock, v.printer) {
-                    self.library_job("Save printer trays", move |b| draft.save(b, printer));
+                    let hardware = v.hardware.get(printer);
+                    self.library_job("Save printer trays", move |b| {
+                        draft.save(b, printer, hardware)
+                    });
                 }
             });
     }

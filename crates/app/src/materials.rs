@@ -7,7 +7,8 @@ use crate::{
 };
 use anyhow::{ensure, Context, Result};
 use layerwork_domain::{
-    outer_wall_limit, resolve_bed, BedDecision, Mesh, Part, PinRecipe, Printer, Range, Shape,
+    outer_wall_limit, resolve_bed, BedDecision, BuildSurface, Hardware, Mesh, Nozzle, Part,
+    PinRecipe, Printer, Range, Shape,
 };
 use layerwork_storage::Library;
 use layerwork_studio::{FilamentSettings, ProcessSettings};
@@ -18,7 +19,7 @@ use std::{
 };
 use uuid::Uuid;
 
-pub const SURFACE: &str = "Textured PEI Plate";
+pub const SURFACE: &str = BuildSurface::Textured.studio_name();
 pub const EXAMPLE_PROCESS: &str = "example-04-pei-v1";
 pub const STUDIO_FAMILIES: [&str; 8] = ["PLA", "PETG", "TPU", "PVA", "ABS", "ASA", "PA", "PC"];
 
@@ -130,10 +131,13 @@ impl Filament {
                     .all(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())),
             "Use up to eight label photos"
         );
+        Nozzle::try_from(x.nozzle_mm).map_err(anyhow::Error::msg)?;
+        let surface = BuildSurface::try_from(x.surface.clone()).map_err(anyhow::Error::msg)?;
         ensure!(
-            x.surface == SURFACE && x.nozzle_mm == 0.4 && x.diameter_mm == 1.75,
-            "This preset needs a 0.4 mm nozzle, Textured PEI and 1.75 mm filament"
+            surface.supports(x.printer.unwrap_or(Printer::A1)),
+            "The selected printer does not support this build plate"
         );
+        ensure!(x.diameter_mm == 1.75, "This printer uses 1.75 mm filament");
         ensure!(
             x.claims.diameter_mm.is_none_or(|d| d == x.diameter_mm),
             "Printed diameter differs from 1.75 mm"
@@ -225,7 +229,7 @@ impl Default for Process {
     }
 }
 impl Process {
-    pub fn validate_for(&self, hardware: layerwork_domain::Hardware) -> Result<()> {
+    pub fn validate_for(&self, hardware: Hardware) -> Result<()> {
         self.validate()?;
         let range = hardware.nozzle.layer_heights_mm();
         ensure!(
@@ -243,7 +247,7 @@ impl Process {
         ensure!(
             !self.name.trim().is_empty()
                 && !self.id.is_empty()
-                && layerwork_domain::BuildSurface::try_from(self.surface.clone())
+                && BuildSurface::try_from(self.surface.clone())
                     .is_ok_and(|s| s.supports(Printer::A1)),
             "Name the process and choose a supported build plate"
         );

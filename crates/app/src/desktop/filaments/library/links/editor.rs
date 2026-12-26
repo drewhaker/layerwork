@@ -250,7 +250,8 @@ impl App {
         if l != &before {
             l.confirmed = false;
         }
-        let outcome = on_file(v.stock, l).and_then(|saved| result(v.stock, saved, pin));
+        let outcome = on_file(v.stock, l)
+            .and_then(|saved| result(v.stock, saved, v.hardware.get(saved.printer), pin));
         ui.horizontal_wrapped(|ui| {
             ui.label(skin::strong(
                 pair_name(pair),

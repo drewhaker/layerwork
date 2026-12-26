@@ -14,7 +14,7 @@ fn manually_record_partial_plans_move_and_empty_trays_without_export() -> Result
     draft.trays[0] = Some(a.clone());
     draft.trays[3] = Some(b_id.clone());
     // Identical colors on distinct spools must remain distinct choices.
-    let notice = draft.save(b.materials(), Printer::A1)?;
+    let notice = draft.save(b.materials(), Printer::A1, Hardware::default())?;
     assert!(matches!(notice.saved, Some(Saved::Trays(Printer::A1))));
     assert!(notice.handoff.is_none());
     let saved = Plan::read(b.materials(), "A1")?;
@@ -24,15 +24,24 @@ fn manually_record_partial_plans_move_and_empty_trays_without_export() -> Result
 
     let mut mini = Plan::default().draft();
     mini.trays[2] = Some(a);
-    mini.save(b.materials(), Printer::A1Mini)?;
+    let hardware = Hardware {
+        nozzle: layerwork_domain::Nozzle::Mm02,
+        surface: BuildSurface::Smooth,
+    };
+    mini.save(b.materials(), Printer::A1Mini, hardware)?;
+    let confirmation = b.lib.slot_confirmation("A1 mini")?.unwrap();
+    assert_eq!(
+        confirmation.printer_revision_id,
+        PrinterRevision::configured("A1 mini", hardware)?.revision_id
+    );
     let mut draft = saved.draft();
     draft.trays = [None, Some(b_id), None, None];
-    draft.save(b.materials(), Printer::A1)?;
+    draft.save(b.materials(), Printer::A1, Hardware::default())?;
     let saved = Plan::read(b.materials(), "A1")?;
     assert_eq!(saved.trays, draft.trays);
     let mut clear = saved.draft();
     clear.trays = Default::default();
-    clear.save(b.materials(), Printer::A1)?;
+    clear.save(b.materials(), Printer::A1, Hardware::default())?;
     assert_eq!(Plan::read(b.materials(), "A1")?, Plan::default());
     assert_eq!(Plan::read(b.materials(), "A1 mini")?.trays, mini.trays);
     assert!(b.lib.exports(b.project.id())?.is_empty());
@@ -53,9 +62,13 @@ fn reject_duplicate_unavailable_incompatible_and_stale_assignments_at_save() -> 
     let mut draft = Plan::default().draft();
     draft.trays[1] = Some(id.clone());
     draft.trays[2] = Some(id.clone());
-    assert!(draft.save(b.materials(), Printer::A1).is_err());
+    assert!(draft
+        .save(b.materials(), Printer::A1, Hardware::default())
+        .is_err());
     draft.trays[2] = Some(mini);
-    assert!(draft.save(b.materials(), Printer::A1).is_err());
+    assert!(draft
+        .save(b.materials(), Printer::A1, Hardware::default())
+        .is_err());
     draft.assignments(&Stock::read(&b)?, Printer::A1Mini)?;
     draft.trays[2] = None;
     let stock = Stock::read(&b)?;
@@ -63,21 +76,27 @@ fn reject_duplicate_unavailable_incompatible_and_stale_assignments_at_save() -> 
     let mut spool = stock.palette().find(|(f, _)| f.id == id).unwrap().1.clone();
     spool.available = false;
     b.lib.save_stock(&spool)?;
-    assert!(draft.save(b.materials(), Printer::A1).is_err());
+    assert!(draft
+        .save(b.materials(), Printer::A1, Hardware::default())
+        .is_err());
     spool.available = true;
     b.lib.save_stock(&spool)?;
     let new = b.save_revision(f, Some(&id), &[])?;
-    assert!(draft.save(b.materials(), Printer::A1).is_err());
+    assert!(draft
+        .save(b.materials(), Printer::A1, Hardware::default())
+        .is_err());
     assert!(b.lib.slot_plan("A1")?.is_none());
     draft.trays[1] = Some(new);
-    draft.save(b.materials(), Printer::A1)?;
+    draft.save(b.materials(), Printer::A1, Hardware::default())?;
     let saved = Plan::read(b.materials(), "A1")?;
     let mut old = saved.draft();
     old.trays = Default::default();
     let mut moved = saved.draft();
     moved.trays.swap(1, 3);
-    moved.save(b.materials(), Printer::A1)?;
-    assert!(old.save(b.materials(), Printer::A1).is_err());
+    moved.save(b.materials(), Printer::A1, Hardware::default())?;
+    assert!(old
+        .save(b.materials(), Printer::A1, Hardware::default())
+        .is_err());
     assert_eq!(Plan::read(b.materials(), "A1")?.trays, moved.trays);
     Ok(())
 }
@@ -93,7 +112,8 @@ fn legacy_trays_and_confirmed_external_spools_are_never_assumed_interchangeable(
     let plan = Plan::read(b.materials(), "A1")?;
     assert!(plan.legacy && plan.confirmed.is_none());
     assert_eq!(plan.trays, [None, None, Some(id.clone()), None]);
-    plan.draft().save(b.materials(), Printer::A1)?;
+    plan.draft()
+        .save(b.materials(), Printer::A1, Hardware::default())?;
     assert!(Plan::read(b.materials(), "A1")?.confirmed.is_some());
     b.lib.confirm_slots(
         &PrinterRevision::nominal("A1")?.revision_id,
@@ -108,7 +128,7 @@ fn legacy_trays_and_confirmed_external_spools_are_never_assumed_interchangeable(
     assert_eq!(external.external, Some(id.clone()));
     let mut trays = external.draft();
     trays.trays[3] = Some(id);
-    trays.save(b.materials(), Printer::A1)?;
+    trays.save(b.materials(), Printer::A1, Hardware::default())?;
     assert!(Plan::read(b.materials(), "A1")?.external.is_none());
     Ok(())
 }
@@ -123,7 +143,7 @@ fn editor_fits_narrow_and_desktop_widths_with_long_labels() -> Result<()> {
     b.lib.save_stock(&spool)?;
     let mut draft = Plan::default().draft();
     draft.trays[0] = Some(id);
-    draft.save(b.materials(), Printer::A1)?;
+    draft.save(b.materials(), Printer::A1, Hardware::default())?;
     let stock = Stock::read(&b)?;
     for w in [310., 760., 1200.] {
         let ctx = egui::Context::default();

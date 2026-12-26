@@ -374,6 +374,20 @@ fn printer_defaults_are_per_model_and_only_apply_to_new_projects() -> Result<()>
             assert_eq!(d.app.defaults.hardware.a1_mini.nozzle, Nozzle::Mm08);
             assert_eq!(d.view().design.hardware, saved);
             assert!(!d.view().dirty);
+            d.click("Filaments");
+            d.add_spool("Calibration PLA", "#884433");
+            let profile = d
+                .view()
+                .stock
+                .palette()
+                .find(|(f, _)| f.name == "Calibration PLA")
+                .unwrap()
+                .0;
+            assert_eq!(profile.properties().nozzle_mm, 0.2);
+            assert_eq!(
+                profile.properties().surface,
+                BuildSurface::SuperTack.studio_name()
+            );
             Ok(())
         },
     )

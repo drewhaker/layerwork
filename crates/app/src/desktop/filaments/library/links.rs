@@ -44,6 +44,7 @@ impl Browser {
 fn result<'a>(
     stock: &'a Stock,
     link: &Link,
+    hardware: Hardware,
     pin: Option<SelectedPin<'_>>,
 ) -> Option<&'a MaterialObservation> {
     let pin = pin?;
@@ -53,8 +54,8 @@ fn result<'a>(
         t.link_id.as_ref() == Some(&link.id)
             && t.process_id == link.process.id
             && t.printer == printer_name(&link.printer)
-            && t.nozzle_mm == 0.4
-            && t.surface == SURFACE
+            && t.nozzle_mm == hardware.nozzle.mm()
+            && t.surface == hardware.surface.studio_name()
             && serde_json::from_slice::<Observation>(&t.details)
                 .is_ok_and(|o| o.joint.as_ref() == Some(&joint))
     })
@@ -367,7 +368,7 @@ impl App {
             };
             ui.push_id(&l.id, |ui| {
                 let part = v.design.and_then(|d| SelectedPin::get(d, self.selected));
-                let outcome = result(v.stock, l, part);
+                let outcome = result(v.stock, l, v.hardware.get(l.printer), part);
                 let mut open = *self
                     .filaments
                     .browser
@@ -690,11 +691,26 @@ mod tests {
         };
         b.lib.record_material_test(&test, None)?;
         let stock = Stock::read(&b)?;
-        assert_eq!(result(&stock, &link, Some(pin)).unwrap().test, test);
-        assert!(result(&stock, &link, None).is_none());
+        let hardware = Hardware::default();
+        assert_eq!(
+            result(&stock, &link, hardware, Some(pin)).unwrap().test,
+            test
+        );
+        let changed_surface = Hardware {
+            surface: BuildSurface::Smooth,
+            ..hardware
+        };
+        assert!(result(&stock, &link, changed_surface, Some(pin)).is_none());
+        let changed_nozzle = Hardware {
+            nozzle: layerwork_domain::Nozzle::Mm06,
+            ..hardware
+        };
+        assert!(result(&stock, &link, changed_nozzle, Some(pin)).is_none());
+        assert!(result(&stock, &link, hardware, None).is_none());
         assert!(result(
             &stock,
             &link,
+            hardware,
             Some(SelectedPin {
                 number: Some(3),
                 ..pin
@@ -706,6 +722,7 @@ mod tests {
         assert!(result(
             &stock,
             &link,
+            hardware,
             Some(SelectedPin {
                 part: &turned,
                 ..pin
@@ -714,7 +731,7 @@ mod tests {
         .is_none());
         let mut changed = link.clone();
         changed.process.id = "another".into();
-        assert!(result(&stock, &changed, Some(pin)).is_none());
+        assert!(result(&stock, &changed, hardware, Some(pin)).is_none());
         Ok(())
     }
 }
