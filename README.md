@@ -124,9 +124,9 @@ Review the photo on your computer. Your next ChatGPT message includes the visibl
 
 ## Use the AI assistant
 
-Select a part, then open [**Assistant**](docs/evidence/assistant-direct.png) or press **Alt+3**. On the sample’s Pin 3, choose **Try two looser and two tighter pins** for a [local preview](docs/evidence/assistant-pin-preview.png). Apply it to your draft or choose **Discard**.
+Open **Assistant** with **Alt+3**. Choose **Connect ChatGPT**, sign in and select a model. Use the same message box for questions, photos, design changes and branch requests. For example, try “Create a new branch and make a snap-in hook on plate 2 for the panel on plate 1.” Check the proposed fit before printing.
 
-Choose **Connect ChatGPT**, sign in and select a model. **Enter and the send arrow send immediately.** Each message includes the conversation, the project across plates, materials, print settings, history, test notes and the photos or frames you attach. Use **Expand** for a longer message or reference measurement. Skip sensitive projects.
+**Enter and the send arrow send immediately.** Use **Shift+Enter** for another line. Each message includes recent conversation, project details across plates, materials, print settings, history, test notes and the photos or frames you attach. Skip sensitive projects.
 
 Review proposed edits before applying them. Requests can use your plan or credits. Live sign-in and inference still need verification. [Account setup and privacy](docs/chatgpt.md) · [Ask for a color change or split](docs/chatgpt.md#ask-for-a-color-change) · [If your design did not change](docs/chatgpt.md#if-a-message-did-not-change-the-design)
 

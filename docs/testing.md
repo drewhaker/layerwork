@@ -32,13 +32,26 @@ From a source checkout, `cargo test --locked -p layerwork desktop::workflow::man
 
 For an offline check, run `cargo test --locked -p layerwork branch_prompt_keeps` and `cargo test --locked -p layerwork chat_follows_navigation`. The second test pauses the simulated provider while navigating so the reply always arrives after the switch.
 
+## Test a design conversation
+
+In a checkout, run these offline desktop tests with a simulated provider. No account, plan usage or photos are required.
+
+```sh
+cargo test --locked -p layerwork snap_in_holder
+cargo test --locked -p layerwork shift_enter_keeps
+cargo test --locked -p layerwork ask_about_a_comparison
+cargo test --locked -p layerwork assistant::tests
+```
+
+For an optional live check, start a disposable project and add a slotted part to plate 1. Leave it uncommitted. Create an empty plate 2, connect a model in **Assistant**, and request a hook that fits the slot on a new branch. Use **Shift+Enter** to add dimensions. Send once. Confirm the preview is visible on plate 2 and inspect plate 1 using the plate menu. Discarding should keep the original draft and create no branch. For an approved proposal, confirm that main keeps the panel and the new branch adds the hook. Review tolerances and try a small fit test before printing a full design.
+
 ## Check debug logging
 
 1. In the isolated desktop above, choose **Settings → Debug logs**. Confirm logging starts off. Choose **Start logging**, then **Done**.
 2. Open **Create new**, leave the name empty and press **Create project**. Open **Debug logs** with **Ctrl+Shift+L**. Under **Problems**, the failed creation should say **Enter a project name**. Enter a name, create the project and check **All activity** for a separate successful action.
 3. [Try the sample pin chat](debug-logs.md#try-it-without-signing-in). Leave the preview open and restart the isolated app. Under **Chats**, check both messages and the reason the preview was canceled. Choose **Stop logging**, perform a new action, then check that the log has stayed unchanged. Choose **Clear logs → Delete logs**.
-4. From a source checkout, run `cargo test --locked -p layerwork desktop::workflow::send_chat_once` to test all three send controls with offline replies. It checks the chat text, action IDs, proposal, discard and exclusion of automatic project context. It also clears the conversation and verifies that saved messages stay in the log and out of both a backup and its restored copy.
-5. Run `cargo test --locked -p layerwork desktop::workflow::explain_rejected_chat_edit` to check how the log explains a proposed edit in read-only **Ask** mode. This test checks that a previous message only present in the logs stays out of the request. [Reading a real exchange](debug-logs.md)
+4. From a source checkout, run `cargo test --locked -p layerwork desktop::workflow::send_chat_once` to test Enter and the send arrow with offline replies. It checks the chat text, action IDs, proposal, discard and exclusion of automatic project context. It also clears the conversation and verifies that saved messages stay in the log and out of both a backup and its restored copy.
+5. Run `cargo test --locked -p layerwork desktop::workflow::explain_rejected_chat_edit` to check how the log explains a proposed edit to a part missing from the target plate. This test checks that a previous message only present in the logs stays out of the request. [Reading a real exchange](debug-logs.md)
 
 ## Check the shared filament library
 
@@ -129,7 +142,7 @@ Start the [isolated pencil cup example](../README.md#try-the-four-color-pencil-c
 
 1. Open **Filaments → Inventory → AMS Lite trays**. The A1 plan should show Cobalt, Lagoon, Honey and Coral. Give the A1 mini a single Honey spool in tray 1 and select **Confirm trays**. Switch back to the A1 and verify its four entries. Return to A1 mini and choose **Empty all trays → Clear saved plan**.
 2. In **Models**, select the cup, use **Edit color bands → 1** to preview a single color and discard its preview. The cup should still have four stripes. In **Edit color bands**, try a two-color X split at 40 mm. Apply it and undo it. The [blue tray and four stripes](evidence/studio-color-prepare.png) should still be on their original plates.
-3. In **Assistant → Model**, draft a message asking for a Honey rim 22 mm high with a Cobalt base. Check the note above the mode selector. Send only if you intend to use your ChatGPT plan. Check the preview before applying changes.
+3. In **Assistant**, draft a message asking for a Honey rim 22 mm high with a Cobalt base. Check the note below the message box. Send only if you intend to use your ChatGPT plan. Check the preview before applying changes.
 4. Mark Coral out of stock and select **Save stock**. It should disappear from new choices. The old checkpoint should still show a Coral rim. Under **Open in Studio → Export history**, reproduce the original export.
 
 In a source checkout, `./scripts/check-colors.sh` checks each mesh, common boundaries, the open center of the cup, material positions and both plates. It changes stock, restores a backup and compares the new 3MF byte for byte. Pass the path to an installed binary to test it, for example `./scripts/check-colors.sh /usr/bin/layerwork`.

@@ -25,15 +25,12 @@ Choose **Discard**, return to **Debug logs** and stop logging. Under **Chats**, 
 
 ### Read a ChatGPT result
 
-Open **Chats**. The newest exchange is at the top. Each entry shows the selected mode, your message, any reply Layerwork could display and the last recorded outcome. Expand **Steps** to see the sequence of actions and timings.
-
-![Offline examples showing a blocked edit in Ask and a discarded preview in Model, with separate buttons to copy each exchange](evidence/debug-chats.png)
-
-The screenshot shows two offline examples. The **Ask** request failed because the reply attempted a change. The **Model** request produced a preview that the user discarded. Both left the design unchanged.
+Open **Chats**. The newest exchange is at the top. Each entry shows the request type, your message, any reply Layerwork could display and the last recorded outcome. Expand **Steps** to see the sequence of actions and timings.
 
 | What you see | What it means |
 | --- | --- |
-| **Ask (read-only)** | This request can answer questions. To request an edit, select the intended part on the active plate and use **Model**. |
+| **Assistant** | The same chat handles questions, models and project history. A reply can contain text, a preview or an action to review. |
+| **The suggested part was not included on the target plate** | The proposal referred to an unknown part or the wrong plate. Select the part and specify its plate in a fresh request. |
 | **Blocked** before sending | The reason identifies what prevented submission, such as missing account access, a pending review or a required attachment. The unsent draft is excluded. |
 | **ChatGPT response received** | The request returned a response. Check the interpretation step to see whether Layerwork could use it. |
 | **Explanation only** | The Assistant returned text without a change to apply. Try specifying the part, dimensions or in-stock filament. |

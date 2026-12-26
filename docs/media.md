@@ -2,7 +2,7 @@
 
 Saved photos and [phone transfers](#take-a-photo-with-a-phone) work through the same photo picker on all three platforms. Webcam capture and video frame selection require Linux. On Windows or macOS, save the frame as a still image first.
 
-Open **Assistant → From photo** for a design reference or **Filaments → Scan** for filament packaging. Use the paperclip in the Assistant to add photos or frames. **Browse photo** attaches your selection. To choose video stills, select timestamps, then **Attach selected frames**. Adjust the yellow crop or remove any still you do not want to send.
+Open **Assistant** for a design reference or **Filaments → Scan** for filament packaging. Use the paperclip in the Assistant to add photos or frames. **Browse photo** attaches your selection. To choose video stills, select timestamps, then **Attach selected frames**. Adjust the yellow crop or remove any still you do not want to send.
 
 **Send to ChatGPT** includes every attached still using its visible crop. For project chat, the arrow and Enter send the same way, with [project details](chatgpt.md#what-leaves-the-computer). **Filaments → Scan** sends a separate label request with its own photos. Check the printed values before saving a profile.
 
