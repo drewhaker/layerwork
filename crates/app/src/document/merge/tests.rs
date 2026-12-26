@@ -112,6 +112,44 @@ fn independent_plates_profiles_and_assets_merge_as_complete_parts() -> Result<()
     assert_eq!(plates[2].parts[0].id, "pin-2");
     assert_eq!(plates[3].parts[0].id, imported.id);
     assert_eq!(plates[3].parts[0].placement.scale, 0.5);
+    // Adding to that plate is ambiguous, unlike editing an existing ID.
+    b.project.switch("test")?;
+    b.reload()?;
+    let mut d = b.design.clone();
+    d.select(3)?;
+    let mut copy = d.scene.parts[0].clone();
+    copy.id = "second-import".to_string();
+    d.copy_source(&imported.id, &copy.id);
+    d.scene.parts.push(copy);
+    b.draft(d)?;
+    b.commit("Add another copy alongside the imported part")?;
+    let mut review = b.preview_merge("test")?;
+    assert_eq!(review.conflicts.len(), 1);
+    assert_eq!(review.conflicts[0].key, "align-2");
+    assert!(!review.ready());
+    review.conflicts[0].choice = Some(Side::Main);
+    let mut review = b.resolve_merge(review)?;
+    assert_eq!(
+        review
+            .preview
+            .as_ref()
+            .unwrap()
+            .design
+            .plates()
+            .nth(2)
+            .unwrap()
+            .parts
+            .len(),
+        2
+    );
+    review.conflicts[0].choice = Some(Side::Branch);
+    let review = b.resolve_merge(review)?;
+    b.merge_into_main(review)?;
+    let plates = b.design.plates().collect::<Vec<_>>();
+    assert_eq!(plates[2].parts.len(), 1);
+    assert_eq!(plates[3].parts.len(), 2);
+    assert_eq!(plates[3].parts[1].id, "second-import");
+    assert_eq!(b.design.sources["second-import"], source_hash);
     Ok(())
 }
 

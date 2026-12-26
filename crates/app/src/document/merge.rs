@@ -329,6 +329,74 @@ impl Resolver<'_> {
         }
     }
 
+    // A previous merge may have appended an entire branch plate because
+    // main took its original number. A new part has no prior destination.
+    // Let the user decide whether additions belong with the old group or
+    // on the same numbered plate. Never infer a move from a single name.
+    fn plate_destinations(
+        &mut self,
+        base: &Design,
+        main: &Design,
+        branch: &Design,
+    ) -> BTreeMap<usize, usize> {
+        let mut changed = BTreeMap::new();
+        if main.count() <= base.count() || branch.count() < base.count() {
+            return changed;
+        }
+        let old_ids: BTreeSet<_> = base
+            .plates()
+            .flat_map(|p| p.parts.iter().map(|v| &v.id))
+            .collect();
+        let appended: Vec<_> = main
+            .plates()
+            .enumerate()
+            .skip(base.count())
+            .map(|(i, p)| {
+                let ids: BTreeSet<_> = p
+                    .parts
+                    .iter()
+                    .map(|v| &v.id)
+                    .filter(|id| old_ids.contains(id))
+                    .collect();
+                (i, ids)
+            })
+            .collect();
+        for (i, (old, incoming)) in base.plates().zip(branch.plates()).enumerate() {
+            if old.parts.is_empty()
+                || (old.parts.len() >= incoming.parts.len()
+                    && old.printer == incoming.printer
+                    && old.spacing_mm == incoming.spacing_mm)
+            {
+                continue;
+            }
+            let members = old.parts.iter().map(|p| &p.id).collect::<BTreeSet<_>>();
+            let incoming_ids = incoming.parts.iter().map(|p| &p.id).collect();
+            if !members.is_subset(&incoming_ids) {
+                continue;
+            }
+            let Some(&(target, _)) = appended.iter().find(|(_, ids)| ids == &members) else {
+                continue;
+            };
+            let destination = self.choose(
+                format!("align-{i}"),
+                format!("Destination of additions or settings from plate {}", i + 1),
+                [None, Some(i), Some(target)],
+                |_, side| match side {
+                    Side::Main => format!("Keep plate number {} on main", i + 1),
+                    Side::Branch => format!(
+                        "Keep the group together on plate {} with {}",
+                        target + 1,
+                        old.parts[0].name
+                    ),
+                },
+            );
+            if destination == Some(target) {
+                changed.insert(i, target);
+            }
+        }
+        changed
+    }
+
     fn combine(&mut self, base: &Design, main: &Design, branch: &Design) -> Result<Design> {
         // A combined result that exceeds a project limit may have required a
         // whole-project choice after resolving individual conflicts.
@@ -354,20 +422,31 @@ impl Resolver<'_> {
         }
         // Independently added plates remain separate. Keep the main numbering
         // and append the incoming additions in their original order.
+        let destinations = self.plate_destinations(base, main, branch);
         let shift = if main.count() > base.count()
             && branch.count() > base.count()
-            && !main
-                .plates()
-                .skip(base.count())
-                .eq(branch.plates().skip(base.count()))
+            && (!destinations.is_empty()
+                || !main
+                    .plates()
+                    .skip(base.count())
+                    .eq(branch.plates().skip(base.count())))
         {
             main.count() - base.count()
         } else {
             0
         };
-        let renumber = |i: usize| if i >= base.count() { i + shift } else { i };
+        let renumber = |i: usize| {
+            if i >= base.count() {
+                i + shift
+            } else {
+                destinations.get(&i).copied().unwrap_or(i)
+            }
+        };
         let layouts: [Plates; 3] = [
-            base.plates().enumerate().collect(),
+            base.plates()
+                .enumerate()
+                .map(|(i, s)| (renumber(i), s))
+                .collect(),
             main.plates().enumerate().collect(),
             branch
                 .plates()
