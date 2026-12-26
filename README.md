@@ -97,7 +97,7 @@ The default location is `~/Documents/Layerwork`. To change it once for future pr
 
 ## Work with parts and plates
 
-- **Import a part.** Press **Alt+5** to [try the included examples](docs/import.md#try-an-example-offline), drop in an STL, 3MF or STEP file, or [search MakerWorld or Thingiverse](docs/discovery.md). For an STL in millimeters, use `1` mm per unit. For inches, use `25.4`.
+- **Import a part.** Press **Alt+5** for a [local STL, 3MF or STEP file](docs/import.md#bring-in-a-model), [MakerWorld or Thingiverse](docs/discovery.md). Drop a file, paste a link or use **Open copied link**. STL files default to millimeters. Open **STL options** for other units. Each project supports up to one million triangles across all plates.
 - **Design a part.** On a blank plate, choose **Create a part**. Start with a pin, clip, box, sphere, cylinder or closed sketch. Open **Parts on plate → … → Part tools** for placement, alignment and cuts. Preview changes and apply the ones you want. [Modeling guide](docs/modeling.md)
 - **Inspect the model.** Drag to orbit, middle-drag to pan and scroll to zoom. Click the view cube for a straight-on view. With the view focused, press **F** to fit the selection or **Home** to reset.
 - **Arrange parts.** Select a part and choose **Move**, **Duplicate** or **Delete**. Drag in the top view to place the part. Change **Scale** to resize it uniformly. Fold **Dimensions** to leave just the percentage visible. [Placement and scaling](docs/modeling.md#place-and-scale-a-part)
@@ -118,11 +118,11 @@ If a spool is missing from the shelf, check **Inventory** for out-of-stock and a
 
 [See the filament shelf](docs/evidence/filament-shelf.png) · [Link two filaments for a pin](docs/modeling.md#number-a-pin-or-add-a-ring) · [Color a part](docs/modeling.md#color-a-part)
 
-## Take a photo with your phone
+## Add photos from your phone
 
-Open the paperclip in **Assistant** or choose **Filaments → Scan**. Select **Use phone camera**, scan the QR code on a trusted private network and [take or choose a photo](docs/evidence/phone-camera.png). Tap **Send photo to Layerwork**. The code expires after one transfer or three minutes.
+Open the paperclip in **Assistant** or choose **Filaments → Scan**. Select **Phone camera** and scan the QR code on a trusted private network. Take several photos or [choose a group from your library](docs/evidence/phone-batch.png). Tap **Send** once for the whole selection. One code works for one transfer of up to eight pictures and expires after three minutes.
 
-Review the photo on your computer. Your next ChatGPT message includes the visible crop. Remove it first if you want to keep it local. [Phone setup and troubleshooting](docs/media.md#take-a-photo-with-a-phone)
+Check each thumbnail on your computer. Choose **Crop** to send just the area you need or **Remove** to leave out a photo. [Phone setup and troubleshooting](docs/media.md#take-a-photo-with-a-phone)
 
 ## Use the AI assistant
 

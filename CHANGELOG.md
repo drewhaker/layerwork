@@ -74,7 +74,7 @@
 
 - Create, open, rename, duplicate and recover projects by name. [Set the default project location once](docs/recovery.md#manage-projects-by-name). Layerwork manages folders and avoids overwriting an existing name.
 - Work in a redesigned [3D workspace](docs/evidence/spice-rack.png) with part thumbnails, a view cube, dimensions, branch history and an Assistant beside the model. Inspect older versions without changing the current draft.
-- Start from six project choices or [import one of six included models](docs/import.md#try-an-example-offline). Review local files and catalog attribution on the destination plate.
+- Start from six project choices or [import one of six included models](docs/evidence/import-gallery.png). Review local files and catalog attribution on the destination plate.
 - Browse a [filament shelf](docs/evidence/filament-shelf.png), compare linked profiles, prepare a test pin and choose a shoulder ring or a recessed digit from 1 to 5. Inlays are separate colored solids in Studio.
 - Preview pin variants or a branch and tag locally. Keep [weekly Codex usage](docs/chatgpt.md#weekly-usage) above the Assistant prompt and in Settings. Inspect shared colors, images and context before sending a request.
 - Review all selected plates and tray assignments together. The [Spice rack sample](README.md#try-the-spice-rack) exports five numbered pins and six end clips in one editable 3MF. Reopen or reproduce it from export history.
