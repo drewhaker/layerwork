@@ -385,18 +385,22 @@ impl App {
         } else {
             format!("{} {}", shade(f), f.color)
         };
-        let nozzle = if x.tuning.first_nozzle_c == f.nozzle_c {
-            format!("{} °C", f.nozzle_c)
-        } else {
-            format!(
-                "{} °C first · {} °C later",
-                x.tuning.first_nozzle_c, f.nozzle_c
-            )
+        let temperature = |target: u16, first: u16, range: Option<Range>| {
+            let mut value = format!("{target} °C");
+            if let Some(r) = range {
+                value.push_str(&format!(" · {}–{} °C", r.min, r.max));
+            }
+            if first != target {
+                value.push_str(&format!(" · {first} °C first layer"));
+            }
+            value
         };
-        let bed = x.claims.bed.map_or_else(
-            || format!("{} °C", f.bed_c),
-            |r| format!("{}–{} °C", r.min, r.max),
-        );
+        let nozzle = temperature(f.nozzle_c, x.tuning.first_nozzle_c, x.claims.nozzle);
+        let bed = temperature(f.bed_c, x.tuning.first_bed_c, x.claims.bed);
+        let speed = x
+            .claims
+            .speed
+            .map_or_else(|| "Unknown".to_owned(), |r| format!("{} mm/s", r.max));
         let wall = x
             .wall_limit_mm_s
             .map_or_else(|| "Unknown".to_owned(), |n| format!("{n} mm/s"));
@@ -406,6 +410,7 @@ impl App {
             ("Color", &colour),
             ("Nozzle", &nozzle),
             ("Bed", &bed),
+            ("Max speed", &speed),
             ("Outer wall", &wall),
         ];
         let paint = |ui: &mut Ui| {

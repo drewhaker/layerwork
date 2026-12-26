@@ -501,6 +501,87 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
 }
 
 #[test]
+fn spool_editor_saves_one_temperature_and_preserves_distinct_first_layers() -> Result<()> {
+    isolated(
+        "spool_editor_saves_one_temperature_and_preserves_distinct_first_layers",
+        |_home| {
+            use crate::materials::Claims;
+            use layerwork_domain::Range;
+            let mut d = Desktop::new();
+            d.alt(Key::Num2);
+            d.click("Add new");
+            for label in [
+                "Nozzle temperature",
+                "Bed temperature",
+                "Maximum printing speed",
+                "Max volumetric flow",
+                "Flow ratio",
+                "Outer wall limit",
+                "Measured K · evidence only",
+            ] {
+                assert!(d.targets.contains_key(label), "Missing {label}");
+            }
+            for label in [
+                "Printed label",
+                "My settings",
+                "First nozzle",
+                "Later nozzle",
+                "First bed",
+                "Later bed",
+            ] {
+                assert!(!d.targets.contains_key(label), "Unexpected {label}");
+            }
+            d.click_at(d.targets["Profile name"] + vec2(0., 32.));
+            d.draw(vec![Event::Text("Graphite".into())]);
+            d.replace("210 °C", "218");
+            d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
+            d.click("Range");
+            d.click("Maximum printing speed");
+            d.replace("80 mm/s", "120");
+            d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
+            d.click("Save reviewed profile");
+            let store = crate::materials::open_library(&data_dir()?)?;
+            let profile = |name: &str| -> Result<Filament> {
+                store
+                    .profile_records()?
+                    .into_iter()
+                    .filter_map(|row| serde_json::from_slice::<Filament>(&row.profile).ok())
+                    .find(|f| f.name == name)
+                    .context("Missing saved profile")
+            };
+            let saved = profile("Graphite")?;
+            let p = saved.properties();
+            assert_eq!((saved.nozzle_c, p.tuning.first_nozzle_c), (218, 218));
+            assert_eq!(p.claims.speed, Some(Range { min: 0., max: 120. }));
+            assert!(p.claims.bed.is_some());
+            assert_eq!(p.claims.bed, p.claims.first_bed);
+
+            let claims = Claims {
+                material: "PLA".into(),
+                product: "Rose".into(),
+                first_bed: Some(Range { min: 60., max: 70. }),
+                bed: Some(Range { min: 48., max: 57. }),
+                speed: Some(Range {
+                    min: 30.,
+                    max: 150.,
+                }),
+                ..Default::default()
+            };
+            d.app.filaments.load_scan(claims.clone(), vec![]);
+            d.draw(vec![]);
+            assert!(d.targets.contains_key("First layer · 65 °C"));
+            d.replace("55 °C", "53");
+            d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
+            d.click("Save reviewed profile");
+            let rose = profile("Rose")?;
+            assert_eq!((rose.bed_c, rose.properties().tuning.first_bed_c), (53, 65));
+            assert_eq!(rose.properties().claims, claims);
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn shared_filaments() -> Result<()> {
     isolated("shared_filaments", filament_steps)
 }

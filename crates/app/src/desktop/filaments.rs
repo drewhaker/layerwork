@@ -217,24 +217,6 @@ fn optional(ui: &mut egui::Ui, label: &str, value: &mut Option<f64>, seed: f64, 
         }
     });
 }
-fn range(ui: &mut egui::Ui, label: &str, value: &mut Option<Range>, seed: [f64; 2], unit: &str) {
-    ui.horizontal_wrapped(|ui| {
-        let mut known = value.is_some();
-        if ui.checkbox(&mut known, label).changed() {
-            *value = known.then_some(Range {
-                min: seed[0],
-                max: seed[1],
-            });
-        }
-        if let Some(r) = value {
-            ui.add(egui::DragValue::new(&mut r.min).suffix(unit));
-            ui.label("to");
-            ui.add(egui::DragValue::new(&mut r.max).suffix(unit));
-        } else {
-            ui.weak("Unknown");
-        }
-    });
-}
 pub(super) fn two_cards(ui: &mut egui::Ui, mut draw: impl FnMut(&mut egui::Ui, bool)) {
     let w = ui.available_width();
     if w >= 820. {
@@ -554,106 +536,9 @@ impl App {
                 v.stock.name(id)
             ));
         }
-        two_cards(ui, |ui, right| {
-            if !right {
-                ui.heading("Printed label");
-                ui.label("Leave missing ranges unknown. Keep the box wording separate from your settings.");
-                let c = &mut e.properties.claims;
-                field(ui, "Manufacturer", &mut c.manufacturer);
-                field(ui, "Line", &mut c.line);
-                field(ui, "Printed product name", &mut c.product);
-                field(ui, "Printed material", &mut c.material);
-                field(ui, "Color on label", &mut c.color);
-                field(ui, "Lot (optional)", &mut c.lot);
-                optional(ui, "Printed diameter", &mut c.diameter_mm, 1.75, " mm");
-                range(
-                    ui,
-                    "Nozzle · first",
-                    &mut c.first_nozzle,
-                    [190., 220.],
-                    " °C",
-                );
-                range(ui, "Nozzle · later", &mut c.nozzle, [190., 220.], " °C");
-                range(ui, "Bed · first", &mut c.first_bed, [50., 60.], " °C");
-                range(ui, "Bed · later", &mut c.bed, [50., 60.], " °C");
-                range(ui, "Speed", &mut c.speed, [20., 80.], " mm/s");
-                ui.label("Local evidence · stored with the library");
-                if ui.button("Attach label photo").clicked() {
-                    pick = true;
-                }
-                for hash in &e.properties.labels {
-                    if ui.button(format!("View label · {}", short(hash))).clicked() {
-                        show = Some(hash.clone());
-                    }
-                }
-                if !e.scans.is_empty() {
-                    ui.label(format!("Saving will attach {} reviewed JPEG crop(s) to the library. Confirm your own print settings.",e.scans.len()));
-                    if ui.button("Remove crops").clicked() {
-                        e.scans.clear();
-                    }
-                }
-                e.labels.retain(|path| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(path.file_name().unwrap_or_default().to_string_lossy());
-                        !ui.button("Remove").clicked()
-                    })
-                    .inner
-                });
-                return;
-            }
-            ui.heading("My settings");
+        card(ui, ui.available_width(), |ui| {
+            e.profile_fields(ui, &mut pick, &mut show);
             let f = &mut e.profile;
-            field(ui, "Profile name", &mut f.name);
-            field(ui, "Studio family (such as PLA)", &mut f.family);
-            ui.horizontal(|ui| {
-                swatch(ui, f);
-                ui.label("Studio color · #RRGGBB");
-            });
-            ui.add(line(&mut f.color, 220.));
-            ui.label("0.4 mm nozzle · 1.75 mm filament · Textured PEI");
-            egui::ComboBox::from_id_salt("hardware-scope")
-                .selected_text(
-                    e.properties
-                        .printer
-                        .as_ref()
-                        .map_or("A1 and A1 mini", printer_name),
-                )
-                .show_ui(ui, |ui| {
-                    for value in [None, Some(Printer::A1), Some(Printer::A1Mini)] {
-                        ui.selectable_value(
-                            &mut e.properties.printer,
-                            value,
-                            value.as_ref().map_or("A1 and A1 mini", printer_name),
-                        );
-                    }
-                });
-            let t = &mut e.properties.tuning;
-            number(ui, "First nozzle", &mut t.first_nozzle_c, " °C");
-            number(ui, "Later nozzle", &mut f.nozzle_c, " °C");
-            number(ui, "First bed", &mut t.first_bed_c, " °C");
-            number(ui, "Later bed", &mut f.bed_c, " °C");
-            number(ui, "Cooling", &mut t.cooling_percent, "%");
-            number(ui, "Flow ratio", &mut t.flow_ratio, "");
-            number(
-                ui,
-                "Max volumetric flow",
-                &mut t.max_volumetric_mm3_s,
-                " mm³/s",
-            );
-            optional(
-                ui,
-                "Outer-wall limit",
-                &mut e.properties.wall_limit_mm_s,
-                40.,
-                " mm/s",
-            );
-            optional(
-                ui,
-                "Measured K · evidence only",
-                &mut t.measured_k,
-                0.02,
-                "",
-            );
             let dup = v.stock.revisions.iter().find(|row| {
                 let other = &v.stock.profiles[&row.id];
                 Some(&row.id) != e.parent.as_ref()
@@ -673,11 +558,11 @@ impl App {
                 ui.checkbox(&mut e.duplicate, "I intend to save a separate revision");
             }
             if ui
-                .add_enabled(
-                    dup.is_none() || e.duplicate,
-                    egui::Button::new("Save reviewed profile"),
-                )
-                .clicked()
+                .add_enabled_ui(dup.is_none() || e.duplicate, |ui| {
+                    crate::skin::action(ui, "Save reviewed profile", "check", 0., 46., true)
+                        .clicked()
+                })
+                .inner
             {
                 f.settings = Some(e.properties.clone());
                 save = Some((
