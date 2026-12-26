@@ -23,7 +23,9 @@ for exe in layerwork layerwork-step; do
     done
 done
 cmp NOTICE "$root/usr/share/doc/layerwork/copyright"
-for file in LICENSE NOTICE README.md CHANGELOG.md docs/*.md docs/licenses/*.md docs/licenses/*.txt docs/dependency-licenses.csv docs/evidence/*.png docs/design/create-project.png docs/design/studio-review.png packaging/layerwork.svg; do
+test ! -e "$root/usr/share/doc/layerwork/docs/design"
+test ! -e "$root/usr/share/doc/layerwork/Layerwork-design.pdf"
+for file in LICENSE NOTICE README.md CHANGELOG.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md docs/*.md docs/licenses/*.md docs/licenses/*.txt docs/dependency-licenses.csv docs/evidence/*.png packaging/layerwork.svg; do
     cmp "$file" "$root/usr/share/doc/layerwork/$file"
 done
 # Check the installed copy, where repository-only files aren't available.

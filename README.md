@@ -7,7 +7,7 @@
 
 Layerwork is a desktop app for designing parts and preparing prints for Bambu Studio. Make a part or import one, try a different fit or color, and save the whole project as a checkpoint. You can design, compare revisions and export a multi-plate 3MF offline. A printer and a ChatGPT account are optional.
 
-[Install on Ubuntu](#install-on-ubuntu-2404) · [Make your first part](#make-your-first-part) · [Other platforms](#other-platforms) · [What changed](CHANGELOG.md)
+[Install on Ubuntu](#install-on-ubuntu-2404) · [Make your first part](#make-your-first-part) · [Other platforms](#other-platforms) · [What changed](CHANGELOG.md) · [Chat on Matrix](https://matrix.to/#/%23layerwork:matrix.org)
 
 ![A four-color pencil cup with the branch history, scale and dimensions beside the plate](docs/evidence/part-workspace.png)
 
@@ -24,9 +24,13 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 
 [Create a project](docs/evidence/blank-project.png) · [See the Assistant](docs/evidence/project-chat.png) · [Choose your printer defaults](docs/evidence/settings.png)
 
+**Design preview** · [Explore the proposed burgundy theme](https://github.com/mahaker1219/layerwork/tree/main/docs/design). The gallery shows ideas for the workspace, filament library and phone camera. The screenshots above show the current app.
+
 ## Install on Ubuntu 24.04
 
-Use `layerwork_0.15.0_amd64.deb` on a 64-bit Intel or AMD computer. Look in [GitHub Releases](https://github.com/mahaker1219/layerwork/releases) for published packages, or [build from source](docs/testing.md#build-from-source). Open a terminal in the folder containing the package. For a local build, run `cd dist` first.
+On a 64-bit Intel or AMD computer, [build from source](docs/testing.md#build-from-source) and [create the Ubuntu package](docs/testing.md#build-an-installable-package). If a prebuilt package is available on [GitHub Releases](https://github.com/mahaker1219/layerwork/releases), you can use that instead. Check its SHA-256 digest against the release’s `SHA256SUMS` before installing.
+
+Open a terminal in the folder containing `layerwork_0.15.0_amd64.deb`. For a local build, run `cd dist` first.
 
 These commands give Ubuntu’s package installer a temporary copy it can read while keeping your home folder private.
 
@@ -55,7 +59,7 @@ Open **Settings → Manage account** to check your saved ChatGPT account and mod
 
 ## Other platforms
 
-These builds are for early testing. [Homebrew installation](docs/homebrew.md) requires Git access to this repository while it is private.
+These builds are for early testing. [Homebrew](docs/homebrew.md) builds the tagged source. For macOS and Windows, check [GitHub Releases](https://github.com/mahaker1219/layerwork/releases) for available downloads or use the [platform build instructions](docs/releases.md#build-for-a-single-platform).
 
 - **Homebrew on Linux or Apple Silicon macOS 15 and later**
 
@@ -137,6 +141,14 @@ Open **Settings** or run `layerwork --version` and look for `0.15.0`. [Make your
 Use **Alt+1** through **Alt+6** for Models, Filaments, Assistant, History, Import part and Projects. **Alt+S** opens Studio review.
 
 [Testing and troubleshooting](docs/testing.md) · [Verified features and known limits](docs/acceptance.md) · [Changelog](CHANGELOG.md)
+
+## Community and support
+
+Join [#layerwork:matrix.org](https://matrix.to/#/%23layerwork:matrix.org) to chat directly with the maintainer, ask questions or share what you’re printing.
+
+[Report a bug or suggest a feature](https://github.com/mahaker1219/layerwork/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+
+Keep private projects, photos, chat logs and sign-in links out of public reports. For security issues, use the [private reporting instructions](SECURITY.md).
 
 ## License
 

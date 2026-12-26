@@ -1,6 +1,6 @@
 # Install Layerwork with Homebrew
 
-Use [Homebrew](https://brew.sh/) on an Apple Silicon Mac running macOS 15 or later, or on an x86-64 Linux desktop. You need read access to the private repository. Sign in to Git for HTTPS first. The first command should print a commit without prompting for a password.
+Use [Homebrew](https://brew.sh/) on an Apple Silicon Mac running macOS 15 or later, or on an x86-64 Linux desktop. The first command checks that Git can read the release tag. If Git prompts for credentials, check your repository access before continuing.
 
 ```sh
 git ls-remote https://github.com/mahaker1219/layerwork.git refs/tags/0.15.0

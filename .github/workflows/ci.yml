@@ -3,6 +3,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -51,7 +52,7 @@ jobs:
         run: |
           cargo fmt --all -- --check
           python3 scripts/update-licenses.py
-          git diff --exit-code -- docs/dependency-licenses.csv
+          git diff --exit-code -- docs/dependency-licenses.csv docs/licenses/Rust-dependencies.txt
           ./crates/import/step/build.sh target/debug
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked --no-fail-fast

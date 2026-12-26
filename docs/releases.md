@@ -19,6 +19,7 @@ The Windows installer uses the current user's profile. Install Git for Windows f
 | --- | --- |
 | Push to any branch, including `main` | [Scan for secrets](https://github.com/mahaker1219/layerwork/actions/workflows/secrets.yml) in Git history. No application builds. |
 | Pull request against any branch | [Verify Layerwork](https://github.com/mahaker1219/layerwork/actions/workflows/ci.yml) on Ubuntu, macOS and Windows. Run secret, hook, packaging script and source checks with read-only permissions. No package uploads or releases. |
+| Run **Verify Layerwork** manually on `main` | Check the three platforms on demand with `gh workflow run ci.yml --ref main`. This branch run creates no packages or releases. |
 | Push an annotated `X.Y.Z` tag on a commit from `main` | [Draft Layerwork release](https://github.com/mahaker1219/layerwork/actions/workflows/release.yml) runs those checks and builds and tests the native packages and both Homebrew bottles for that tag. |
 
 1. **Review the change.** Use small commits and a pull request. [Enable the staged secret check](secrets.md) in every clone. Protect `main`, restrict numeric tag creation to maintainers and require review for workflow changes. Keep credentials out of build jobs.
@@ -32,7 +33,7 @@ Dependabot checks Cargo and GitHub Actions on Mondays. It groups minor and patch
 
 Before wider distribution, sign the Windows app and installer with Authenticode. On macOS, sign nested code and the app with Developer ID, notarize and staple the distribution. Perform signing on a protected release runner, then test and checksum the final signed files. Checksums alone cannot authenticate the publisher.
 
-The private Homebrew tap builds the tagged source using your Git access. The bottles in a draft are for validation. For public distribution, use a stable release download URL and add the published bottle hashes to the tap. Keep the previous release available for rollback. On Windows start with [WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/) after stable installers are available. [Scoop](https://scoop.sh/) is another option for a separate portable archive. The workflow does not submit to either catalog.
+The Homebrew tap builds the tagged source. The bottles in a draft are for validation. For public distribution, use a stable release download URL and add the published bottle hashes to the tap. Keep the previous release available for rollback. On Windows start with [WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/) after stable installers are available. [Scoop](https://scoop.sh/) is another option for a separate portable archive. The workflow does not submit to either catalog.
 
 ## Build for a single platform
 

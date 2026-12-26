@@ -1,0 +1,37 @@
+name: Bug report
+description: Report a reproducible problem with Layerwork or an installer.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues can become public. Use [private reporting](https://github.com/mahaker1219/layerwork/blob/main/SECURITY.md) for security or privacy concerns.
+        Leave out private projects, photos, raw logs, account details, sign-in links and QR codes.
+  - type: input
+    id: version
+    attributes:
+      label: Layerwork version
+      description: Check Settings or run `layerwork --version`. For a source checkout, the commit ID works too.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system, architecture and installation method
+      placeholder: Ubuntu 24.04 x86-64, built from source
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start with a blank project if possible. For import or export problems, include the format, units and slicer version.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: Describe what you expected and what happened. Include only sanitized error messages.
+    validations:
+      required: true

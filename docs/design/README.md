@@ -1,10 +1,10 @@
-# Layerworks design gallery
+# Layerwork design gallery
 
-The Toolpath logo sits on a burgundy header. The Kiln palette uses ivory surfaces, peach selections and terracotta actions. Material previews keep their filament colors.
+The proposed Kiln palette pairs a burgundy header with ivory surfaces, peach selections and terracotta actions. Material previews keep their filament colors. Some mockups show the working name “Layerworks.” The project is called Layerwork.
 
 These mockups illustrate proposed workflows. See the [desktop walkthrough](../testing.md#check-the-desktop-in-five-minutes) for current behavior. The QR code and print settings are examples.
 
-[![Layerworks workspace with five pivot pins](workspace.png)](workspace.png)
+[![Proposed burgundy workspace with five pivot pins](workspace.png)](workspace.png)
 
 ## Projects and printing
 

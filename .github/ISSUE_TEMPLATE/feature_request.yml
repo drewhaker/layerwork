@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest a change to design, project history or print preparation.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to make or do?
+      description: Describe a specific workflow with an example you can share publicly.
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: What gets in the way?
+      description: Explain the current steps, anything you have tried and where it becomes difficult.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a good result look like?
+      description: Mention any relevant platform, printer, slicer or file format.

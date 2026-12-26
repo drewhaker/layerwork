@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Chat with the maintainer on Matrix
+    url: https://matrix.to/#/%23layerwork:matrix.org
+    about: Ask a question or share what you’re printing in the Layerwork room.
+  - name: Report a security or privacy problem
+    url: https://github.com/mahaker1219/layerwork/blob/main/SECURITY.md
+    about: Find a private reporting channel before sharing sensitive details.

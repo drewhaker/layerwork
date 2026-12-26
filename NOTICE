@@ -6,8 +6,13 @@ Version 2.0. See LICENSE.
 
 Third-party software, fonts, icons, product marks and separately supplied
 artwork retain their respective licenses and ownership. See docs/licenses
-and docs/dependency-licenses.csv for notices. The supplied design brief
-is included as project reference material.
+and docs/dependency-licenses.csv for notices. The design brief and
+interface mockups are included as project reference material.
+
+Rust-dependencies.txt and Rust-supplement.txt in the licenses directory
+include the Rust dependency notices. The unmodified golf_boolmesh 0.3.0
+source, distributed under the Mozilla Public License, Version 2.0, is
+available at https://crates.io/api/v1/crates/golf_boolmesh/0.3.0/download
 
 Layerwork is an independent project. Product names identify the software,
 materials and equipment with which it can be used.
