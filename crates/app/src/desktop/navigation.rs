@@ -1,7 +1,9 @@
 //! Window chrome stays in place while the editor, materials and review scroll.
 use super::widgets::{hit, item, popup, rect, rule, text, zone};
 use super::*;
-use crate::skin::{bold, paint_icon, regular, GREEN, MINT, MUTED, PAPER, TOP};
+use crate::skin::{
+    bold, paint_icon, regular, ACTION_HOVER, GREEN, HOVER, MUTED, PAPER, SELECTED, TOP,
+};
 use egui::{pos2, vec2, Align, Align2, Key, Modifiers, Rect, Response, Stroke, StrokeKind, Ui};
 
 const TABS: [(Panel, &str, Key); 6] = [
@@ -50,15 +52,15 @@ fn header_button(ui: &Ui, bounds: Rect, symbol: &str, label: &str, framed: bool)
     let focused = r.hovered() || r.has_focus();
     if framed || focused {
         let line = if focused {
-            MINT
+            SELECTED
         } else {
-            Color32::from_rgb(38, 86, 83)
+            Color32::from_white_alpha(88)
         };
         ui.painter().rect(
             bounds,
             9,
             if focused {
-                Color32::from_rgb(21, 85, 79)
+                Color32::from_white_alpha(27)
             } else {
                 Color32::TRANSPARENT
             },
@@ -300,7 +302,11 @@ impl App {
         }
         ui.separator();
         if item(ui, "history", "Project history", false) {
-            self.navigate(Panel::History);
+            if self.panel == Panel::Assistant && ui.ctx().screen_rect().width() >= 1191. {
+                self.model_state.expanded = true;
+            } else {
+                self.navigate(Panel::History);
+            }
         }
     }
 
@@ -349,21 +355,21 @@ impl App {
                 42.,
                 42.,
             );
-            ui.put(logo, egui::Image::new((self.logo.id(), logo.size())));
+            paint_icon(ui, logo.center(), "layerwork", 44., Color32::WHITE);
             if w >= 1120. || view.is_none() && w > 780. {
                 text(
                     ui,
                     rect(bounds, x + 81., top, 180., 44.),
                     Align::Min,
                     "Layerwork",
-                    bold(32.),
-                    PAPER,
+                    bold(34.),
+                    Color32::WHITE,
                 );
                 let separator = bounds.left() + x + 268.;
                 ui.painter().vline(
                     separator,
                     bounds.top() + top + 1. ..=bounds.bottom() - top - 1.,
-                    Stroke::new(1.45, Color32::from_rgb(64, 108, 105)),
+                    Stroke::new(1.45, Color32::from_white_alpha(112)),
                 );
                 x += 293.;
             } else {
@@ -487,14 +493,23 @@ impl App {
             "Open in Studio"
         };
         let r = hit(ui, "launch", bounds, label);
-        let fill = if !writable {
-            Color32::from_rgb(147, 183, 177)
+        let fill = if !writable && !studio {
+            Color32::from_white_alpha(38)
         } else if r.hovered() || r.has_focus() {
-            PAPER
+            ACTION_HOVER
         } else {
-            Color32::from_rgb(193, 251, 232)
+            ACTION
         };
         ui.painter().rect_filled(bounds, 9, fill);
+        if r.has_focus() {
+            ui.painter()
+                .rect_stroke(bounds, 9, Stroke::new(2., PAPER), StrokeKind::Inside);
+        }
+        let ink = if writable || studio {
+            Color32::WHITE
+        } else {
+            Color32::from_white_alpha(195)
+        };
         if !small {
             text(
                 ui,
@@ -502,7 +517,7 @@ impl App {
                 Align::Center,
                 label,
                 bold(20.),
-                INK,
+                ink,
             );
         }
         paint_icon(
@@ -510,7 +525,7 @@ impl App {
             bounds.right_center() - vec2(if small { 24. } else { 26. }, 0.),
             if studio { "x" } else { "arrow-up-right" },
             25.,
-            INK,
+            ink,
         );
         if matches!(self.return_focus, ReturnFocus::Launcher) {
             r.request_focus();
@@ -541,7 +556,13 @@ impl App {
         } else {
             81.
         };
-        let margin = if roomy && !horizontal { 10. } else { 13. };
+        let margin = if horizontal {
+            7.
+        } else if roomy {
+            10.
+        } else {
+            13.
+        };
         let start = bounds.top()
             + if horizontal {
                 21.
@@ -563,7 +584,7 @@ impl App {
             (Panel::Projects, "Projects")
         };
         let mut rows = vec![first, (Panel::Materials, "Filaments")];
-        if horizontal || self.panel == Panel::Studio {
+        if self.panel == Panel::Studio {
             rows.extend([(Panel::History, "History"), (Panel::Catalog, "Import")]);
         } else {
             rows.push((Panel::Create, "Create new"));
@@ -586,19 +607,12 @@ impl App {
             };
             let r = hit(ui, p, tile, label);
             if selected || r.hovered() || r.has_focus() {
-                ui.painter().rect_filled(
-                    tile,
-                    9,
-                    if selected {
-                        MINT
-                    } else {
-                        Color32::from_rgb(239, 250, 247)
-                    },
-                );
+                ui.painter()
+                    .rect_filled(tile, 9, if selected { SELECTED } else { HOVER });
             }
             if r.has_focus() {
                 ui.painter()
-                    .rect_stroke(tile, 9, Stroke::new(1., TEAL), StrokeKind::Inside);
+                    .rect_stroke(tile, 9, Stroke::new(1., ACTION), StrokeKind::Inside);
             }
             let icon_only = bounds.width() < 105. || compact && !horizontal;
             if icon_only {
@@ -606,14 +620,14 @@ impl App {
             } else if horizontal {
                 paint_icon(
                     ui,
-                    tile.left_center() + vec2(23., 0.),
+                    tile.left_center() + vec2(21., 0.),
                     nav_icon(p),
                     27.,
                     if selected { INK } else { MUTED },
                 );
                 text(
                     ui,
-                    rect(tile, 47., 0., tile.width() - 39., h),
+                    rect(tile, 42., 0., tile.width() - 46., h),
                     Align::Min,
                     label,
                     if selected { bold(18.) } else { regular(17.5) },
@@ -637,11 +651,7 @@ impl App {
                 );
             }
             if r.clicked() {
-                if self.panel == Panel::Assistant && p == Panel::History {
-                    self.model_state.expanded = true;
-                } else {
-                    self.navigate(p);
-                }
+                self.navigate(p);
             }
             if p == Panel::Settings && self.log.is_enabled() {
                 ui.painter()
@@ -764,6 +774,11 @@ impl App {
                 return;
             }
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(self.hide_at - now));
+            // Success notices from the previous page must not intercept the
+            // wizard footer. Errors and cancellable work remain accessible.
+            if ctx.memory(|m| m.top_modal_layer().is_some()) {
+                return;
+            }
         }
         let max = (ctx.screen_rect().width() - 60.).clamp(200., 630.);
         // A bottom-centered notice can intercept typing or sending when
@@ -825,7 +840,7 @@ impl App {
         let (symbol, color) = if self.error {
             ("circle-alert", ui.visuals().error_fg_color)
         } else if self.preview.is_some() {
-            ("info", TEAL)
+            ("info", ACTION)
         } else {
             ("circle-check", GREEN)
         };
@@ -859,7 +874,7 @@ impl App {
             "x",
             22.,
             if close.hovered() || close.has_focus() {
-                TEAL
+                ACTION
             } else {
                 MUTED
             },

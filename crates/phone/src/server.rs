@@ -1,4 +1,4 @@
-use super::Network;
+use super::{Network, Purpose};
 use anyhow::{anyhow, Result};
 use futures_util::{stream::FuturesUnordered, StreamExt};
 use http_body_util::{BodyExt, Full, Limited};
@@ -26,12 +26,15 @@ use tokio::{
 // The same 8 MiB ceiling applies to one image or an entire selection.
 const MAX_BODY: usize = 8 * 1024 * 1024 + NONCE_LEN + 16;
 const MAX_CONNECTIONS: usize = 6;
-fn page(slots: usize) -> Bytes {
+fn page(slots: usize, purpose: Purpose) -> Bytes {
     include_str!("../web/index.html")
         .replace("<!--SLOTS-->", &slots.to_string())
         .replace(
-            "<!--LOGO-->",
-            include_str!("../../../packaging/layerwork.svg"),
+            "<!--PURPOSE-->",
+            match purpose {
+                Purpose::Assistant => "assistant",
+                Purpose::Label => "label",
+            },
         )
         .replace("/*CIPHER*/", include_str!("../web/chacha20poly1305.min.js"))
         .replace("/*CAPTURE*/", include_str!("../web/capture.js"))
@@ -56,6 +59,7 @@ impl Server {
         secret: &[u8],
         deadline: Instant,
         slots: usize,
+        purpose: Purpose,
     ) -> Result<Self> {
         let key = UnboundKey::new(&CHACHA20_POLY1305, secret)
             .map_err(|_| anyhow!("Cannot set up phone encryption"))?;
@@ -66,7 +70,7 @@ impl Server {
             key: LessSafeKey::new(key),
             deadline,
             upload: Semaphore::new(1),
-            page: page(slots),
+            page: page(slots, purpose),
         })
     }
 

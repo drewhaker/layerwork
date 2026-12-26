@@ -133,18 +133,13 @@ fn search(ui: &mut Ui, text: &mut String, width: f32) {
     );
 }
 
-fn scan_button(ui: &mut Ui) -> egui::Response {
-    // The scan button and the adjacent tools menu need a complete row.
-    // Otherwise a wrapped layout can squeeze the caption to a single letter.
-    if ui.available_size_before_wrap().x < 260. {
-        ui.end_row();
-    }
-    skin::action(ui, "Scan box photo", "camera", 0., 44., false)
-}
-
 impl App {
     pub(super) fn materials(&mut self, ui: &mut Ui, v: &LibraryView<'_>) {
-        let tab = self.filaments.tab;
+        // Keep the actual shelf and its scroll position beneath the wizard.
+        let tab = match self.filaments.tab {
+            Tab::Profile => Tab::Library,
+            tab => tab,
+        };
         let margin = ((ui.available_width() * 0.02) as i8).clamp(10, 28);
         let scroll = self
             .filaments
@@ -169,17 +164,12 @@ impl App {
                             let heading = match tab {
                                 Tab::Revisions => "Profile revisions",
                                 Tab::Inventory => "Inventory",
-                                Tab::Profile if self.filaments.parent.is_some() => "Edit filament",
-                                Tab::Profile => "Add filament",
                                 Tab::Process => "Processes",
                                 Tab::Pair => "Linked profiles",
                                 Tab::Tests => "Print tests",
-                                Tab::Library => unreachable!(),
+                                Tab::Library | Tab::Profile => unreachable!(),
                             };
                             ui.label(skin::strong(heading, 30.));
-                            if tab == Tab::Profile && scan_button(ui).clicked() {
-                                self.start_library_scan();
-                            }
                             self.tools_menu(ui, v);
                         });
                         ui.separator();
@@ -191,10 +181,9 @@ impl App {
                         }
                     }
                     match tab {
-                        Tab::Library => self.library_ui(ui, v),
+                        Tab::Library | Tab::Profile => self.library_ui(ui, v),
                         Tab::Revisions => self.revisions_ui(ui, v),
                         Tab::Inventory => self.inventory_ui(ui, v),
-                        Tab::Profile => self.profile_ui(ui, v),
                         Tab::Process => self.process_ui(ui, v),
                         Tab::Pair => self.link_ui(ui, v),
                         Tab::Tests => self.observation_ui(ui, v),
@@ -566,19 +555,12 @@ fn tabs(ui: &mut Ui, linked: &mut bool, count: usize) {
             )
         });
         if active || response.hovered() || response.has_focus() {
-            ui.painter().rect_filled(
-                r,
-                9.,
-                if active {
-                    skin::MINT
-                } else {
-                    Color32::from_rgb(239, 250, 248)
-                },
-            );
+            ui.painter()
+                .rect_filled(r, 9., if active { skin::SELECTED } else { skin::HOVER });
         }
         if active {
             ui.painter()
-                .hline(r.x_range(), line.bottom(), Stroke::new(3., skin::TEAL));
+                .hline(r.x_range(), line.bottom(), Stroke::new(3., skin::ACTION));
         }
         let size = if w < 400. { 18. } else { 22. };
         ui.painter().text(
@@ -631,34 +613,6 @@ mod tests {
         }
         browser.select("newly-saved");
         assert_eq!(frame(&mut browser, Tab::Library, None), 0.);
-    }
-
-    #[test]
-    fn profile_scanning_stays_on_one_line_and_leaves_room_for_tools() {
-        for heading in ["Add filament", "Edit filament"] {
-            for width in [320., 380., 534., 1400.] {
-                let ctx = egui::Context::default();
-                skin::install(&ctx);
-                let raw = egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 400.))),
-                    ..Default::default()
-                };
-                let _ = ctx.run(raw, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            let back = skin::action(ui, "Filaments", "arrow-left", 0., 44., false);
-                            ui.label(skin::strong(heading, 30.));
-                            let scan = scan_button(ui);
-                            let menu = ui.menu_button(skin::icon("ellipsis", 24.), |_| {}).response;
-                            assert!(scan.rect.height() <= 46.);
-                            assert!(scan.rect.width() >= 180.);
-                            assert!((scan.rect.center().y - menu.rect.center().y).abs() < 1.);
-                            assert_eq!(scan.rect.top() > back.rect.bottom(), width < 600.);
-                        });
-                    });
-                });
-            }
-        }
     }
 
     #[test]

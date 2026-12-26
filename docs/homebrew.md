@@ -1,15 +1,15 @@
 # Install Layerwork with Homebrew
 
-Use [Homebrew](https://brew.sh/) on an Apple Silicon Mac running macOS 15 or later, or on an x86-64 Linux desktop. The first command checks that Git can read the release tag. If Git prompts for credentials, check your repository access before continuing.
+Use [Homebrew](https://brew.sh/) on an Apple Silicon Mac running macOS 15 or later, or on an x86-64 Linux desktop.
 
 ```sh
-git ls-remote https://github.com/drewhaker/layerwork.git refs/tags/0.15.0
-brew tap drewhaker/layerwork https://github.com/drewhaker/layerwork.git
-brew trust --formula drewhaker/layerwork/layerwork
 brew install drewhaker/layerwork/layerwork
+layerwork --version
 ```
 
-Use a current Homebrew release with [formula trust](https://docs.brew.sh/Manpage#trust-options-target-). The [two-argument tap command](https://docs.brew.sh/Taps) uses Layerwork’s own repository. Homebrew builds the tagged source with Rust, CMake and [Open CASCADE](https://formulae.brew.sh/formula/opencascade). Allow several minutes for the first installation.
+The full name lets Homebrew [find the tap](https://docs.brew.sh/Taps) and [trust this formula](https://docs.brew.sh/Tap-Trust) in one step. Check [the published version](https://github.com/drewhaker/homebrew-layerwork/blob/main/VERSION) if you are comparing it with a development build. Homebrew builds the pinned source with Rust, CMake and [Open CASCADE](https://formulae.brew.sh/formula/opencascade). Allow several minutes for the first installation.
+
+If you previously ran `brew tap drewhaker/layerwork https://github.com/drewhaker/layerwork.git`, use `brew tap-info drewhaker/layerwork` to check its remote. To switch an old checkout to the [dedicated tap](https://github.com/drewhaker/homebrew-layerwork), uninstall the old formula if it is installed, run `brew untap drewhaker/layerwork`, then use the install command above. Projects and inventory live outside Homebrew.
 
 ## Launch and verify
 

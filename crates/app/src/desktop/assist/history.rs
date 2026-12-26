@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     assistant::HistoryPlan,
     desktop::widgets::{hit, preview_action, rect, rule, text},
-    skin::{action, bold, paint_icon, regular, LINE, MINT, MUTED, PAPER},
+    skin::{action, bold, paint_icon, regular, LINE, MUTED, PAPER, SELECTED},
 };
 use egui::{vec2, Align, Color32, Rect, Sense, Stroke, StrokeKind, Ui};
 
@@ -78,7 +78,7 @@ pub(super) fn plan(
         logo.id(),
         rect(row, 5., 5., gutter - 12., gutter - 12.),
         Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-        PAPER,
+        Color32::WHITE,
     );
     let left = if narrow { 125. } else { 0.59 * card.width() };
     for (i, (symbol, name, value)) in fields.iter().enumerate() {
@@ -116,9 +116,9 @@ pub(super) fn plan(
             badge,
             8,
             if *name == "From" {
-                Color32::from_rgb(231, 234, 238)
+                crate::skin::INSET
             } else {
-                MINT
+                SELECTED
             },
         );
         text(
@@ -230,7 +230,7 @@ impl App {
             rule(ui, row.left_top(), row.right_top());
             let button = hit(ui, ("history", i), row, label);
             if button.hovered() || button.has_focus() {
-                ui.painter().rect_filled(row.shrink(2.), 6, MINT);
+                ui.painter().rect_filled(row.shrink(2.), 6, SELECTED);
             }
             paint_icon(ui, row.left_center() + vec2(23., 0.), icon, 21., INK);
             text(

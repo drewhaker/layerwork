@@ -2,7 +2,7 @@
 use super::widgets::{hit, item, popup, rect, rule, surface, text, zone};
 use super::*;
 use crate::skin::{
-    action, bold, paint_icon, regular, strong, AMBER, GREEN, LINE, MINT, MUTED, PAPER,
+    action, bold, paint_icon, regular, strong, AMBER, GREEN, LINE, MUTED, PAPER, SELECTED,
 };
 use egui::{vec2, Align, Rect, Sense, Stroke, StrokeKind, Ui};
 
@@ -173,8 +173,7 @@ impl App {
     fn side(&mut self, ui: &mut Ui, v: &View) {
         let bounds = ui.max_rect();
         let tabs = rect(bounds, 13., 17., bounds.width() - 26., 51.);
-        ui.painter()
-            .rect_filled(tabs, 9, Color32::from_rgb(250, 250, 252));
+        ui.painter().rect_filled(tabs, 9, PAPER);
         let assistant = self.panel == Panel::Assistant;
         for (i, label) in ["Part", "Assistant"].iter().enumerate() {
             let w = tabs.width() / 2.;
@@ -199,9 +198,9 @@ impl App {
                     half,
                     radius,
                     if selected {
-                        MINT
+                        SELECTED
                     } else {
-                        Color32::from_rgb(235, 246, 243)
+                        crate::skin::HOVER
                     },
                 );
             }
@@ -234,7 +233,7 @@ impl App {
                 4.5,
             ),
             2.,
-            TEAL,
+            ACTION,
         );
         let details = rect(
             bounds,

@@ -6,6 +6,8 @@ All distances use millimeters. The fit report measures the geometry in printer c
 
 The grid stops at the edge of your printer’s plate. The fit check includes the brim and reserved areas. Select a part on the plate or in its thumbnail strip, then open **Part**.
 
+Layerwork [frames visible parts together](evidence/kiln-project.png) when you open a populated plate. Focus the view and press **F** to inspect one part, **Shift+F** to fit all visible parts or **Home** to return to the entire build plate. The rulers show millimeters. Switching views leaves the geometry in place.
+
 - Choose **Move** to drag it in the top view. You can also type an X and Y offset, or use **Center on plate**. Zoom with the wheel or pinch. Pan with the middle button or two fingers. Choose **Apply move** or **Cancel**.
 - Choose **Duplicate** and position the copy with the same controls. **Place copy** leaves the original in place. A fit problem opens a review before you save.
 - **Delete** shows what would be removed. Choose **Apply preview** to remove the part, or **Discard** to keep it. Other copies retain their source and material assignments.
@@ -15,7 +17,7 @@ Choose **Preview edit** for scale and dimension changes. Check the result, then 
 
 ## Color a part
 
-**Set up your shelf.** Choose **Filaments → Add new** to enter a spool. For a packaging photo, choose **Scan** and review every suggested setting before saving it. The [filament shelf](evidence/saved-spool.png) shows the current in-stock revisions. Select a spool to see its settings, tests and linked profiles. Use the **…** menu for profile revisions, processes and print tests.
+**Set up your shelf.** Choose [**Filaments → Add new**](evidence/kiln-method.png), then **Enter manually → Enter details**. To use a packaging photo, choose **Scan a label → Add photos**. Review every suggested value against the label before saving. The [filament shelf](evidence/kiln-shelf.png) shows the current in-stock revisions. Select a spool to see its settings, tests and linked profiles. Use the **…** menu for profile revisions, processes and print tests.
 
 **Check your stock.** In **Filaments → Inventory**, search for a name, color or label. Mark each spool you have **In stock**, add a recognizable label and choose **Save stock**. The newest active revision of that filament supplies its color. An older revision still opens with the settings saved at its checkpoint. A spool you archive or mark out of stock disappears from new choices.
 
@@ -41,8 +43,8 @@ An export can contain up to four distinct filament revisions across its selected
 
 Start with two compatible spools and a blank plate. In **Create a part**, change **Block** to **Pin**. Keep the default dimensions, choose **Preview new part → Apply preview** and save a checkpoint.
 
-1. Select a pin in **Models**. Under **Filaments**, select a body spool and choose [Linked profiles](evidence/linked-filaments.png) → **Link filaments**.
-2. Choose different in-stock filaments for **Body** and **Inlay**. Check both nozzle temperatures in the [pair editor](evidence/filament-pair.png). Choose first and later bed temperatures in the shared range and a wall speed within both limits. If you change the process, save its revision. Enter the reason for the combination, confirm your review and choose **Save linked profile**.
+1. Select a pin in **Models**. Under **Filaments**, select a body spool and choose [Linked profiles](evidence/kiln-linked.png) → **Link filaments**.
+2. Choose different in-stock filaments for **Body** and **Inlay**. Check both nozzle temperatures in the [pair editor](evidence/kiln-pair.png). Choose a bed temperature in the shared range and a wall speed within both limits. Enable **Separate first layer** for a different starting temperature. Layerwork shows both controls automatically when the saved values or printed ranges differ. If you change the process, save its revision. Enter the reason for the combination, confirm your review and choose **Save linked profile**.
 3. Choose **Prepare one-pin test**. Review the plate before applying the preview and saving a checkpoint. Check the assignments and process in Studio. After a physical trial, record the result under **Filaments → … → Print tests**. Temperature overlap alone cannot establish adhesion.
 
 On a linked pin, open **Part → Inlay** and choose a digit from **1** to **5**, **Shoulder ring** or **Remove inlay**. Inspect the preview and apply or discard it. When two to five linked pins need renumbering, **Number pins 1–N** assigns them in plate order. The digits sit flush in 0.6 mm recesses. Each number is a separate mesh in the exported object.

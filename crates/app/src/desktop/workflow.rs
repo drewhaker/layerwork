@@ -150,17 +150,14 @@ impl Desktop {
 
     fn add_spool(&mut self, name: &str, color: &str) {
         self.click("Add new");
-        self.click_at(self.targets["Profile name"] + vec2(0., 32.));
-        self.draw(vec![Event::Text(name.into())]);
+        self.click("Enter manually");
+        self.click("Enter details");
+        self.replace("Profile name", name);
         assert!(self.targets.contains_key(name));
         self.replace("#388B85", color);
-        self.draw(vec![Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: vec2(0., -750.),
-            modifiers: Modifiers::NONE,
-        }]);
-        self.draw(vec![]);
-        self.click("Save reviewed profile");
+        self.click("Review filament");
+        assert!(self.targets.contains_key("In stock"));
+        self.click("Save filament");
     }
 
     fn alt(&mut self, which: Key) {
@@ -215,6 +212,34 @@ fn isolated(name: &str, run: fn(PathBuf) -> Result<()>) -> Result<()> {
     assert_eq!(home, env::current_dir()?.canonicalize()?);
     assert!(home.read_dir()?.next().is_none());
     run(home)
+}
+
+#[test]
+fn assistant_navigation_keeps_the_full_action_names() -> Result<()> {
+    isolated("assistant_navigation_keeps_the_full_action_names", |_| {
+        let mut d = Desktop::new();
+        d.replace("Drawer organizer", "Sidebar test");
+        d.click("Create project");
+        d.alt(Key::Num3);
+        for size in [vec2(1586., 992.), vec2(1280., 720.)] {
+            d.size = size;
+            d.draw(vec![]);
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                time: Some(d.time + 0.1),
+                ..Default::default()
+            };
+            let frame = d.ctx.run(input, |ctx| d.app.frame(ctx));
+            for label in ["Models", "Filaments", "Create new", "Settings"] {
+                assert!(
+                    frame.shapes.iter().any(|s| matches!(&s.shape,
+                        egui::Shape::Text(t) if t.pos.x < 150. && t.galley.text() == label && !t.galley.elided)),
+                    "{label} at {size:?}"
+                );
+            }
+        }
+        Ok(())
+    })
 }
 
 #[test]
@@ -673,7 +698,13 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
             d.draw(vec![]);
             assert!(!d.targets.contains_key("Test model"));
             assert!(!d.targets.contains_key("Saved accounts"));
-            d.click("Scan label");
+            assert!(d.targets.contains_key("Review photos"));
+            assert!(d.targets.keys().any(|t| t.contains("2 of 8 photos")));
+            d.click("Back");
+            assert!(d.targets.contains_key("Add photos"));
+            assert_eq!(d.app.assistant.attachments().count(), 2);
+            d.click("Back to photos");
+            d.click("Send to ChatGPT");
             let until = Instant::now() + Duration::from_secs(10);
             while d.app.assistant.sending() {
                 assert!(Instant::now() < until);
@@ -682,7 +713,102 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
             d.draw(vec![]);
             d.click("Review fields in editor");
             assert!(d.targets.contains_key("Cloud blue PLA"));
+            assert!(d.targets.contains_key("Label photo  1 of 2"));
+            d.click(crate::skin::glyph("chevron-right"));
+            assert!(d.targets.contains_key("Label photo  2 of 2"));
+            d.click(crate::skin::glyph("trash-2"));
+            assert!(d.targets.contains_key("Label photo  1 of 1"));
+            let library = crate::materials::open_library(&data_dir()?)?;
+            assert!(library.profile_records()?.is_empty());
+            d.click("Save filament");
+            let rows = library.profile_records()?;
+            assert_eq!(rows.len(), 1);
+            let saved = serde_json::from_slice::<Filament>(&rows[0].profile)?;
+            assert_eq!(saved.name, "Cloud blue PLA");
+            assert_eq!(saved.properties().labels.len(), 1);
             assert!(d.app.view.is_none());
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn add_filament_preserves_the_draft_and_only_saves_on_review() -> Result<()> {
+    isolated(
+        "add_filament_preserves_the_draft_and_only_saves_on_review",
+        |_| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num2);
+            let library = crate::materials::open_library(&data_dir()?)?;
+            d.click("Add new");
+            d.click("Add photos");
+            assert!(d.app.assistant.scanning());
+            d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
+            assert!(!d.app.assistant.scanning());
+            d.click("Enter manually");
+            d.click("Enter details");
+            d.replace("Profile name", "Dusty plum");
+            d.click("Review filament");
+            d.click("In stock");
+            d.click("Back");
+            d.click("Back");
+            d.click("Enter details");
+            assert!(d.targets.contains_key("Dusty plum"));
+            d.click("Review filament");
+            d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
+            assert!(library.profile_records()?.is_empty());
+
+            d.click("Add new");
+            d.click("Enter manually");
+            d.click("Enter details");
+            d.replace("Profile name", "Cloud grey");
+            d.click("Review filament");
+            d.click("In stock");
+            d.size = vec2(420., 540.);
+            d.draw(vec![]);
+            d.click("Back");
+            d.click("Review filament");
+            d.click("Save filament");
+            let rows = library.profile_records()?;
+            assert_eq!(rows.len(), 1);
+            let row = &rows[0];
+            assert_eq!(
+                serde_json::from_slice::<Filament>(&row.profile)?.name,
+                "Cloud grey"
+            );
+            assert!(!library.stock(&row.filament_id)?.available);
+            assert!(!d
+                .app
+                .standalone_stock
+                .as_ref()
+                .unwrap()
+                .is_available(&row.id));
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn filament_ranges_leave_print_settings_and_review_in_view() -> Result<()> {
+    isolated(
+        "filament_ranges_leave_print_settings_and_review_in_view",
+        |_| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num2);
+            d.click("Add new");
+            d.click("Enter manually");
+            d.click("Enter details");
+            for label in ["Nozzle", "Bed"] {
+                d.click_at(Pos2::new(d.targets["Range"].x, d.targets[label].y));
+                assert!(d.targets["Range °C"].y > d.targets[label].y);
+            }
+            for size in [vec2(1586., 992.), vec2(1280., 720.)] {
+                d.size = size;
+                d.draw(vec![]);
+                for label in ["Print settings", "Review filament"] {
+                    assert!(d.targets.contains_key(label), "Missing {label} at {size:?}");
+                }
+            }
             Ok(())
         },
     )
@@ -698,15 +824,9 @@ fn spool_editor_saves_one_temperature_and_preserves_distinct_first_layers() -> R
             let mut d = Desktop::new();
             d.alt(Key::Num2);
             d.click("Add new");
-            for label in [
-                "Nozzle temperature",
-                "Bed temperature",
-                "Maximum printing speed",
-                "Max volumetric flow",
-                "Flow ratio",
-                "Outer wall limit",
-                "Measured K · evidence only",
-            ] {
+            d.click("Enter manually");
+            d.click("Enter details");
+            for label in ["Nozzle", "Bed", "Outer wall", "Print settings"] {
                 assert!(d.targets.contains_key(label), "Missing {label}");
             }
             for label in [
@@ -719,15 +839,34 @@ fn spool_editor_saves_one_temperature_and_preserves_distinct_first_layers() -> R
             ] {
                 assert!(!d.targets.contains_key(label), "Unexpected {label}");
             }
-            d.click_at(d.targets["Profile name"] + vec2(0., 32.));
-            d.draw(vec![Event::Text("Graphite".into())]);
+            d.replace("Profile name", "Graphite");
             d.replace("210 °C", "218");
             d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
             d.click("Range");
+            d.click("Print settings");
+            d.draw(vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., -750.),
+                modifiers: Modifiers::NONE,
+            }]);
+            d.draw(vec![]);
+            for label in [
+                "Maximum printing speed",
+                "Max volumetric flow",
+                "Flow ratio",
+                "Measured K · evidence only",
+            ] {
+                assert!(
+                    d.targets.contains_key(label),
+                    "Missing {label} among {:?}",
+                    d.targets.keys()
+                );
+            }
             d.click("Maximum printing speed");
             d.replace("80 mm/s", "120");
             d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
-            d.click("Save reviewed profile");
+            d.click("Review filament");
+            d.click("Save filament");
             let store = crate::materials::open_library(&data_dir()?)?;
             let profile = |name: &str| -> Result<Filament> {
                 store
@@ -760,7 +899,7 @@ fn spool_editor_saves_one_temperature_and_preserves_distinct_first_layers() -> R
             assert!(d.targets.contains_key("First layer · 65 °C"));
             d.replace("55 °C", "53");
             d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
-            d.click("Save reviewed profile");
+            d.click("Save filament");
             let rose = profile("Rose")?;
             assert_eq!((rose.bed_c, rose.properties().tuning.first_bed_c), (53, 65));
             assert_eq!(rose.properties().claims, claims);
@@ -810,9 +949,10 @@ fn filament_steps(home: PathBuf) -> Result<()> {
     assert!(!d.targets.contains_key("Try PLA+ and Silk PLA"));
     assert!(!d.targets.contains_key("Assign selection"));
     d.click("Scan");
-    assert!(d.targets.contains_key("Scan a label"));
+    assert!(d.targets.contains_key("Add photos"));
+    assert!(d.targets.contains_key("Filament label scan"));
     assert!(d.targets.keys().any(|s| s.ends_with("Choose photos")));
-    assert!(d.targets.keys().any(|s| s.ends_with("Scan label")));
+    assert!(!d.targets.contains_key("Send to ChatGPT"));
     for account_control in [
         "Saved accounts",
         "Weekly ChatGPT usage",
@@ -822,7 +962,7 @@ fn filament_steps(home: PathBuf) -> Result<()> {
         assert!(!d.targets.contains_key(account_control));
     }
     d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
-    assert!(!d.targets.contains_key("Scan a label"));
+    assert!(!d.targets.contains_key("Filament label scan"));
     d.add_spool("Ocean blue", "#24528D");
     let store = crate::materials::open_library(&data_dir()?)?;
     let spool = |name: &str| -> Result<_> {
@@ -1923,23 +2063,21 @@ fn attach_local_photos() -> Result<()> {
             assert_eq!(d.app.assistant.attachments().included()?.len(), 2);
             d.click("Crop");
             assert!(
-                d.targets.keys().any(|s| s.ends_with("Close")),
+                d.targets.keys().any(|s| s.ends_with("Done cropping")),
                 "scan={scan}, {:?}",
                 d.targets.keys()
             );
-            if !scan {
-                d.size = vec2(460., 720.);
-                d.draw(vec![]);
-                d.draw(vec![]);
-                assert!(
-                    d.targets.keys().any(|s| s.ends_with("Done")),
-                    "Unable to finish cropping"
-                );
-                d.size = vec2(1586., 992.);
-                d.draw(vec![]);
-                d.draw(vec![]);
-            }
-            d.click("Close");
+            d.size = vec2(460., 720.);
+            d.draw(vec![]);
+            d.draw(vec![]);
+            assert!(
+                d.targets.keys().any(|s| s.ends_with("Back")),
+                "Unable to finish cropping"
+            );
+            d.size = vec2(1586., 992.);
+            d.draw(vec![]);
+            d.draw(vec![]);
+            d.click("Done cropping");
             assert!(!d.targets.contains_key("Left"));
             d.click("Remove");
             assert_eq!(d.app.assistant.attachments().included()?.len(), 1);

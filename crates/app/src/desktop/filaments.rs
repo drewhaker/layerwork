@@ -3,6 +3,7 @@ mod library;
 mod profile;
 pub(super) mod spool;
 mod trays;
+mod wizard;
 use super::*;
 #[cfg(test)]
 use crate::materials::example_filaments;
@@ -174,6 +175,7 @@ pub(super) enum Saved {
     Stock(String),
     Trays(Printer),
     Profile(String),
+    LabelPhoto(Result<layerwork_media::Photo, String>),
     Process(Process),
     Link(Link),
     Observation,
@@ -196,6 +198,7 @@ pub(super) struct Editor {
     trays: trays::State,
     tab: Tab,
     archived: bool,
+    wizard: wizard::Wizard,
     profile: Filament,
     properties: Properties,
     parent: Option<String>,
@@ -205,6 +208,7 @@ pub(super) struct Editor {
     process: Option<Process>,
     link: Link,
     link_target: usize,
+    separate_bed: bool,
     link_filter: String,
     test_profile: String,
     test_process: Process,
@@ -304,6 +308,7 @@ impl Editor {
     pub(super) fn start_link(&mut self, id: &str, printer: Printer, process: Process) {
         self.tab = Tab::Pair;
         self.link_target = usize::from(!id.is_empty());
+        self.separate_bed = false;
         self.link_filter.clear();
         self.link = Link {
             members: [id.to_owned(), String::new()],
@@ -316,6 +321,7 @@ impl Editor {
     pub(super) fn edit_link(&mut self, link: &Link) {
         self.tab = Tab::Pair;
         self.link_target = 0;
+        self.separate_bed = false;
         self.link_filter.clear();
         self.link = link.clone();
         self.link.confirmed = false;
@@ -331,7 +337,9 @@ impl Editor {
                 self.inventory.drafts.remove(&id);
             }
             Saved::Trays(printer) => self.trays.saved(printer),
+            Saved::LabelPhoto(photo) => self.wizard.loaded(photo),
             Saved::Profile(id) => {
+                self.wizard = Default::default();
                 self.browser.select(&id);
                 self.tab = Tab::Library;
                 self.parent = Some(id.clone());
@@ -362,6 +370,11 @@ impl Editor {
     }
     fn edit(&mut self, f: Filament, parent: Option<String>) {
         self.tab = Tab::Profile;
+        self.wizard = if parent.is_some() {
+            wizard::Wizard::manual()
+        } else {
+            wizard::Wizard::default()
+        };
         self.properties = f.properties();
         self.profile = f;
         self.labels.clear();
@@ -445,6 +458,9 @@ impl App {
             design: view.as_ref().filter(|v| !v.readonly).map(|v| &v.design),
         };
         self.materials(ui, &library);
+        if self.filaments.tab == Tab::Profile {
+            self.profile_ui(ui.ctx(), &library);
+        }
     }
 
     fn assign_actions(&mut self, ui: &mut egui::Ui, f: &Filament) {
@@ -497,6 +513,7 @@ impl App {
                     },
                     None,
                 );
+                self.filaments.wizard = wizard::Wizard::manual();
             }
             if ui.button("Scan box photo").clicked() {
                 self.start_library_scan();
@@ -522,7 +539,7 @@ impl App {
                     swatch(ui,f);
                     ui.strong(&f.name);
                     ui.label(format!("{} · {} · {} °C nozzle · {} °C bed",f.family,f.color,f.nozzle_c,f.bed_c));
-                    if part.is_some_and(|p|p.material==row.id){ui.colored_label(TEAL,"Assigned");}
+                    if part.is_some_and(|p|p.material==row.id){ui.colored_label(ACTION,"Assigned");}
                     let spool = &stock.shelf.spools[&row.filament_id];
                     ui.add(egui::Label::new(stock.shelf.status(row)).extend());
                     if !spool.spool_label.trim().is_empty() {
@@ -548,86 +565,6 @@ impl App {
         }
     }
 
-    fn profile_ui(&mut self, ui: &mut egui::Ui, v: &LibraryView<'_>) {
-        let mut pick = false;
-        let mut show = None;
-        let mut save = None;
-        let e = &mut self.filaments;
-        if let Some(id) = &e.parent {
-            ui.label(format!(
-                "Based on {}. Saving creates a revision.",
-                v.stock.name(id)
-            ));
-        }
-        card(ui, ui.available_width(), |ui| {
-            e.profile_fields(ui, v, &mut pick, &mut show);
-            let f = &mut e.profile;
-            let dup = v.stock.revisions.iter().find(|row| {
-                let other = &v.stock.profiles[&row.id];
-                Some(&row.id) != e.parent.as_ref()
-                    && (f.name.trim().eq_ignore_ascii_case(other.name.trim())
-                        || (!e.properties.claims.product.is_empty()
-                            && e.properties
-                                .claims
-                                .product
-                                .eq_ignore_ascii_case(&other.properties().claims.product)
-                            && f.color.eq_ignore_ascii_case(&other.color)))
-            });
-            if let Some(row) = dup {
-                ui.label(format!("Possible duplicate · {}", v.stock.name(&row.id)));
-                if ui.button("Save as its next revision").clicked() {
-                    e.parent = Some(row.id.clone());
-                }
-                ui.checkbox(&mut e.duplicate, "I intend to save a separate revision");
-            }
-            if ui
-                .add_enabled_ui(dup.is_none() || e.duplicate, |ui| {
-                    crate::skin::action(ui, "Save reviewed profile", "check", 0., 46., true)
-                        .clicked()
-                })
-                .inner
-            {
-                f.settings = Some(e.properties.clone());
-                save = Some((
-                    f.clone(),
-                    e.parent.clone(),
-                    e.labels.clone(),
-                    e.scans.clone(),
-                ));
-            }
-        });
-        if pick {
-            self.pick(ui.ctx(), Pick::Label);
-        }
-        if let Some(id) = show {
-            self.material_evidence(id);
-        }
-        if let Some((mut profile, parent, labels, scans)) = save {
-            self.library_job("Save filament profile", move |b| {
-                profile.check()?;
-                if let Some(properties) = &mut profile.settings {
-                    anyhow::ensure!(
-                        properties.labels.len() + labels.len() + scans.len() <= 8,
-                        "Use up to eight label photos"
-                    );
-                    for bytes in scans {
-                        let id = b.lib.save_reviewed_label(&bytes)?;
-                        if !properties.labels.contains(&id) {
-                            properties.labels.push(id);
-                        }
-                    }
-                }
-                let id = b.save_revision(profile, parent.as_deref(), &labels)?;
-                Ok(Notice {
-                    saved: Some(Saved::Profile(id)),
-                    ..note("Profile revision saved")
-                })
-            });
-        }
-    }
-}
-
-impl App {
     fn material_evidence(&mut self, hash: String) {
         self.library_job("Open material test photo", move |b| {
             let photo =
@@ -661,7 +598,7 @@ impl App {
                             self.filaments.process = Some(p.clone());
                         }
                         if v.design.and_then(|d| d.process.as_ref()) == Some(p) {
-                            ui.colored_label(TEAL, "In use");
+                            ui.colored_label(ACTION, "In use");
                         } else if v.design.is_some() && ui.button("Preview on project").clicked() {
                             let p = p.clone();
                             self.stage("Preview print process on all plates", move |b| {

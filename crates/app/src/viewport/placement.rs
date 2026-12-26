@@ -157,7 +157,7 @@ impl PlacementMap {
         }
         let outline = paint(ui, &painter, view, rect.min, object, shift, scale);
         let center = outline.center();
-        let stroke = Stroke::new(1.8, skin::TEAL);
+        let stroke = Stroke::new(1.8, skin::ACTION);
         painter.rect_stroke(outline.expand(3.), 4., stroke, egui::StrokeKind::Outside);
         painter.circle_filled(center, 12., skin::PAPER);
         painter.circle_stroke(center, 12., stroke);

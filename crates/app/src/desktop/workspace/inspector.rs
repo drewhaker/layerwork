@@ -57,7 +57,7 @@ fn source(ui: &mut Ui, source: &crate::document::Source) {
     for (i, name) in [label, &source.file_name].into_iter().enumerate() {
         let row = slot(ui, 36.);
         let link = i == 0 && site.is_some();
-        let color = if link { TEAL } else { MUTED };
+        let color = if link { ACTION } else { MUTED };
         paint_icon(
             ui,
             row.left_center() + vec2(26., 0.),
@@ -123,7 +123,7 @@ fn inlay_shape(ui: &mut Ui, d: &Design, pin: &Part) -> Option<InlayEdit> {
             Align::Center,
             &n.to_string(),
             bold(20.),
-            if active { TEAL } else { INK },
+            if active { ACTION } else { INK },
         );
         if r.clicked() && !active {
             edit = Some(InlayEdit::Shape(Some(n)));
@@ -204,6 +204,9 @@ impl App {
             }
             if item(ui, "scan", "Fit selection", false) {
                 self.camera.fit(v.objects.get(self.selected));
+            }
+            if item(ui, "boxes", "Fit all parts", false) {
+                self.camera.fit_parts();
             }
         });
     }
@@ -302,7 +305,7 @@ impl App {
         if let Some(profile) = profile {
             color_bead(ui, center, &profile.color, 13.5);
         } else {
-            paint_icon(ui, center, "circle-dashed", 27., Color32::from_gray(146));
+            paint_icon(ui, center, "circle-dashed", 27., MUTED);
         }
         text(
             ui,
@@ -392,7 +395,7 @@ impl App {
                         )
                     });
                     if active || response.hovered() || response.has_focus() {
-                        ui.painter().rect_filled(row, 7, MINT);
+                        ui.painter().rect_filled(row, 7, SELECTED);
                     }
                     color_bead(ui, row.left_center() + vec2(19., 0.), &f.color, 12.);
                     text(
@@ -463,7 +466,7 @@ impl App {
             let ink = if !button.enabled() {
                 LINE
             } else if button.hovered() || button.has_focus() {
-                TEAL
+                ACTION
             } else {
                 MUTED
             };
@@ -488,7 +491,7 @@ impl App {
             "ellipsis",
             24.,
             if menu.hovered() || menu.has_focus() {
-                TEAL
+                ACTION
             } else {
                 MUTED
             },
@@ -502,9 +505,9 @@ impl App {
             import,
             10,
             if r.hovered() || r.has_focus() {
-                Color32::from_rgb(0, 113, 98)
+                crate::skin::ACTION_HOVER
             } else {
-                TEAL
+                ACTION
             },
         );
         let center = import.center();

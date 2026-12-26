@@ -35,7 +35,7 @@ use std::{
 };
 use studio::Handoff;
 
-use crate::skin::{INK, TEAL};
+use crate::skin::{ACTION, INK};
 type Slots = BTreeMap<String, Option<u8>>;
 type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
 #[derive(Default)]
@@ -380,7 +380,7 @@ impl App {
                         match kind {
                             Pick::AiVideo => self.inspect_clip(ctx, path.into()),
                             Pick::AiPhoto => self.attach_photos(ctx, paths),
-                            Pick::ModelFile => self.catalog.choose(path.clone()),
+                            Pick::ModelFile => self.catalog.choose_files(paths),
                             Pick::Photo => self.photo = path.clone(),
                             Pick::Label => self.filaments.labels.push(path.into()),
                             Pick::MaterialTest => self.filaments.photo = path.clone(),
@@ -462,7 +462,7 @@ impl App {
                         self.studio_revision = "HEAD".into();
                         self.return_panel = Panel::Model;
                         self.return_focus = ReturnFocus::None;
-                        self.camera = Camera::default();
+                        self.camera.fit_parts();
                         self.notes.clear();
                         self.photo.clear();
                         self.message.clear();
@@ -480,7 +480,7 @@ impl App {
                     if let (Some(before), Some(after)) = (&self.view, &v) {
                         if before.design.plate() != after.design.plate() {
                             self.selected = workspace::initial(&after.design);
-                            self.camera.fit(None);
+                            self.camera.fit_parts();
                         }
                         if before.base != after.base {
                             self.model_state.past = None;
@@ -585,7 +585,7 @@ impl App {
                         self.catalog.plate = None;
                         if let Some(index) = v.objects.iter().position(|obj| obj.id == id) {
                             self.selected = index;
-                            self.camera.fit(None);
+                            self.camera.fit(v.objects.get(index));
                             self.model_state.added = Some(workspace::ImportNotice {
                                 id,
                                 label: format!(
@@ -605,7 +605,7 @@ impl App {
                         self.model_state.past = Some(past);
                         self.model_state.dialog = None;
                         self.model_state.expanded = true;
-                        self.camera.fit(None);
+                        self.camera.fit_parts();
                         self.color_edit = None;
                     }
                     if let Some(preview) = &mut self.preview {
@@ -629,12 +629,12 @@ impl App {
                                 .and_then(|id| preview.objects.iter().position(|o| o.id == id))
                             {
                                 self.selected = index;
-                                self.camera.fit(None);
+                                self.camera.fit(preview.objects.get(index));
                             } else if design.plate() != v.design.plate()
                                 || design.scene.parts.len() != v.design.scene.parts.len()
                             {
                                 self.selected = workspace::initial(design);
-                                self.camera.fit(None);
+                                self.camera.fit_parts();
                             }
                         }
                     }
@@ -850,8 +850,8 @@ impl App {
 }
 fn card(ui: &mut egui::Ui, width: f32, contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
-        .fill(Color32::WHITE)
-        .stroke(egui::Stroke::new(1., Color32::from_rgb(216, 226, 220)))
+        .fill(crate::skin::PAPER)
+        .stroke(egui::Stroke::new(1., crate::skin::LINE))
         .corner_radius(5)
         .inner_margin(12)
         .show(ui, |ui| {
@@ -864,7 +864,7 @@ fn field(ui: &mut egui::Ui, label: &str, text: &mut String) {
     ui.add(line(text, ui.available_width().min(540.)));
 }
 fn primary(ui: &mut egui::Ui, label: &str) -> bool {
-    ui.add(egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(TEAL))
+    ui.add(egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(ACTION))
         .clicked()
 }
 fn slot_label(slot: Option<u8>) -> String {
@@ -900,7 +900,7 @@ impl App {
         self.dropped_model(ctx);
         navigation::adapt(ctx);
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(Color32::WHITE))
+            .frame(egui::Frame::NONE.fill(crate::skin::PAPER))
             .show(ctx, |ui| {
                 if self.busy {
                     ui.disable();

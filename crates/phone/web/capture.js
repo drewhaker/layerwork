@@ -3,6 +3,11 @@
   const byId = (id) => document.getElementById(id);
   const main = document.querySelector("main");
   const limit = Number(main.dataset.slots);
+  const forLabel = main.dataset.purpose === "label";
+  byId("purpose").textContent = forLabel ? "Filament label scan" : "Design assistant";
+  byId("capacity").textContent = limit === 1
+    ? "Transfer one photo directly to your computer."
+    : `Transfer up to ${limit} photos directly to your computer.`;
   const preview = byId("preview");
   const controls = byId("controls");
   const message = byId("message");
@@ -13,6 +18,8 @@
   const strip = byId("photos");
   const review = byId("review");
   const choose = byId("choose");
+  const more = byId("more");
+  const sources = byId("sources");
   const maxBytes = 8 * 1024 * 1024;
   let photos = [];
   let current = 0;
@@ -27,7 +34,8 @@
     for (const button of main.querySelectorAll("button")) button.disabled = active;
   }
 
-  function finish(title, hint) {
+  function finish(title, hint, transferred = false) {
+    byId("complete").classList.toggle("multiple", photos.length > 1);
     controls.hidden = true;
     byId("frame").hidden = true;
     byId("privacy").hidden = true;
@@ -37,7 +45,12 @@
     for (const p of photos) URL.revokeObjectURL(p.url);
     photos = [];
     status("");
+    main.classList.remove("reviewing");
+    main.classList.toggle("transferred", transferred);
+    byId("check").toggleAttribute("hidden", !transferred);
+    byId("complete").hidden = !transferred;
     byId("title").textContent = title;
+    byId("hint").hidden = false;
     byId("hint").textContent = hint;
     byId("title").focus();
   }
@@ -55,33 +68,38 @@
   function inspect(index) {
     current = index;
     preview.src = photos[index].url;
-    byId("position").textContent = `Photo ${index + 1} of ${photos.length}`;
+    preview.alt = `Photo ${index + 1} of ${photos.length} selected`;
     for (const [i, button] of Array.from(strip.children).entries()) {
       button.setAttribute("aria-pressed", String(i === index));
     }
-    if (!strip.hidden) strip.children[index].scrollIntoView({ block: "nearest", inline: "nearest" });
+    const thumb = strip.children[index];
+    strip.scrollLeft += thumb.getBoundingClientRect().left - strip.getBoundingClientRect().left
+      - (strip.clientWidth - thumb.clientWidth) / 2;
+  }
+
+  function showSources(visible) {
+    sources.hidden = !visible;
+    more.setAttribute("aria-expanded", String(visible));
+    byId("more-label").textContent = visible ? "Cancel" : "Add more";
   }
 
   function show(blobs, index) {
     const count = blobs.length;
     const empty = count === 0;
-    const single = count === 1;
     const previous = photos;
     photos = blobs.map(blob => ({ blob, url: URL.createObjectURL(blob) }));
     main.classList.toggle("reviewing", !empty);
     review.hidden = preview.hidden = send.hidden = empty;
     byId("guide").toggleAttribute("hidden", !empty);
-    take.hidden = choose.hidden = count >= limit;
+    more.hidden = empty || count >= limit;
+    showSources(empty);
+    byId("position").textContent = limit === 1 ? "1 photo" : `${count} of ${limit} photos`;
     take.classList.toggle("primary", empty);
     byId("take-label").textContent = empty ? "Take photo" : "Take another photo";
-    byId("title").textContent = empty ? "Take a photo" : single ? "Check your photo" : "Check your photos";
-    byId("hint").textContent = empty
-      ? (limit === 1 ? "Get the whole part or label in focus. Check the photo before sending."
-        : `Take photos one at a time or choose up to ${limit} together from your library.`)
-      : count === limit ? "Ready to send. Remove a photo to add a different one."
-        : `Add up to ${limit} photos in total. You can crop them in Layerwork.`;
-    send.textContent = single ? "Send photo to Layerwork" : `Send ${count} photos to Layerwork`;
-    strip.hidden = count < 2;
+    byId("title").textContent = empty ? "Add photos" : "Review photos";
+    byId("hint").hidden = !empty;
+    byId("hint").textContent = forLabel ? "Keep the label in focus." : "Keep the whole part in focus.";
+    byId("send-label").textContent = count === 1 ? "Send photo to computer" : `Send ${count} photos to computer`;
     strip.replaceChildren();
     photos.forEach((photo, i) => {
       const thumb = document.createElement("button");
@@ -194,8 +212,8 @@
       });
       if (response.status === 204) {
         key.fill(0);
-        finish(single ? "Photo sent" : `${photos.length} photos sent`,
-          "Review your selection in Layerwork on your computer. You can close this tab.");
+        finish(single ? "Photo transferred" : `${photos.length} photos transferred`,
+          `Review ${single ? "it" : "them"} on your computer before sending to ChatGPT.`, true);
       } else if (response.status === 422 || response.status === 413) {
         status("Layerwork couldn’t accept this selection. Remove a photo or choose a smaller one.", true);
       } else if (response.status === 409) {
@@ -212,6 +230,7 @@
     }
   }
 
+  more.onclick = () => showSources(sources.hidden);
   take.onclick = () => { retaking = false; camera.click(); };
   byId("retake").onclick = () => { retaking = true; camera.click(); };
   byId("remove").onclick = () => {

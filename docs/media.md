@@ -7,11 +7,13 @@ Open the paperclip in **Assistant** for design references or **Filaments → Sca
 - **Choose photos** adds one or more files from your computer. On Ubuntu, hold Ctrl to select several files in one folder.
 - **Phone camera** lets you [take or choose multiple pictures](#take-a-photo-with-a-phone) with one QR code.
 - **Take photo** captures a single still on Linux. If more than one camera appears, choose one to take the photo.
-- **Choose frames from a video** opens the frame controls on Linux. Choose a video, set timestamps and select **Attach selected frames**.
+- **Video frames** opens the frame controls on Linux. Choose a video, set timestamps and select **Attach selected frames**.
 
-Each thumbnail shows what you will send. Select **Crop** and drag a rectangle over the part you need. Adjust the numbers for a precise crop. **Close** hides the editor and keeps your selection. Open it again and choose **Reset crop** to restore the full picture. Choose **Remove** to leave out a photo.
+Select a thumbnail in **Review photos**. Choose **Crop** and drag across the area you want to keep. Drag a corner to resize the crop or drag inside it to move it. Choose **Done cropping** to keep the selection or **Reset crop** to restore the full image. Each photo keeps its own crop. **Remove** drops just the selected photo. **Add photos** returns to the source choices.
 
-In a project, **Enter** and the send arrow submit your message immediately with every visible crop and [project details](chatgpt.md#what-leaves-the-computer). In the [filament scanner](evidence/label-scanner.png), **Scan label** sends the scanner’s photos and instructions separately. Check the printed values before saving a profile. Manage the account and model in **Settings**.
+In a project, type your question below the photos. **Send to ChatGPT** submits your message with the selected crops and [project details](chatgpt.md#what-leaves-the-computer). **Back** takes the message and attachments back to the Assistant, where **Enter** or the send arrow submits them immediately.
+
+In the [filament scanner](evidence/kiln-scan.png), **Send to ChatGPT** sends the selected crops and scan instructions separately from your project. Check the printed values on the [review screen](evidence/kiln-stock.png) before saving. Manage the account and model in **Settings**.
 
 Layerwork prepares media locally. Opening a file, taking a webcam photo or selecting
 a frame makes no network request. **Phone camera** starts a temporary
@@ -40,9 +42,9 @@ No phone app, account, internet connection or shared folder is needed.
 
 1. Select **Phone camera**. If several connections appear, choose the one your phone shares.
 2. Scan the QR code with the phone’s camera and open the link in its browser. Allow local network access if prompted.
-3. On the [phone page](evidence/phone-camera.png), tap **Take photo** or **Choose from library**. Select multiple pictures together or use **Take another photo**. The page shows how many pictures still fit alongside your existing attachments.
-4. [Check your photos](evidence/phone-batch.png). Tap a thumbnail to see the preview. **Retake** replaces that photo and **Remove** drops it from the selection.
-5. Tap **Send** on the phone to transfer the whole selection to Layerwork. Review the thumbnails and crops on your computer before sending your chat or label scan.
+3. On the [phone page](evidence/kiln-phone.png), tap **Take photo** or **Choose from library**. Select several pictures together or tap **Add more → Take another photo**. The page shows how many pictures still fit alongside your existing attachments.
+4. [Check your photos](evidence/kiln-phone-review.png). Tap a thumbnail to see the preview. **Retake** replaces that photo and **Remove** drops it from the selection.
+5. Tap **Send … to computer** on your phone. Wait for the [transfer confirmation](evidence/kiln-phone-sent.png), then review the thumbnails and crops on your computer before sending your chat or label scan.
 
 The code works for one successful transfer and expires after three minutes.
 **Stop phone camera** or leaving the picker closes the receiver. Start again

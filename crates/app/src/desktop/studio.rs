@@ -6,7 +6,7 @@ mod options;
 mod plates;
 mod review;
 use super::*;
-use crate::skin::{self, bold, paint_icon, regular, INK, LINE, MUTED};
+use crate::skin::{self, bold, paint_icon, regular, BORDER, HOVER, INK, INSET, LINE, MUTED, PAPER};
 use crate::workbench::{printer_name, sample, ExportGate, ExportMode};
 use eframe::egui::{pos2, vec2, Align2, FontId, Rect, Response, Stroke, StrokeKind, Ui};
 use options::Dialog;

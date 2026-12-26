@@ -22,6 +22,15 @@ mod tests;
 const LIFETIME: Duration = Duration::from_secs(3 * 60);
 pub const MAX_PHOTOS: usize = 8;
 
+/// Only the type of photo being requested reaches the mobile page. Project
+/// names, prompts and other user content never enter the HTML template.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Purpose {
+    #[default]
+    Assistant,
+    Label,
+}
+
 // One still is sent as a JPEG. A selection uses the LP v1 envelope, followed
 // by a count and a big-endian byte length before each JPEG. Validate the
 // entire envelope before any image decoding or attachment takes place.
@@ -142,7 +151,7 @@ impl<T: Send + 'static> Session<T> {
         network: &Network,
         decode: impl Fn(&[u8], &AtomicBool) -> Result<T> + Send + 'static,
     ) -> Result<Self> {
-        Self::listen(network.clone(), LIFETIME, 1, decode)
+        Self::listen(network.clone(), LIFETIME, 1, Purpose::Assistant, decode)
     }
 
     /// Accept a single, authenticated selection. The receiver enforces the
@@ -153,16 +162,31 @@ impl<T: Send + 'static> Session<T> {
         slots: usize,
         decode: impl Fn(&[&[u8]], &AtomicBool) -> Result<T> + Send + 'static,
     ) -> Result<Self> {
+        Self::start_batch_for(network, slots, Purpose::Assistant, decode)
+    }
+
+    /// Tailor the on-device instructions to the active desktop picker.
+    pub fn start_batch_for(
+        network: &Network,
+        slots: usize,
+        purpose: Purpose,
+        decode: impl Fn(&[&[u8]], &AtomicBool) -> Result<T> + Send + 'static,
+    ) -> Result<Self> {
         ensure!((1..=MAX_PHOTOS).contains(&slots), "Invalid photo limit");
-        Self::listen(network.clone(), LIFETIME, slots, move |bytes, flag| {
-            decode(&photos(bytes, slots)?, flag)
-        })
+        Self::listen(
+            network.clone(),
+            LIFETIME,
+            slots,
+            purpose,
+            move |bytes, flag| decode(&photos(bytes, slots)?, flag),
+        )
     }
 
     fn listen(
         network: Network,
         lifetime: Duration,
         slots: usize,
+        purpose: Purpose,
         decode: impl Fn(&[u8], &AtomicBool) -> Result<T> + Send + 'static,
     ) -> Result<Self> {
         let listener = TcpListener::bind((network.ip, 0))
@@ -177,7 +201,7 @@ impl<T: Send + 'static> Session<T> {
         let path = format!("/{}", URL_SAFE_NO_PAD.encode(token));
         let url = format!("http://{address}{path}#{}", URL_SAFE_NO_PAD.encode(secret));
         let deadline = Instant::now() + lifetime;
-        let server = server::Server::new(network, address, path, secret, deadline, slots)?;
+        let server = server::Server::new(network, address, path, secret, deadline, slots, purpose)?;
         let (stop, stopped) = oneshot::channel();
         let (tx, result) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));

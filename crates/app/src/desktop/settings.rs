@@ -1,7 +1,7 @@
 //! Editable defaults are separate from both the open design and account state.
 use super::widgets::{hit, item, popup, rect, rule, surface, text, zone};
 use super::*;
-use crate::skin::{action, bold, paint_icon, regular, GREEN, MINT, MUTED, PAPER};
+use crate::skin::{action, bold, paint_icon, regular, GREEN, MUTED, SELECTED};
 use egui::{vec2, Align, Align2, Rect, Ui};
 use layerwork_domain::{BuildSurface, Nozzle};
 
@@ -29,6 +29,7 @@ fn hardware_picker(ui: &Ui, id: &str, bounds: Rect, label: &str, menu: impl FnOn
 fn heading(ui: &Ui, bounds: Rect, label: &str, symbol: &str, narrow: bool) {
     let w = if narrow { 44. } else { 62. };
     let tile = Align2::LEFT_CENTER.align_size_within_rect(vec2(w, w * 0.9), bounds);
+    ui.painter().rect_filled(tile, 13, SELECTED);
     if symbol == "chatgpt" {
         let id = egui::Id::new("chatgpt-mark");
         let handle = ui
@@ -38,14 +39,20 @@ fn heading(ui: &Ui, bounds: Rect, label: &str, symbol: &str, narrow: bool) {
                 let icon =
                     eframe::icon_data::from_png_bytes(include_bytes!("../../assets/chatgpt.png"))
                         .expect("ChatGPT mark");
-                let h = ui.ctx().load_texture(
-                    "ChatGPT",
-                    egui::ColorImage::from_rgba_unmultiplied(
-                        [icon.width as usize, icon.height as usize],
-                        &icon.rgba,
-                    ),
-                    Default::default(),
-                );
+                // The supplied mark has an opaque tile. Use its dark strokes as
+                // a mask so all three headings share the same background.
+                let mask = egui::ColorImage {
+                    size: [icon.width as usize, icon.height as usize],
+                    pixels: icon
+                        .rgba
+                        .chunks_exact(4)
+                        .map(|px| {
+                            let coverage = 236_u8.saturating_sub(px[1]) as f32 / 226.;
+                            Color32::from_white_alpha((coverage * 255.) as u8)
+                        })
+                        .collect(),
+                };
+                let h = ui.ctx().load_texture("ChatGPT", mask, Default::default());
                 ui.ctx().data_mut(|d| d.insert_temp(id, h.clone()));
                 h
             });
@@ -53,10 +60,9 @@ fn heading(ui: &Ui, bounds: Rect, label: &str, symbol: &str, narrow: bool) {
             handle.id(),
             tile,
             Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-            PAPER,
+            INK,
         );
     } else {
-        ui.painter().rect_filled(tile, 13, MINT);
         paint_icon(ui, tile.center(), symbol, w * 0.54, INK);
     }
     let x = w + if narrow { 12. } else { 18. };
@@ -167,7 +173,7 @@ impl App {
                         log_button.left_center() + vec2(23., 0.),
                         "scroll-text",
                         23.,
-                        TEAL,
+                        ACTION,
                     );
                 }
                 text(
@@ -184,7 +190,7 @@ impl App {
                     Align::Max,
                     if logging { "On" } else { "Off" },
                     bold(16.),
-                    if logging { TEAL } else { MUTED },
+                    if logging { ACTION } else { MUTED },
                 );
                 if r.on_hover_text("Review local events and chat logging")
                     .clicked()

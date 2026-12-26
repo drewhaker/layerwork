@@ -6,6 +6,7 @@ use crate::{
     skin::{action, bold, paint_icon, regular, strong, MUTED, PAPER},
 };
 use egui::{vec2, Align, Rect, Sense, Stroke, StrokeKind, Ui};
+mod photos;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Dialog {
@@ -92,23 +93,23 @@ fn bubble(ui: &mut Ui, logo: &egui::TextureHandle, user: bool, message: &str) {
     let diameter = if narrow { 29. } else { 35. };
     if user {
         ui.painter()
-            .circle_filled(center, diameter * 0.57, Color32::from_rgb(242, 243, 246));
+            .circle_filled(center, diameter * 0.57, crate::skin::INSET);
         paint_icon(ui, center, "user-round", diameter * 0.73, INK);
     } else {
         ui.painter().image(
             logo.id(),
             Rect::from_center_size(center, vec2(diameter, diameter)),
             Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-            PAPER,
+            Color32::WHITE,
         );
     }
     ui.painter().rect_filled(
         card,
         13,
         if user {
-            Color32::from_rgb(221, 248, 238)
+            crate::skin::SELECTED
         } else {
-            Color32::from_rgb(244, 244, 247)
+            crate::skin::INSET
         },
     );
     let content = rect(
@@ -165,7 +166,7 @@ impl Assistant {
                 if self.error {
                     ui.visuals().error_fg_color
                 } else {
-                    TEAL
+                    crate::skin::GREEN
                 },
                 &self.status,
             );
@@ -244,8 +245,10 @@ impl App {
             account.rect.center(),
             "circle-user-round",
             24.,
-            if account.hovered() || account.has_focus() || self.assistant.connected() {
-                TEAL
+            if account.hovered() || account.has_focus() {
+                ACTION
+            } else if self.assistant.connected() {
+                crate::skin::GREEN
             } else {
                 MUTED
             },
@@ -574,9 +577,9 @@ impl App {
             Stroke::new(
                 1.3,
                 if editor.has_focus() {
-                    TEAL
+                    ACTION
                 } else {
-                    Color32::from_rgb(188, 197, 208)
+                    crate::skin::BORDER
                 },
             ),
             StrokeKind::Inside,
@@ -594,7 +597,7 @@ impl App {
             "paperclip",
             if compact { 22. } else { 27. },
             if attached > 0 || clip.hovered() || clip.has_focus() {
-                TEAL
+                ACTION
             } else {
                 MUTED
             },
@@ -616,9 +619,9 @@ impl App {
         let fill = if blocked {
             MUTED
         } else if send.hovered() || send.has_focus() {
-            Color32::from_rgb(0, 118, 102)
+            crate::skin::ACTION_HOVER
         } else {
-            TEAL
+            ACTION
         };
         ui.painter().rect_filled(send.rect, 9, fill);
         paint_icon(ui, send.rect.center(), "send", 25., PAPER);
@@ -668,10 +671,10 @@ impl App {
         }
         let mut close = false;
         let size = ctx.screen_rect().size();
-        let title = match dialog {
-            Dialog::Attachments => "Photos and video",
-            Dialog::Approval => "Review changes",
-            Dialog::Names => "Create branch and tag",
+        let (title, contents): (&str, fn(&mut Self, &mut Ui)) = match dialog {
+            Dialog::Attachments => return self.photo_dialog(ctx),
+            Dialog::Approval => ("Review changes", Self::approval_ui),
+            Dialog::Names => ("Create branch and tag", Self::reference_names),
         };
         let id = egui::Id::new(("request", dialog));
         let response = egui::Modal::new(id)
@@ -696,31 +699,12 @@ impl App {
                     });
                 });
                 ui.separator();
-                let footer =
-                    if dialog == Dialog::Attachments && !self.assistant.media.phone_active() {
-                        60.
-                    } else {
-                        0.
-                    };
                 egui::ScrollArea::vertical()
                     .id_salt(dialog)
-                    .max_height((size.y - 172. - footer).max(120.))
-                    .show(ui, |ui| match dialog {
-                        Dialog::Attachments => self.attachment_controls(ui),
-                        Dialog::Approval => self.approval_ui(ui),
-                        Dialog::Names => self.reference_names(ui),
-                    });
-                if dialog == Dialog::Attachments
-                    && self.assistant.flight.is_none()
-                    && !self.assistant.media.phone_active()
-                    && action(ui, "Done", "check", ui.available_width(), 48., true).clicked()
-                {
-                    self.assistant.focus_prompt = true;
-                    close = true;
-                }
+                    .max_height((size.y - 172.).max(120.))
+                    .show(ui, |ui| contents(self, ui));
             });
         if !self.busy && self.picker.is_none() && (close || response.should_close()) {
-            self.assistant.media.stop_phone();
             self.assistant.dialog = None;
         }
     }

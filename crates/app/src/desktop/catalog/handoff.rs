@@ -36,15 +36,13 @@ impl Recent {
         });
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui) -> Option<Arrival> {
-        if self
-            .since
+    pub(super) fn expired(&self) -> bool {
+        self.since
             .elapsed()
             .is_ok_and(|time| time > Duration::from_secs(30 * 60))
-        {
-            ui.weak("Choose a downloaded file or open a new search.");
-            return None;
-        }
+    }
+
+    pub(super) fn show(&mut self, ui: &mut Ui, choices: &mut Gallery) -> Option<Arrival> {
         if let Some(rx) = &self.inbox {
             match rx.try_recv() {
                 Ok(files) => {
@@ -73,6 +71,14 @@ impl Recent {
                 } else {
                     "Choose a new download to preview."
                 });
+                if !self.results.is_empty()
+                    && action(ui, "Show previews", "images", 0., 39., false)
+                        .on_hover_text("Read the listed model files to compare thumbnails.")
+                        .clicked()
+                {
+                    *choices =
+                        Gallery::new(self.results.iter().cloned().map(Model::Download).collect());
+                }
             }
         });
         for file in &self.results {

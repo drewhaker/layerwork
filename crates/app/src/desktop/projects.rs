@@ -2,7 +2,7 @@
 //! of the interface and are never reconstructed from a display string.
 use super::widgets::{hit, rect, surface, text, zone};
 use super::*;
-use crate::skin::{action, bold, paint_icon, regular, strong, MINT, MUTED, PAPER};
+use crate::skin::{action, bold, paint_icon, regular, strong, MUTED, PAPER, SELECTED};
 use egui::{vec2, Align, Sense, Ui};
 use layerwork_storage::{Library, ProjectRecord};
 use std::fs;
@@ -337,7 +337,7 @@ impl App {
             self.submit("Refresh project list", Box::new(|_| recent("")));
         }
         if self.projects.recent.is_empty() {
-            paint_icon(ui, top.left_center() + vec2(15., 0.), "folder", 26., TEAL);
+            paint_icon(ui, top.left_center() + vec2(15., 0.), "folder", 26., ACTION);
             text(
                 ui,
                 rect(top, 43., 0., width - 105., 50.),
@@ -403,8 +403,8 @@ impl App {
             ui.painter().rect(
                 bounds,
                 11,
-                if active { MINT } else { PAPER },
-                egui::Stroke::new(1.3, if focus { TEAL } else { crate::skin::LINE }),
+                if active { SELECTED } else { PAPER },
+                egui::Stroke::new(1.3, if focus { ACTION } else { crate::skin::LINE }),
                 egui::StrokeKind::Inside,
             );
             let left = if small { 52. } else { 62. };
@@ -413,7 +413,7 @@ impl App {
                 bounds.left_center() + vec2(left / 2., 0.),
                 if active { "folder-open" } else { "folder" },
                 26.,
-                TEAL,
+                ACTION,
             );
             let w = width - end - left - 32.;
             text(
@@ -436,14 +436,14 @@ impl App {
                 Align::Min,
                 subtitle,
                 regular(16.),
-                if active { TEAL } else { MUTED },
+                if active { ACTION } else { MUTED },
             );
             paint_icon(
                 ui,
                 open.rect.right_center() - vec2(17., 0.),
                 "chevron-right",
                 22.,
-                TEAL,
+                ACTION,
             );
             if open.on_hover_text(&row.name).clicked() {
                 if active {

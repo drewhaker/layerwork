@@ -67,7 +67,7 @@ fn section(ui: &mut Ui, label: &str, icon: &str, expanded: bool, add: bool) -> b
 fn more_icon(ui: &Ui, r: &egui::Response) {
     if r.hovered() || r.has_focus() {
         ui.painter()
-            .rect_filled(r.rect.shrink(3.), 7, Color32::from_rgb(189, 239, 222));
+            .rect_filled(r.rect.shrink(3.), 7, crate::skin::HOVER);
     }
     paint_icon(ui, r.rect.center(), "ellipsis", 24., INK);
 }
@@ -89,7 +89,18 @@ impl App {
             cell,
             &format!("Actions for {title}"),
         );
-        more_icon(ui, &button);
+        // In the compact tree, show the active branch check until the
+        // branch gets pointer or keyboard focus. The same menu stays
+        // reachable by touch, right-click and keyboard in both layouts.
+        let compact_current = rev.strip_prefix("refs/heads/") == Some(v.branch.as_str())
+            && !self.model_state.expanded
+            && self.panel != Panel::History
+            && self.model_state.past.is_none();
+        if compact_current && !ui.rect_contains_pointer(row) && !button.has_focus() {
+            paint_icon(ui, cell.center(), "check", 25., ACTION);
+        } else {
+            more_icon(ui, &button);
+        }
         popup(ui, &button, 254., |ui| {
             if let Some(name) = rev
                 .strip_prefix("refs/heads/")
@@ -145,7 +156,7 @@ impl App {
         self.revision = Default::default();
         self.model_state.expanded = false;
         self.selected = initial(&v.design);
-        self.camera.fit(None);
+        self.camera.fit_parts();
         if self.panel == Panel::History {
             self.panel = Panel::Model;
         }
@@ -197,7 +208,7 @@ impl App {
             field.left_center() + vec2(25., 0.),
             "git-branch",
             24.,
-            TEAL,
+            ACTION,
         );
         text(
             ui,
@@ -373,7 +384,7 @@ impl App {
                             icon,
                             20.,
                             if r.has_focus() || r.hovered() {
-                                TEAL
+                                ACTION
                             } else {
                                 INK
                             },
@@ -403,9 +414,9 @@ impl App {
                             tile,
                             8,
                             if selected {
-                                MINT
+                                SELECTED
                             } else {
-                                Color32::from_gray(245)
+                                crate::skin::HOVER
                             },
                         );
                     }
@@ -414,7 +425,7 @@ impl App {
                         tile.left_center() + vec2(22., 0.),
                         "git-branch",
                         25.,
-                        if selected { TEAL } else { INK },
+                        if selected { ACTION } else { INK },
                     );
                     text(
                         ui,
@@ -449,7 +460,7 @@ impl App {
                 if v.tags.is_empty() {
                     let row = block(ui, 34.);
                     let r = hit(ui, "add tag", row, "Add tag");
-                    text(ui, row, Align::Min, "+  Add tag", regular(18.), TEAL);
+                    text(ui, row, Align::Min, "+  Add tag", regular(18.), ACTION);
                     if r.clicked() {
                         self.open_editor(Dialog::Tag);
                     }
@@ -473,7 +484,7 @@ impl App {
                             tag,
                             regular(19.),
                             if r.has_focus() || r.hovered() {
-                                TEAL
+                                ACTION
                             } else {
                                 INK
                             },
@@ -491,9 +502,9 @@ impl App {
                             chip,
                             8,
                             if r.hovered() || r.has_focus() {
-                                Color32::from_rgb(180, 237, 217)
+                                crate::skin::HOVER
                             } else {
-                                MINT
+                                SELECTED
                             },
                         );
                         text(
@@ -543,9 +554,9 @@ impl App {
                                 .with_min_x(row.left() + if expanded { 35. } else { 0. }),
                             8,
                             if current {
-                                Color32::from_rgb(225, 249, 240)
+                                SELECTED
                             } else {
-                                Color32::from_gray(245)
+                                crate::skin::HOVER
                             },
                         );
                     }
@@ -557,9 +568,9 @@ impl App {
                             Stroke::new(
                                 1.4,
                                 if expanded && current {
-                                    GREEN
+                                    ACTION
                                 } else {
-                                    Color32::from_gray(157)
+                                    crate::skin::BORDER
                                 },
                             ),
                         );
@@ -568,32 +579,18 @@ impl App {
                         ui.painter().vline(
                             point.x,
                             point.y..=row.bottom() + 1.,
-                            Stroke::new(
-                                1.4,
-                                if current {
-                                    GREEN
-                                } else {
-                                    Color32::from_gray(157)
-                                },
-                            ),
+                            Stroke::new(1.4, if current { ACTION } else { crate::skin::BORDER }),
                         );
                     }
                     ui.painter().circle(
                         point,
                         if current { 9. } else { 7.5 },
                         PAPER,
-                        Stroke::new(
-                            2.,
-                            if current {
-                                GREEN
-                            } else {
-                                Color32::from_gray(135)
-                            },
-                        ),
+                        Stroke::new(2., if current { ACTION } else { MUTED }),
                     );
                     if current {
                         ui.painter()
-                            .circle_filled(point, if expanded { 11. } else { 5.5 }, GREEN);
+                            .circle_filled(point, if expanded { 11. } else { 5.5 }, ACTION);
                     }
                     if expanded {
                         self.entry_actions(

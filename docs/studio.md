@@ -2,9 +2,9 @@
 
 ## Review a project in Studio
 
-1. Open your project and choose **Open in Studio** or **Alt+S**. Layerwork [selects populated plates](evidence/review-plates.png). Toggle a plate to change the selection. The menu under the title lets you choose another checkpoint or review the working draft.
+1. Open your project and choose **Open in Studio** or **Alt+S**. Layerwork [selects populated plates](evidence/kiln-studio.png). Toggle a plate to change the selection. The menu under the title lets you choose another checkpoint or review the working draft.
 2. Check the printer, build surface, nozzle and layer settings. Confirm each AMS Lite assignment against the physical trays. A single material can use **External**. If the project still uses Generic PLA, verify the actual filament before slicing.
-3. Choose **Save 3MF only**. [Export history](evidence/export-history.png) lets you reopen or reproduce the file. Expand **File details** only if you need **Copy path** or **Show file**.
+3. Choose **Save 3MF only**. [Export history](evidence/saved-3mf.png) lets you reopen or reproduce the file. Expand **File details** only if you need **Copy path** or **Show file**.
 4. To launch Studio directly, choose **Studio settings → Locate Studio** and select your executable or executable AppImage. Choose **Remember path** to reuse it. **Generate and open** creates a new file. **Open in Studio** in the history opens an existing one. Neither action starts a print.
 
 ## Printer defaults

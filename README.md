@@ -7,9 +7,9 @@
 
 Layerwork is a desktop app for designing parts and preparing prints for Bambu Studio. Make a part or import one, try a different fit or color, and save the whole project as a checkpoint. You can design, compare revisions and export a multi-plate 3MF offline. A printer and a ChatGPT account are optional.
 
-[Quickstart](quickstart.md) · [Installation](installation.md) · [What changed](CHANGELOG.md) · [Chat on Matrix](https://matrix.to/#/%23layerwork:matrix.org)
+[Quickstart](quickstart.md) · [Installation](installation.md) · [Homebrew](docs/homebrew.md) · [What changed](CHANGELOG.md) · [Chat on Matrix](https://matrix.to/#/%23layerwork:matrix.org)
 
-![A four-color pencil cup with the branch history, scale and dimensions beside the plate](docs/evidence/part-workspace.png)
+![Five pin sizes on a build plate, with branch history and the selected pin’s dimensions and material](docs/evidence/kiln-project.png)
 
 ## What you can do
 
@@ -20,21 +20,21 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 
 | Shared filament library | Two plates ready for Studio |
 | --- | --- |
-| [![A saved spool with nozzle and bed ranges](docs/evidence/saved-spool.png)](docs/evidence/saved-spool.png) | [![The cup and tray with four AMS Lite assignments](docs/evidence/review-plates.png)](docs/evidence/review-plates.png) |
+| [![A spool with nozzle and bed ranges](docs/evidence/kiln-shelf.png)](docs/evidence/kiln-shelf.png) | [![Pins, clips and AMS Lite assignments in Studio review](docs/evidence/kiln-studio.png)](docs/evidence/kiln-studio.png) |
 
-[Create a project](docs/evidence/blank-project.png) · [See the Assistant](docs/evidence/project-chat.png) · [Choose your printer defaults](docs/evidence/settings.png)
+[Create a project](docs/evidence/kiln-create.png) · [Compare models](docs/evidence/kiln-import.png) · [Preview an Assistant edit](docs/evidence/kiln-assistant.png) · [Set printer defaults](docs/evidence/kiln-settings.png)
 
 ## Set up future projects
 
-- **Project location.** Open [Settings](docs/evidence/settings.png), edit **Project storage → Default project location** and choose **Save changes**. Layerwork starts with `~/Documents/Layerwork`. It creates and renames project folders for you. Existing projects stay where they are.
+- **Project location.** Open [Settings](docs/evidence/kiln-settings.png), edit **Project storage → Default project location** and choose **Save changes**. Layerwork starts with `~/Documents/Layerwork`. It creates and renames project folders for you. Existing projects stay where they are.
 - **Printer defaults.** Choose **A1** or **A1 mini**, your nozzle diameter (0.2, 0.4, 0.6 or 0.8 mm) and the [build surface](docs/evidence/build-surfaces.png). Save each printer’s settings. Existing projects keep their hardware. [Supported combinations](docs/studio.md#printer-defaults)
 - **Projects.** Press **Alt+6** to [rename a project](docs/evidence/manage-project.png), copy a checkpoint or archive old work. You can [back up a project and the shared library together](docs/recovery.md).
 
 ## Work with parts and plates
 
-- **Import a part.** Press **Alt+5** for a [local STL, 3MF or STEP file](docs/import.md#bring-in-a-model), [MakerWorld or Thingiverse](docs/discovery.md). Drop a file, paste a link or use **Open copied link**. STL files default to millimeters. Open **STL options** for other units. Each project supports up to one million triangles across all plates.
+- **Import a part.** Press **Alt+5** to choose [local STL, 3MF or STEP files](docs/import.md#bring-in-a-model) or search [MakerWorld or Thingiverse](docs/discovery.md). Compare up to six files, pick a plate and double-click a model to preview it. STL files default to millimeters. Open **Direct import → STL options** for other units. Each project supports up to one million triangles across all plates.
 - **Design a part.** On a blank plate, choose **Create a part**. Start with a pin, clip, box, sphere, cylinder or closed sketch. Open **Parts on plate → … → Part tools** for placement, alignment and cuts. Preview changes and apply the ones you want. [Modeling guide](docs/modeling.md)
-- **Inspect the model.** Drag to orbit, middle-drag to pan and scroll to zoom. Click the view cube for a straight-on view. With the view focused, press **F** to fit the selection or **Home** to reset.
+- **Inspect the model.** Drag to orbit, middle-drag to pan and scroll to zoom. Click the view cube for a straight-on view. With the view focused, press **F** for the selection, **Shift+F** for all visible parts or **Home** for the entire plate.
 - **Arrange parts.** Select a part and choose **Move**, **Duplicate** or **Delete**. Drag in the top view to place the part. Change **Scale** to resize it uniformly. Fold **Dimensions** to leave just the percentage visible. [Placement and scaling](docs/modeling.md#place-and-scale-a-part)
 - **Add a plate.** Choose **+** beside the plate selector. To move a part, return to its plate, select it and choose **Plate → Manage plates → Move selection to plate 2**. [Try three plates](docs/testing.md#try-three-build-plates)
 - **Branch the whole project.** Use **+** beside **Branches**. If you have a draft, Layerwork [offers to save a checkpoint first](docs/evidence/branch-from-draft.png). The new branch starts with every plate, part and color from that checkpoint. Select an earlier checkpoint to inspect it, then **Back to latest** to resume your work.
@@ -43,10 +43,10 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 
 ## Use your own filaments
 
-Press [**Alt+2**](docs/evidence/saved-spool.png) on the start screen or in any project. Your spools, labels, print tests and AMS Lite tray plans are shared across projects for your desktop account. Changing the project location, switching branches or opening a recovery keeps the same shelf. Saved designs keep their original colors.
+Press [**Alt+2**](docs/evidence/kiln-shelf.png) on the start screen or in any project. Your spools, labels, print tests and AMS Lite tray plans are shared across projects for your desktop account. Changing the project location, switching branches or opening a recovery keeps the same shelf. Saved designs keep their original colors.
 
-1. Select [**Filaments → Add new**](docs/evidence/add-filament.png). Enter the spool’s name, material and color. Set the target nozzle and bed temperatures. Check **Range** to add the printed minimum and maximum. If you know the maximum printing speed, enable it and enter the value. Choose **Save reviewed profile**. Prefer a photo? Use [**Scan**](docs/evidence/label-scanner.png) and check every suggested value before saving.
-2. Under **Inventory**, mark your spools **In stock** and choose **Save stock**. In **AMS Lite trays**, record the spools loaded for each printer. These are your local notes.
+1. Open [**Filaments → Add new**](docs/evidence/kiln-method.png). Choose **Enter manually → Enter details** or **Scan a label → Add photos**. The [label scanner](docs/evidence/kiln-scan.png) uses ChatGPT. Manual entry works offline.
+2. Check the [spool color and temperatures](docs/evidence/kiln-details.png). Use **Range** to enter printed limits and expand **Print settings** for maximum printing speed and flow. On [**Review filament**](docs/evidence/kiln-stock.png), check **In stock** and choose **Save filament**. You can change availability later in **Inventory** or record which spools are loaded under **AMS Lite trays**.
 3. In **Models**, select a part and open its material menu for a single color. For stripes, choose **Parts on plate → … → Split into colors**. Check the preview, choose **Apply preview**, then save a checkpoint.
 
 If a spool is missing from the shelf, check **Inventory** for out-of-stock and archived spools. You can also [recover missing filaments from a backup](docs/recovery.md#back-up-and-restore-in-layerwork).
@@ -55,9 +55,9 @@ If a spool is missing from the shelf, check **Inventory** for out-of-stock and a
 
 ## Add photos from your phone
 
-Open the paperclip in **Assistant** or choose **Filaments → Scan**. Select **Phone camera** and scan the QR code on a trusted private network. Take several photos or [choose a group from your library](docs/evidence/phone-batch.png). Tap **Send** once for the whole selection. One code works for one transfer of up to eight pictures and expires after three minutes.
+Open the paperclip in **Assistant** or choose **Filaments → Scan**. Select **Phone camera** and scan the QR code on a trusted private network. Take a picture or choose several from your library. Use [**Add more**](docs/evidence/kiln-phone-review.png) for additional shots, then send the group to your computer. One code works for one transfer of up to eight pictures and expires after three minutes.
 
-Check each thumbnail on your computer. Choose **Crop** to send just the area you need or **Remove** to leave out a photo. [Phone setup and troubleshooting](docs/media.md#take-a-photo-with-a-phone)
+On your computer, select a thumbnail and choose **Crop** or **Remove**. You can write a question in the same window. **Back** keeps the draft in Assistant. **Send to ChatGPT** submits it immediately. [Phone setup and troubleshooting](docs/media.md#take-a-photo-with-a-phone)
 
 ## Use the AI assistant
 
@@ -86,6 +86,10 @@ Join [#layerwork:matrix.org](https://matrix.to/#/%23layerwork:matrix.org) to cha
 [Report a bug or suggest a feature](https://github.com/drewhaker/layerwork/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 Keep private projects, photos, chat logs and sign-in links out of public reports. For security issues, use the [private reporting instructions](SECURITY.md).
+
+## Credits
+
+Layerwork was designed and developed with help from [OpenAI Codex](https://openai.com/codex/).
 
 ## License
 

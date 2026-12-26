@@ -1,5 +1,15 @@
 use super::*;
 
+// Collapsing into one control is safe only if editing it means the same
+// thing for both layers of both spools. Always show asymmetric evidence.
+fn same_bed(link: &Link, pair: [&Filament; 2]) -> bool {
+    link.first_bed == link.bed
+        && pair.iter().all(|f| {
+            let claims = f.properties().claims;
+            claims.first_bed == claims.bed
+        })
+}
+
 fn on_file<'a>(stock: &'a Stock, link: &Link) -> Option<&'a Link> {
     stock.links().iter().find(|saved| {
         saved.id == link.id
@@ -20,6 +30,7 @@ impl App {
     ) {
         let w = ui.available_width();
         if w >= 1060. {
+            ui.add_space(9.);
             ui.horizontal_top(|ui| {
                 let panel = (w * 0.245).min(345.);
                 ui.allocate_ui_with_layout(vec2(panel, 0.), Layout::top_down(Align::Min), |ui| {
@@ -57,7 +68,9 @@ impl App {
             });
         });
         let editor = &mut self.filaments;
+        ui.add_space(7.);
         search(ui, &mut editor.link_filter, w);
+        ui.add_space(8.);
         ui.label(skin::strong("My filaments", 24.));
         ui.horizontal_wrapped(|ui| {
             ui.label("Choose");
@@ -95,11 +108,7 @@ impl App {
                         ui.painter().rect_filled(
                             r,
                             8.,
-                            if chosen {
-                                skin::MINT
-                            } else {
-                                Color32::from_rgb(242, 249, 247)
-                            },
+                            if chosen { skin::SELECTED } else { skin::HOVER },
                         );
                     }
                     spool::paint(ui, rect(r, 12., 6., 45., 64.), color(f));
@@ -164,15 +173,8 @@ impl App {
             let action = hit(ui, (&l.id, "choose"), r, &name);
             let active = l.id == self.filaments.link.id;
             if action.hovered() || action.has_focus() || active {
-                ui.painter().rect_filled(
-                    r,
-                    9.,
-                    if active {
-                        skin::MINT
-                    } else {
-                        Color32::from_rgb(238, 245, 243)
-                    },
-                );
+                ui.painter()
+                    .rect_filled(r, 9., if active { skin::SELECTED } else { skin::HOVER });
             }
             pair_dots(ui, rect(r, 8., 0., 48., r.height()), pair, 10.);
             text(
@@ -252,15 +254,19 @@ impl App {
         }
         let outcome = on_file(v.stock, l)
             .and_then(|saved| result(v.stock, saved, v.hardware.get(saved.printer), pin));
+        if sidebar {
+            ui.add_space(8.);
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label(skin::strong(
                 pair_name(pair),
-                if width > 650. { 39. } else { 26. },
+                if width > 650. { 43. } else { 26. },
             ));
             let (r, _) = ui.allocate_exact_size(vec2(145., 43.), Sense::hover());
             badge(ui, r, outcome.map(|o| o.test.outcome.as_str()));
         });
         if width >= 785. {
+            ui.add_space(15.);
             let (r, _) = ui.allocate_exact_size(vec2(width, 292.), Sense::hover());
             compare(ui, rect(r, 0., 18., width * 0.68, 254.), pair, true, pin);
             e.browser
@@ -272,7 +278,19 @@ impl App {
             let (r, _) = ui.allocate_exact_size(vec2(width, 174.), Sense::hover());
             e.browser.links.preview(ui, r, pin, pair);
         }
-        ui.label(skin::strong("Shared settings", 28.));
+        let same = same_bed(l, pair);
+        if !same {
+            e.separate_bed = true;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(skin::strong("Shared settings", 28.));
+            ui.add_enabled_ui(same, |ui| {
+                skin::checkbox(ui, &mut e.separate_bed, "Separate first layer")
+            })
+            .inner
+            .on_disabled_hover_text("Bed temperatures or printed ranges differ between layers.");
+        });
+        let unified = !e.separate_bed;
         let settings = egui::Frame::new()
             .corner_radius(9.)
             .inner_margin(12)
@@ -280,8 +298,13 @@ impl App {
         settings.show(ui, |ui| {
             ui.set_width(ui.available_width());
             for first in [true, false] {
+                if unified && first {
+                    continue;
+                }
                 let decision = l.ranges(&v.stock.profiles, first, None);
-                let (label, selected) = if first {
+                let (label, selected) = if unified {
+                    ("Bed", &mut l.bed)
+                } else if first {
                     ("First bed", &mut l.first_bed)
                 } else {
                     ("Later bed", &mut l.bed)
@@ -298,7 +321,7 @@ impl App {
                                     overlap.min, overlap.max
                                 ))
                                 .color(if inside {
-                                    skin::TEAL
+                                    skin::GREEN
                                 } else {
                                     Color32::DARK_RED
                                 }),
@@ -318,6 +341,9 @@ impl App {
                     }
                 });
                 ui.separator();
+            }
+            if unified {
+                l.first_bed = l.bed;
             }
             ui.horizontal_wrapped(|ui| {
                 setting(ui, "Outer wall", &mut l.process.outer_mm_s, "mm/s");
@@ -359,7 +385,14 @@ impl App {
         if !active {
             ui.label("Restock the selected spools or choose current revisions.");
         }
-        field(ui, "Reason for combining these materials", &mut l.rationale);
+        if width >= 620. {
+            ui.horizontal(|ui| {
+                ui.label("Reason for combining");
+                ui.add(line(&mut l.rationale, ui.available_width()));
+            });
+        } else {
+            field(ui, "Reason for combining these materials", &mut l.rationale);
+        }
         if before != *l {
             l.confirmed = false;
         }
@@ -367,7 +400,8 @@ impl App {
             self.link_controls(ui, v, saved, outcome);
             return;
         }
-        ui.checkbox(
+        skin::checkbox(
+            ui,
             &mut l.confirmed,
             "I reviewed both nozzle values, the shared bed and process",
         );
@@ -377,20 +411,31 @@ impl App {
                 ui.colored_label(Color32::DARK_RED, err.to_string());
             }
         }
-        let save = ui
-            .add_enabled_ui(
-                active && validation.is_ok() && compatible.is_ok() && !new_process,
-                |ui| skin::action(ui, "Save linked profile", "save", 0., 50., true),
-            )
+        let can_save = active && validation.is_ok() && compatible.is_ok() && !new_process;
+        let note = "Save the linked profile to prepare a one-pin test.";
+        let button = |ui: &mut Ui| {
+            ui.add_enabled_ui(can_save, |ui| {
+                skin::action(ui, "Save linked profile", "", 260., 52., true)
+            })
             .inner
-            .clicked();
+            .clicked()
+        };
+        let save = if width >= 745. {
+            ui.horizontal(|ui| {
+                ui.label(note);
+                ui.with_layout(Layout::right_to_left(Align::Center), button)
+                    .inner
+            })
+            .inner
+        } else {
+            ui.label(note);
+            button(ui)
+        };
         if let Some(process) = save_process {
             self.save_process_revision(process, hardware);
         } else if save {
             let link = l.clone();
             self.library_job("Save filament link", move |b| save_link(b, link, hardware));
-        } else {
-            ui.label("Save the linked profile to prepare a one-pin test.");
         }
     }
 }
@@ -427,6 +472,21 @@ fn save_link(b: MaterialStore<'_>, link: Link, hardware: Hardware) -> Result<Not
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_single_bed_control_requires_matching_values_and_layer_ranges() {
+        let [a, mut b] = example_filaments();
+        let mut link = Link::default();
+        assert!(same_bed(&link, [&a, &b]));
+        link.first_bed += 1;
+        assert!(!same_bed(&link, [&a, &b]));
+        link.first_bed = link.bed;
+        let claims = &mut b.settings.as_mut().unwrap().claims;
+        claims.first_bed = None;
+        assert!(!same_bed(&link, [&a, &b]));
+        b.settings.as_mut().unwrap().claims.first_bed = Some(Range { min: 56., max: 65. });
+        assert!(!same_bed(&link, [&a, &b]));
+    }
 
     #[test]
     fn changes_require_fresh_stock_and_preserve_the_saved_process_and_pair() -> Result<()> {

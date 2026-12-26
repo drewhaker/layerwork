@@ -6,7 +6,7 @@ Layerwork uses [OpenAI’s sign-in flow for locally hosted and open-source apps]
 
 ## Design and ask questions
 
-Press **Alt+3** in a project. Ask a question, describe an edit or attach a photo with the paperclip. Include known measurements and tolerances in the message. **Enter** and the send arrow submit immediately. **Shift+Enter** starts a new line. Check your attachments and [what goes with a message](#what-leaves-the-computer) before sending.
+Press **Alt+3** in a project. Ask a question, describe an edit or attach a photo with the paperclip. The [photo picker](media.md) shares your draft with Assistant. **Back** returns to the chat with your message and crops intact. Include known measurements and tolerances in the message. **Enter** and the send arrow submit immediately. **Shift+Enter** starts a new line. Check your attachments and [what goes with a message](#what-leaves-the-computer) before sending.
 
 **Try a design request** such as “On a new branch, use the slotted panel on plate 1 to make a snap-in headphone holder on plate 2. The panel is vertical. Print the hook on its side.” Describe your own part and any critical dimensions. The Assistant can use all plates, add a plate, extrude a side profile, join shapes, cut holes, or edit an existing part. A detailed mesh may need a separate mating part. Check clearances and print a test piece before relying on a fit.
 

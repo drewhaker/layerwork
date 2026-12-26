@@ -124,14 +124,13 @@ impl Handoff {
             ui.available_width() - 60. * scale,
         );
         let rect = row(ui, (55. * scale).max(text.size().y + 16.));
-        ui.painter()
-            .rect_filled(rect, 10, Color32::from_rgb(226, 249, 240));
+        ui.painter().rect_filled(rect, 10, HOVER);
         paint_icon(
             ui,
             rect.left_center() + vec2(29. * scale, 0.),
             "info",
             28. * scale,
-            ACCENT,
+            ACTION,
         );
         ui.painter().galley(
             rect.left_center() + vec2(59. * scale, -text.size().y / 2.),
@@ -166,7 +165,7 @@ impl Handoff {
                 .map_or("Choose a filament", |p| p.name.as_str());
             let hint = format!("{caption} · {name}");
             let response = hit(ui, rect, ("tray", n), &hint).on_hover_text(&hint);
-            outline(ui, &response, Color32::WHITE, Color32::TRANSPARENT);
+            outline(ui, &response, PAPER, Color32::TRANSPARENT);
             if let Some(f) = id.and_then(|id| self.design.profiles.get(id)) {
                 filaments::spool::paint(ui, body, swatch_color(f));
             } else {
@@ -181,17 +180,11 @@ impl Handoff {
                 }
                 ui.painter().extend(egui::Shape::dashed_line(
                     &path,
-                    Stroke::new(1.55, Color32::from_rgb(153, 164, 175)),
+                    Stroke::new(1.55, BORDER),
                     9. * scale,
                     7. * scale,
                 ));
-                paint_icon(
-                    ui,
-                    body.center(),
-                    "plus",
-                    35. * scale,
-                    Color32::from_gray(136),
-                );
+                paint_icon(ui, body.center(), "plus", 35. * scale, MUTED);
             }
             ui.painter().text(
                 pos2(x, body.bottom() + 21. * scale),
@@ -251,7 +244,7 @@ impl Handoff {
             profile.name,
             self.material_parts(id)
         ));
-        outline(ui, &details, Color32::WHITE, LINE);
+        outline(ui, &details, PAPER, BORDER);
         let color = Rect::from_center_size(
             field.left_center() + vec2(30. * scale, 0.),
             vec2(29., 29.) * scale,
@@ -302,11 +295,11 @@ impl Handoff {
         outline(
             ui,
             &response,
-            Color32::WHITE,
+            PAPER,
             if multi && slot.is_none() {
                 ui.visuals().warn_fg_color
             } else {
-                LINE
+                BORDER
             },
         );
         let size = if slot.is_some() {
@@ -366,7 +359,7 @@ impl Handoff {
             self.settings_open = !self.settings_open;
         }
         if button.hovered() || button.has_focus() {
-            ui.painter().rect_filled(rect, 4, WASH);
+            ui.painter().rect_filled(rect, 4, HOVER);
         }
         for y in [rect.top(), rect.bottom()] {
             ui.painter()

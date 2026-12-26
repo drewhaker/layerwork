@@ -6,6 +6,36 @@ use std::fs;
 const EXAMPLE: &str = "example-pla-v1";
 
 #[test]
+fn reviewed_stock_and_revision_are_atomic_and_replays_keep_later_stock() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Library::open(&dir.path().join("library.sqlite3"))?;
+    let save = || db.save_profile_revision_with_stock("v1", "spool", None, b"{}", Some(false));
+    save()?;
+    let mut stock = db.stock("spool")?;
+    assert!(!stock.is_available());
+    assert!(db.managed_stock()?.contains("spool"));
+    stock.spool_label = "Green".into();
+    stock.available = true;
+    db.save_stock(&stock)?;
+    save()?;
+    assert_eq!(db.stock("spool")?, stock);
+    let revise =
+        || db.save_profile_revision_with_stock("v2", "spool", Some("v1"), b"{}", Some(false));
+    stock.archived = true;
+    db.save_stock(&stock)?;
+    assert!(revise().is_err());
+    assert_eq!(db.profile_records()?.len(), 1);
+    assert_eq!(db.stock("spool")?, stock);
+    stock.archived = false;
+    db.save_stock(&stock)?;
+    revise()?;
+    stock.available = false;
+    assert_eq!(db.stock("spool")?, stock);
+    assert_eq!(db.profile_records()?.len(), 2);
+    Ok(())
+}
+
+#[test]
 fn stock_is_shared_by_identity_and_never_changes_a_revision() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("library.sqlite3");

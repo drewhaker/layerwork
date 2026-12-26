@@ -3,7 +3,9 @@
 use super::widgets::{hit, item, popup, rect, rule, surface, text, tick, zone};
 use super::*;
 use crate::assistant::Intent;
-use crate::skin::{action, bold, paint_icon, regular, GREEN, MUTED, PAPER};
+use crate::skin::{
+    action, bold, paint_icon, regular, ACTION_HOVER, BORDER, HOVER, PAPER, SELECTED,
+};
 use egui::{vec2, Align, Align2, Rect, Stroke, StrokeKind, Ui};
 use projects::checkpoint::{Choice, Source};
 
@@ -51,6 +53,49 @@ const STARTS: [(Start, &str, &[u8]); 6] = [
     ),
 ];
 
+/// Remove the original white (or pale green plate) matte once, leaving
+/// shadows transparent over idle, hover, selected and disabled cards. Only
+/// the two illustrations' guide marks follow the accent, never the objects.
+fn illustration(start: Start, art: &[u8]) -> egui::ColorImage {
+    let mut icon = eframe::icon_data::from_png_bytes(art).expect("embedded illustration");
+    let width = icon.width as usize;
+    for (i, pixel) in icon.rgba.chunks_exact_mut(4).enumerate() {
+        let (r, g, b) = (pixel[0], pixel[1], pixel[2]);
+        let guide = match start {
+            Start::File => i % width < 190, // wireframe and arrow
+            Start::Copy => i / width > 103, // checkpoint line
+            _ => false,
+        };
+        let green = g.saturating_sub(r);
+        if guide && (green > 22 || g >= 250) {
+            let opacity = green.saturating_sub(18).saturating_mul(3);
+            pixel.copy_from_slice(&INK.gamma_multiply_u8(opacity).to_array());
+        } else if start == Start::Blank {
+            // The grid is neutral gray. Keep it opaque even where it is
+            // close in brightness to the green background.
+            if green >= 12 && g > b {
+                let a = (g - b)
+                    .saturating_mul(40)
+                    .min(95u8.saturating_sub(green).saturating_mul(6));
+                let shadow = 251u8.saturating_sub(g);
+                let subject = Color32::from_rgb(r, g, b).gamma_multiply_u8(255 - a);
+                let shade = Color32::from_black_alpha(shadow).gamma_multiply_u8(a);
+                pixel.copy_from_slice(&(subject + shade).to_array());
+            }
+        } else {
+            // Subtract just the white contribution from light neutrals.
+            let low = r.min(g).min(b);
+            if low >= 251 {
+                pixel.fill(0);
+            } else {
+                let matte = low.saturating_sub(148).saturating_mul(4).min(low);
+                pixel.copy_from_slice(&[r - matte, g - matte, b - matte, 255 - matte]);
+            }
+        }
+    }
+    egui::ColorImage::from_rgba_premultiplied([width, icon.height as usize], &icon.rgba)
+}
+
 pub(super) struct Setup {
     name: String,
     pub(super) printer: Printer,
@@ -58,6 +103,7 @@ pub(super) struct Setup {
     checkpoint: Choice,
     source: Option<Source>,
     error: String,
+    reveal_copy: bool,
 }
 impl Setup {
     pub(super) fn choose_source(&mut self, source: Option<Source>) {
@@ -74,28 +120,31 @@ impl Setup {
             checkpoint: Choice::Latest,
             source: None,
             error: String::new(),
+            reveal_copy: false,
         }
     }
     fn tile(&mut self, ui: &Ui, bounds: Rect, start: Start, label: &str, art: &[u8]) {
         let r = hit(ui, start, bounds, label);
+        if r.gained_focus() {
+            r.scroll_to_me(None);
+        }
         if r.clicked() {
             self.choice = start;
             self.error.clear();
+            self.reveal_copy = start == Start::Copy;
         }
         let selected = start == self.choice;
         let bg = if selected {
-            Color32::from_rgb(228, 252, 244)
+            SELECTED
         } else if r.hovered() {
-            Color32::from_rgb(245, 253, 249)
+            HOVER
         } else {
             PAPER
         };
-        let border = if selected || r.has_focus() {
-            GREEN
-        } else if r.hovered() {
-            TEAL
+        let border = if selected || r.has_focus() || r.hovered() {
+            ACTION
         } else {
-            crate::skin::LINE
+            BORDER
         };
         ui.painter().rect(
             bounds,
@@ -128,35 +177,12 @@ impl Setup {
             bounds.height() - title_h - 5.,
         );
         if ui.is_rect_visible(slot) {
-            let id = egui::Id::new(("new project illustration", start, bg));
+            let id = egui::Id::new(("new project illustration", start));
             let texture = ui
                 .ctx()
                 .data(|d| d.get_temp::<egui::TextureHandle>(id))
                 .unwrap_or_else(|| {
-                    let icon =
-                        eframe::icon_data::from_png_bytes(art).expect("embedded illustration");
-                    let mut rgba = icon.rgba;
-                    // Matte out the flat tile background so the same illustration
-                    // follows the native hover, focus and selected states.
-                    let matte = if start == Start::Blank {
-                        [227_u8, 252, 244]
-                    } else {
-                        [254; 3]
-                    };
-                    for pixel in rgba.chunks_exact_mut(4) {
-                        let delta = (0..3).map(|i| matte[i].abs_diff(pixel[i])).max().unwrap();
-                        let coverage = ((f32::from(delta) - 4.) / 26.).clamp(0., 1.);
-                        for i in 0..3 {
-                            let difference = f32::from(pixel[i]) - f32::from(matte[i]);
-                            let flat = f32::from(bg[i]) + difference * coverage.sqrt();
-                            pixel[i] = (flat * (1. - coverage) + f32::from(pixel[i]) * coverage)
-                                .clamp(0., 255.) as u8;
-                        }
-                    }
-                    let image = egui::ColorImage::from_rgba_unmultiplied(
-                        [icon.width as usize, icon.height as usize],
-                        &rgba,
-                    );
+                    let image = illustration(start, art);
                     let handle = ui
                         .ctx()
                         .load_texture(label, image, egui::TextureOptions::LINEAR);
@@ -175,7 +201,7 @@ impl Setup {
                 texture.id(),
                 image.translate(offset),
                 Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-                PAPER,
+                Color32::WHITE,
             );
         }
         if selected {
@@ -184,7 +210,7 @@ impl Setup {
                 ui,
                 rect(bounds, bounds.width() - size - 14., 15., size, size),
                 size,
-                GREEN,
+                ACTION,
             );
         }
         if start == Start::Copy {
@@ -244,18 +270,17 @@ pub(super) fn printer_control(ui: &Ui, bounds: Rect, printer: &mut Printer, icon
 
 impl App {
     pub(super) fn new_project(&mut self, ui: &mut Ui) {
-        let page_height = ui.available_height();
-        egui::ScrollArea::vertical()
+        // The cards can scroll, but submission and validation always stay in view.
+        let page = ui.available_rect_before_wrap();
+        let width = (page.width() - if page.width() > 800. { 72. } else { 32. }).clamp(230., 1176.);
+        let stacked = width < 730.;
+        let footer = if stacked { 114. } else { 84. };
+        let body = page.with_max_y(page.bottom() - footer);
+        let mut form = zone(ui, "setup fields", body);
+        let enter = egui::ScrollArea::vertical()
             .id_salt("new-project")
             .auto_shrink([false, false])
-            .show(ui, |ui| {
-                let width = (ui.available_width()
-                    - if ui.available_width() > 800. {
-                        72.
-                    } else {
-                        32.
-                    })
-                .clamp(230., 1176.);
+            .show(&mut form, |ui| {
                 let columns = if width >= 870. {
                     3
                 } else if width >= 540. {
@@ -289,12 +314,11 @@ impl App {
                     } else {
                         0.
                     };
-                let footer = if narrow { 128. } else { 84. };
                 // Let the illustrations make room for the checkpoint fields
                 // and footer. Short windows can scroll once cards reach their
                 // minimum height, keeping labels and controls full-sized.
                 let gaps = gap * (rows - 1) as f32;
-                let room = page_height - start - gaps - below_cards - footer;
+                let room = body.height() - start - gaps - below_cards;
                 let row_height = if desktop {
                     ((room + 25.) / rows as f32).clamp(190., 249.)
                 } else {
@@ -306,8 +330,7 @@ impl App {
                     row_height
                 };
                 let last = start + (row_height + gap) * (rows - 1) as f32 + last_height;
-                let foot = last + below_cards;
-                let height = foot + footer;
+                let height = last + below_cards;
                 let (frame, _) = ui
                     .allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
                 let panel = Align2::CENTER_TOP.align_size_within_rect(vec2(width, height), frame);
@@ -334,7 +357,7 @@ impl App {
                     Align::Min,
                     "Project name",
                     regular(20.),
-                    MUTED,
+                    INK,
                 );
                 let field = box_at(1., fields + 39., field_width - 2., 48.);
                 let mut name_ui = zone(ui, "name", field.expand(2.));
@@ -356,7 +379,7 @@ impl App {
                     Align::Min,
                     "Printer",
                     regular(20.),
-                    MUTED,
+                    INK,
                 );
                 printer_control(
                     ui,
@@ -398,114 +421,121 @@ impl App {
                     self.setup.tile(&cell, bounds, choice, label, art);
                 }
                 if copy {
-                    self.copy_source(
-                        ui,
-                        box_at(0., last + 15., width, if narrow { 125. } else { 67. }),
-                        narrow,
-                    );
-                }
-                line(ui, foot);
-                let bottom = foot + if narrow { 55. } else { 18. };
-                let hint_width = if narrow { width } else { width - 374. };
-                let message = if self.setup.error.is_empty() {
-                    "Saved automatically on this device"
-                } else {
-                    &self.setup.error
-                };
-                let note = box_at(0., foot + if narrow { 4. } else { 16. }, hint_width, 46.);
-                let color = if self.setup.error.is_empty() {
-                    MUTED
-                } else {
-                    ui.visuals().error_fg_color
-                };
-                paint_icon(
-                    ui,
-                    note.left_center() + vec2(13., 0.),
-                    if self.setup.error.is_empty() {
-                        "cloud-check"
-                    } else {
-                        "circle-alert"
-                    },
-                    24.,
-                    color,
-                );
-                text(
-                    ui,
-                    rect(note, 36., 0., note.width() - 36., note.height()),
-                    Align::Min,
-                    message,
-                    regular(if narrow { 16. } else { 18. }),
-                    color,
-                );
-                let primary = width.min(217.).min(width * 0.62);
-                let secondary = (width - primary - 12.).min(120.);
-                let mut cancel = zone(
-                    ui,
-                    "cancel setup",
-                    box_at(width - primary - 14. - secondary, bottom, secondary, 49.),
-                );
-                let active = self.view.is_some();
-                if action(
-                    &mut cancel,
-                    if active { "Cancel" } else { "Projects" },
-                    "",
-                    secondary,
-                    48.,
-                    false,
-                )
-                .clicked()
-                {
-                    self.panel = if active {
-                        Panel::Model
-                    } else {
-                        Panel::Projects
-                    };
-                    self.setup = Setup::new(self.defaults.printer);
-                }
-                let button = box_at(width - primary, bottom, primary, 49.);
-                let r = hit(ui, "create", button, "Create project");
-                ui.painter().rect_filled(
-                    button,
-                    9,
-                    if r.has_focus() || r.hovered() {
-                        GREEN
-                    } else {
-                        TEAL
-                    },
-                );
-                let with_icon = primary >= 197.;
-                text(
-                    ui,
-                    rect(
-                        button,
-                        4.,
-                        0.,
-                        primary - if with_icon { 35. } else { 8. },
-                        49.,
-                    ),
-                    Align::Center,
-                    "Create project",
-                    bold(if with_icon { 20. } else { 17. }),
-                    PAPER,
-                );
-                if with_icon {
-                    paint_icon(
-                        ui,
-                        button.right_center() - vec2(33., 0.),
-                        "play",
-                        21.,
-                        PAPER,
-                    );
-                }
-                if r.clicked()
-                    || entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                {
-                    if let Err(e) = self.create_project() {
-                        self.log.start("Create project").failed(&e);
-                        self.setup.error = e.to_string();
+                    let source = box_at(0., last + 15., width, if narrow { 125. } else { 67. });
+                    self.copy_source(ui, source, narrow);
+                    if std::mem::take(&mut self.setup.reveal_copy) {
+                        ui.scroll_to_rect(source, None);
                     }
                 }
-            });
+                entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+            })
+            .inner;
+        let panel = Align2::CENTER_BOTTOM.align_size_within_rect(vec2(width, footer), page);
+        self.creation_actions(ui, panel, stacked, enter);
+    }
+
+    fn creation_actions(&mut self, ui: &mut Ui, panel: Rect, stacked: bool, enter: bool) {
+        let width = panel.width();
+        let box_at = |x, y, w, h| rect(panel, x, y, w, h);
+        rule(ui, panel.left_top(), panel.right_top());
+        let bottom = if stacked { 55. } else { 18. };
+        let hint_width = if stacked { width } else { width - 374. };
+        let message = if self.setup.error.is_empty() {
+            "Saved automatically on this device"
+        } else {
+            &self.setup.error
+        };
+        let note = box_at(0., if stacked { 4. } else { 16. }, hint_width, 46.);
+        let color = if self.setup.error.is_empty() {
+            INK
+        } else {
+            ui.visuals().error_fg_color
+        };
+        paint_icon(
+            ui,
+            note.left_center() + vec2(13., 0.),
+            if self.setup.error.is_empty() {
+                "cloud-check"
+            } else {
+                "circle-alert"
+            },
+            24.,
+            color,
+        );
+        text(
+            ui,
+            rect(note, 36., 0., note.width() - 36., note.height()),
+            Align::Min,
+            message,
+            regular(if stacked { 16. } else { 18. }),
+            color,
+        );
+        let primary = width.min(217.).min(width * 0.62);
+        let secondary = (width - primary - 14.).min(120.);
+        let mut cancel = zone(
+            ui,
+            "cancel setup",
+            box_at(width - primary - 14. - secondary, bottom, secondary, 49.),
+        );
+        let active = self.view.is_some();
+        if action(
+            &mut cancel,
+            if active { "Cancel" } else { "Projects" },
+            "",
+            secondary,
+            48.,
+            false,
+        )
+        .clicked()
+        {
+            self.panel = if active {
+                Panel::Model
+            } else {
+                Panel::Projects
+            };
+            self.setup = Setup::new(self.defaults.printer);
+        }
+        let button = box_at(width - primary, bottom, primary, 49.);
+        let r = hit(ui, "create", button, "Create project");
+        ui.painter().rect_filled(
+            button,
+            9,
+            if r.has_focus() || r.hovered() {
+                ACTION_HOVER
+            } else {
+                ACTION
+            },
+        );
+        let with_icon = primary >= 197.;
+        text(
+            ui,
+            rect(
+                button,
+                4.,
+                0.,
+                primary - if with_icon { 35. } else { 8. },
+                49.,
+            ),
+            Align::Center,
+            "Create project",
+            bold(if with_icon { 20. } else { 17. }),
+            PAPER,
+        );
+        if with_icon {
+            paint_icon(
+                ui,
+                button.right_center() - vec2(33., 0.),
+                "play",
+                21.,
+                PAPER,
+            );
+        }
+        if r.clicked() || enter {
+            if let Err(e) = self.create_project() {
+                self.log.start("Create project").failed(&e);
+                self.setup.error = e.to_string();
+            }
+        }
     }
 
     fn copy_source(&mut self, ui: &mut Ui, area: Rect, narrow: bool) {
@@ -648,5 +678,42 @@ impl App {
             }),
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changing_card_selection_reuses_the_illustration() {
+        let ctx = egui::Context::default();
+        crate::skin::install(&ctx);
+        let mut setup = Setup::new(Printer::A1);
+        let (start, label, artwork) = STARTS[0];
+        let image = illustration(start, artwork);
+        assert_eq!(image[(0, 0)], Color32::TRANSPARENT);
+        assert!(image[(image.width() / 2, image.height() / 2)].is_opaque());
+        let draw = |setup: &mut Setup| {
+            let frame = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let bounds = ui.allocate_space(vec2(380., 245.)).1;
+                    setup.tile(ui, bounds, start, label, artwork);
+                });
+            });
+            let uploads = frame
+                .textures_delta
+                .set
+                .iter()
+                .filter(|(_, delta)| delta.image.size() == image.size)
+                .count();
+            let selected = frame.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Rect(r) if r.fill == SELECTED && r.stroke.color == ACTION)
+            });
+            (uploads, selected)
+        };
+        assert_eq!(draw(&mut setup), (1, true));
+        setup.choice = Start::Photo;
+        assert_eq!(draw(&mut setup), (0, false));
     }
 }

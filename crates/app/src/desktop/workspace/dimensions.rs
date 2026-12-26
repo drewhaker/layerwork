@@ -185,7 +185,7 @@ fn stepper(ui: &mut Ui, row: Rect, label: &str, value: &mut f64, editable: bool,
             &format!("{label} {delta:+} {unit}"),
         );
         if r.hovered() || r.has_focus() {
-            ui.painter().rect_filled(cell.shrink(2.), 4, MINT);
+            ui.painter().rect_filled(cell.shrink(2.), 4, SELECTED);
         }
         paint_icon(
             ui,
@@ -201,14 +201,7 @@ fn stepper(ui: &mut Ui, row: Rect, label: &str, value: &mut f64, editable: bool,
     ui.painter().rect_stroke(
         bounds,
         10,
-        Stroke::new(
-            1.25,
-            if focus {
-                TEAL
-            } else {
-                Color32::from_rgb(198, 205, 215)
-            },
-        ),
+        Stroke::new(1.25, if focus { ACTION } else { crate::skin::BORDER }),
         StrokeKind::Inside,
     );
 }
@@ -223,7 +216,7 @@ fn heading(ui: &mut Ui, folded: &mut bool, small: bool) {
         *folded = !*folded;
     }
     let ink = if toggle.hovered() || toggle.has_focus() {
-        TEAL
+        ACTION
     } else {
         INK
     };

@@ -34,9 +34,8 @@ impl App {
         // Settings after scrolling History must still show the path label.
         let modal = egui::Modal::new(egui::Id::new(("studio-options", dialog)))
             .frame(
-                egui::Frame::new()
+                egui::Frame::window(&ui.ctx().style())
                     .inner_margin(18)
-                    .fill(Color32::WHITE)
                     .corner_radius(14),
             )
             .show(ui.ctx(), |ui| {
@@ -74,7 +73,7 @@ impl App {
         let padding = (ui.available_width() * 0.03).clamp(10., 34.);
         egui::Frame::new()
             .inner_margin(padding)
-            .fill(Color32::WHITE)
+            .fill(PAPER)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("studio-setup")
