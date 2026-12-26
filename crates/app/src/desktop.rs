@@ -876,7 +876,7 @@ fn printer_picker(ui: &mut egui::Ui, p: &mut Printer) {
     egui::ComboBox::from_id_salt("printer")
         .selected_text(printer_name(p))
         .show_ui(ui, |ui| {
-            for v in [Printer::A1, Printer::A1Mini] {
+            for v in Printer::ALL {
                 ui.selectable_value(p, v, printer_name(&v));
             }
         });

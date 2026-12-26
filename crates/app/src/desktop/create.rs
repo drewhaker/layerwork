@@ -254,11 +254,11 @@ pub(super) fn printer_control(ui: &Ui, bounds: Rect, printer: &mut Printer, icon
         24.,
         INK,
     );
-    popup(ui, &r, bounds.width() - 16., |ui| {
-        for p in [Printer::A1, Printer::A1Mini] {
-            if item(
+    popup(ui, &r, (bounds.width() - 16.).max(290.), |ui| {
+        for p in Printer::ALL {
+            if widgets::printer_item(
                 ui,
-                "printer",
+                p,
                 &format!("Bambu Lab {}", printer_name(&p)),
                 *printer == p,
             ) {

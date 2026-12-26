@@ -186,6 +186,57 @@ pub(super) fn item(ui: &mut Ui, icon: &str, label: &str, selected: bool) -> bool
     r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
+/// The accessible name stays the machine label. Keep XYZ visible even on a
+/// narrow menu, where a suffix on the same line would be clipped.
+pub(super) fn printer_item(
+    ui: &mut Ui,
+    printer: layerwork_domain::Printer,
+    label: &str,
+    selected: bool,
+) -> bool {
+    let (bounds, r) = ui.allocate_exact_size(vec2(ui.available_width(), 56.), Sense::click());
+    r.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            ui.is_enabled(),
+            selected,
+            label,
+        )
+    });
+    if r.hovered() || r.has_focus() || selected {
+        ui.painter().rect_filled(bounds, 7, SELECTED);
+    }
+    let [x, y, z] = printer.volume_mm();
+    let left = if bounds.width() >= 260. { 43. } else { 11. };
+    let w = bounds.width() - left - 7.;
+    if left > 11. {
+        paint_icon(
+            ui,
+            bounds.left_center() + vec2(22., 0.),
+            if selected { "check" } else { "printer" },
+            23.,
+            if selected { ACTION } else { MUTED },
+        );
+    }
+    text(
+        ui,
+        rect(bounds, left, 2., w, 28.),
+        Align::Min,
+        label,
+        if selected { bold(18.) } else { regular(18.) },
+        INK,
+    );
+    text(
+        ui,
+        rect(bounds, left, 28., w, 24.),
+        Align::Min,
+        &format!("{x} × {y} × {z} mm"),
+        regular(16.),
+        MUTED,
+    );
+    r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 pub(super) fn tick(ui: &Ui, bounds: Rect, size: f32, color: Color32) {
     let p = pos2(bounds.right() - size * 0.5, bounds.center().y);
     ui.painter().circle_filled(p, size * 0.5, color);

@@ -3,7 +3,6 @@ use super::*;
 use anyhow::ensure;
 use layerwork_storage::{PrinterRevision, SlotAssignment};
 
-const MACHINES: [Printer; 2] = [Printer::A1, Printer::A1Mini];
 type Trays = [Option<String>; 4];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -52,7 +51,7 @@ impl Plan {
 
 // A broken tray record should affect only this printer in the tray editor.
 pub(super) fn read(b: MaterialStore<'_>) -> BTreeMap<&'static str, Result<Plan>> {
-    MACHINES
+    Printer::ALL
         .iter()
         .map(printer_name)
         .map(|name| (name, Plan::read(b, name)))
@@ -141,7 +140,7 @@ impl State {
     ) -> Option<(Printer, Draft)> {
         let printer = self.printer.get_or_insert(active);
         ui.horizontal_wrapped(|ui| {
-            for p in MACHINES {
+            for p in Printer::ALL {
                 ui.selectable_value(printer, p, printer_name(&p));
             }
         });

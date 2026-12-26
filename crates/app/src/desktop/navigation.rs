@@ -377,7 +377,7 @@ impl App {
             }
         }
         let studio_width = if small { 48. } else { 195. };
-        let printer_width = if w < 975. { 47. } else { 226. };
+        let printer_width = if w < 975. { 47. } else { 295. };
         let end = w - if small { 8. } else { 13. };
         let printer_left = end - studio_width - printer_width - if small { 10. } else { 20. };
         let available = printer_left - x - 8.;
@@ -464,10 +464,10 @@ impl App {
         if let Some(current) = printer.filter(|_| {
             writable && (studio || self.preview.is_none() && self.model_state.past.is_none())
         }) {
-            popup(ui, &r, 270., |ui| {
-                for p in [Printer::A1, Printer::A1Mini] {
+            popup(ui, &r, 345., |ui| {
+                for p in Printer::ALL {
                     let name = format!("Bambu Lab {}", printer_label(p));
-                    if item(ui, "printer", &name, p == current) && p != current {
+                    if widgets::printer_item(ui, p, &name, p == current) && p != current {
                         if studio {
                             if let Some(h) = &mut self.handoff {
                                 h.set_printer(p);

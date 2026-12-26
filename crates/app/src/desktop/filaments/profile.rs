@@ -275,7 +275,7 @@ impl Editor {
                         .fixed_decimals(2)
                         .suffix(" mm"),
                 )
-                .on_hover_text("Printed diameter. The A1 and A1 mini use 1.75 mm filament.")
+                .on_hover_text("The supported printers use 1.75 mm filament.")
                 .changed()
             {
                 c.diameter_mm = Some(diameter);
@@ -332,13 +332,14 @@ impl Editor {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Printer");
                 egui::ComboBox::from_id_salt("hardware-scope")
-                    .selected_text(p.printer.as_ref().map_or("A1 and A1 mini", printer_name))
+                    .selected_text(p.printer.as_ref().map_or("All printers", printer_name))
                     .show_ui(ui, |ui| {
-                        for value in [None, Some(Printer::A1), Some(Printer::A1Mini)] {
+                        for value in std::iter::once(None).chain(Printer::ALL.into_iter().map(Some))
+                        {
                             ui.selectable_value(
                                 &mut p.printer,
                                 value,
-                                value.as_ref().map_or("A1 and A1 mini", printer_name),
+                                value.as_ref().map_or("All printers", printer_name),
                             );
                         }
                     });
