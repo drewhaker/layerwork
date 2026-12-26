@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 pub const SURFACE: &str = "Textured PEI Plate";
 pub const EXAMPLE_PROCESS: &str = "example-04-pei-v1";
+pub const STUDIO_FAMILIES: [&str; 8] = ["PLA", "PETG", "TPU", "PVA", "ABS", "ASA", "PA", "PC"];
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -189,10 +190,7 @@ impl Filament {
             self.name
         );
         ensure!(
-            matches!(
-                self.family.as_str(),
-                "PLA" | "PETG" | "TPU" | "PVA" | "ABS" | "ASA" | "PA" | "PC"
-            ),
+            STUDIO_FAMILIES.contains(&self.family.as_str()),
             "{} needs a supported Studio family. Keep the printed product name separately.",
             self.name
         );

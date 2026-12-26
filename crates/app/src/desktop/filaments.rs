@@ -1,5 +1,6 @@
 mod inventory;
 mod library;
+mod profile;
 pub(super) mod spool;
 mod trays;
 use super::*;
@@ -300,20 +301,6 @@ impl Editor {
 
     pub(super) fn show_inventory(&mut self) {
         self.tab = Tab::Inventory;
-    }
-
-    pub(super) fn load_scan(&mut self, claims: crate::materials::Claims, images: Vec<Vec<u8>>) {
-        let name = claims.product.clone();
-        self.edit(
-            Filament {
-                name,
-                family: String::new(),
-                ..Default::default()
-            },
-            None,
-        );
-        self.properties.claims = claims;
-        self.scans = images;
     }
 
     pub(super) fn saved(&mut self, saved: Saved) {
