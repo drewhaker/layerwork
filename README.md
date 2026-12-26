@@ -62,6 +62,8 @@ Open the paperclip in **Assistant** or choose **Filaments → Scan**. Select **P
 
 On your computer, select a thumbnail and choose **Crop** or **Remove**. You can write a question in the same window. **Back** keeps the draft in Assistant. **Send to ChatGPT** submits it immediately. [Phone setup and troubleshooting](docs/media.md#take-a-photo-with-a-phone)
 
+Send several views of a part or a single spool together. For a label scan, include a close-up of the printed settings and a view of the filament. Check any missing values before saving. [If Layerwork can’t read a photo reply](docs/media.md#if-layerwork-cant-read-a-photo-reply)
+
 ## Use the AI assistant
 
 Open **Assistant** with **Alt+3**. Choose **Connect ChatGPT**, sign in and select a model. Use the same message box for questions, photos, design changes and branch requests. The chat stays with the project as you switch branches and plates. For example, try “Create a new branch and make a snap-in hook on plate 2 for the panel on plate 1.” Check the proposed fit before printing.

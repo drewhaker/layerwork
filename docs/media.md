@@ -38,6 +38,15 @@ cannot hide information that remains visible in the picture.
 Choose a regular local file. Symbolic links, device files, playlists, image
 sequences and network URLs cannot be imported as media files.
 
+## If Layerwork can’t read a photo reply
+
+A reply error means ChatGPT responded, but Layerwork could not turn the answer into a review. The project and shelf stay unchanged. Your message and crops remain available. Layerwork never sends them again automatically.
+
+- **In Assistant**, ask one question or request one edit. Include the part, plate and a known measurement if you want a preview.
+- **In Filaments**, use several views of one spool. Crop out other labels and keep the printed settings in focus. Check unknown fields against the package or choose **Enter manually**.
+
+Check the attachments before sending again. A new request may use plan credits. If [debug logs](debug-logs.md) were on, **Chats → Steps** distinguishes a truncated reply from unsupported fields. Layerwork leaves rejected answer text and image data out of those diagnostics.
+
 ## Take a photo with a phone
 
 Use a trusted private network. The phone and computer need to be on the

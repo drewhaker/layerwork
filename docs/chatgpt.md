@@ -85,6 +85,8 @@ The adapter accepts up to 128 KiB of combined instructions and text and up to ei
 
 The adapter lists models for the active account, checks the selection again before sending, and uses the [Responses API](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) with `store: false` and `stream: true`. It accepts text only after `response.completed`. Interruptions, incomplete output and quota failures discard partial text. Canceling stops local processing. Any usage already incurred may still count. The adapter never automatically resends an inference request.
 
+Photo requests use [JSON mode](https://developers.openai.com/api/docs/guides/structured-outputs#json-mode) for one reply covering all the attached views. Layerwork separates [progress messages from the final answer](https://developers.openai.com/api/docs/guides/reasoning#phase-parameter). It checks the request and source identifiers, fields and permitted actions before offering a review. [Troubleshoot a photo reply](media.md#if-layerwork-cant-read-a-photo-reply)
+
 ## Account protection and recovery
 
 - The [browser sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) uses a new loopback port on `127.0.0.1`, state, nonce and PKCE for every attempt. The callback closes after five minutes. Layerwork checks the published endpoints, signature, issuer, audience, expiration and nonce before accepting the identity. Reauthorization also checks the saved account.
