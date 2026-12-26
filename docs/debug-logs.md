@@ -15,6 +15,14 @@ Use **Settings → Debug logs** when an action fails or the Assistant answers wi
 
 ![One attempt to create a project failed because it had no name. The next attempt succeeded with a new action ID.](evidence/debug-logs.png)
 
+### Try it without signing in
+
+Start logging, open **Projects → Spice rack sample**, select **Pin 3** and press **Alt+3**. Choose **Try two looser and two tighter pins**. This preview runs on your computer. It sends nothing to ChatGPT.
+
+Choose **Discard**, return to **Debug logs** and stop logging. Under **Chats**, look for **Preview five pin sizes locally**. You should see both messages and your decision. Expand **Steps** to check what happened. If you closed Layerwork while the preview was open, the entry will explain why the change was lost when you reopened the app.
+
+![The local pin question, reply and reason the preview was canceled after closing the window](evidence/debug-offline.png)
+
 ### Read a ChatGPT result
 
 Open **Chats**. The newest exchange is at the top. Each entry shows the selected mode, your message, any reply Layerwork could display and the last recorded outcome. Expand **Steps** to see the sequence of actions and timings.

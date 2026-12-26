@@ -2,9 +2,11 @@
 
 ## 0.10.0 · Debug logs and chat text
 
-The Ubuntu workspace passed 401 standard tests. Six checks that need extra tools or fixtures are separate. The isolated checks covered STEP import, GNOME Keyring, mobile Chromium on loopback, Studio fixtures and project upgrades. Clippy passed for Ubuntu, Windows x64 (GNU) and Apple Silicon. Under Wine, 47 Windows tests passed for diagnostics and the desktop workflows that use them.
+The Ubuntu workspace passed 403 standard tests. Six checks that need extra tools or fixtures are separate. The isolated checks covered STEP import, GNOME Keyring, mobile Chromium on loopback, Studio fixtures and project upgrades. Clippy passed for Ubuntu, Windows x64 (GNU) and Apple Silicon. Under Wine, 49 Windows tests passed for diagnostics and the desktop workflows that use them.
 
 In a disposable Ubuntu 24.04 profile, logging started off. The [log viewer](evidence/debug-logs.png) showed why an empty project name failed and gave the successful retry a separate action ID. An attempt without a working keyring recorded the reason and kept the unsent message out of the logs. The [Assistant notice](evidence/chat-logging-notice.png) appeared when logging was enabled.
+
+After closing the Ubuntu window with a pending [sample pin preview](evidence/debug-offline.png), **Chats** showed both messages and the reason the preview was canceled. The local branch and tag check linked approval and discard to the correct questions without saving names or revision IDs.
 
 Offline ChatGPT fixtures verified the submitted question, visible reply, proposed edit and discard. When an **Ask** reply tried to add a part, the log identified the rejection and the draft stayed unchanged. The rejected response body was excluded. These checks used synthetic messages. Live sign-in and inference remain untested.
 
