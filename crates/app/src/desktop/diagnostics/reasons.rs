@@ -66,6 +66,11 @@ const HEADLINES: &[&str] = &[
     "The proposed edits disagree with the list of affected parts.",
     "The suggested part was not included on the target plate.",
     "Choose a branch included in this request.",
+    "Select a branch other than main.",
+    "The main branch cannot be deleted.",
+    "Type the branch name to confirm unmerged changes.",
+    "Choose each resolution and preview the complete merge first.",
+    "These branches have no common checkpoint.",
     "The destination changed.",
     "Choose a build plate from this project.",
     "Choose a plate before a design operation.",
@@ -238,6 +243,21 @@ fn known(message: &str) -> Option<&'static str> {
             "The file checksum differs from the export receipt.",
         "The 3MF is saved" => "The file was saved. Reopen the project to recover its receipt.",
         "Could not launch Studio" => "Studio failed to launch. Check the executable in Studio settings.",
+        "This branch was already restored or changed" => "Refresh the list of deleted branches.",
+        "The branches have multiple common bases" => "Choose a branch with a single merge base.",
+        "The branches changed" | "Main changed" | "The draft changed" | "The project changed" =>
+            "The project changed. Review the operation again.",
+        "The merge was saved" => "The merge was saved. Reopen the project to refresh it.",
+        _ if first.ends_with("' has a draft or pending imports") =>
+            "Save the branch draft and pending imports as a checkpoint first.",
+        _ if first.ends_with("' is open in another worktree") =>
+            "The branch is open in another worktree.",
+        _ if first.starts_with("Switch to another branch before deleting '") =>
+            "Switch away from the branch before deleting it.",
+        _ if first.starts_with("All checkpoints from '") && first.ends_with("' are already part of main") =>
+            "All branch checkpoints are already on main.",
+        _ if first.starts_with("A local file already occupies '") =>
+            "A local file blocks the merge. Move the file first.",
         _ if first.starts_with("Git: ") => "A local Git operation failed.",
         _ if first.starts_with("Studio exited immediately (") => "Studio exited immediately after launch.",
         _ if first.starts_with("A branch or tag named '") && first.ends_with("' already exists") =>
@@ -252,6 +272,21 @@ mod tests {
     use crate::assistant::Request;
     use anyhow::{anyhow, Result};
     use serde_json::{json, Value};
+
+    #[test]
+    fn blocked_branch_operations_explain_recovery_without_names() {
+        for msg in [
+            "'private' has a draft or pending imports. Save a checkpoint on that branch first.",
+            "All checkpoints from 'private' are already part of main",
+            "Switch to another branch before deleting 'private'",
+            "A local file already occupies '/private'. Move it before merging.",
+            "'private' is open in another worktree. Switch that worktree to a different branch first."
+        ] {
+            let reason = explain(&anyhow!(msg));
+            assert_ne!(reason, UNKNOWN);
+            assert!(!reason.contains("private"));
+        }
+    }
 
     #[test]
     fn unknown_messages_and_typed_causes_cannot_echo_private_context() {
