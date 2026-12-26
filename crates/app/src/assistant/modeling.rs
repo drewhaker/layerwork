@@ -83,6 +83,7 @@ pub(super) fn build(mut base: Shape, features: Vec<Feature>) -> Result<Shape> {
             tool_placement: Placement {
                 xyz: feature.xyz,
                 rotation_deg: feature.rotation_deg,
+                ..Default::default()
             },
             op: match feature.operation {
                 Method::Join => BooleanOp::Union,

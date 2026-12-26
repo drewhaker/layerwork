@@ -169,6 +169,7 @@ fn both_volumes_follow_edited_dimensions_and_placement() {
         part.placement = Placement {
             xyz: [234.25, 199.2, 2.7],
             rotation_deg: -47.5,
+            ..Default::default()
         };
         let place = |mesh| {
             Part {

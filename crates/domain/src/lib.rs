@@ -31,10 +31,32 @@ impl Printer {
     }
 }
 
-#[derive(Clone, Copy, Default, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Placement {
     pub xyz: [f64; 3],
     pub rotation_deg: f64,
+    /// A uniform local-space multiplier applied before yaw and translation.
+    /// Preserve the serialized form of older, unscaled placements.
+    #[serde(default = "unit_scale", skip_serializing_if = "is_unit_scale")]
+    pub scale: f64,
+}
+
+fn unit_scale() -> f64 {
+    1.
+}
+
+fn is_unit_scale(value: &f64) -> bool {
+    *value == 1.
+}
+
+impl Default for Placement {
+    fn default() -> Self {
+        Self {
+            xyz: [0.; 3],
+            rotation_deg: 0.,
+            scale: unit_scale(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -150,8 +172,8 @@ impl Shape {
                 upper,
             } => {
                 let mesh = source.tessellate(depth + 1, 0)?.placed(Placement {
-                    xyz: [0.; 3],
                     rotation_deg: *rotation_deg,
+                    ..Placement::default()
                 })?;
                 solid::section(&mesh, *axis, *offset_mm, *upper)?
             }
@@ -160,6 +182,25 @@ impl Shape {
     }
 }
 impl Part {
+    /// Change only the uniform scale, anchoring the XY center and the bottom
+    /// face in printer coordinates, even after rotating an off-center mesh.
+    pub fn scaled_placement(&self, factor: f64) -> Result<Placement, String> {
+        let mut next = self.placement;
+        next.scale *= factor;
+        if !next.scale.is_finite() || next.scale <= 0. {
+            return Err("Enter a positive, finite scale".into());
+        }
+        let bounds = self.bounds()?;
+        let mut pivot = bounds.min;
+        for (axis, value) in pivot.iter_mut().enumerate().take(2) {
+            *value = (bounds.min[axis] + bounds.max[axis]) * 0.5;
+        }
+        for (value, center) in next.xyz.iter_mut().zip(pivot) {
+            *value += (*value - center) * (factor - 1.);
+        }
+        Ok(next)
+    }
+
     pub fn mesh(&self) -> Result<Mesh, String> {
         self.shape.tessellate(0, 0)
     }
@@ -169,10 +210,13 @@ impl Part {
 }
 impl Mesh {
     fn placed(mut self, placement: Placement) -> Result<Self, String> {
+        if !placement.scale.is_finite() || placement.scale <= 0. {
+            return Err("Enter a positive, finite scale".into());
+        }
         let [dx, dy, dz] = placement.xyz;
         let (s, c) = placement.rotation_deg.to_radians().sin_cos();
         for v in &mut self.vertices {
-            let [x, y, z] = *v;
+            let [x, y, z] = v.map(|value| value * placement.scale);
             *v = [x * c - y * s + dx, x * s + y * c + dy, z + dz];
         }
         self.validate()?;
@@ -186,7 +230,7 @@ fn sample(id: &str, name: &str, shape: Shape, xyz: [f64; 3]) -> Part {
         shape,
         placement: Placement {
             xyz,
-            rotation_deg: 0.0,
+            ..Placement::default()
         },
         material: "pla".into(),
     }
@@ -291,6 +335,7 @@ impl Proposal {
                 p.material.clone_from(&source.material);
                 if let (Shape::Pin(control), Shape::Pin(candidate)) = (&source.shape, &mut p.shape)
                 {
+                    p.placement.scale = source.placement.scale;
                     candidate.head_mm = control.head_mm;
                     candidate.lip_mm = control.lip_mm;
                     candidate.slot_mm = control.slot_mm;

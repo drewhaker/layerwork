@@ -1168,6 +1168,7 @@ fn project_with_box() -> Desktop {
             placement: layerwork_domain::Placement {
                 xyz: [45., 50., 0.],
                 rotation_deg: 0.,
+                ..Default::default()
             },
             material: Filament::default().id,
         };

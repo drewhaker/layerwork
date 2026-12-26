@@ -95,6 +95,7 @@ mod tests {
             placement: Placement {
                 xyz: [60., 20., 0.],
                 rotation_deg: 90.,
+                ..Default::default()
             },
         };
         p.shape = Shape::Mesh(p.mesh().map_err(anyhow::Error::msg)?);

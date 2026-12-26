@@ -170,6 +170,7 @@ fn inlay_plate(mini: bool) -> Plate {
         placement: Placement {
             xyz: [center, center, 0.],
             rotation_deg: 0.,
+            ..Default::default()
         },
         material: plate.materials[0].revision.clone(),
     };

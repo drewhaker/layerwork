@@ -130,7 +130,7 @@ pub(crate) fn section(source: &Mesh, axis: Axis, offset: f64, upper: bool) -> Re
     }
     let clip = cuboid(std::array::from_fn(|k| high[k] - low[k]))?.placed(Placement {
         xyz: low,
-        rotation_deg: 0.,
+        ..Placement::default()
     })?;
     evaluate(source, &clip, OpType::Intersect)
 }
@@ -151,12 +151,15 @@ impl Scene {
         if op == BooleanOp::Union && target.material != tool.material {
             return Err("Assign the same material to both parts before joining them".into());
         }
-        let [x, y, z]: [f64; 3] =
-            std::array::from_fn(|k| tool.placement.xyz[k] - target.placement.xyz[k]);
+        // The combined recipe is evaluated in the target's local space.
+        let [x, y, z]: [f64; 3] = std::array::from_fn(|k| {
+            (tool.placement.xyz[k] - target.placement.xyz[k]) / target.placement.scale
+        });
         let (sin, cos) = target.placement.rotation_deg.to_radians().sin_cos();
         let tool_placement = Placement {
             xyz: [x * cos + y * sin, y * cos - x * sin, z],
             rotation_deg: tool.placement.rotation_deg - target.placement.rotation_deg,
+            scale: tool.placement.scale / target.placement.scale,
         };
         target.shape = Shape::Boolean {
             base: Box::new(target.shape.clone()),
@@ -182,7 +185,7 @@ impl Scene {
             source: Box::new(part.shape.clone()),
             rotation_deg: part.placement.rotation_deg,
             axis,
-            offset_mm,
+            offset_mm: offset_mm / part.placement.scale,
             upper,
         };
         second.shape = recipe(true);

@@ -19,6 +19,7 @@ pub(super) fn arrange(scene: &mut Scene) {
         part.placement = Placement {
             xyz: [30. + 34. * (i % 3) as f64, 30. + 52. * (i / 3) as f64, 0.],
             rotation_deg: -24.,
+            ..Default::default()
         };
     }
 }

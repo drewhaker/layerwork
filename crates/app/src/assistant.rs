@@ -623,6 +623,7 @@ impl Operation {
                 placement: Placement {
                     xyz,
                     rotation_deg: 0.,
+                    ..Default::default()
                 },
                 material: Filament::default().id,
             }))
@@ -714,8 +715,12 @@ impl Operation {
                 xyz,
                 rotation_deg,
             } => Edit::Transform {
+                placement: Placement {
+                    xyz,
+                    rotation_deg,
+                    scale: current(&id)?.placement.scale,
+                },
                 id,
-                placement: Placement { xyz, rotation_deg },
             },
             Self::Rotate { id, axis, degrees } => Edit::Rotate { id, axis, degrees },
             Self::Duplicate { id, offset_mm } => Edit::Duplicate {

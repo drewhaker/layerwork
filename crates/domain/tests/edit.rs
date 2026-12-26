@@ -15,6 +15,7 @@ fn turn_a_tall_part_onto_its_side_keep_its_center_and_ground_it() {
     scene.parts[0].placement = Placement {
         xyz: [96., 85., 40.],
         rotation_deg: 90.,
+        ..Default::default()
     };
     let original = scene.parts[0].bounds().unwrap();
     assert!(!scene.fit().errors.is_empty());
@@ -53,6 +54,7 @@ fn edit_uses_placed_bounds_and_preserves_material_and_identity() {
     let placement = Placement {
         xyz: [80., 20., 0.],
         rotation_deg: 90.,
+        ..Default::default()
     };
     edit(
         &mut scene,
@@ -138,6 +140,7 @@ fn invalid_edits_leave_working_scene_intact_and_out_of_bed_can_be_repaired() {
             placement: Placement {
                 xyz: [f64::INFINITY, 0., 0.],
                 rotation_deg: 0.,
+                ..Default::default()
             },
         },
         Edit::Arrange { spacing_mm: -1. },
@@ -152,6 +155,7 @@ fn invalid_edits_leave_working_scene_intact_and_out_of_bed_can_be_repaired() {
             placement: Placement {
                 xyz: [80., 0., 0.],
                 rotation_deg: 0.,
+                ..Default::default()
             },
         },
     );

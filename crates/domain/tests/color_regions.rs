@@ -10,6 +10,7 @@ fn part(shape: Shape) -> Part {
         placement: Placement {
             xyz: [33.17, 101.234, 3.2],
             rotation_deg: 31.,
+            ..Default::default()
         },
         shape,
     }
@@ -118,6 +119,7 @@ fn drilled_block() -> Part {
         tool_placement: Placement {
             xyz: [8., 6., -1.],
             rotation_deg: 0.,
+            ..Default::default()
         },
         op: BooleanOp::Cut,
     })
@@ -347,6 +349,7 @@ fn a_band_must_survive_single_precision_at_its_actual_bed_position() {
     body.placement = Placement {
         xyz: [205., 167., 32.],
         rotation_deg: 0.,
+        ..Default::default()
     };
     let original = body.clone();
     let offsets = [16., 16.000004];
@@ -372,6 +375,7 @@ fn ordinary_width_bands_can_still_cut_too_close_to_a_rotated_vertex() {
     body.placement = Placement {
         xyz: [130., 57., 0.],
         rotation_deg: 90.00001,
+        ..Default::default()
     };
     let width = body.bounds().unwrap().size()[0];
     let offsets = [0.25, 0.5, 0.75].map(|f| width * f);
