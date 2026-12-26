@@ -122,7 +122,8 @@ fn plate(d: &Design, scene: &Scene, number: usize, selected: Option<usize>) -> R
     Ok(
         json!({"plate":number,"full_plate":false,"printer":printer_name(&scene.printer),
         "surface":hardware.surface.studio_name(),"nozzle_mm":hardware.nozzle.mm(),
-        "bed_mm":[scene.printer.limit_mm(),scene.printer.limit_mm(),scene.printer.limit_mm()],
+        "bed_mm":scene.printer.volume_mm(),
+        "excluded_corner_from_origin_mm":scene.printer.excluded_corner_mm(),
         "spacing_mm":scene.spacing_mm,"fit":summary,"part_count":parts.len(),"parts":parts}),
     )
 }

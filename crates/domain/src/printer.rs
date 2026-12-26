@@ -43,6 +43,11 @@ impl Printer {
         Self::H3C,
     ];
 
+    /// Dense, in-memory index into arrays built in ALL order. Never persisted.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
     /// Canonical Studio name, without the manufacturer prefix.
     pub const fn studio_name(self) -> &'static str {
         match self {
@@ -109,7 +114,8 @@ mod tests {
 
     #[test]
     fn identifiers_and_surfaces_match_the_profile_catalogue() {
-        for printer in Printer::ALL {
+        for (index, printer) in Printer::ALL.into_iter().enumerate() {
+            assert_eq!(printer.index(), index);
             assert_eq!(
                 Printer::from_studio_name(printer.studio_name()),
                 Some(printer)

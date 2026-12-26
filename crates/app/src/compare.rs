@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
     let mut changes = Vec::new();
-    for printer in [Printer::A1, Printer::A1Mini] {
+    for printer in Printer::ALL {
         let old = a.hardware.get(printer);
         let new = b.hardware.get(printer);
         if old != new {

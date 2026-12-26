@@ -491,9 +491,9 @@ impl Resolver<'_> {
         }
         let mut next = Design::new(scenes[0].clone());
         let sides = [base, main, branch];
-        // A checkpoint includes setups for both printers, including the one
+        // A checkpoint includes setups for all printers, including the one
         // currently used only as a handoff override. Merge independent fields.
-        for printer in [Printer::A1, Printer::A1Mini] {
+        for printer in Printer::ALL {
             let name = crate::workbench::printer_name(&printer);
             let setups = sides.map(|d| d.hardware.get(printer));
             let target = next.hardware.get_mut(printer);

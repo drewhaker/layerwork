@@ -127,8 +127,7 @@ impl Bench {
 
 fn place(next: &mut Design, mut part: Part) -> Result<()> {
     let bounds = part.bounds().map_err(anyhow::Error::msg)?;
-    let limit = next.scene.printer.limit_mm();
-    for i in 0..2 {
+    for (i, limit) in next.scene.printer.bed_mm().into_iter().enumerate() {
         part.placement.xyz[i] = (limit - bounds.min[i] - bounds.max[i]) / 2.;
     }
     part.placement.xyz[2] = -bounds.min[2];
