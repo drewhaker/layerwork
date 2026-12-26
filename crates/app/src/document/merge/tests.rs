@@ -3,6 +3,15 @@ use crate::materials::{example_filaments, Link};
 use layerwork_domain::{Axis, Edit};
 use std::path::Path;
 
+fn imported_file(root: &Path) -> Result<std::path::PathBuf> {
+    let file = root.join("panel.stl");
+    std::fs::write(
+        &file,
+        include_bytes!("../../../../../fixtures/spice-rack.stl"),
+    )?;
+    Ok(file)
+}
+
 fn project(root: &Path) -> Result<Bench> {
     let mut b = Bench::create(&root.join("Layout"), false, root)?;
     let mut design = Design::new(Scene::pins());
@@ -46,7 +55,7 @@ fn independent_plates_profiles_and_assets_merge_as_complete_parts() -> Result<()
     d.add_plate()?;
     d.wall_speed = 43.;
     b.draft(d)?;
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+    let path = imported_file(tmp.path())?;
     let source = Source {
         author: "Workshop".into(),
         license: "CC BY".into(),
@@ -217,7 +226,7 @@ fn conflicts_require_explicit_review_and_cannot_publish_after_a_new_draft() -> R
 fn conflicting_attribution_for_identical_bytes_is_visible_and_preserved() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let mut b = project(tmp.path())?;
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+    let path = imported_file(tmp.path())?;
     let source = Source {
         author: "Workshop".into(),
         license: "CC BY".into(),
