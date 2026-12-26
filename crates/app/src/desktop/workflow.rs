@@ -534,6 +534,103 @@ fn filament_steps(home: PathBuf) -> Result<()> {
 }
 
 #[test]
+fn local_pin_chat() -> Result<()> {
+    isolated("local_pin_chat", |_home| {
+        let mut d = Desktop::new();
+        d.alt(Key::Num6);
+        d.click("Spice rack sample");
+        d.alt(Key::Num3);
+        d.app.log.set_enabled(true)?;
+        d.replace("Ask about this plate…", "Unsent private draft");
+        d.click("Try two looser and two tighter pins");
+        let reply = d
+            .app
+            .preview
+            .as_ref()
+            .and_then(Preview::explanation)
+            .unwrap()
+            .to_owned();
+        d.draw(key(Key::L, Modifiers::COMMAND | Modifiers::SHIFT).to_vec());
+        d.click("Chats");
+        assert!(d.targets.contains_key("Copy this chat"));
+        assert!(d.targets.contains_key("Preview five pin sizes locally"));
+        d.click("Done");
+        d.click("Discard");
+        let raw = d.app.log.read()?;
+        assert!(!raw.contains("Unsent private draft"));
+        assert!(raw.contains("No request sent"));
+        let rows = raw
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?;
+        let chat: Vec<_> = rows
+            .iter()
+            .filter_map(|r| r.chat.as_ref().map(|m| (&r.id, m)))
+            .collect();
+        assert_eq!(chat.len(), 2);
+        assert_eq!(chat[0].1.role, "user");
+        assert_eq!(chat[0].1.text, "Try two looser and two tighter pins.");
+        assert_eq!(chat[1].1.role, "assistant");
+        assert_eq!(chat[1].1.text, reply);
+        assert_eq!(chat[0].0, chat[1].0);
+        assert!(rows.iter().any(|r| r.id == *chat[0].0
+            && r.action == "Discard preview"
+            && r.status == "succeeded"));
+        Ok(())
+    })
+}
+
+#[test]
+fn local_history_chat() -> Result<()> {
+    isolated("local_history_chat", |_home| {
+        let mut d = Desktop::new();
+        d.alt(Key::Num6);
+        d.click("Spice rack sample");
+        let rev = d.view().head.clone();
+        d.app.model_state.past = Some(workspace::Past::new(rev.clone(), d.view().design.clone())?);
+        d.alt(Key::Num3);
+        d.app.log.set_enabled(true)?;
+        for decision in ["Discard suggestion", "Approve this action"] {
+            d.click("Create branch and tag");
+            for (label, value) in [
+                ("Branch name", "private-branch"),
+                ("Tag name", "private-tag"),
+            ] {
+                d.click_at(d.targets[label] + vec2(0., 32.));
+                d.draw(vec![Event::Text(value.into())]);
+            }
+            d.click("Preview changes");
+            d.click("Review changes");
+            d.click(decision);
+        }
+        let raw = d.app.log.read()?;
+        for private in ["private-branch", "private-tag", &rev] {
+            assert!(!raw.contains(private));
+        }
+        let rows = raw
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?;
+        let questions: Vec<_> = rows.iter().filter(|r| r.chat.is_some()).collect();
+        assert_eq!(questions.len(), 2);
+        assert_ne!(questions[0].id, questions[1].id);
+        for (question, decision) in questions
+            .iter()
+            .zip(["Discard local suggestion", "Approve local branch and tag"])
+        {
+            assert_eq!(
+                question.chat.as_ref().unwrap().text,
+                "Create a branch and tag from this checkpoint."
+            );
+            assert!(rows
+                .iter()
+                .any(|r| r.id == question.id && r.action == decision && r.status == "succeeded"));
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn explain_rejected_chat_edit() -> Result<()> {
     use serde_json::{json, Value};
     isolated("explain_rejected_chat_edit", |_home| {

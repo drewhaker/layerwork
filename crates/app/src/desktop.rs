@@ -609,7 +609,7 @@ impl App {
                         }
                     }
                     if let Some(update) = n.assistant {
-                        self.assistant_update(ctx, update);
+                        self.assistant_update(ctx, update, trace);
                     }
                 }
                 Err(e) => {
@@ -860,7 +860,7 @@ impl App {
     fn frame(&mut self, ctx: &egui::Context) {
         self.refresh_log_status(ctx);
         let identity = self.assistant.identity().map(str::to_owned);
-        let remote = !self.assistant.local;
+        let remote = self.assistant.local_trace.is_none();
         self.collect(ctx);
         self.collect_assistant(ctx);
         self.keys(ctx);

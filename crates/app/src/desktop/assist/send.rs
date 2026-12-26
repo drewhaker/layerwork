@@ -105,7 +105,7 @@ impl Assistant {
             self.dialog = None;
             self.question.clone_from(&packet.prompt);
             self.packet = Some(packet.clone());
-            self.local = false;
+            self.local_trace = None;
             self.answer.clear();
         }
         #[cfg(test)]

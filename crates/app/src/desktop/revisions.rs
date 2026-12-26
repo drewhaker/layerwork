@@ -164,7 +164,8 @@ impl App {
                 .all(|part| matches!(part.shape, Shape::Pin(_)));
         let featured = pins
             && p.assisted
-            && (self.assistant.local || self.view.as_ref().is_some_and(|v| v.objects.len() != 5));
+            && (self.assistant.local_trace.is_some()
+                || self.view.as_ref().is_some_and(|v| v.objects.len() != 5));
         ui.separator();
         ui.add_space(3.);
         let title = if featured {

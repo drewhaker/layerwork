@@ -161,7 +161,9 @@ impl Assistant {
     /// The active preview, approval or answer has its own presentation below
     /// the transcript. A repeated question still needs its earlier answer.
     fn prior_turns(&self, preview: bool) -> &[(String, String)] {
-        if !self.local && (preview || self.approval.is_some() || !self.answer.is_empty()) {
+        if self.local_trace.is_none()
+            && (preview || self.approval.is_some() || !self.answer.is_empty())
+        {
             if let Some(((question, _), prior)) = self.turns.split_last() {
                 if *question == self.question {
                     return prior;
@@ -357,7 +359,7 @@ impl App {
                 self.assistant.dialog = Some(Dialog::Approval);
             }
             if ui.link("Discard suggestion").clicked() {
-                self.assistant.invalidate();
+                self.assistant.discard_suggestion();
             }
             return;
         }
@@ -836,7 +838,7 @@ mod tests {
         assert_eq!(a.prior_turns(false), &a.turns[..1]);
         a.answer.clear();
         assert_eq!(a.prior_turns(true), &a.turns[..1]);
-        a.local = true;
+        a.local_trace = Some(Trace::default());
         assert_eq!(a.prior_turns(true), a.turns);
         a.clear_conversation();
         assert!(a.prior_turns(false).is_empty());

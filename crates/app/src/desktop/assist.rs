@@ -61,7 +61,9 @@ pub(super) struct Assistant {
     turns: Vec<(String, String)>,
     #[cfg(test)]
     fake_reply: Option<send::FakeReply>,
-    pub(super) local: bool,
+    // Some even with logging off. A local preview is independent of the
+    // connected account and never becomes part of a ChatGPT conversation.
+    pub(super) local_trace: Option<Trace>,
     input: Input,
     pub media: media::Attachments,
     scan: Option<library::Scan>,
@@ -120,18 +122,15 @@ impl Assistant {
                 .step("Discard preview")
                 .cancel("Layerwork closed before the preview was applied");
         }
-        if let Some(packet) = &self.packet {
-            if self.approval.is_some() {
-                packet
-                    .trace
-                    .step("Discard ChatGPT suggestion")
-                    .cancel("Layerwork closed before the suggestion was approved");
-            } else if self.response.is_some() {
-                packet
-                    .trace
-                    .step("Interpret ChatGPT response")
-                    .cancel("Layerwork closed before the response was interpreted");
-            }
+        if let Some((action, trace)) = self.pending_discard() {
+            trace
+                .step(action)
+                .cancel("Layerwork closed before the suggestion was approved");
+        } else if let (Some(packet), Some(_)) = (&self.packet, &self.response) {
+            packet
+                .trace
+                .step("Interpret ChatGPT response")
+                .cancel("Layerwork closed before the response was interpreted");
         }
         if let Some(scan) = &self.scan {
             scan.close_review();
@@ -175,16 +174,33 @@ impl Assistant {
             ctx.request_repaint();
         });
     }
-    fn discard_suggestion(&mut self) {
-        let parent = self.packet.as_ref().map(|p| &p.trace);
-        let action = if parent.is_some() {
-            "Discard ChatGPT suggestion"
+    fn show_local(&mut self, trace: Trace, question: String, reply: Option<&str>) {
+        self.invalidate();
+        let shown = trace.step("Show local preview");
+        shown.user_message(&question);
+        if let Some(text) = reply {
+            shown.assistant_message(text);
+        }
+        shown.succeed("Local preview awaiting approval. No request sent");
+        self.local_trace = Some(trace);
+        self.question = question;
+    }
+
+    fn pending_discard(&self) -> Option<(&'static str, &Trace)> {
+        self.approval.as_ref()?;
+        if let Some(packet) = &self.packet {
+            Some(("Discard ChatGPT suggestion", &packet.trace))
         } else {
-            "Discard local suggestion"
-        };
-        self.log
-            .user_action(action, parent)
-            .succeed("Suggestion closed without approval");
+            Some(("Discard local suggestion", self.local_trace.as_ref()?))
+        }
+    }
+
+    fn discard_suggestion(&mut self) {
+        if let Some((action, parent)) = self.pending_discard() {
+            self.log
+                .user_action(action, Some(parent))
+                .succeed("Suggestion closed without approval");
+        }
         self.approval = None;
         self.invalidate();
     }
@@ -193,25 +209,24 @@ impl Assistant {
         if let Some(scan) = &mut self.scan {
             scan.reset(None);
         }
-        if let Some(packet) = &self.packet {
-            if self.approval.is_some() {
-                packet
-                    .trace
-                    .step("Discard ChatGPT suggestion")
-                    .succeed("Suggestion closed without approval");
-            } else if self.response.is_some() {
-                packet
-                    .trace
-                    .step("Interpret ChatGPT response")
-                    .cancel("Request closed before review");
-            }
+        if let Some((action, trace)) = self.pending_discard() {
+            trace
+                .step(action)
+                .succeed("Suggestion closed without approval");
+        } else if let (Some(packet), Some(_)) = (&self.packet, &self.response) {
+            packet
+                .trace
+                .step("Interpret ChatGPT response")
+                .cancel("Request closed before review");
+        }
+        if self.packet.is_some() {
             if let Some(flight) = &self.flight {
                 flight.cancel.store(true, Ordering::Release);
             }
         }
         self.packet = None;
         self.dialog = None;
-        self.local = false;
+        self.local_trace = None;
         self.question.clear();
         self.approval = None;
         self.answer.clear();
@@ -662,7 +677,7 @@ impl App {
         }
     }
 
-    pub(super) fn assistant_update(&mut self, ctx: &egui::Context, update: Update) {
+    pub(super) fn assistant_update(&mut self, ctx: &egui::Context, update: Update, trace: Trace) {
         let a = &mut self.assistant;
         match update {
             Update::Ready(packet, target) => {
@@ -685,10 +700,14 @@ impl App {
                 }
             }
             Update::LocalPair(p) => {
-                a.invalidate();
-                a.question = "Create a branch and tag from this checkpoint.".into();
+                // The proposed names and revision are fields in a review
+                // card. Only the question appears as a chat message.
+                a.show_local(
+                    trace,
+                    "Create a branch and tag from this checkpoint.".into(),
+                    None,
+                );
                 a.approval = Some(p);
-                a.local = true;
             }
             Update::Approval(p, packet) => {
                 let trace = packet.trace.step("Show ChatGPT suggestion");
@@ -720,9 +739,8 @@ impl App {
                 a.answer = text;
             }
             Update::LocalPins(label) => {
-                a.invalidate();
-                a.question = format!("{label}.");
-                a.local = true;
+                let reply = self.preview.as_ref().and_then(Preview::explanation);
+                a.show_local(trace, format!("{label}."), reply);
             }
             Update::Intent(i) => {
                 a.choose_intent(i);
@@ -824,7 +842,7 @@ impl App {
                             Intent::History => "Approve ChatGPT history change",
                             _ => "Approve ChatGPT suggestion",
                         }, Some(&p.trace)),
-                        None => self.log.start("Approve local branch and tag"),
+                        None => self.log.user_action("Approve local branch and tag", self.assistant.local_trace.as_ref()),
                     };
                     self.assistant.invalidate();
                     self.act(trace, move |b| {
