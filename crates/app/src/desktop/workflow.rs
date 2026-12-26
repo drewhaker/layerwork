@@ -671,12 +671,16 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
                 include_bytes!("../../../../packaging/layerwork.png"),
                 &Default::default(),
             )?;
+            let winding = layerwork_media::decode_photo(
+                include_bytes!("../../../storage/tests/test-photo.png"),
+                &Default::default(),
+            )?;
             d.app
                 .assistant
                 .attachments()
                 .received(media::Change::Photos(vec![
-                    ("Front".into(), photo.clone()),
-                    ("Back".into(), photo),
+                    ("Front".into(), photo),
+                    ("Back".into(), winding),
                 ]))?;
             d.draw(vec![]);
             d.click("Account settings");
@@ -686,14 +690,18 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
             assert!(!d.app.manage_account);
             assert_eq!(d.app.assistant.attachments().count(), 2);
             d.app.assistant.fixture(|body, images| {
-            assert_eq!(images.len(), 2);
-            let request: Value = serde_json::from_str(body)?;
-            Ok(json!({
+                assert_eq!(images.len(), 2);
+                let request: Value = serde_json::from_str(body)?;
+                Ok(json!({
                 "request_id": request["request_id"], "source_sha256": request["source_sha256"],
                 "rationale": "Both sides read.", "assumptions": [], "affected_ids": [],
-                "operations": [{"tool":"label","fields":{"product":"Cloud blue PLA","material":"PLA"}}],
+                "operations": [{
+                    "tool":"label",
+                    "fields":{"product":"Cloud blue PLA","material":"PLA","color":"Lagoon"},
+                    "color_sample":{"source":"filament","photo":2,"x":500,"y":500,"hex":"#409687"}
+                }],
             }).to_string())
-        });
+            });
             d.draw(vec![]);
             assert!(!d.targets.contains_key("Test model"));
             assert!(!d.targets.contains_key("Saved accounts"));
@@ -713,6 +721,13 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
             d.click("Review fields in editor");
             assert!(d.targets.contains_key("Cloud blue PLA"));
             assert!(d.targets.contains_key("Label photo  1 of 2"));
+            assert!(d
+                .targets
+                .contains_key("Estimated from filament · photo 2 · #379784"));
+            d.click("Back");
+            d.replace("#379784", "#123A5B");
+            d.click("Review filament");
+            assert!(!d.targets.keys().any(|s| s.starts_with("Estimated from")));
             d.click(crate::skin::glyph("chevron-right"));
             assert!(d.targets.contains_key("Label photo  2 of 2"));
             d.click(crate::skin::glyph("trash-2"));
@@ -724,6 +739,8 @@ fn label_scanner_keeps_photos_through_account_setup() -> Result<()> {
             assert_eq!(rows.len(), 1);
             let saved = serde_json::from_slice::<Filament>(&rows[0].profile)?;
             assert_eq!(saved.name, "Cloud blue PLA");
+            assert_eq!(saved.color, "#123A5B");
+            assert_eq!(saved.properties().claims.color, "Lagoon");
             assert_eq!(saved.properties().labels.len(), 1);
             assert!(d.app.view.is_none());
             Ok(())
