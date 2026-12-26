@@ -3,11 +3,11 @@
 # Layerwork
 
 > [!WARNING]
-> **Under construction.** Layerwork is still in development. **Only Linux on Ubuntu 24.04 (amd64) has been tested on a desktop.** Windows and macOS builds are experimental and have not been tested on those desktops. Keep a backup of important projects before upgrading.
+> **Under construction.** Only Ubuntu 24.04 (amd64) has been tested on a desktop. Windows and macOS builds are experimental. Keep a backup of important projects.
 
 Layerwork is a desktop app for designing parts and preparing prints for Bambu Studio. Make a part or import one, try a different fit or color, and save the whole project as a checkpoint. You can design, compare revisions and export a multi-plate 3MF offline. A printer and a ChatGPT account are optional.
 
-[Install on Ubuntu](#install-on-ubuntu-2404) · [Make your first part](#make-your-first-part) · [Other platforms](#other-platforms) · [What changed](CHANGELOG.md) · [Chat on Matrix](https://matrix.to/#/%23layerwork:matrix.org)
+[Quickstart](quickstart.md) · [Installation](installation.md) · [What changed](CHANGELOG.md) · [Chat on Matrix](https://matrix.to/#/%23layerwork:matrix.org)
 
 ![A four-color pencil cup with the branch history, scale and dimensions beside the plate](docs/evidence/part-workspace.png)
 
@@ -23,69 +23,6 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 | [![A saved spool with nozzle and bed ranges](docs/evidence/saved-spool.png)](docs/evidence/saved-spool.png) | [![The cup and tray with four AMS Lite assignments](docs/evidence/review-plates.png)](docs/evidence/review-plates.png) |
 
 [Create a project](docs/evidence/blank-project.png) · [See the Assistant](docs/evidence/project-chat.png) · [Choose your printer defaults](docs/evidence/settings.png)
-
-**Design preview** · [Explore the proposed burgundy theme](https://github.com/mahaker1219/layerwork/tree/main/docs/design). The gallery shows ideas for the workspace, filament library and phone camera. The screenshots above show the current app.
-
-## Install on Ubuntu 24.04
-
-On a 64-bit Intel or AMD computer, [build from source](docs/testing.md#build-from-source) and [create the Ubuntu package](docs/testing.md#build-an-installable-package). If a prebuilt package is available on [GitHub Releases](https://github.com/mahaker1219/layerwork/releases), you can use that instead. Check its SHA-256 digest against the release’s `SHA256SUMS` before installing.
-
-Open a terminal in the folder containing `layerwork_0.15.0_amd64.deb`. For a local build, run `cd dist` first.
-
-These commands give Ubuntu’s package installer a temporary copy it can read while keeping your home folder private.
-
-```sh
-(
-  set -e
-  layerwork_deb=$(mktemp /tmp/layerwork.XXXXXXXXXX.deb)
-  trap 'rm -f -- "$layerwork_deb"' EXIT
-  cp ./layerwork_0.15.0_amd64.deb "$layerwork_deb"
-  chmod 0644 "$layerwork_deb"
-  sudo apt install "$layerwork_deb"
-)
-```
-
-Press **Super**, search for **Layerwork**, and click the stacked-plate icon. Right-click its dock icon and choose **Pin to Dash** to keep it there. You can also launch it by typing `layerwork` in a terminal. The offline guide is in `/usr/share/doc/layerwork/README.md`. To uninstall, run `sudo apt remove layerwork`.
-
-If APT previously reported “Download is performed unsandboxed as root,” check `layerwork --version`. If it prints `0.15.0`, you can use the app immediately. [What the APT notice means](docs/testing.md#troubleshooting)
-
-Install Bambu Studio separately if you want to open plates there. Layerwork can create projects and save 3MF files offline. The tested Studio version is 02.09.02.65. [Studio download and compatibility record](docs/studio.md)
-
-### Upgrading without losing your data
-
-Save any changes in **Settings**, choose **Remember path** for Studio, and close Layerwork. Install the newer package over the existing one, then launch Layerwork as the same Ubuntu user. Keep your usual home folder, XDG directories and desktop keyring. Projects, inventory and saved preferences stay in place.
-
-Open **Settings → Manage account** to check your saved ChatGPT account and model. If 0.7.1 reported an unreadable keyring record, choose **Continue with ChatGPT** once after upgrading. Layerwork keeps the original record and saves the new sign-in separately. Leave your keyring entries in place. If an older installation had several accounts, choose one once. [Where your data lives and what to check if something looks missing](docs/recovery.md#upgrading-an-existing-library)
-
-## Other platforms
-
-These builds are for early testing. [Homebrew](docs/homebrew.md) builds the tagged source. For macOS and Windows, check [GitHub Releases](https://github.com/mahaker1219/layerwork/releases) for available downloads or use the [platform build instructions](docs/releases.md#build-for-a-single-platform).
-
-- **Homebrew on Linux or Apple Silicon macOS 15 and later**
-
-  ```sh
-  brew tap mahaker1219/layerwork https://github.com/mahaker1219/layerwork.git
-  brew trust --formula mahaker1219/layerwork/layerwork
-  brew install mahaker1219/layerwork/layerwork
-  layerwork --version
-  ```
-- **macOS** — Open `Layerwork-0.15.0-macos-arm64.dmg` and drag Layerwork into Applications. The test build is signed locally and has no Apple notarization. macOS may prevent it from opening.
-- **Windows x64** — Install [Git for Windows](https://gitforwindows.org/), run `Layerwork-0.15.0-windows-x86_64-setup.exe`, then search for Layerwork in Start. The installer is unsigned. Check the release checksum and source before running it. Layerwork has no WinGet or Scoop listing yet.
-
-Windows and macOS support saved photos and phone transfers. Use Linux for direct webcam capture and video frame selection. [Platform details and release checks](docs/releases.md)
-
-## Make your first part
-
-This takes a few minutes. You can leave Filaments empty and try it without an account, printer or Studio.
-
-1. On [Create new project](docs/evidence/blank-project.png), name your project **Fit test**, keep **Blank project** selected and choose **Create project**. If you already have projects, choose **Create new** first.
-2. Under **Part → Create a part**, keep **Block** and select **Preview new part → Apply preview**. Choose **Save checkpoint** and confirm the name.
-3. Press **Alt+S** for Studio review. Check that the block fits and choose **Save 3MF only**. [Export history](docs/evidence/saved-3mf.png) shows the saved file. Expand **File details** to find it.
-4. Close Layerwork. Reopen **Fit test** by name, press **Alt+S**, open **Export history** and choose **Reproduce 3MF**. A second entry confirms that the copy passed verification.
-
-**Generic PLA** lets you design and export before adding a spool. It belongs to the project. Your [shelf starts empty](docs/evidence/empty-shelf.png). Before printing, choose the actual filament and check the nozzle, bed, supports and clearances in Studio.
-
-To open a file in Bambu Studio, choose **Studio settings → Locate Studio** in the review, select the executable or AppImage, then choose **Remember path**. **Generate and open** creates a new file. Layerwork never starts a print. [How to review multiple plates](docs/studio.md#review-a-project-in-studio)
 
 ## Set up future projects
 
@@ -134,9 +71,9 @@ Review proposed edits before applying them. Requests can use your plan or credit
 
 **ChatGPT weekly** above the prompt shows the percentage of your account’s weekly **Codex** allowance used. Choose **Check via Codex** with the [Codex CLI](https://developers.openai.com/codex/cli/) installed and signed in to ChatGPT. Click the reading to see the remaining allowance and reset time or to stop checking. Other ChatGPT limits can differ. [How weekly usage works](docs/chatgpt.md#weekly-usage)
 
-## Check your installation
+## More help
 
-Open **Settings** or run `layerwork --version` and look for `0.15.0`. [Make your first part](#make-your-first-part) to check saving and export. To check the Assistant without signing in, [preview five pin sizes locally](docs/debug-logs.md#try-it-without-signing-in).
+[Quickstart](quickstart.md) · [Installation](installation.md) · [Try the Assistant without signing in](docs/debug-logs.md#try-it-without-signing-in)
 
 Use **Alt+1** through **Alt+6** for Models, Filaments, Assistant, History, Import part and Projects. **Alt+S** opens Studio review.
 

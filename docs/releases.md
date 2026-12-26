@@ -1,6 +1,6 @@
 # Build and release Layerwork
 
-**Under construction.** Only Ubuntu 24.04 on x86-64 has been tested on a desktop. Windows and macOS need hands-on testing. For installation, see the [user guide](../README.md#install-on-ubuntu-2404) or [Homebrew instructions](homebrew.md).
+**Under construction.** Only Ubuntu 24.04 on x86-64 has been tested on a desktop. Windows and macOS need hands-on testing. For installation, see the [installation guide](../installation.md) or [Homebrew instructions](homebrew.md).
 
 ## Packages and checks
 
@@ -27,13 +27,25 @@ The Windows installer uses the current user's profile. Install Git for Windows f
 3. **Check the pull request.** Wait for the three platform checks to pass before merging. After merging, confirm the secret scan on the target commit passed.
 4. **Tag the tested commit.** Use a clean, up-to-date `main` checkout. For example, use `git tag -a 0.15.0 -m "Layerwork 0.15.0"` and `git push origin refs/tags/0.15.0` for version 0.15.0. Keep existing tags fixed. If a build needs a code change after tagging, choose a new patch version.
 5. **Inspect the draft.** The tag run checks the release metadata before building. It collects five groups of artifacts from that same run, checks both Homebrew hashes and revisions, then prepares six files and `SHA256SUMS`. Only the final job can create the draft. Windows caches vcpkg binaries, so a cold STEP build takes longer. For a transient failure, rerun the failed jobs from the tag run in Actions. An existing release is never replaced.
-6. **Test before publishing.** Download all six packages and run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. On Windows compare `Get-FileHash -Algorithm SHA256 .\Layerwork-0.15.0-windows-x86_64-setup.exe` with its line in the manifest. Try installation, a restart, the [first-part walkthrough](../README.md#make-your-first-part), upgrade, import, browser sign-in, Studio handoff and uninstall on actual desktops. Publish manually once the checks and notices are satisfactory.
+6. **Test before publishing.** Download all six packages and run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. On Windows compare `Get-FileHash -Algorithm SHA256 .\Layerwork-0.15.0-windows-x86_64-setup.exe` with its line in the manifest. Try installation, a restart, the [first-part walkthrough](../quickstart.md), upgrade, import, browser sign-in, Studio handoff and uninstall on actual desktops. Publish manually once the checks and notices are satisfactory.
 
 Dependabot checks Cargo and GitHub Actions on Mondays. It groups minor and patch updates by ecosystem and proposes major updates separately. Review dependency changes before merging. When Rust packages change, refresh the license inventory with `python3 scripts/update-licenses.py` and commit any resulting changes with the update.
 
 Before wider distribution, sign the Windows app and installer with Authenticode. On macOS, sign nested code and the app with Developer ID, notarize and staple the distribution. Perform signing on a protected release runner, then test and checksum the final signed files. Checksums alone cannot authenticate the publisher.
 
 The Homebrew tap builds the tagged source. The bottles in a draft are for validation. For public distribution, use a stable release download URL and add the published bottle hashes to the tap. Keep the previous release available for rollback. On Windows start with [WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/) after stable installers are available. [Scoop](https://scoop.sh/) is another option for a separate portable archive. The workflow does not submit to either catalog.
+
+## Matrix notifications
+
+[Notify Matrix](https://github.com/mahaker1219/layerwork/actions/workflows/matrix.yml) shares the number, short title, status and public link when an issue or pull request opens, reopens, closes or merges. It excludes descriptions, comments and attachments. The workflow runs without checking out code and has no GitHub token permissions.
+
+Delivery stays off until a maintainer saves an HTTPS incoming webhook for the Layerwork room. Use a webhook that accepts a JSON `text` field. Paste its private URL at the hidden prompt.
+
+```sh
+gh secret set MATRIX_WEBHOOK_URL --repo mahaker1219/layerwork
+```
+
+New events start posting automatically. Earlier events are skipped. To share an existing public issue or pull request, select **Notify Matrix → Run workflow** on `main` and enter its number. To pause delivery, remove the repository secret. A configured webhook that rejects a request produces a failed run.
 
 ## Build for a single platform
 

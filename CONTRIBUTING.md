@@ -27,6 +27,8 @@ For dependency changes, include the lockfile, run `python3 scripts/update-licens
 
 Explain what users will see before and after your change. Link the relevant issue, describe how you tested the change and mention any platforms or checks you could not run. Add a regression test when practical and update the affected guide.
 
+Keep private details out of titles. When [Matrix notifications](docs/releases.md#matrix-notifications) are enabled, the room receives the title, status and link for public issues and pull requests.
+
 Use small, synthetic test files. Record the source, license and required credit for any material you have permission to redistribute. Share only sanitized screenshots and error messages. [Debug logs can contain private chat text](docs/debug-logs.md#share-only-what-you-choose).
 
 Contributions to the software are submitted under the [Apache License, Version 2.0](LICENSE). Assets and third-party components can have separate terms. See the [notices](NOTICE) and [asset guide](docs/licenses/README.md).

@@ -24,7 +24,7 @@ install -Dm644 packaging/layerwork.png "$stage/usr/share/icons/hicolor/256x256/a
 install -Dm644 README.md "$stage/usr/share/doc/layerwork/README.md"
 install -Dm644 CHANGELOG.md "$stage/usr/share/doc/layerwork/CHANGELOG.md"
 install -Dm644 NOTICE "$stage/usr/share/doc/layerwork/copyright"
-for file in LICENSE NOTICE CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md docs/*.md docs/licenses/*.md docs/licenses/*.txt docs/dependency-licenses.csv docs/evidence/*.png packaging/layerwork.svg; do
+for file in LICENSE NOTICE quickstart.md installation.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md docs/*.md docs/licenses/*.md docs/licenses/*.txt docs/dependency-licenses.csv docs/evidence/*.png packaging/layerwork.svg; do
     install -Dm644 "$file" "$stage/usr/share/doc/layerwork/$file"
 done
 mkdir -p "$stage/DEBIAN"
