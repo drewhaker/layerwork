@@ -22,14 +22,14 @@ If a prebuilt package is available on [GitHub Releases](https://github.com/drewh
 
 ### Install and launch
 
-The example uses `layerwork_0.16.1_amd64.deb`. Adjust the filename if your version differs. The temporary copy lets Ubuntu’s package installer read the file while keeping your home folder private.
+The example uses `layerwork_0.17.0_amd64.deb`. Adjust the filename if your version differs. The temporary copy lets Ubuntu’s package installer read the file while keeping your home folder private.
 
 ```sh
 (
   set -e
   layerwork_deb=$(mktemp /tmp/layerwork.XXXXXXXXXX.deb)
   trap 'rm -f -- "$layerwork_deb"' EXIT
-  cp ./layerwork_0.16.1_amd64.deb "$layerwork_deb"
+  cp ./layerwork_0.17.0_amd64.deb "$layerwork_deb"
   chmod 0644 "$layerwork_deb"
   sudo apt install "$layerwork_deb"
 )
@@ -50,11 +50,11 @@ layerwork --version
 
 ## macOS
 
-For Apple Silicon on macOS 15 or later, [build the Mac app](docs/releases.md#build-for-a-single-platform) or check [GitHub Releases](https://github.com/drewhaker/layerwork/releases) for a disk image. Open `Layerwork-0.16.1-macos-arm64.dmg` and drag Layerwork into Applications. The test build is signed locally and has no Apple notarization. macOS may prevent it from opening.
+For Apple Silicon on macOS 15 or later, [build the Mac app](docs/releases.md#build-for-a-single-platform) or check [GitHub Releases](https://github.com/drewhaker/layerwork/releases) for a disk image. Open `Layerwork-0.17.0-macos-arm64.dmg` and drag Layerwork into Applications. The test build is signed locally and has no Apple notarization. macOS may prevent it from opening.
 
 ## Windows
 
-On Windows x64, install [Git for Windows](https://gitforwindows.org/). [Build the Windows package](docs/releases.md#build-for-a-single-platform) or check [GitHub Releases](https://github.com/drewhaker/layerwork/releases) for an installer. The installer is unsigned. Check the source and release checksum before running `Layerwork-0.16.1-windows-x86_64-setup.exe`, then search for Layerwork in Start.
+On Windows x64, install [Git for Windows](https://gitforwindows.org/). [Build the Windows package](docs/releases.md#build-for-a-single-platform) or check [GitHub Releases](https://github.com/drewhaker/layerwork/releases) for an installer. The installer is unsigned. Check the source and release checksum before running `Layerwork-0.17.0-windows-x86_64-setup.exe`, then search for Layerwork in Start.
 
 ## Check your installation
 
