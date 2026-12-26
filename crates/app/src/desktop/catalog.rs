@@ -9,14 +9,11 @@ use crate::{
 };
 use egui::{vec2, Align, Align2, Rect, Sense, Stroke, StrokeKind, Ui};
 
-mod gallery;
-
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
     Site(Catalog),
-    File,
     #[default]
-    Examples,
+    File,
 }
 impl Tab {
     fn site(self) -> Option<Catalog> {
@@ -28,29 +25,22 @@ impl Tab {
 }
 pub(super) struct Search {
     tab: Tab,
-    gallery: gallery::Gallery,
     query: String,
-    source: Source,
-    confirmed: bool,
     path: String,
     scale: f64,
-    paste: bool,
+    paste_deadline: Option<f64>,
+    feedback: String,
     pub(super) plate: Option<usize>,
 }
 impl Default for Search {
     fn default() -> Self {
         Self {
             tab: Tab::default(),
-            gallery: Default::default(),
             query: String::new(),
-            source: Source {
-                retrieved: discovery::today(),
-                ..Default::default()
-            },
-            confirmed: false,
             path: String::new(),
             scale: 1.,
-            paste: false,
+            paste_deadline: None,
+            feedback: String::new(),
             plate: None,
         }
     }
@@ -69,40 +59,58 @@ impl Search {
     }
 
     pub(super) fn choose(&mut self, path: String) {
-        self.confirmed = false;
         self.path = path;
         self.scale = 1.;
-        self.paste = false;
+        self.feedback.clear();
+    }
+
+    fn switch(&mut self, tab: Tab) {
+        if self.tab != tab {
+            *self = Self {
+                tab,
+                plate: self.plate,
+                ..Default::default()
+            };
+        }
+    }
+
+    fn link(&mut self, input: &str) -> bool {
+        if let Some((site, url)) = Catalog::listing(input) {
+            self.switch(Tab::Site(site));
+            self.query = url;
+            self.feedback.clear();
+            true
+        } else {
+            self.feedback = "Use a MakerWorld or Thingiverse model link.".into();
+            false
+        }
+    }
+
+    fn source(&self) -> Source {
+        match Catalog::listing(&self.query) {
+            Some((site, url)) if Some(site) == self.tab.site() => Source {
+                url,
+                retrieved: discovery::today(),
+                ..Default::default()
+            },
+            _ => Source::default(),
+        }
     }
 
     fn tabs(&mut self, ui: &Ui, row: Rect) {
         let tabs = [
-            (Tab::Examples, "Examples", "shapes"),
+            (Tab::File, "Local file", "file"),
             (Tab::Site(Catalog::MakerWorld), "MakerWorld", "box"),
             (Tab::Site(Catalog::Thingiverse), "Thingiverse", "circle"),
-            (Tab::File, "Local file", "file"),
         ];
-        let count = if row.width() < 480. { 2 } else { 4 };
-        let w = (row.width() + 2.) / count as f32;
-        let height = if count == 2 {
-            (row.height() - 2.) / 2.
-        } else {
-            row.height()
-        };
-        let small = w < 174.;
+        let w = (row.width() + 2.) / tabs.len() as f32;
+        let small = w < 184.;
         for (i, (tab, label, symbol)) in tabs.into_iter().enumerate() {
-            let r = rect(
-                row,
-                (i % count) as f32 * w,
-                (i / count) as f32 * (height + 2.),
-                w - 2.,
-                height,
-            );
+            let r = rect(row, i as f32 * w, 0., w - 2., row.height());
             let btn = hit(ui, label, r, label);
             let selected = self.tab == tab;
             if btn.clicked() && !selected {
-                self.tab = tab;
-                self.confirmed = false;
+                self.switch(tab);
             }
             let base = if selected {
                 Color32::from_rgb(0, 128, 90)
@@ -127,7 +135,7 @@ impl Search {
                 INK
             };
             let font = if small {
-                bold(15.5)
+                bold((w * 0.145).clamp(11., 17.))
             } else if tab == Tab::File && !selected {
                 regular(22.)
             } else {
@@ -220,8 +228,7 @@ impl Search {
 }
 
 impl App {
-    /// A drop stages a file in the import form. It can never directly mutate
-    /// a model or carry consent forward from a previously downloaded file.
+    /// A drop stages a file or link. The model stays untouched until review.
     pub(super) fn dropped_model(&mut self, ctx: &egui::Context) {
         if self.busy
             || self.picker.is_some()
@@ -233,35 +240,93 @@ impl App {
         {
             return;
         }
+        if self.panel == Panel::Catalog {
+            if self
+                .catalog
+                .paste_deadline
+                .is_some_and(|end| ctx.input(|i| i.time) > end)
+            {
+                self.catalog.paste_deadline = None;
+                self.catalog.feedback = "Copy a model link first.".into();
+            }
+            let open = self.catalog.paste_deadline.is_some();
+            let paste = ctx.input_mut(|input| {
+                let pos = input.events.iter().position(|event| {
+                    matches!(event, egui::Event::Paste(text) if open || text.trim().contains("://"))
+                })?;
+                match input.events.remove(pos) {
+                    egui::Event::Paste(text) => Some(text),
+                    _ => None,
+                }
+            });
+            if let Some(text) = paste {
+                self.catalog.paste_deadline = None;
+                if self.catalog.link(&text) && open {
+                    self.open_catalog();
+                }
+                return;
+            }
+        }
         let files = ctx.input(|i| i.raw.dropped_files.clone());
         if files.is_empty() {
             return;
         }
-        let path = match files.as_slice() {
-            [file] => file.path.as_ref().and_then(|p| p.to_str()),
-            _ => None,
-        };
         let trace = self.log.start("Drop model file");
-        let Some(path) = path else {
-            trace.blocked("Drop one local STL, 3MF or STEP file at a time");
-            self.error = true;
-            self.status = "Drop one local STL, 3MF or STEP file at a time".into();
-            return;
-        };
-        if self.panel != Panel::Catalog || self.catalog.tab.site().is_none() {
-            self.catalog.tab = Tab::File;
+        if let [file] = files.as_slice() {
+            if let Some(text) = dropped_link(file) {
+                self.panel = Panel::Catalog;
+                if self.catalog.link(text) {
+                    trace.succeed("Model link selected for import");
+                } else {
+                    trace.blocked("Unsupported model link");
+                }
+                return;
+            }
+            if let Some(path) = file.path.as_ref().and_then(|p| p.to_str()) {
+                if self.panel != Panel::Catalog {
+                    self.catalog.switch(Tab::File);
+                }
+                self.panel = Panel::Catalog;
+                self.catalog.choose(path.to_owned());
+                trace.succeed("Model selected for import review");
+                return;
+            }
         }
-        self.panel = Panel::Catalog;
-        self.catalog.choose(path.to_owned());
-        trace.succeed("Model selected for import review");
+        trace.blocked("Drop one model file or link at a time");
+        self.error = true;
+        self.status = "Drop one model file or link at a time".into();
+    }
+
+    fn open_catalog(&mut self) {
+        let s = &mut self.catalog;
+        if s.query.contains("://") && !s.link(&s.query.clone()) {
+            return;
+        }
+        let Some(site) = s.tab.site() else { return };
+        let query = s.query.trim().to_owned();
+        self.act("Search online catalog", move |_| {
+            if let Some((_, page)) = Catalog::listing(&query) {
+                crate::platform::open(page.as_ref())?;
+            } else {
+                site.open_search(&query)?;
+            }
+            Ok(note(
+                "Download the model in your browser, then return to Layerwork.",
+            ))
+        });
     }
 
     pub(super) fn catalog_ui(&mut self, ctx: &egui::Context, v: &View) {
         let size = ctx.screen_rect().size();
         let roomy = size.x > 805. && size.y > 693.;
         let pad = if roomy { 29 } else { 14 };
-        let width = (size.x - 2. * pad as f32 - 20.).min(976.);
-        let height = (size.y - if roomy { 120. } else { 65. }).min(841.);
+        let width = (size.x - 2. * pad as f32 - 20.).min(835.);
+        let height =
+            (size.y - if roomy { 120. } else { 65. }).min(if self.catalog.tab == Tab::File {
+                515.
+            } else {
+                640.
+            });
         let id = egui::Id::new("import-part");
         let mut close = false;
         let dialog = egui::Modal::new(id)
@@ -307,13 +372,7 @@ impl App {
                     },
                 );
                 close = x.clicked();
-                let tab_h = if width < 480. {
-                    84.
-                } else if roomy {
-                    54.
-                } else {
-                    44.
-                };
+                let tab_h = if roomy { 54. } else { 44. };
                 self.catalog.tabs(ui, rect(body, 0., head, width, tab_h));
                 let start = head + tab_h + if roomy { 18. } else { 10. };
                 let footer = height - 58.;
@@ -327,17 +386,13 @@ impl App {
                     footer - start - if roomy { 20. } else { 8. },
                 );
                 let mut sheet = zone(ui, "import sheet", slot);
-                if self.catalog.tab == Tab::Examples {
-                    self.examples(&mut sheet);
-                    return;
-                }
                 egui::ScrollArea::vertical()
                     .id_salt(("import-form", self.catalog.tab.site().map(Catalog::name)))
                     .auto_shrink([false, false])
                     .show(&mut sheet, |ui| self.file_import(ui));
             });
         if !self.busy && self.picker.is_none() && (close || dialog.should_close()) {
-            self.catalog.plate = None;
+            self.catalog = Default::default();
             self.panel = Panel::Model;
             self.status.clear();
             self.error = false;
@@ -347,34 +402,30 @@ impl App {
     fn file_import(&mut self, ui: &mut Ui) {
         let s = &mut self.catalog;
         let site = s.tab.site();
-        let mut search = None;
-        let mut pick = false;
-        let old = (s.source.clone(), s.path.clone());
+        let mut search = false;
+        let w = ui.available_width();
         if let Some(site) = site {
-            ui.label(strong(format!("Search {}", site.name()), 24.));
-            ui.label("Your browser opens the catalog. Download a model there, then drop it here with its listing details.");
-            let w = ui.available_width();
+            ui.label(strong(format!("Find a model on {}", site.name()), 23.));
+            let label = if s.query.contains("://") {
+                "Open"
+            } else {
+                "Search"
+            };
             ui.horizontal(|ui| {
                 let enter = ui
-                    .add(line(&mut s.query, w - 153.).hint_text("Search models"))
+                    .add(line(&mut s.query, w - 152.).hint_text("Search models or paste a link"))
                     .lost_focus()
                     && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if action(ui, "Search", "arrow-up-right", 126., 48., true).clicked() || enter {
-                    search = Some((site, s.query.clone()));
-                }
+                search = action(ui, label, "arrow-up-right", 136., 44., true).clicked() || enter;
             });
-            if let Ok(url) = site.search_url(&s.query) {
-                ui.weak(url);
-            }
-            ui.separator();
+            ui.label("Download a model in your browser. Drop the file below or choose it here.");
         }
-        let w = ui.available_width();
         let file = Path::new(&s.path)
             .file_name()
             .and_then(|p| p.to_str())
             .unwrap_or_default();
         let filled = !file.is_empty();
-        let h = if site.is_some() { 126. } else { 234. };
+        let h = if site.is_some() { 142. } else { 177. };
         let (card, r) = ui.allocate_exact_size(vec2(w, h), Sense::click());
         let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
         r.widget_info(|| {
@@ -427,99 +478,68 @@ impl App {
             regular(18.),
             TEAL,
         );
-        if r.clicked() {
-            pick = true;
-        }
-        if ui
-            .link(if s.paste {
-                "Hide file path"
-            } else {
-                "Paste a file path"
-            })
-            .clicked()
-        {
-            s.paste = !s.paste;
-        }
-        if s.paste {
-            ui.add(line(&mut s.path, w - 12.).hint_text("Full path to the model file"));
-        }
-        if s.path.trim().to_lowercase().ends_with(".stl") {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Millimeters per STL unit");
-                ui.add(egui::DragValue::new(&mut s.scale).speed(0.1));
-            });
-        }
-        if site.is_some() {
-            ui.label(strong("Attribution", 23.));
-            if w > 690. {
-                ui.columns(2, |ui| {
-                    field(&mut ui[0], "Creator", &mut s.source.author);
-                    field(&mut ui[1], "Direct HTTPS listing link", &mut s.source.url);
-                    field(
-                        &mut ui[0],
-                        "License name and version",
-                        &mut s.source.license,
-                    );
-                    field(
-                        &mut ui[1],
-                        "Modification and sharing restrictions",
-                        &mut s.source.restrictions,
+        if file.to_ascii_lowercase().ends_with(".stl") {
+            ui.collapsing("STL options", |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Millimeters per file unit");
+                    ui.add(
+                        egui::DragValue::new(&mut s.scale)
+                            .range(0.001..=1000.)
+                            .speed(0.1),
                     );
                 });
-            } else {
-                field(ui, "Creator", &mut s.source.author);
-                field(ui, "Direct HTTPS listing link", &mut s.source.url);
-                field(ui, "License name and version", &mut s.source.license);
-                field(
-                    ui,
-                    "Modification and sharing restrictions",
-                    &mut s.source.restrictions,
-                );
-            }
-            field(ui, "Retrieved (UTC, YYYY-MM-DD)", &mut s.source.retrieved);
-        }
-        if old != (s.source.clone(), s.path.clone()) {
-            s.confirmed = false;
-        }
-        if site.is_some() {
-            ui.checkbox(
-                &mut s.confirmed,
-                "I checked this file, its creator and the license for my intended use",
-            );
-        }
-        let import = ui
-            .add_enabled_ui(
-                !s.path.trim().is_empty() && (site.is_none() || s.confirmed),
-                |ui| action(ui, "Review import", "scan", 220., 51., true),
-            )
-            .inner
-            .clicked();
-        let path = PathBuf::from(s.path.trim());
-        let scale = s.scale;
-        let source = if site.is_some() {
-            s.source.clone()
-        } else {
-            Source::default()
-        };
-        let plate = s.plate.unwrap_or(1);
-        if pick {
-            self.pick(ui.ctx(), Pick::ModelFile);
-        }
-        if let Some((site, q)) = search {
-            self.act("Search online catalog", move |_| {
-                site.open_search(&q)?;
-                Ok(note("Choose the downloaded model and check its license"))
             });
         }
-        if import {
+        let mut review = false;
+        ui.horizontal_wrapped(|ui| {
+            if filled {
+                review = action(ui, "Review import", "scan", 198., 44., true).clicked();
+            }
+            if action(ui, "Open copied link", "clipboard-paste", 211., 44., false)
+                .on_hover_text("Open a MakerWorld or Thingiverse link from the clipboard")
+                .clicked()
+            {
+                s.paste_deadline = Some(ui.input(|i| i.time) + 1.);
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(1100));
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+            }
+        });
+        if !s.feedback.is_empty() {
+            ui.colored_label(ui.visuals().error_fg_color, &s.feedback);
+        }
+        if r.clicked() {
+            self.pick(ui.ctx(), Pick::ModelFile);
+        } else if search {
+            self.open_catalog();
+        } else if review {
+            let path = PathBuf::from(&s.path);
+            let scale = s.scale;
+            let source = s.source();
+            let plate = s.plate.unwrap_or(1);
             self.stage_cancellable("Import model", move |b, cancel| {
-                if let Some(site) = site {
-                    site.validate(&source)?;
-                }
                 b.import_on(plate, &path, scale, source, cancel)
             });
         }
     }
+}
+
+fn dropped_link(file: &egui::DroppedFile) -> Option<&str> {
+    let is_link = |s: &str| s.starts_with("https://") || s.starts_with("http://");
+    if let Some(path) = &file.path {
+        return path.to_str().filter(|s| is_link(s));
+    }
+    let bytes = file.bytes.as_deref().filter(|b| b.len() <= 4096);
+    [
+        Some(file.name.as_str()),
+        bytes.and_then(|b| std::str::from_utf8(b).ok()),
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(str::lines)
+    .map(str::trim)
+    .find(|s| is_link(s))
 }
 
 #[cfg(test)]
@@ -527,16 +547,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn changing_the_file_invalidates_consent_and_scale_but_preserves_the_destination() {
+    fn switching_sources_resets_the_file_and_listing_but_keeps_the_destination() {
         let mut form = Search::new_file(true);
         form.plate = Some(2);
         form.choose("first.stl".into());
-        form.confirmed = true;
         form.scale = 25.4;
         form.choose("other.stl".into());
-        assert_eq!(form.tab.site(), Some(Catalog::MakerWorld));
-        assert_eq!(form.plate, Some(2));
         assert_eq!(form.scale, 1.);
-        assert!(!form.confirmed);
+        assert!(form.link("https://www.thingiverse.com/thing:42?tracking=private"));
+        assert_eq!(form.tab.site(), Some(Catalog::Thingiverse));
+        assert_eq!(form.source().url, "https://www.thingiverse.com/thing:42");
+        assert!(form.path.is_empty());
+        form.switch(Tab::File);
+        assert!(form.source().url.is_empty());
+        assert_eq!(form.plate, Some(2));
+    }
+
+    #[test]
+    fn handles_browser_links_and_ignores_unrelated_content() {
+        let url = "https://makerworld.com/en/models/123";
+        let mut file = egui::DroppedFile {
+            name: url.into(),
+            ..Default::default()
+        };
+        assert_eq!(dropped_link(&file), Some(url));
+        file.name.clear();
+        file.bytes = Some(format!("# text/uri-list\r\n{url}\r\n").into_bytes().into());
+        assert_eq!(dropped_link(&file), Some(url));
+        file.bytes = Some(vec![0xff, 0].into());
+        assert!(dropped_link(&file).is_none());
+        assert!(!Search::default().link("https://www.thingiverse.com.evil.test/thing:77"));
     }
 }

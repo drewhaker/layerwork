@@ -1,5 +1,5 @@
-//! Bring-your-own-download catalog adapters. Only a user-entered query ever
-//! reaches the browser. Listing URLs and attribution stay inert project data.
+//! Catalog links and source records. Never store browser search or tracking
+//! parameters with a part.
 use crate::document::Source;
 use anyhow::{ensure, Result};
 use std::{
@@ -43,37 +43,52 @@ impl Catalog {
         crate::platform::open(self.search_url(q)?.as_ref())
     }
 
-    /// Check the supplied record before presenting an import for approval.
-    /// A matching URL establishes neither authorship nor a grant of rights.
+    /// Recognize a model page, including a shared link with tracking fields.
+    /// Keep the chosen print profile when removing the query string.
+    pub fn listing(url: &str) -> Option<(Self, String)> {
+        let url = url.trim();
+        if !plain(url, 4096) {
+            return None;
+        }
+        let (base, fragment) = url
+            .split_once('#')
+            .map_or((url, None), |(s, f)| (s, Some(f)));
+        let mut page = base.split('?').next()?.to_owned();
+        if let Some(fragment) = fragment {
+            page.push('#');
+            page.push_str(fragment);
+        }
+        if page.len() > 2048 {
+            return None;
+        }
+        let (host, path) = page.strip_prefix("https://")?.split_once('/')?;
+        if domain(host, "makerworld.com") && makerworld(path) {
+            Some((Self::MakerWorld, page))
+        } else if domain(host, "thingiverse.com") && thingiverse(path) {
+            Some((Self::Thingiverse, page))
+        } else {
+            None
+        }
+    }
+
+    /// Old projects may have hand-entered details. New downloads keep only
+    /// information the file or browser actually provided.
     pub fn validate(self, source: &Source) -> Result<()> {
-        let listing = source
-            .url
-            .strip_prefix("https://")
-            .and_then(|url| url.split_once('/'))
-            .is_some_and(|(host, path)| match self {
-                Self::MakerWorld => domain(host, "makerworld.com") && makerworld(path),
-                Self::Thingiverse => domain(host, "thingiverse.com") && thingiverse(path),
-            });
         ensure!(
-            source.url.len() <= 2048 && listing,
-            "Enter a direct HTTPS {} model page without query parameters",
+            Self::listing(&source.url).is_some_and(|(site, url)| site == self && url == source.url),
+            "Choose a direct HTTPS model page on {}",
             self.name()
         );
         ensure!(
-            entry(&source.author, 256) && !placeholder(&source.author),
-            "Enter the creator shown on the listing"
-        );
-        ensure!(
-            entry(&source.license, 512) && !placeholder(&source.license),
-            "Check the listing and record its exact license before importing"
-        );
-        ensure!(
-            entry(&source.restrictions, 2048),
-            "Record how the model may be modified and shared. Enter None only if verified."
-        );
-        ensure!(
             valid_date(&source.retrieved) && source.retrieved <= today(),
-            "Enter the retrieval date as YYYY-MM-DD in UTC, no later than today"
+            "Invalid retrieval date"
+        );
+        ensure!(
+            [&source.author, &source.license, &source.restrictions]
+                .into_iter()
+                .zip([256, 512, 2048])
+                .all(|(s, n)| s.is_empty() || plain(s, n)),
+            "Invalid source metadata"
         );
         Ok(())
     }
@@ -86,22 +101,6 @@ fn plain(text: &str, max: usize) -> bool {
             c.is_control()
                 || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
         })
-}
-
-fn entry(text: &str, max: usize) -> bool {
-    plain(text, max)
-        && text.chars().any(char::is_alphanumeric)
-        && !matches!(
-            text.trim().to_ascii_lowercase().as_str(),
-            "unknown" | "unsure" | "tbd" | "unverified" | "pending" | "not specified"
-        )
-}
-
-fn placeholder(text: &str) -> bool {
-    matches!(
-        text.trim().to_ascii_lowercase().as_str(),
-        "none" | "n/a" | "not available"
-    )
 }
 
 fn domain(host: &str, name: &str) -> bool {
@@ -317,24 +316,28 @@ mod tests {
     }
 
     #[test]
-    fn review_requires_usable_attribution_and_checked_terms() {
+    fn only_known_metadata_is_needed_and_query_fields_stay_out_of_the_project() {
         let site = Catalog::MakerWorld;
         let valid = source("https://makerworld.com/en/models/10");
+        let (catalog, url) =
+            Catalog::listing("https://makerworld.com/en/models/10?share=private#profileId-6")
+                .unwrap();
+        assert_eq!(catalog, site);
+        assert_eq!(url, "https://makerworld.com/en/models/10#profileId-6");
+        assert!(site
+            .validate(&Source {
+                url,
+                retrieved: today(),
+                ..Default::default()
+            })
+            .is_ok());
         for bad in [
-            Source {
-                author: String::new(),
-                ..valid.clone()
-            },
             Source {
                 author: "a\u{202e}b".into(),
                 ..valid.clone()
             },
             Source {
-                license: "unknown".into(),
-                ..valid.clone()
-            },
-            Source {
-                license: "N/A".into(),
+                license: "x".repeat(513),
                 ..valid.clone()
             },
             Source {

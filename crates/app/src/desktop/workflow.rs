@@ -1575,3 +1575,43 @@ fn attach_local_photos() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn import_local_or_paste_model_link() -> Result<()> {
+    isolated("import_local_or_paste_model_link", |_home| {
+        let mut d = Desktop::new();
+        d.replace("Drawer organizer", "Catalog import");
+        d.click("Create project");
+        d.alt(Key::Num5);
+        for tab in ["Local file", "MakerWorld", "Thingiverse"] {
+            assert!(d.targets.contains_key(tab), "{:?}", d.targets.keys());
+        }
+        assert!(!d.targets.contains_key("Examples"));
+        let url = "https://www.thingiverse.com/thing:123";
+        d.draw(vec![Event::Paste(format!("{url}?tracking=private"))]);
+        assert!(d.targets.contains_key(url), "{:?}", d.targets.keys());
+        for old in [
+            "Creator",
+            "License name and version",
+            "Attribution",
+            "Retrieved (UTC, YYYY-MM-DD)",
+        ] {
+            assert!(!d.targets.contains_key(old));
+        }
+        let file =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/gallery/snap-in-holder.stl");
+        d.app.catalog.choose(file.to_string_lossy().into_owned());
+        d.draw(vec![]);
+        assert!(!d.targets.contains_key("Millimeters per file unit"));
+        d.click("Review import");
+        assert!(d.app.preview.is_some());
+        assert!(d.view().design.scene.parts.is_empty());
+        d.click("Apply preview");
+        let design = &d.view().design;
+        let source = design.source(&design.scene.parts[0].id).unwrap();
+        assert_eq!(source.url, url);
+        assert_eq!(source.scale_mm, Some(1.));
+        assert!(source.author.is_empty() && source.license.is_empty());
+        Ok(())
+    })
+}

@@ -609,7 +609,7 @@ impl App {
                         self.color_edit = None;
                     }
                     if let Some(preview) = &mut self.preview {
-                        self.catalog.plate = None;
+                        self.catalog = Default::default();
                         self.panel = if preview.assisted {
                             Panel::Assistant
                         } else {

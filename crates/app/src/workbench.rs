@@ -14,6 +14,7 @@ use std::{
 };
 use uuid::Uuid;
 
+#[cfg(test)]
 pub(crate) mod gallery;
 pub(crate) mod sample;
 mod slots;
@@ -308,14 +309,24 @@ impl Bench {
             .into_owned();
         if source.file_name.to_ascii_lowercase().ends_with(".stl") {
             source.scale_mm = Some(scale);
-            warnings.push(format!("STL scale · {scale} mm per file unit"));
+            if scale != 1. {
+                warnings.push(format!("STL scale · {scale} mm per file unit"));
+            }
         }
         source.warnings = warnings.clone();
         if !source.url.is_empty() {
-            warnings.push(format!(
-                "Source: {} · {} · {} · {} · retrieved {}",
-                source.url, source.author, source.license, source.restrictions, source.retrieved
-            ));
+            let mut details = [
+                &source.url,
+                &source.author,
+                &source.license,
+                &source.restrictions,
+            ]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .collect::<Vec<_>>();
+            details.push(format!("Retrieved {}", source.retrieved));
+            warnings.push(details.join(" · "));
         }
         let file_name = source.file_name.clone();
         let record = design.register_source(source);
