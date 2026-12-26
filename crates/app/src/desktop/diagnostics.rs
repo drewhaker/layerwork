@@ -266,8 +266,27 @@ impl Trace {
 // warns that the log contains chat text and offers a copy without messages.
 fn chat_text(text: &str) -> String {
     let mut output = String::new();
+    let mut key_end: Option<String> = None;
     for line in text.split_inclusive('\n') {
         let lower = line.to_ascii_lowercase();
+        // Replace a whole private key with one marker. If the paste ends
+        // without the matching footer, keep hiding through this message.
+        let inside_key = key_end.is_some();
+        let mut starts_key = false;
+        for boundary in lower.split("-----").skip(1) {
+            if key_end.as_deref() == Some(boundary) {
+                key_end = None;
+            } else if key_end.is_none()
+                && boundary.starts_with("begin ")
+                && boundary.contains("private key")
+            {
+                starts_key = true;
+                key_end = Some(boundary.trim().replacen("begin ", "end ", 1));
+            }
+        }
+        if inside_key {
+            continue;
+        }
         if [
             "authorization:",
             "bearer ",
@@ -280,10 +299,10 @@ fn chat_text(text: &str) -> String {
             "password:",
             "sk-proj-",
             "github_pat_",
-            "-----begin private key",
         ]
         .iter()
         .any(|key| lower.contains(key))
+            || starts_key
             || line
                 .split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_'))
                 .any(|word| {
@@ -414,5 +433,44 @@ mod tests {
             "Can you fix this?\n[Possible credential hidden]\nKeep this line"
         );
         assert!(chat_text(&"界".repeat(100_000)).ends_with("[message shortened]"));
+    }
+
+    #[test]
+    fn private_key_blocks_are_hidden_through_the_matching_footer() {
+        for label in [
+            "PRIVATE KEY",
+            "RSA PRIVATE KEY",
+            "EC PRIVATE KEY",
+            "ENCRYPTED PRIVATE KEY",
+            "OPENSSH PRIVATE KEY",
+            "PGP PRIVATE KEY BLOCK",
+        ] {
+            let block = format!(
+                "  -----BEGIN {label}-----\r\nsynthetic body\r\nsecond line\r\n-----END {label}-----"
+            );
+            assert_eq!(
+                chat_text(&format!("Before\n{block}{block}\nAfter")),
+                "Before\n[Possible credential hidden]\nAfter"
+            );
+        }
+    }
+
+    #[test]
+    fn incomplete_keys_stay_out_of_both_sides_of_a_saved_exchange() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let log = Log::new(home.path().join("debug-logs"));
+        log.set_enabled(true)?;
+        let trace = log.start("Test chat");
+        let label = "RSA PRIVATE KEY";
+        let text = format!(
+            "Visible\n-----BEGIN {label}-----\nsynthetic body\n-----END CERTIFICATE-----\nmore private text"
+        );
+        trace.user_message(&text);
+        trace.assistant_message(&text);
+        let raw = log.read()?;
+        assert_eq!(raw.matches("Visible").count(), 2);
+        assert_eq!(raw.matches("[Possible credential hidden]").count(), 2);
+        assert!(!raw.contains("synthetic body") && !raw.contains("more private text"));
+        Ok(())
     }
 }
