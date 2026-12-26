@@ -58,6 +58,8 @@ const HEADLINES: &[&str] = &[
     "ChatGPT could not complete the request.",
     "ChatGPT declined this request.",
     "ChatGPT declined this request or returned unsupported content.",
+    "ChatGPT returned an ambiguous answer.",
+    "ChatGPT returned no final answer.",
     "OpenAI rejected the client registration.",
     "Assistant worker stopped.",
     "The Codex account does not match this ChatGPT sign-in.",
