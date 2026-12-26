@@ -67,3 +67,67 @@ fn no_layout_for_oversize_part_or_conflicting_ids() {
     scene.parts.push(scene.parts[0].clone());
     assert!(scene.pack_plates(&FitOptions::default()).is_err());
 }
+
+fn box_on(printer: Printer, size: [f64; 3]) -> Scene {
+    let mut scene = Scene::rack();
+    scene.printer = printer;
+    scene.parts.truncate(1);
+    let part = &mut scene.parts[0];
+    part.shape = Shape::Box { size };
+    part.placement = Placement::default();
+    let lo = part.bounds().unwrap().min;
+    part.placement.xyz = lo.map(|v| -v);
+    scene
+}
+
+#[test]
+fn full_bed_and_independent_height_are_used_for_each_printer() {
+    for printer in Printer::ALL {
+        let [x, y, z] = printer.volume_mm();
+        let corner = printer.excluded_corner_mm().unwrap_or_default();
+        let mut scene = box_on(printer, [x - corner[0], y, z]);
+        scene.parts[0].placement.xyz[0] += corner[0];
+        let fit = scene.fit();
+        assert!(fit.errors.is_empty(), "{printer:?} {:?}", fit.errors);
+        let packed = scene.pack_plates(&FitOptions::default()).unwrap();
+        assert_eq!(packed[0].fit().max, [x, y, z]);
+        for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
+            let mut too_big = [x, y, z];
+            too_big[i] += 0.25;
+            let oversized = box_on(printer, too_big);
+            assert!(oversized
+                .fit()
+                .errors
+                .iter()
+                .any(|message| message.contains(&format!("{axis} span"))));
+            assert!(oversized.pack_plates(&FitOptions::default()).is_err());
+        }
+    }
+}
+
+#[test]
+fn packing_respects_non_square_beds_and_avoids_the_excluded_corner() {
+    let opts = FitOptions::default();
+    let wide = box_on(Printer::H2D, [340., 300., 325.]);
+    assert!(wide.fit().errors.is_empty());
+    assert_eq!(wide.pack_plates(&opts).unwrap().len(), 1);
+    assert!(box_on(Printer::H2D, [300., 340., 325.])
+        .pack_plates(&opts)
+        .is_err());
+    let at_origin = box_on(Printer::P1S, [30., 20., 10.]);
+    assert!(at_origin
+        .fit()
+        .errors
+        .iter()
+        .any(|s| s.contains("reserved area")));
+    let placed = at_origin
+        .pack_plates(&FitOptions {
+            brim_mm: 1.,
+            ..opts
+        })
+        .unwrap();
+    assert_eq!(placed[0].fit().min, [19., 1., 0.]);
+    assert!(box_on(Printer::X1Carbon, [20., 20., 251.])
+        .pack_plates(&FitOptions::default())
+        .is_err());
+}

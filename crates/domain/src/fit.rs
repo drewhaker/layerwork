@@ -125,6 +125,16 @@ impl Footprint {
     }
 }
 impl Scene {
+    pub(crate) fn reserved_areas<'a>(
+        &self,
+        opts: &'a FitOptions,
+    ) -> impl Iterator<Item = ([f64; 2], [f64; 2])> + 'a {
+        opts.reserved
+            .iter()
+            .copied()
+            .chain(self.printer.excluded_corner_mm().map(|hi| ([0.; 2], hi)))
+    }
+
     pub(crate) fn check_layout(&self, opts: &FitOptions) -> Result<(), String> {
         if self.parts.is_empty() {
             return Err("The plate is empty".into());
@@ -156,7 +166,7 @@ impl Scene {
         self.fit_with(&FitOptions::default())
     }
     pub fn fit_with(&self, opts: &FitOptions) -> Fit {
-        let limit = self.printer.limit_mm();
+        let limits = self.printer.volume_mm();
         let mut report = Fit {
             min: [0.; 3],
             max: [0.; 3],
@@ -166,6 +176,9 @@ impl Scene {
                 "Nominal bed only. Confirm slicer-generated supports, purge, brim and printer restrictions in Studio.".into()
             ],
         };
+        if self.printer.dual_nozzle() {
+            report.warnings.push("The full plate is shown. Confirm each nozzle can reach its assigned parts in Studio.".into());
+        }
         if let Err(e) = self.check_layout(opts) {
             report.errors.push(e);
             return report;
@@ -175,7 +188,7 @@ impl Scene {
         let mut footprints: Vec<Footprint> = vec![];
         let mut reserves = vec![];
         let mut total_faces = 0;
-        for &(lo, hi) in &opts.reserved {
+        for (lo, hi) in self.reserved_areas(opts) {
             reserves.push(Footprint::new(
                 None,
                 "reserved area".into(),
@@ -203,6 +216,7 @@ impl Scene {
             let lo = bounds.min;
             let hi = bounds.max;
             for i in 0..3 {
+                let limit = limits[i];
                 let axis = ["X", "Y", "Z"][i];
                 report.min[i] = report.min[i].min(lo[i]);
                 report.max[i] = report.max[i].max(hi[i]);

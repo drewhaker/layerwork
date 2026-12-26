@@ -96,8 +96,18 @@ impl BuildSurface {
 
     pub fn supports(self, printer: Printer) -> bool {
         match self {
-            Self::Textured | Self::Smooth | Self::SuperTack => true,
-            Self::Cool | Self::Engineering => printer == Printer::A1,
+            Self::Textured | Self::SuperTack => true,
+            Self::Smooth => !matches!(printer, Printer::H2C | Printer::H3C | Printer::P3C),
+            Self::Cool => matches!(
+                printer,
+                Printer::A1
+                    | Printer::P1P
+                    | Printer::P1S
+                    | Printer::X1
+                    | Printer::X1Carbon
+                    | Printer::X1E
+            ),
+            Self::Engineering => printer != Printer::A1Mini,
             Self::Effect => false,
         }
     }
@@ -129,16 +139,6 @@ pub struct Hardware {
 impl Hardware {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
-    }
-}
-
-impl Printer {
-    pub fn from_studio_name(name: &str) -> Option<Self> {
-        match name {
-            "A1" => Some(Self::A1),
-            "A1 mini" => Some(Self::A1Mini),
-            _ => None,
-        }
     }
 }
 
