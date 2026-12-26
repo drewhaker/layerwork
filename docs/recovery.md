@@ -4,7 +4,7 @@
 
 Press **Alt+6** to open [Projects](evidence/manage-project.png). You can also open it from the project menu. On a fresh installation, [Create new project](evidence/blank-project.png) opens first. Once you have projects, Layerwork starts in the project list. Search by name to reopen one.
 
-- **Where new projects go.** Open [Settings](evidence/settings.png) and edit **Project storage → Default project location**. The initial value is `~/Documents/Layerwork`. Enter an absolute location or one starting with `~/` and choose **Save changes**. Layerwork creates missing folders and checks that it can read and write there. Keep this location outside individual projects, backups and recovered copies.
+- **Where new projects go.** Open [Settings](evidence/settings.png) and edit **Locations → Default project location**. The initial value is `~/Documents/Layerwork`. Enter an absolute location or one starting with `~/` and choose **Save changes**. Layerwork creates missing folders and checks that it can read and write there. Keep this location outside individual projects, backups and recovered copies.
 - **Changing the default.** New projects, copies and recoveries use the new location. Existing projects stay where they are and remain in the list. Layerwork also checks earlier locations for recovered copies. If you reconnect an external drive, choose **Refresh projects**.
 - **Renaming.** In **Projects → Current project**, edit **Project name** and choose **Rename**. Layerwork updates the title across branches and renames the managed folder in place. The app replaces path separators in folder names and adds a number if the name is taken. It leaves existing folders intact. A restored copy or an externally managed repository outside the project location keeps its folder when you change its title.
 - **Copying.** Choose **Duplicate a checkpoint**, pick a checkpoint, branch or tag, and give the copy a name. **Create independent copy** starts a new project with one branch and one checkpoint containing all the plates, material snapshots and source files from that version. Save your draft first if you want to include it.
@@ -69,7 +69,7 @@ Close Layerwork, install the update, then reopen it from the same Ubuntu account
 | Projects, checkpoints, drafts and imported sources | `~/Documents/Layerwork` or your chosen project folders, including each hidden `.git` directory |
 | Shared library, stock, tray plans, project index and export history | `~/.local/share/layerwork/library.sqlite3` |
 | Project locations and default printer | `~/.config/layerwork/settings.json` |
-| Studio executable saved with **Remember path** | `~/.config/layerwork/studio-path` |
+| Studio executable saved in **Settings** or with **Remember path** | `~/.config/layerwork/studio-path` |
 | ChatGPT registrations, sessions, selected account and model choices | [Ubuntu Secret Service keyring](chatgpt.md#after-an-upgrade) |
 
 In the experimental Windows build, settings live in `%APPDATA%\Layerwork` and library data lives in `%LOCALAPPDATA%\Layerwork`. On macOS, both use `~/Library/Application Support/Layerwork`. Each platform defaults to the Documents folder under your home directory for new projects. Keep [account files](chatgpt.md#account-protection-and-recovery) private. Use **Back up project and library** to move designs and inventory between computers.

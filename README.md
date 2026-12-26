@@ -26,7 +26,8 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 
 ## Set up future projects
 
-- **Project location.** Open [Settings](docs/evidence/kiln-settings.png), edit **Project storage → Default project location** and choose **Save changes**. Layerwork starts with `~/Documents/Layerwork`. It creates and renames project folders for you. Existing projects stay where they are.
+- **Project location.** Open [Settings](docs/evidence/kiln-settings.png), edit **Locations → Default project location** and choose **Save changes**. Layerwork starts with `~/Documents/Layerwork`. It creates and renames project folders for you. Existing projects stay where they are.
+- **Bambu Studio.** In [**Settings → Locations**](docs/evidence/kiln-settings.png), use **Browse** to choose the executable, or enter its path. Choose **Auto** to return to automatic detection. **Save changes** applies the location to future launches.
 - **Printer defaults.** Choose **A1** or **A1 mini**, your nozzle diameter (0.2, 0.4, 0.6 or 0.8 mm) and the [build surface](docs/evidence/build-surfaces.png). Save each printer’s settings. Existing projects keep their hardware. [Supported combinations](docs/studio.md#printer-defaults)
 - **Projects.** Press **Alt+6** to [rename a project](docs/evidence/manage-project.png), copy a checkpoint or archive old work. You can [back up a project and the shared library together](docs/recovery.md).
 
@@ -40,7 +41,7 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 - **See every plate.** Choose [**View all plates**](docs/evidence/plate-overview.png) in Models or in the plate menu. Select a card to open it, or press **Esc** to stay on the current plate. Each preview is sized to show its parts. Check the fit indicator for the actual printer.
 - **Branch the whole project.** Use **+** beside **Branches**. If you have a draft, Layerwork [offers to save a checkpoint first](docs/evidence/branch-from-draft.png). The new branch starts with every plate, part and color from that checkpoint. Select an earlier checkpoint to inspect it, then **Back to latest** to resume your work.
 - **Bring work back to main.** Right-click a branch or open its **…** menu and choose **Merge into main**. Resolve any conflicts, check each plate, then confirm. You can [delete and restore branches](docs/recovery.md#merge-delete-or-restore-a-branch) from the same project.
-- **Export together.** In [**Open in Studio**](docs/evidence/kiln-studio.png), toggle individual plates or choose **Select all**. Combine up to 36 populated plates with one printer, compatible settings and up to four filament revisions. A single material can use the external spool.
+- **Export together.** In [**Open in Studio**](docs/evidence/kiln-studio.png), toggle individual plates or choose **Select all**. Combine up to 36 populated plates and 32 filament revisions with one printer and process. [Multi-material warnings](docs/evidence/studio-unassigned.png) let you continue with different bed temperatures or unassigned trays. Confirm compatibility, temperatures and tray mapping in Studio before slicing.
 
 ## Use your own filaments
 
