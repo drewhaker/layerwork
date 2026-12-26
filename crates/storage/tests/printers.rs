@@ -1,5 +1,5 @@
 use anyhow::Result;
-use layerwork_domain::{BuildSurface, Hardware, Nozzle};
+use layerwork_domain::{BuildSurface, Hardware, Nozzle, Printer};
 use layerwork_storage::{Library, PrinterRevision, SlotAssignment};
 use rusqlite::Connection;
 use serde_json::json;
@@ -18,32 +18,37 @@ fn nozzle_and_plate_combinations_roundtrip_without_replacing_old_snapshots() -> 
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("library.sqlite3");
     let db = Library::open(&path)?;
-    for (name, count) in [("A1", 5), ("A1 mini", 3)] {
+    let mut ids = std::collections::BTreeSet::new();
+    for printer in Printer::ALL {
+        let name = printer.studio_name();
         let nominal = PrinterRevision::nominal(name)?;
         assert_eq!(
             PrinterRevision::configured(name, Hardware::default())?,
             nominal
         );
-        let mut ids = std::collections::BTreeSet::new();
         for nozzle in Nozzle::ALL {
             for surface in BuildSurface::ALL {
                 let hardware = Hardware { nozzle, surface };
                 let result = PrinterRevision::configured(name, hardware);
-                if surface == BuildSurface::Effect
-                    || (name == "A1 mini"
-                        && matches!(surface, BuildSurface::Cool | BuildSurface::Engineering))
-                {
+                assert_eq!(
+                    result.is_ok(),
+                    surface.supports(printer),
+                    "{name} {surface:?}"
+                );
+                if !surface.supports(printer) {
                     assert!(result.is_err());
                     continue;
                 }
                 let snapshot = result?;
                 assert_eq!(snapshot.nozzle_mm, nozzle.mm());
                 assert_eq!(snapshot.surface, surface.studio_name());
+                assert_eq!(snapshot.bed_polygon_mm, nominal.bed_polygon_mm);
+                assert_eq!(snapshot.keep_out_polygons_mm, nominal.keep_out_polygons_mm);
+                assert_eq!(snapshot.usable_z_mm, nominal.usable_z_mm);
                 assert!(ids.insert(snapshot.revision_id.clone()));
                 assert_eq!(db.save_printer_revision(&snapshot)?.snapshot, snapshot);
             }
         }
-        assert_eq!(ids.len(), 4 * count);
         assert_eq!(db.printer_revision(&nominal.revision_id)?.snapshot, nominal);
         let mut invalid = nominal;
         invalid.revision_id = "invalid".into();
@@ -51,7 +56,87 @@ fn nozzle_and_plate_combinations_roundtrip_without_replacing_old_snapshots() -> 
         assert!(db.save_printer_revision(&invalid).is_err());
     }
     drop(db);
-    assert_eq!(Library::open(&path)?.printer_revisions()?.len(), 32);
+    assert_eq!(Library::open(&path)?.printer_revisions()?.len(), ids.len());
+    Ok(())
+}
+
+#[test]
+fn original_printer_receipts_keep_their_serialized_bytes() -> Result<()> {
+    for (name, model, edge) in [("A1", "a1", 256), ("A1 mini", "a1-mini", 180)] {
+        for (nozzle, surface, revision, source) in [
+            (
+                Nozzle::Mm04,
+                BuildSurface::Textured,
+                "04-textured-pei-v1",
+                "Layerwork design v1.0 p. 8 · nominal envelope · Bambu Studio 02.09.02.65",
+            ),
+            (
+                Nozzle::Mm06,
+                BuildSurface::Smooth,
+                "0.6-high-temp-plate-v2",
+                "Layerwork printer defaults v2 · Bambu Studio BBL machine profiles",
+            ),
+        ] {
+            let hardware = Hardware { nozzle, surface };
+            let saved = PrinterRevision::configured(name, hardware)?;
+            let expected = format!(
+                r#"{{"printer_id":"{name}","revision_id":"{model}-{revision}","bed_polygon_mm":[[0.0,0.0],[{edge}.0,0.0],[{edge}.0,{edge}.0],[0.0,{edge}.0]],"keep_out_polygons_mm":[],"keep_outs_checked":false,"origin":"lower-left","usable_z_mm":{edge}.0,"nozzle_mm":{},"surface":"{}","source":"{source}"}}"#,
+                nozzle.mm(),
+                surface.studio_name()
+            );
+            assert_eq!(serde_json::to_string(&saved)?, expected);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn bed_limits_and_usable_height_are_independent() -> Result<()> {
+    let mut wide = PrinterRevision::nominal("H2D")?;
+    assert_eq!(
+        wide.bed_polygon_mm,
+        [[0., 0.], [350., 0.], [350., 320.], [0., 320.]]
+    );
+    assert_eq!(wide.usable_z_mm, 325.);
+    wide.revision_id = "fixture".into();
+    wide.keep_outs_checked = true;
+    wide.keep_out_polygons_mm = vec![vec![[340., 310.], [350., 310.], [350., 320.]]];
+    wide.validate()?;
+    for point in [[351., 320.], [350., 321.], [350., f64::INFINITY]] {
+        wide.keep_out_polygons_mm[0][2] = point;
+        assert!(wide.validate().is_err());
+    }
+    wide.keep_out_polygons_mm.clear();
+    wide.usable_z_mm = 350.;
+    assert!(wide.validate().is_err());
+    Ok(())
+}
+
+#[test]
+fn new_printer_snapshots_retain_mandatory_exclusions_across_revisions() -> Result<()> {
+    let corner = vec![[0., 0.], [18., 0.], [18., 28.], [0., 28.]];
+    for name in ["X1", "X1 Carbon", "X1E", "P1P", "P1S"] {
+        let mut trial = PrinterRevision::nominal(name)?;
+        assert!(trial
+            .source
+            .contains("9d78c04efd9d0bb9354c1b7ee547a291c5d9f50e"));
+        assert_eq!(trial.usable_z_mm, 250.);
+        assert!(trial.keep_outs_checked);
+        assert_eq!(trial.keep_out_polygons_mm, std::slice::from_ref(&corner));
+        trial.revision_id = "local".into();
+        trial
+            .keep_out_polygons_mm
+            .push(vec![[250., 250.], [256., 250.], [256., 256.]]);
+        trial.validate()?;
+        trial.keep_outs_checked = false;
+        assert!(trial.validate().is_err());
+        trial.keep_outs_checked = true;
+        trial.keep_out_polygons_mm.remove(0);
+        assert!(trial.validate().is_err());
+    }
+    let mut trial = PrinterRevision::nominal("A1")?;
+    trial.revision_id = PrinterRevision::nominal("P1S")?.revision_id;
+    assert!(trial.validate().is_err());
     Ok(())
 }
 
