@@ -41,7 +41,7 @@ If APT says “Download is performed unsandboxed as root,” check the installed
 
 ## Homebrew
 
-On x86-64 Linux or Apple Silicon macOS 15 and later, [Homebrew](docs/homebrew.md) builds the version published in the [Layerwork tap](https://github.com/drewhaker/homebrew-layerwork).
+On x86-64 Linux or Apple Silicon macOS 15 and later, [Homebrew](docs/homebrew.md) installs the version published in the [Layerwork tap](https://github.com/drewhaker/homebrew-layerwork), using a verified prebuilt release bottle where available or pinned source otherwise.
 
 ```sh
 brew install drewhaker/layerwork/layerwork
