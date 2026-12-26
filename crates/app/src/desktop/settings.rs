@@ -3,6 +3,28 @@ use super::widgets::{hit, item, popup, rect, rule, surface, text, zone};
 use super::*;
 use crate::skin::{action, bold, paint_icon, regular, GREEN, MINT, MUTED, PAPER};
 use egui::{vec2, Align, Align2, Rect, Ui};
+use layerwork_domain::{BuildSurface, Nozzle};
+
+fn hardware_picker(ui: &Ui, id: &str, bounds: Rect, label: &str, menu: impl FnOnce(&mut Ui)) {
+    let response = hit(ui, id, bounds, label);
+    surface(ui, &response, false);
+    text(
+        ui,
+        rect(bounds, 15., 0., bounds.width() - 58., bounds.height()),
+        Align::Min,
+        label,
+        regular(if bounds.width() < 230. { 18. } else { 22. }),
+        INK,
+    );
+    paint_icon(
+        ui,
+        bounds.right_center() - vec2(24., 0.),
+        "chevron-down",
+        24.,
+        INK,
+    );
+    popup(ui, &response, (bounds.width() - 16.).max(322.), menu);
+}
 
 fn heading(ui: &Ui, bounds: Rect, label: &str, symbol: &str, narrow: bool) {
     let w = if narrow { 44. } else { 62. };
@@ -86,8 +108,16 @@ impl App {
                 .clamp(240., 1288.);
                 let narrow = w < 825.;
                 let tight = w < 535.;
+                let one_row = w >= 985.;
+                let divider_y = if one_row {
+                    826.
+                } else if tight {
+                    940.
+                } else {
+                    880.
+                };
                 let (outer, _) = ui.allocate_exact_size(
-                    vec2(ui.available_width(), if narrow { 1012. } else { 921. }),
+                    vec2(ui.available_width(), divider_y + 95.),
                     egui::Sense::hover(),
                 );
                 let panel =
@@ -330,40 +360,88 @@ impl App {
                 }
                 line(ui, 650., 0.);
                 title(ui, 676., "Printer defaults", "printer");
-                let printer_w = if narrow { w } else { 350. };
+                let available = w - start;
+                let printer_w = if tight {
+                    w
+                } else {
+                    (available * 0.45).clamp(262., 320.)
+                };
                 super::create::printer_control(
                     ui,
                     field(start, 745., printer_w, 44.),
                     &mut self.settings.printer,
                     false,
                 );
-                let nozzle = if narrow {
+                let nozzle_w = if one_row {
+                    (available * 0.23).min(260.)
+                } else {
+                    available - printer_w - 18.
+                };
+                let nozzle = if tight {
                     field(0., 805., w, 44.)
                 } else {
-                    field(start + 380., 745., 314., 44.)
+                    field(start + printer_w + 18., 745., nozzle_w, 44.)
                 };
-                let r = hit(ui, "nozzle", nozzle, "Nozzle diameter");
-                surface(ui, &r, false);
-                text(
-                    ui,
-                    nozzle.shrink2(vec2(19., 0.)),
-                    Align::Min,
-                    "0.4 mm nozzle",
-                    regular(text_size),
-                    INK,
-                );
-                paint_icon(
-                    ui,
-                    nozzle.right_center() - vec2(26., 0.),
-                    "chevron-down",
-                    24.,
-                    INK,
-                );
-                popup(ui, &r, nozzle.width() - 16., |ui| {
-                    item(ui, "check", "0.4 mm nozzle", true);
-                    ui.label("Layerwork supports 0.4 mm nozzle presets for these printers.");
+                let build_plate = if one_row {
+                    let x = start + printer_w + nozzle_w + 36.;
+                    field(x, 745., w - x, 44.)
+                } else {
+                    field(start, if tight { 865. } else { 805. }, available, 44.)
+                };
+                if w >= 760. {
+                    text(
+                        ui,
+                        field(345., 676., w - 345., 56.),
+                        Align::Max,
+                        "Saved per printer for new projects",
+                        regular(18.),
+                        MUTED,
+                    );
+                }
+                let printer = self.settings.printer;
+                let hardware = self.settings.hardware.get_mut(printer);
+                let nozzle_label = |n: Nozzle| format!("{} mm nozzle", n.mm());
+                hardware_picker(ui, "nozzle", nozzle, &nozzle_label(hardware.nozzle), |ui| {
+                    for option in Nozzle::ALL {
+                        let selected = option == hardware.nozzle;
+                        if item(
+                            ui,
+                            if selected { "check" } else { "" },
+                            &nozzle_label(option),
+                            selected,
+                        ) {
+                            hardware.nozzle = option;
+                        }
+                    }
                 });
-                let y = if narrow { 880. } else { 826. };
+                hardware_picker(
+                    ui,
+                    "build-plate",
+                    build_plate,
+                    hardware.surface.label(),
+                    |ui| {
+                        for option in BuildSurface::ALL {
+                            if !option.supports(printer) {
+                                ui.add_enabled(
+                                    false,
+                                    egui::Button::new(format!("{} · unavailable", option.label()))
+                                        .frame(false),
+                                );
+                                continue;
+                            }
+                            let selected = option == hardware.surface;
+                            if item(
+                                ui,
+                                if selected { "check" } else { "" },
+                                option.label(),
+                                selected,
+                            ) {
+                                hardware.surface = option;
+                            }
+                        }
+                    },
+                );
+                let y = divider_y;
                 line(ui, y, 0.);
                 let width = if tight { w } else { 226. };
                 let mut controls = zone(

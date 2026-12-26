@@ -27,7 +27,14 @@ impl PrinterSetups {
         }
     }
 
-    fn is_default(&self) -> bool {
+    pub fn get_mut(&mut self, printer: Printer) -> &mut Hardware {
+        match printer {
+            Printer::A1 => &mut self.a1,
+            Printer::A1Mini => &mut self.a1_mini,
+        }
+    }
+
+    pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
 

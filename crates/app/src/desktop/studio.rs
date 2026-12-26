@@ -271,6 +271,10 @@ impl Handoff {
         self.printer
     }
 
+    pub(super) fn hardware(&self) -> crate::document::PrinterSetups {
+        self.design.hardware
+    }
+
     pub(super) fn published(&mut self, receipt: Published) {
         self.saved[usize::from(receipt.printer == Printer::A1Mini)] = receipt.recalled;
         if receipt.show_history {

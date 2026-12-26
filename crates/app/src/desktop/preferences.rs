@@ -1,5 +1,6 @@
 //! Local defaults. No account data, prompts, or authorization is persisted here.
 use super::*;
+use crate::document::PrinterSetups;
 pub(super) use crate::platform::config_dir;
 use crate::platform::home;
 use anyhow::ensure;
@@ -17,6 +18,8 @@ pub(super) struct Defaults {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub previous_locations: Vec<PathBuf>,
     pub printer: Printer,
+    #[serde(skip_serializing_if = "PrinterSetups::is_default")]
+    pub hardware: PrinterSetups,
     // An older window saving one setting must not erase newer preferences.
     #[serde(flatten, deserialize_with = "extra_settings")]
     pub extra: BTreeMap<String, serde_json::Value>,
@@ -37,6 +40,7 @@ impl Default for Defaults {
             directory: "~/Documents/Layerwork".into(),
             previous_locations: Vec::new(),
             printer: Printer::A1,
+            hardware: PrinterSetups::default(),
             extra: BTreeMap::new(),
         }
     }
@@ -102,7 +106,14 @@ impl Defaults {
     }
     fn read(file: &Path) -> Result<Self> {
         match fs::read(file) {
-            Ok(data) => Ok(serde_json::from_slice(&data)?),
+            Ok(data) => {
+                let settings: Self = serde_json::from_slice(&data)?;
+                settings
+                    .hardware
+                    .validate()
+                    .map_err(<serde_json::Error as serde::de::Error>::custom)?;
+                Ok(settings)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e.into()),
         }
@@ -141,6 +152,17 @@ impl Defaults {
         if self.printer != previous.printer {
             next.printer = self.printer;
         }
+        for printer in [Printer::A1, Printer::A1Mini] {
+            let old = previous.hardware.get(printer);
+            let edited = self.hardware.get(printer);
+            let saved = next.hardware.get_mut(printer);
+            if edited.nozzle != old.nozzle {
+                saved.nozzle = edited.nozzle;
+            }
+            if edited.surface != old.surface {
+                saved.surface = edited.surface;
+            }
+        }
         let current = next.directory()?;
         let active = current.canonicalize().unwrap_or(current);
         for path in [previous.directory(), old].into_iter().flatten() {
@@ -158,6 +180,7 @@ impl Defaults {
         Ok(())
     }
     fn write(&self, file: &Path) -> Result<()> {
+        self.hardware.validate()?;
         projects::managed::check_location(&self.directory()?)?;
         write_config(file, &serde_json::to_vec_pretty(self)?)
     }
@@ -166,6 +189,35 @@ impl Defaults {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn independent_hardware_defaults_merge_across_windows_and_reject_unsupported_combinations(
+    ) -> Result<()> {
+        use layerwork_domain::{BuildSurface, Nozzle};
+        let tmp = crate::desktop::temporary_root()?;
+        let file = tmp.path().join("settings.json");
+        let previous = Defaults {
+            directory: tmp.path().join("Projects").display().to_string(),
+            ..Defaults::default()
+        };
+        let mut first = previous.clone();
+        first.hardware.a1.nozzle = Nozzle::Mm08;
+        first.hardware.a1_mini.surface = BuildSurface::Smooth;
+        first.save_to(&previous, &file)?;
+        let mut second = previous.clone();
+        second.hardware.a1.surface = BuildSurface::Engineering;
+        second.hardware.a1_mini.nozzle = Nozzle::Mm02;
+        second.save_to(&previous, &file)?;
+        let saved = Defaults::read(&file)?;
+        assert_eq!(saved.hardware.a1.nozzle, Nozzle::Mm08);
+        assert_eq!(saved.hardware.a1.surface, BuildSurface::Engineering);
+        assert_eq!(saved.hardware.a1_mini.nozzle, Nozzle::Mm02);
+        assert_eq!(saved.hardware.a1_mini.surface, BuildSurface::Smooth);
+        second.hardware.a1_mini.surface = BuildSurface::Engineering;
+        assert!(second.save_to(&saved, &file).is_err());
+        assert_eq!(Defaults::read(&file)?, saved);
+        Ok(())
+    }
 
     #[test]
     fn legacy_sharing_choice_is_ignored_without_losing_project_location() -> Result<()> {

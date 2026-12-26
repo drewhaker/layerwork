@@ -397,7 +397,8 @@ impl Handoff {
         } else {
             title.with_min_x(title.left() + w + 25. * scale)
         };
-        let mut process = "Textured PEI".to_owned();
+        let hardware = self.design.hardware.get(self.printer);
+        let mut process = hardware.surface.label().to_owned();
         if let Some(settings) = plans.first().and_then(|p| p.settings.as_ref()) {
             process.push_str(&format!(" · {} mm", settings.process.layer_height_mm));
         }
@@ -406,7 +407,7 @@ impl Handoff {
             ui.scope(|ui|{
                 ui.spacing_mut().item_spacing.y=8.;
                 ui.add_space(10.);
-                ui.label(format!("{} · 0.4 mm nozzle · {process}",printer_name(&self.printer)));
+                ui.label(format!("{} · {} mm nozzle · {process}",printer_name(&self.printer),hardware.nozzle.mm()));
                 let mut shown=BTreeSet::new();
                 for plan in plans {
                     if let Some(settings)=&plan.settings {

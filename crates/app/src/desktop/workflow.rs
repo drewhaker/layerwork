@@ -329,6 +329,57 @@ fn upgrade_preferences() -> Result<()> {
 }
 
 #[test]
+fn printer_defaults_are_per_model_and_only_apply_to_new_projects() -> Result<()> {
+    use layerwork_domain::{BuildSurface, Nozzle};
+    isolated(
+        "printer_defaults_are_per_model_and_only_apply_to_new_projects",
+        |_home| {
+            let mut d = Desktop::new();
+            d.click("Settings");
+            d.click("0.4 mm nozzle");
+            for size in [
+                "0.2 mm nozzle",
+                "0.4 mm nozzle",
+                "0.6 mm nozzle",
+                "0.8 mm nozzle",
+            ] {
+                assert!(d.targets.contains_key(size), "Missing {size}");
+            }
+            d.click("0.6 mm nozzle");
+            d.click("Textured PEI Plate");
+            d.click("Engineering Plate");
+            d.click("Bambu Lab A1");
+            d.click("Bambu Lab A1 mini");
+            d.click("0.4 mm nozzle");
+            d.click("0.2 mm nozzle");
+            d.click("Textured PEI Plate");
+            assert!(!d.targets.contains_key("Engineering Plate"));
+            d.click("Cool Plate SuperTack");
+            d.click("Save changes");
+            drop(d);
+            let mut d = Desktop::new();
+            d.click("Create new");
+            d.replace("Drawer organizer", "Hardware test");
+            d.click("Create project");
+            let saved = d.view().design.hardware;
+            assert_eq!(d.view().design.scene.printer, Printer::A1Mini);
+            assert_eq!(saved.a1.nozzle, Nozzle::Mm06);
+            assert_eq!(saved.a1.surface, BuildSurface::Engineering);
+            assert_eq!(saved.a1_mini.nozzle, Nozzle::Mm02);
+            assert_eq!(saved.a1_mini.surface, BuildSurface::SuperTack);
+            d.click("Settings");
+            d.click("0.2 mm nozzle");
+            d.click("0.8 mm nozzle");
+            d.click("Save changes");
+            assert_eq!(d.app.defaults.hardware.a1_mini.nozzle, Nozzle::Mm08);
+            assert_eq!(d.view().design.hardware, saved);
+            assert!(!d.view().dirty);
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn managed_workspace() -> Result<()> {
     isolated("managed_workspace", managed_steps)
 }

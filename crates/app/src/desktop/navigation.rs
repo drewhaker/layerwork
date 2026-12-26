@@ -433,10 +433,24 @@ impl App {
                 .map(|p| p.design.scene.printer)
                 .or_else(|| view.as_ref().map(|v| v.design.scene.printer))
         };
-        let label = format!(
-            "{}  ·  0.4 mm",
-            printer_name(&printer.unwrap_or(self.defaults.printer))
-        );
+        let hardware = if studio {
+            self.handoff.as_ref().map(Handoff::hardware)
+        } else {
+            self.model_state
+                .past
+                .as_ref()
+                .map(|p| p.design.hardware)
+                .or_else(|| view.as_ref().map(|v| v.design.hardware))
+        }
+        .unwrap_or(self.defaults.hardware);
+        let printer_label = |p| {
+            format!(
+                "{}  ·  {} mm",
+                printer_name(&p),
+                hardware.get(p).nozzle.mm()
+            )
+        };
+        let label = printer_label(printer.unwrap_or(self.defaults.printer));
         let r = header_button(
             ui,
             rect(bounds, printer_left, top, printer_width, 44.),
@@ -449,7 +463,7 @@ impl App {
         }) {
             popup(ui, &r, 270., |ui| {
                 for p in [Printer::A1, Printer::A1Mini] {
-                    let name = format!("Bambu Lab {}  ·  0.4 mm", printer_name(&p));
+                    let name = format!("Bambu Lab {}", printer_label(p));
                     if item(ui, "printer", &name, p == current) && p != current {
                         if studio {
                             if let Some(h) = &mut self.handoff {
