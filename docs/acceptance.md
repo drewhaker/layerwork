@@ -2,7 +2,7 @@
 
 ## 0.10.0 · Debug logs and chat text
 
-The Ubuntu workspace passed 403 standard tests. Six checks that need extra tools or fixtures are separate. The isolated checks covered STEP import, GNOME Keyring, mobile Chromium on loopback, Studio fixtures and project upgrades. Clippy passed for Ubuntu, Windows x64 (GNU) and Apple Silicon. Under Wine, 49 Windows tests passed for diagnostics and the desktop workflows that use them.
+The Ubuntu workspace passed 404 standard tests. Six checks that need extra tools or fixtures are separate. The isolated checks covered STEP import, GNOME Keyring, mobile Chromium on loopback, Studio fixtures and project upgrades. Clippy passed for Ubuntu, Windows x64 (GNU) and Apple Silicon. Under Wine, 50 Windows tests passed for diagnostics and the desktop workflows that use them.
 
 In a disposable Ubuntu 24.04 profile, logging started off. The [log viewer](evidence/debug-logs.png) showed why an empty project name failed and gave the successful retry a separate action ID. An attempt without a working keyring recorded the reason and kept the unsent message out of the logs. The [Assistant notice](evidence/chat-logging-notice.png) appeared when logging was enabled.
 
@@ -11,6 +11,8 @@ After closing the Ubuntu window with a pending [sample pin preview](evidence/deb
 Offline ChatGPT fixtures verified the submitted question, visible reply, proposed edit and discard. When an **Ask** reply tried to add a part, the log identified the rejection and the draft stayed unchanged. The rejected response body was excluded. These checks used synthetic messages. Live sign-in and inference remain untested.
 
 The [Chats view](evidence/debug-chats.png) grouped these offline exchanges at 1,586 × 992 and 1,024 × 710. The isolated desktop clipboard contained only the selected exchange after **Copy this chat**. Copying all four exchanges included seven messages with chat and none without it. With two windows open, deleting a stopped log in one cleared the file and disabled copying in the other. Logs remained separate from later requests, project backups and restored copies.
+
+On Ubuntu, 120 repetitions of the concurrent writer, temporary lock and stalled writer tests passed. A message survived a 60 ms delay while another window held the lock. A persistent lock left the existing log and the logging preference unchanged.
 
 ## 0.9.0 · Native packages and GitHub releases
 

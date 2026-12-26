@@ -70,4 +70,6 @@ Logs are outside the project, its checkpoints and Layerwork backups. They never 
 | macOS | `~/Library/Application Support/Layerwork/debug-logs/` |
 | Windows | `%LOCALAPPDATA%\Layerwork\debug-logs\` |
 
-If you set `XDG_DATA_HOME`, the folder is `layerwork/debug-logs` under that location. If a write fails, the Settings dialog warns you that entries may be missing. You can keep working while you check available space and access to that folder.
+If you set `XDG_DATA_HOME`, the folder is `layerwork/debug-logs` under that location.
+
+If **Debug logs** warns that events may be missing, choose **Refresh**. Other windows can briefly keep the files busy. Check that your account can write to the log folder and that the disk has free space. A missing entry alone cannot tell you whether an edit was applied. Check the draft or export history before repeating the action.
