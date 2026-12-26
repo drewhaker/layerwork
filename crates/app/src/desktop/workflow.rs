@@ -647,6 +647,31 @@ fn spool_editor_saves_one_temperature_and_preserves_distinct_first_layers() -> R
 }
 
 #[test]
+fn filament_print_tests_start_without_example_readings() -> Result<()> {
+    isolated(
+        "filament_print_tests_start_without_example_readings",
+        |_home| {
+            let mut desktop = Desktop::new();
+            desktop.alt(Key::Num2);
+            desktop.add_spool("Stone grey", "#778899");
+            desktop.click("Add test");
+            for label in [
+                "Tower band map",
+                "Candidate temperatures in °C",
+                "Unresolved",
+            ] {
+                assert!(desktop.targets.contains_key(label), "Missing {label}");
+            }
+            assert!(!desktop
+                .targets
+                .keys()
+                .any(|s| s.contains("Insignia") || s.starts_with("Confirm 2")));
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn shared_filaments() -> Result<()> {
     isolated("shared_filaments", filament_steps)
 }

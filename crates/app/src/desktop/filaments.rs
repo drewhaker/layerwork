@@ -823,11 +823,6 @@ impl App {
             } else {
                 stock.choose(ui, "Tested profile", &mut e.test_profile, false);
                 stock.choose_process(ui, &mut e.test_process);
-                if ui.button("Load Insignia example").clicked() {
-                    e.observation.band_map = "205 °C band, 210 °C crossbar".into();
-                    e.candidates = "205, 210".into();
-                    e.observation.confirmed_c = None;
-                }
                 field(ui, "Tower band map", &mut e.observation.band_map);
                 field(
                     ui,
