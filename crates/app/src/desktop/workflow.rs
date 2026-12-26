@@ -288,6 +288,8 @@ fn projects_start_empty_and_keep_user_titles() -> Result<()> {
         d.click("Open & manage projects");
         assert!(d.app.projects.recent.is_empty());
         assert!(d.targets.contains_key("Your projects will appear here."));
+        assert!(!d.targets.contains_key("Search projects…"));
+        assert!(!d.targets.contains_key("Show archived"));
         assert!(!d.targets.keys().any(|label| label.contains("Spice rack")));
 
         // A title used by an older example is still a valid project name.
@@ -306,6 +308,32 @@ fn projects_start_empty_and_keep_user_titles() -> Result<()> {
         d.click("Spice rack");
         assert_eq!(d.view().project_id, id);
         assert!(d.view().objects.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
+fn project_filters_follow_available_projects() -> Result<()> {
+    isolated("project_filters_follow_available_projects", |_home| {
+        let mut d = Desktop::new();
+        d.replace("Drawer organizer", "Phone stand");
+        d.click("Create project");
+        let id = d.view().project_id.clone();
+        drop(d);
+        let mut d = Desktop::new();
+        assert!(d.targets.contains_key("Search projects…"));
+        assert!(!d.targets.contains_key("Show archived"));
+        d.click("Archive");
+        assert!(!d.targets.contains_key("Phone stand"));
+        assert!(d.targets.contains_key("All projects are archived."));
+        d.click("Show archived");
+        d.click("Unarchive");
+        assert!(!d.targets.contains_key("Show archived"));
+        d.click("Archive");
+        assert!(d.targets.contains_key("All projects are archived."));
+        d.click("Show archived");
+        d.click("Phone stand");
+        assert_eq!(d.view().project_id, id);
         Ok(())
     })
 }

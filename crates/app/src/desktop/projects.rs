@@ -123,6 +123,12 @@ impl Projects {
         self.switch = None;
     }
     pub(super) fn update(&mut self, index: Listing) {
+        if index.rows.is_empty() {
+            self.search.clear();
+        }
+        if !index.rows.iter().any(|row| row.archived) {
+            self.archived = false;
+        }
         self.recent = index.rows;
         self.backups = index.backups;
         self.restored = index.restored;
@@ -315,29 +321,10 @@ impl App {
 
     fn project_list(&mut self, ui: &mut Ui, current: Option<&View>) {
         let width = ui.available_width();
-        let narrow = width < 535.;
+        let has_archived = self.projects.recent.iter().any(|row| row.archived);
+        let narrow = has_archived && width < 535.;
         let (top, _) =
             ui.allocate_exact_size(vec2(width, if narrow { 100. } else { 51. }), Sense::hover());
-        let search = rect(top, 1., 1., width - if narrow { 62. } else { 233. }, 48.);
-        let mut field = zone(ui, "find projects", search.expand(1.));
-        field.put(
-            search,
-            line(&mut self.projects.search, search.width())
-                .hint_text("Search projects…")
-                .margin(egui::Margin::symmetric(14, 0)),
-        );
-        let mut show = zone(
-            ui,
-            "archived",
-            rect(
-                top,
-                if narrow { 0. } else { width - 218. },
-                if narrow { 56. } else { 3. },
-                165.,
-                44.,
-            ),
-        );
-        show.checkbox(&mut self.projects.archived, "Show archived");
         let refresh = hit(
             ui,
             "refresh projects",
@@ -348,6 +335,45 @@ impl App {
         paint_icon(ui, refresh.rect.center(), "refresh-cw", 22., INK);
         if refresh.on_hover_text("Refresh projects").clicked() {
             self.submit("Refresh project list", Box::new(|_| recent("")));
+        }
+        if self.projects.recent.is_empty() {
+            paint_icon(ui, top.left_center() + vec2(15., 0.), "folder", 26., TEAL);
+            text(
+                ui,
+                rect(top, 43., 0., width - 105., 50.),
+                Align::Min,
+                if width < 397. {
+                    "No projects yet"
+                } else {
+                    "Your projects will appear here."
+                },
+                regular(18.),
+                MUTED,
+            );
+            return;
+        }
+        let controls = if has_archived && !narrow { 233. } else { 62. };
+        let search = rect(top, 1., 1., width - controls, 48.);
+        let mut field = zone(ui, "find projects", search.expand(1.));
+        field.put(
+            search,
+            line(&mut self.projects.search, search.width())
+                .hint_text("Search projects…")
+                .margin(egui::Margin::symmetric(14, 0)),
+        );
+        if has_archived {
+            let mut show = zone(
+                ui,
+                "archived",
+                rect(
+                    top,
+                    if narrow { 0. } else { width - 218. },
+                    if narrow { 56. } else { 3. },
+                    165.,
+                    44.,
+                ),
+            );
+            show.checkbox(&mut self.projects.archived, "Show archived");
         }
         let query = self.projects.search.trim().to_lowercase();
         let mut chosen = None;
@@ -472,10 +498,8 @@ impl App {
         if count == 0 {
             ui.add_space(14.);
             ui.label(
-                RichText::new(if self.projects.recent.is_empty() {
-                    "Your projects will appear here."
-                } else if query.is_empty() {
-                    "Select Show archived to see your archived projects."
+                RichText::new(if query.is_empty() {
+                    "All projects are archived."
                 } else {
                     "No matching projects."
                 })
