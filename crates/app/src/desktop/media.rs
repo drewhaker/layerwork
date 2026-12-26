@@ -1,4 +1,5 @@
 use super::*;
+use crate::skin::action;
 use layerwork_chatgpt::Image;
 use layerwork_media::{self as media, Crop, Photo, Video};
 use layerwork_phone::MAX_PHOTOS;
@@ -15,10 +16,15 @@ pub(super) enum Change {
 }
 pub(super) type Task = Box<dyn FnOnce(&AtomicBool) -> Result<Change> + Send>;
 
+fn capture(device: &Path, cancel: &AtomicBool) -> Result<Change> {
+    Ok(Change::Photos(vec![(
+        "Camera".into(),
+        media::capture(device, cancel)?,
+    )]))
+}
+
 #[derive(Default)]
 pub(super) struct Attachments {
-    pub path: String,
-    pub clip_path: String,
     photos: Vec<Still>,
     video: Option<Video>,
     start: u64,
@@ -177,6 +183,69 @@ impl Attachments {
         };
     }
 
+    fn sources(
+        &mut self,
+        ui: &mut egui::Ui,
+        pick: &mut Option<Pick>,
+        log: &diagnostics::Log,
+    ) -> Option<Task> {
+        let mut work: Option<Task> = None;
+        let count = if cfg!(target_os = "linux") { 3. } else { 2. };
+        let width = (ui.available_width() - ui.spacing().item_spacing.x * (count - 1.)) / count;
+        let mut buttons = |ui: &mut egui::Ui, width: f32| {
+            if action(ui, "Choose photos", "images", width, 43., true).clicked() {
+                self.devices.clear();
+                *pick = Some(Pick::AiPhoto);
+            }
+            if action(ui, "Phone camera", "smartphone", width, 43., false).clicked() {
+                self.devices.clear();
+                self.phone_trace = log.start("Receive phone photos");
+                self.open_phone(ui.ctx());
+            }
+            if cfg!(target_os = "linux")
+                && action(ui, "Take photo", "camera", width, 43., false)
+                    .on_hover_text("Take a photo with a connected camera")
+                    .clicked()
+            {
+                self.devices.clear();
+                work = Some(Box::new(|cancel| {
+                    let devices = media::camera_devices()?;
+                    match devices.as_slice() {
+                        [only] => capture(only, cancel),
+                        _ => Ok(Change::Cameras(devices)),
+                    }
+                }));
+            }
+        };
+        if width >= 190. {
+            ui.horizontal(|ui| buttons(ui, width));
+        } else {
+            buttons(ui, ui.available_width());
+        }
+        if !self.devices.is_empty() {
+            ui.label("Choose a camera to take one photo.");
+            let mut close = false;
+            ui.horizontal_wrapped(|ui| {
+                for (index, path) in self.devices.iter().enumerate() {
+                    if ui
+                        .button(format!("Camera {}", index + 1))
+                        .on_hover_text(path.display().to_string())
+                        .clicked()
+                    {
+                        let device = path.clone();
+                        work = Some(Box::new(move |cancel| capture(&device, cancel)));
+                        close = true;
+                    }
+                }
+                close |= ui.button("Cancel").clicked();
+            });
+            if close {
+                self.devices.clear();
+            }
+        }
+        work
+    }
+
     pub(super) fn ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -187,58 +256,21 @@ impl Attachments {
         if self.phone_panel(ui) {
             return None;
         }
-        let mut work: Option<Task> = None;
-        ui.heading("Local attachments");
-        ui.label("Send includes every attached photo and selected frame. Remove any you want to leave out. Full videos and audio stay local.");
-        field(ui, "Photo path", &mut self.path);
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Browse photo").clicked() {
-                *pick = Some(Pick::AiPhoto);
-            }
-            if ui.button("Attach photo").clicked() {
-                work = Some(self.load_photos(vec![self.path.clone()]));
-            }
-            if cfg!(target_os = "linux") && ui.button("List cameras").clicked() {
-                work = Some(Box::new(|_| Ok(Change::Cameras(media::camera_devices()?))));
-            }
-            if ui.button("Use phone camera").clicked() {
-                self.phone_trace = log.start("Receive phone photo");
-                self.open_phone(ui.ctx());
-            }
-        });
+        let available = self.slots() > 0 && self.remaining_pixels() > 0;
+        let mut work = ui
+            .add_enabled_ui(available, |ui| self.sources(ui, pick, log))
+            .inner;
         if self.phone_active() {
             ui.ctx().request_repaint();
             return None;
         }
         self.phone.feedback(ui);
-        for device in &self.devices {
-            if ui
-                .button(format!("Capture one still · {}", device.display()))
-                .clicked()
-            {
-                let path = device.clone();
-                work = Some(Box::new(move |cancel| {
-                    Ok(Change::Photos(vec![(
-                        "Camera".into(),
-                        media::capture(&path, cancel)?,
-                    )]))
-                }));
-            }
-        }
         if cfg!(target_os = "linux") {
-            ui.collapsing("Trim a video and choose frames", |ui| {
-                field(ui, "Video path", &mut self.clip_path);
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button("Browse video").clicked() {
-                        *pick = Some(Pick::AiVideo);
-                    }
-                    if ui.button("Inspect locally").clicked() {
-                        let path = PathBuf::from(&self.clip_path);
-                        work = Some(Box::new(move |cancel| {
-                            Ok(Change::Video(media::inspect_video(&path, cancel)?))
-                        }));
-                    }
-                });
+            ui.collapsing("Choose frames from a video", |ui| {
+                if ui.button("Choose video").clicked() {
+                    *pick = Some(Pick::AiVideo);
+                }
+                ui.weak("Only the selected frames are attached. Video and audio stay local.");
                 if let Some(clip) = &self.video {
                     ui.label(format!(
                         "{} × {} · {} ms",
@@ -255,7 +287,10 @@ impl Attachments {
                         "Frame times in ms · up to six, comma-separated",
                         &mut self.times,
                     );
-                    if ui.button("Attach selected frames").clicked() {
+                    if ui
+                        .add_enabled(available, egui::Button::new("Attach selected frames"))
+                        .clicked()
+                    {
                         let (start, end, times, video) =
                             (self.start, self.end, self.times.clone(), clip.clone());
                         work = Some(Box::new(move |cancel| {
@@ -285,8 +320,18 @@ impl Attachments {
                     }
                 }
             });
+        }
+        if !available {
+            ui.weak("Remove an attachment to add another photo.");
+        } else if self.photos.is_empty() {
+            ui.weak(format!(
+                "Add up to {MAX_PHOTOS} photos. You can crop or remove each one before sending."
+            ));
         } else {
-            ui.weak("Attach a saved photo or use your phone. Direct webcam capture and video frames currently require Linux.");
+            ui.weak(format!(
+                "{} of {MAX_PHOTOS} attached · Your next message includes these images.",
+                self.photos.len()
+            ));
         }
         let mut remove = None;
         for (i, s) in self.photos.iter_mut().enumerate() {
@@ -436,16 +481,11 @@ mod tests {
     }
 
     #[test]
-    fn local_paths_and_evidence_do_not_become_attachments() -> Result<()> {
-        let mut a = Attachments {
-            path: "/example/ignored.jpg".into(),
-            clip_path: "/example/local.mp4".into(),
-            ..Default::default()
-        };
+    fn saved_local_evidence_stays_separate_from_attachments() -> Result<()> {
+        let mut a = Attachments::default();
         a.received(Change::Evidence(photo()?))?;
         assert!(a.included()?.is_empty());
         a.clear();
-        assert!(a.path.is_empty() && a.clip_path.is_empty());
         assert!(a.evidence.is_some());
         assert!(a.included()?.is_empty());
         Ok(())

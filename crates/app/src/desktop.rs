@@ -378,7 +378,7 @@ impl App {
                 Ok((kind, paths)) => {
                     if let Some(path) = paths.first() {
                         match kind {
-                            Pick::AiVideo => self.assistant.attachments().clip_path = path.clone(),
+                            Pick::AiVideo => self.inspect_clip(ctx, path.into()),
                             Pick::AiPhoto => self.attach_photos(ctx, paths),
                             Pick::ModelFile => self.catalog.choose(path.clone()),
                             Pick::Photo => self.photo = path.clone(),

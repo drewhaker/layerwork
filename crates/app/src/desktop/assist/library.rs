@@ -590,11 +590,17 @@ mod tests {
         let mut a = Assistant::default();
         a.input.prompt = "Private project request".into();
         a.input.compare = "v2-baseline".into();
-        a.media.path = "/home/example/private.png".into();
+        let photo = layerwork_media::decode_photo(
+            include_bytes!("../../../../../packaging/layerwork.png"),
+            &AtomicBool::new(false),
+        )?;
+        a.media.received(media::Change::Photos(vec![(
+            "Private".into(),
+            photo.clone(),
+        )]))?;
         a.begin_scan()?;
-        assert!(a.attachments().path.is_empty());
-        a.attachments().path = "/home/example/box.jpg".into();
-        assert_eq!(a.media.path, "/home/example/private.png");
+        assert_eq!(a.attachments().count(), 0);
+        assert_eq!(a.media.count(), 1);
         assert!(a.send_label(&ctx).is_err());
         a.current = Some(Account {
             id: "test".into(),
@@ -611,10 +617,6 @@ mod tests {
         });
         a.models.push(a.model.clone().unwrap());
         assert!(a.send_label(&ctx).is_err());
-        let photo = layerwork_media::decode_photo(
-            include_bytes!("../../../../../packaging/layerwork.png"),
-            &AtomicBool::new(false),
-        )?;
         a.attachments().received(media::Change::Photos(vec![
             ("Photo".into(), photo.clone()),
             ("Frame at 0 s".into(), photo),
@@ -645,7 +647,6 @@ mod tests {
         a.receive(&ctx);
         assert!(a.response.is_none());
         assert_eq!(a.attachments().count(), 0);
-        assert!(a.attachments().path.is_empty());
         let (fields, images) = a.end_scan().and_then(|s| s.into_editor(&a.log)).unwrap();
         assert_eq!(fields.color, "Sky");
         assert_eq!(fields.nozzle, None);
@@ -655,7 +656,7 @@ mod tests {
         assert!(a.scan.is_none());
         assert_eq!(a.input.prompt, "Private project request");
         assert_eq!(a.input.compare, "v2-baseline");
-        assert_eq!(a.attachments().path, "/home/example/private.png");
+        assert_eq!(a.attachments().included()?[0].0, "Private");
         Ok(())
     }
 
@@ -673,11 +674,15 @@ mod tests {
         assert!(a.response.is_none());
         a.begin_scan()?;
         a.scan.as_mut().unwrap().wait_for(packet.clone());
-        a.attachments().path = "/example/keep-for-retry.jpg".into();
+        let still = layerwork_media::decode_photo(&packet.images[0].bytes, &Default::default())?;
+        a.attachments().received(media::Change::Photos(vec![(
+            "Keep for retry".into(),
+            still,
+        )]))?;
         queue(&mut a, ResultData::Answer("broken".into(), None));
         a.receive(&ctx);
         assert!(a.error);
-        assert_eq!(a.attachments().path, "/example/keep-for-retry.jpg");
+        assert_eq!(a.attachments().included()?[0].0, "Keep for retry");
         assert!(a.response.is_none());
         assert!(a.end_scan().and_then(|s| s.into_editor(&a.log)).is_none());
         a.begin_scan()?;

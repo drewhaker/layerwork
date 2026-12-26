@@ -608,6 +608,15 @@ impl Packet {
 }
 
 impl App {
+    pub(super) fn inspect_clip(&mut self, ctx: &egui::Context, path: PathBuf) {
+        self.assistant
+            .start(ctx, "Inspecting video", move |cancel| {
+                Ok(ResultData::Media(media::Change::Video(
+                    layerwork_media::inspect_video(&path, cancel)?,
+                )))
+            });
+    }
+
     pub(super) fn attach_photos(&mut self, ctx: &egui::Context, paths: Vec<String>) {
         let task = self.assistant.attachments().load_photos(paths);
         self.assistant

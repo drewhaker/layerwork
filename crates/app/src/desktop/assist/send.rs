@@ -368,12 +368,18 @@ mod tests {
         for _ in 0..40 {
             a.remember("Try a fit test");
         }
-        a.media.path = "unsent".into();
+        let unsent = layerwork_media::decode_photo(
+            include_bytes!("../../../../../packaging/layerwork.png"),
+            &Default::default(),
+        )?;
+        a.media
+            .received(media::Change::Photos(vec![("Photo".into(), unsent)]))?;
+        assert_eq!(a.media.count(), 1);
         assert_eq!(a.turns.len(), 40);
         a.clear_conversation();
         assert!(a.turns.is_empty());
         assert!(a.question.is_empty());
-        assert!(a.media.path.is_empty());
+        assert_eq!(a.media.count(), 0);
         assert!(a.input.prompt.is_empty());
         Ok(())
     }

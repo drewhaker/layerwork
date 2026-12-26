@@ -459,7 +459,7 @@ fn filament_steps(home: PathBuf) -> Result<()> {
     assert!(!d.targets.contains_key("Assign selection"));
     d.click("Scan");
     assert!(d.targets.contains_key("Scan a label"));
-    assert!(d.targets.contains_key("Browse photo"));
+    assert!(d.targets.keys().any(|s| s.ends_with("Choose photos")));
     assert!(
         d.targets.contains_key("Send to ChatGPT"),
         "Visible {:?}",
@@ -1025,7 +1025,7 @@ fn dismiss_phone_picker() -> Result<()> {
         d.click("Create project");
         d.alt(Key::Num3);
         d.click(crate::skin::glyph("paperclip"));
-        assert!(d.targets.contains_key("Use phone camera"));
+        assert!(d.targets.keys().any(|s| s.ends_with("Phone camera")));
         let photo = layerwork_media::decode_photo(
             include_bytes!("../../../../packaging/layerwork.png"),
             &std::sync::atomic::AtomicBool::new(false),
@@ -1046,7 +1046,7 @@ fn dismiss_phone_picker() -> Result<()> {
         assert_eq!(d.app.assistant.media.included()?.len(), 1);
         d.alt(Key::Num2);
         d.click("Scan");
-        assert!(d.targets.contains_key("Use phone camera"));
+        assert!(d.targets.keys().any(|s| s.ends_with("Phone camera")));
         d.app.assistant.attachments().simulate_network_choice();
         d.draw(vec![]);
         assert!(d
