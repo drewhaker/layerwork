@@ -63,21 +63,24 @@ fn geometry(part: &Part, sample: bool) -> Result<Value> {
     Ok(row)
 }
 
-fn plate(d: &Design, scene: &Scene, number: usize) -> Result<Value> {
+fn plate(d: &Design, scene: &Scene, number: usize, selected: Option<usize>) -> Result<Value> {
+    let complex = |part: &Part| {
+        matches!(
+            part.shape,
+            Shape::Mesh(_) | Shape::Boolean { .. } | Shape::Oriented { .. } | Shape::Section { .. }
+        )
+    };
+    let reserved = selected.filter(|&i| scene.parts.get(i).is_some_and(complex));
     let mut sampled = 0;
     let parts = scene
         .parts
         .iter()
-        .map(|part| {
-            let sample = sampled < 4
-                && matches!(
-                    part.shape,
-                    Shape::Mesh(_)
-                        | Shape::Boolean { .. }
-                        | Shape::Oriented { .. }
-                        | Shape::Section { .. }
-                );
-            sampled += usize::from(sample);
+        .enumerate()
+        .map(|(index, part)| {
+            let focused = reserved == Some(index);
+            let sample =
+                focused || (sampled < 4 - usize::from(reserved.is_some()) && complex(part));
+            sampled += usize::from(sample && !focused);
             let mut row = geometry(part, sample)?;
             row["material"] = json!(part.material);
             row["current_colors"] = current_colors(d, part)?;
@@ -172,12 +175,12 @@ pub(super) fn snapshot(
     compare: &str,
     mut data: Value,
 ) -> Result<Snapshot> {
-    let mut project = plate(d, &d.scene, d.plate())?;
+    let mut project = plate(d, &d.scene, d.plate(), Some(selected))?;
     project["other_plates"] = json!(d
         .plates()
         .enumerate()
         .filter(|(i, _)| *i + 1 != d.plate())
-        .map(|(i, scene)| plate(d, scene, i + 1))
+        .map(|(i, scene)| plate(d, scene, i + 1, None))
         .collect::<Result<Vec<_>>>()?);
     project["checkpoint"] = json!(checkpoint);
     project["total_plates"] = json!(d.count());

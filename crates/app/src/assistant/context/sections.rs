@@ -110,6 +110,26 @@ mod tests {
             .iter()
             .any(|r| r["crossings_mm"] == json!([20., 34., 46., 60.])));
         assert!(rows.iter().any(|r| r["crossings_mm"] == json!([0., 3.])));
+        let mut scene = layerwork_domain::Scene::pins();
+        scene.parts = (0..5)
+            .map(|i| Part {
+                id: format!("panel-{i}"),
+                ..p.clone()
+            })
+            .collect();
+        let d = Design::new(scene);
+        let data = plate(&d, &d.scene, 1, Some(4))?;
+        let parts = data["parts"].as_array().unwrap();
+        assert_eq!(
+            parts
+                .iter()
+                .filter(|p| p.get("surface_samples").is_some())
+                .count(),
+            4
+        );
+        assert!(parts[3].get("surface_samples").is_none());
+        assert_eq!(parts[4]["id"], "panel-4");
+        assert_eq!(parts[4]["surface_samples"], json!(rows));
         Ok(())
     }
 }
