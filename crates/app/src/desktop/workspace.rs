@@ -10,6 +10,7 @@ mod branch;
 mod canvas;
 mod dimensions;
 mod inspector;
+mod placement;
 mod timeline;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,6 +60,7 @@ pub(super) struct State {
     branch_message: String,
     size: Option<dimensions::EditSize>,
     size_folded: bool,
+    placement: Option<placement::Placement>,
 }
 
 fn name(raw: &str) -> &str {
@@ -152,6 +154,7 @@ impl App {
             self.panel = Panel::Model;
         }
         self.editor_dialog(ui.ctx(), v);
+        self.placement_dialog(ui.ctx(), v);
     }
 
     fn side(&mut self, ui: &mut Ui, v: &View) {

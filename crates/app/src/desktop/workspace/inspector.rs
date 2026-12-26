@@ -426,12 +426,45 @@ impl App {
         let header = slot(ui, 43.);
         text(
             ui,
-            rect(header, 6., 0., header.width() - 49., 43.),
+            rect(header, 6., 0., header.width() - 125., 43.),
             Align::Min,
             "Parts on plate",
             bold(25.),
             INK,
         );
+        for (index, (label, icon, enabled)) in [
+            ("Undo", "undo-2", v.can_undo),
+            ("Redo", "redo-2", v.can_redo),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let cell = rect(
+                header,
+                header.width() - 122. + index as f32 * 38.,
+                0.,
+                38.,
+                42.,
+            );
+            let button = ui
+                .add_enabled_ui(enabled && !v.readonly, |ui| hit(ui, icon, cell, label))
+                .inner;
+            let ink = if !button.enabled() {
+                LINE
+            } else if button.hovered() || button.has_focus() {
+                TEAL
+            } else {
+                MUTED
+            };
+            paint_icon(ui, cell.center(), icon, 22., ink);
+            if button.on_hover_text(label).clicked() {
+                if index == 0 {
+                    self.undo_edit();
+                } else {
+                    self.redo_edit();
+                }
+            }
+        }
         let menu = hit(
             ui,
             "part-tools",
@@ -476,9 +509,40 @@ impl App {
         if r.clicked() {
             self.panel = Panel::Catalog;
         }
-        ui.add_space(18.);
+        ui.add_space(12.);
         self.part_picker(ui, v);
-        ui.add_space(21.);
+        if let Some(part) = v.design.scene.parts.get(self.selected) {
+            ui.add_space(8.);
+            ui.add_enabled_ui(!v.readonly && !self.busy, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.;
+                    let w = (ui.available_width() - 12.) / 3.;
+                    let icon = |icon| if w >= 109. { icon } else { "" };
+                    if action(ui, "Move", icon("move"), w - 8., 38., false).clicked() {
+                        self.start_placement(v, false);
+                    }
+                    if action(ui, "Duplicate", icon("copy"), w + 16., 38., false).clicked() {
+                        self.start_placement(v, true);
+                    }
+                    if action(ui, "Delete", icon("trash-2"), w - 8., 38., false).clicked() {
+                        let id = part.id.clone();
+                        let name = part.name.clone();
+                        let base = v.base.clone();
+                        self.stage("Preview part removal", move |b| {
+                            anyhow::ensure!(
+                                base == b.base()?,
+                                "The project changed. Select the part again."
+                            );
+                            let mut review =
+                                b.edit_preview(layerwork_domain::Edit::Remove { id })?;
+                            review.title = format!("Delete {name}");
+                            Ok(review)
+                        });
+                    }
+                });
+            });
+        }
+        ui.add_space(12.);
         separator(ui);
         let Some(part) = v.design.scene.parts.get(self.selected) else {
             title(ui, "Create a part", false);
@@ -531,9 +595,9 @@ impl App {
         ui.add_space(if self.model_state.size_folded {
             6.
         } else if small {
-            19.
+            10.
         } else {
-            26.
+            13.
         });
         separator(ui);
         let pin = matches!(part.shape, Shape::Pin(_));

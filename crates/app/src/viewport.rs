@@ -1,6 +1,8 @@
 mod cube;
 mod environment;
 mod lighting;
+mod placement;
+pub use placement::PlacementMap;
 mod preview;
 mod raster;
 pub use preview::{plate_thumbnail, thumbnail};

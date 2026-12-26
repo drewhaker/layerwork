@@ -1198,3 +1198,105 @@ fn folding_dimensions_retains_unapplied_input() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn placement_controls_preview_and_undo_one_part() -> Result<()> {
+    isolated("placement_controls_preview_and_undo_one_part", |_| {
+        let mut d = project_with_box();
+        let original = d.view().design.scene.clone();
+        d.click("Move");
+        d.click("Center on plate");
+        d.click("Cancel");
+        assert_eq!(d.view().design.scene, original);
+        d.click("Move");
+        let start = egui::pos2(715., 470.);
+        let finish = start + vec2(48., -36.);
+        let event = |pos, pressed| Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: Modifiers::NONE,
+        };
+        d.draw(vec![Event::PointerMoved(start), event(start, true)]);
+        d.draw(vec![Event::PointerMoved(finish)]);
+        d.draw(vec![event(finish, false)]);
+        d.click("Apply move");
+        let moved = d.view().design.scene.clone();
+        assert_eq!(moved.parts.len(), 1);
+        assert!(moved.parts[0].placement.xyz[0] > original.parts[0].placement.xyz[0]);
+        assert!(moved.parts[0].placement.xyz[1] > original.parts[0].placement.xyz[1]);
+        assert_eq!(
+            moved.parts[0].placement.xyz[2],
+            original.parts[0].placement.xyz[2]
+        );
+        d.click("Duplicate");
+        d.click("Place copy");
+        let duplicated = d.view().design.scene.clone();
+        assert_eq!(duplicated.parts.len(), 2);
+        assert!(duplicated.fit().errors.is_empty());
+        assert_eq!(d.app.selected, 1);
+        d.click("Delete");
+        d.click("Discard");
+        assert_eq!(d.view().design.scene, duplicated);
+        d.click("Delete");
+        d.click("Apply preview");
+        assert_eq!(d.view().design.scene, moved);
+        d.click(crate::skin::glyph("undo-2"));
+        assert_eq!(d.view().design.scene, duplicated);
+        d.click(crate::skin::glyph("redo-2"));
+        assert_eq!(d.view().design.scene, moved);
+        d.click("Delete");
+        d.click("Apply preview");
+        assert!(d.view().design.scene.parts.is_empty());
+        d.click(crate::skin::glyph("undo-2"));
+        assert_eq!(d.view().design.scene, moved);
+        Ok(())
+    })
+}
+
+#[test]
+fn imported_part_tools_on_second_plate_preserve_history_and_sources() -> Result<()> {
+    isolated(
+        "imported_part_tools_on_second_plate_preserve_history_and_sources",
+        |_| {
+            let mut d = project_with_box();
+            let first = d.view().design.scene.clone();
+            d.app.act("Import on second plate", |b| {
+                let mut design = b.design.clone();
+                design.add_plate()?;
+                b.draft(design)?;
+                let path =
+                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+                b.accept(b.import_on(2, &path, 0.25, Default::default(), &Default::default())?)?;
+                b.commit("Import on another plate")?;
+                Ok(note("Imported"))
+            });
+            d.draw(vec![]);
+            let original = d.view().design.clone();
+            let id = original.scene.parts[0].id.clone();
+            assert_eq!(original.plate(), 2);
+            d.click("Move");
+            d.click("Center on plate");
+            d.click("Apply move");
+            let [lo, hi] = d.view().objects[0].bounds;
+            for i in 0..2 {
+                assert!((hi[i] + lo[i] - 256.).abs() < 1e-6);
+            }
+            d.click("Duplicate");
+            d.click("Place copy");
+            let copy = d.view().design.scene.parts[1].id.clone();
+            assert_eq!(d.view().design.sources[&copy], original.sources[&id]);
+            assert!(d.view().design.source(&copy) == original.source(&id));
+            d.click("Delete");
+            d.click("Apply preview");
+            assert!(d.view().design.source(&copy).is_none());
+            assert!(d.view().design.source(&id) == original.source(&id));
+            d.click(crate::skin::glyph("undo-2"));
+            d.click(crate::skin::glyph("undo-2"));
+            d.click(crate::skin::glyph("undo-2"));
+            assert_eq!(d.view().design.bytes()?, original.bytes()?);
+            assert_eq!(d.view().design.plates().next().unwrap(), &first);
+            Ok(())
+        },
+    )
+}
