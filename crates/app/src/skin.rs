@@ -13,6 +13,7 @@ pub const TOP: Color32 = Color32::from_rgb(71, 17, 34);
 pub const GREEN: Color32 = Color32::from_rgb(26, 102, 72);
 pub const SUCCESS_BG: Color32 = Color32::from_rgb(205, 224, 210);
 pub const PAPER: Color32 = Color32::from_rgb(254, 246, 238);
+pub const NOTICE: Color32 = Color32::from_rgb(254, 234, 205);
 pub const INSET: Color32 = Color32::from_rgb(249, 235, 225);
 pub const BORDER: Color32 = Color32::from_rgb(195, 160, 143);
 pub const HOVER: Color32 = Color32::from_rgb(255, 233, 216);

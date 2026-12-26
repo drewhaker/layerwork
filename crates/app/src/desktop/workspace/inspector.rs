@@ -302,7 +302,7 @@ impl App {
         if let Some(profile) = profile {
             color_bead(ui, center, &profile.color, 13.5);
         } else {
-            paint_icon(ui, center, "circle-dashed", 27., Color32::from_gray(146));
+            paint_icon(ui, center, "circle-dashed", 27., MUTED);
         }
         text(
             ui,
@@ -502,7 +502,7 @@ impl App {
             import,
             10,
             if r.hovered() || r.has_focus() {
-                Color32::from_rgb(0, 113, 98)
+                crate::skin::ACTION_HOVER
             } else {
                 ACTION
             },

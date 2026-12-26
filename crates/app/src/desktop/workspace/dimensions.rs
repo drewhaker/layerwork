@@ -201,14 +201,7 @@ fn stepper(ui: &mut Ui, row: Rect, label: &str, value: &mut f64, editable: bool,
     ui.painter().rect_stroke(
         bounds,
         10,
-        Stroke::new(
-            1.25,
-            if focus {
-                ACTION
-            } else {
-                Color32::from_rgb(198, 205, 215)
-            },
-        ),
+        Stroke::new(1.25, if focus { ACTION } else { crate::skin::BORDER }),
         StrokeKind::Inside,
     );
 }

@@ -78,7 +78,7 @@ pub(super) fn plan(
         logo.id(),
         rect(row, 5., 5., gutter - 12., gutter - 12.),
         Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-        PAPER,
+        Color32::WHITE,
     );
     let left = if narrow { 125. } else { 0.59 * card.width() };
     for (i, (symbol, name, value)) in fields.iter().enumerate() {
@@ -116,7 +116,7 @@ pub(super) fn plan(
             badge,
             8,
             if *name == "From" {
-                Color32::from_rgb(231, 234, 238)
+                crate::skin::INSET
             } else {
                 SELECTED
             },

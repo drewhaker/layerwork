@@ -93,23 +93,23 @@ fn bubble(ui: &mut Ui, logo: &egui::TextureHandle, user: bool, message: &str) {
     let diameter = if narrow { 29. } else { 35. };
     if user {
         ui.painter()
-            .circle_filled(center, diameter * 0.57, Color32::from_rgb(242, 243, 246));
+            .circle_filled(center, diameter * 0.57, crate::skin::INSET);
         paint_icon(ui, center, "user-round", diameter * 0.73, INK);
     } else {
         ui.painter().image(
             logo.id(),
             Rect::from_center_size(center, vec2(diameter, diameter)),
             Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-            PAPER,
+            Color32::WHITE,
         );
     }
     ui.painter().rect_filled(
         card,
         13,
         if user {
-            Color32::from_rgb(221, 248, 238)
+            crate::skin::SELECTED
         } else {
-            Color32::from_rgb(244, 244, 247)
+            crate::skin::INSET
         },
     );
     let content = rect(
@@ -166,7 +166,7 @@ impl Assistant {
                 if self.error {
                     ui.visuals().error_fg_color
                 } else {
-                    ACTION
+                    crate::skin::GREEN
                 },
                 &self.status,
             );
@@ -245,8 +245,10 @@ impl App {
             account.rect.center(),
             "circle-user-round",
             24.,
-            if account.hovered() || account.has_focus() || self.assistant.connected() {
+            if account.hovered() || account.has_focus() {
                 ACTION
+            } else if self.assistant.connected() {
+                crate::skin::GREEN
             } else {
                 MUTED
             },
@@ -577,7 +579,7 @@ impl App {
                 if editor.has_focus() {
                     ACTION
                 } else {
-                    Color32::from_rgb(188, 197, 208)
+                    crate::skin::BORDER
                 },
             ),
             StrokeKind::Inside,
@@ -617,7 +619,7 @@ impl App {
         let fill = if blocked {
             MUTED
         } else if send.hovered() || send.has_focus() {
-            Color32::from_rgb(0, 118, 102)
+            crate::skin::ACTION_HOVER
         } else {
             ACTION
         };

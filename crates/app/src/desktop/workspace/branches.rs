@@ -240,8 +240,7 @@ fn merge_body(ui: &mut Ui, review: &mut MergeReview, plates: &[Plate], selected:
         ui.weak("Empty plate");
     } else {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 184.), Sense::hover());
-        ui.painter()
-            .rect_filled(rect, 8, Color32::from_rgb(237, 242, 247));
+        ui.painter().rect_filled(rect, 8, crate::skin::INSET);
         crate::viewport::plate_thumbnail(ui, rect.shrink(8.), &plate.objects);
         if plate.errors.is_empty() {
             ui.colored_label(GREEN, "Fits this plate");

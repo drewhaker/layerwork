@@ -7,7 +7,7 @@ fn gallery(ui: &mut Ui, sheet: &Sheet<'_>, selected: &mut usize) -> Option<usize
     let objects = sheet.objects;
     let pad = if compact { 7. } else { 11. };
     let gap = if compact { 7. } else { 9. };
-    let h = (bounds.height() - if compact { 12. } else { 40. }).clamp(75., 161.);
+    let h = (bounds.height() - if compact { 12. } else { 27. }).clamp(75., 161.);
     let w = ((bounds.width() - 2. * pad + gap) / objects.len().max(1) as f32 - gap).clamp(
         if compact { 96. } else { 122. },
         if compact { 136. } else { 193. },
@@ -63,7 +63,7 @@ fn gallery(ui: &mut Ui, sheet: &Sheet<'_>, selected: &mut usize) -> Option<usize
                     let bg = if active {
                         SELECTED
                     } else if focus {
-                        Color32::from_rgb(239, 251, 246)
+                        crate::skin::HOVER
                     } else {
                         PAPER
                     };
@@ -154,16 +154,13 @@ fn import_message(ui: &Ui, bounds: Rect, label: &str, compact: bool) -> bool {
     ui.painter().rect(
         toast,
         18,
-        Color32::from_rgb(231, 254, 244),
+        SELECTED,
         Stroke::new(1., LINE),
         StrokeKind::Inside,
     );
     let center = toast.left_center() + vec2(if compact { 21. } else { 39. }, 0.);
-    ui.painter().circle_filled(
-        center,
-        if compact { 11. } else { 14. },
-        Color32::from_rgb(0, 149, 37),
-    );
+    ui.painter()
+        .circle_filled(center, if compact { 11. } else { 14. }, ACTION);
     paint_icon(ui, center, "check", 20., PAPER);
     let left = if compact { 39. } else { 62. };
     text(
@@ -245,7 +242,7 @@ impl App {
         } else if compact {
             109.
         } else {
-            (bounds.height() * 0.209).clamp(142., 194.)
+            (bounds.height() * 0.20).clamp(142., 188.)
         };
         let top = if past.is_some() {
             if compact {
@@ -291,8 +288,7 @@ impl App {
             }
         } else if can_edit && sheet.objects.is_empty() && !short_chat {
             let r = Rect::from_center_size(floor.center(), vec2(w.min(347.), 124.));
-            ui.painter()
-                .rect_filled(r, 14, Color32::from_rgba_premultiplied(248, 250, 252, 252));
+            ui.painter().rect_filled(r, 14, PAPER);
             text(
                 ui,
                 rect(r, 8., 5., r.width() - 16., 45.),
@@ -402,7 +398,7 @@ impl App {
         let good = if empty {
             MUTED
         } else if fit {
-            Color32::from_rgb(0, 152, 52)
+            ACTION
         } else {
             ui.visuals().error_fg_color
         };
@@ -478,7 +474,7 @@ impl App {
             ui.painter().rect(
                 strip,
                 9,
-                Color32::from_rgb(255, 245, 225),
+                crate::skin::NOTICE,
                 Stroke::new(1., AMBER),
                 StrokeKind::Inside,
             );
