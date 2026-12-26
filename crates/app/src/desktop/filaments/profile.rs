@@ -143,6 +143,7 @@ fn suggested(default: u16, range: Option<Range>, limit: u16) -> u16 {
 }
 
 impl Editor {
+    #[cfg(test)]
     pub(in crate::desktop) fn load_scan(&mut self, claims: Claims, images: Vec<Vec<u8>>) {
         self.load_scan_with_color(claims, images, None);
     }

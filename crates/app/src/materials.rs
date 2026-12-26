@@ -453,6 +453,7 @@ pub struct Joint {
     pub rotation_deg: f64,
     pub order: String,
 }
+#[cfg(test)]
 impl Joint {
     pub fn from_part(part: &Part, number: Option<u8>) -> Result<Self> {
         let Shape::Pin(pin) = part.shape else {
