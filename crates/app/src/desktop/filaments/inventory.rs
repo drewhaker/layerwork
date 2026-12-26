@@ -140,7 +140,7 @@ fn spool_card(
         } else if row.archived {
             ui.weak("No active revision");
         } else if stored.is_available() {
-            ui.colored_label(ACTION, "In stock");
+            ui.colored_label(crate::skin::GREEN, "In stock");
         } else {
             ui.weak("Out of stock");
         }

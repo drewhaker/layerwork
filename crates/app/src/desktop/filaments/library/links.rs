@@ -63,7 +63,7 @@ fn result<'a>(
 
 fn badge(ui: &Ui, area: Rect, outcome: Option<&str>) {
     let (label, bg, fg) = match outcome {
-        Some("success") => ("Passed", skin::SELECTED, skin::ACTION),
+        Some("success") => ("Passed", skin::SUCCESS_BG, skin::GREEN),
         Some("failure") => (
             "Failed",
             Color32::from_rgb(255, 228, 218),
@@ -135,11 +135,8 @@ fn compare(ui: &Ui, area: Rect, pair: [&Filament; 2], bed: bool, pin: Option<Sel
             h,
         )
     };
-    ui.painter().rect_filled(
-        rect(area, 0., 0., w, h),
-        5.,
-        Color32::from_rgb(245, 246, 247),
-    );
+    ui.painter()
+        .rect_filled(rect(area, 0., 0., w, h), 5., skin::INSET);
     ui.painter().rect_stroke(
         area,
         6.,
@@ -376,7 +373,7 @@ impl App {
                     .open
                     .entry(l.id.clone())
                     .or_insert(i == 0);
-                let border = Stroke::new(1.2, Color32::from_rgb(148, 211, 193));
+                let border = Stroke::new(1.2, skin::BORDER);
                 let frame = egui::Frame::new().corner_radius(11.).stroke(border);
                 frame.show(ui, |ui| {
                     let w = ui.available_width();
@@ -393,7 +390,7 @@ impl App {
                             sw: 0,
                             se: 0,
                         },
-                        Color32::from_rgb(231, 249, 242),
+                        skin::INSET,
                     );
                     let size = if compact { 20. } else { 28. };
                     pair_dots(
@@ -594,11 +591,7 @@ impl App {
             .inner_margin(13)
             .outer_margin(14)
             .corner_radius(9.)
-            .fill(if pass {
-                skin::SELECTED
-            } else {
-                Color32::from_rgb(255, 245, 216)
-            })
+            .fill(if pass { skin::SUCCESS_BG } else { skin::NOTICE })
             .show(ui, |ui| {
                 let w = ui.available_width();
                 ui.set_width(w);
@@ -613,7 +606,7 @@ impl App {
                             28.,
                         )
                         .color(if pass {
-                            skin::ACTION
+                            skin::GREEN
                         } else {
                             Color32::from_rgb(175, 103, 6)
                         }),

@@ -98,14 +98,7 @@ fn add_new(ui: &Ui, rect: Rect) -> bool {
     path.push(path[0]);
     ui.painter().extend(egui::Shape::dashed_line(
         &path,
-        Stroke::new(
-            1.4,
-            if active {
-                skin::ACTION
-            } else {
-                Color32::from_gray(150)
-            },
-        ),
+        Stroke::new(1.4, if active { skin::ACTION } else { skin::BORDER }),
         9.,
         6.,
     ));
@@ -120,9 +113,13 @@ fn add_new(ui: &Ui, rect: Rect) -> bool {
     response.clicked()
 }
 
-fn caption(ui: &Ui, area: Rect, center: f32, name: &str) {
-    let mut job =
-        egui::text::LayoutJob::simple_singleline(name.to_owned(), skin::bold(17.), skin::INK);
+fn caption(ui: &Ui, area: Rect, center: f32, name: &str, linked: bool) {
+    let (background, ink) = if linked {
+        (skin::TOP, Color32::WHITE)
+    } else {
+        (skin::SELECTED, skin::INK)
+    };
+    let mut job = egui::text::LayoutJob::simple_singleline(name.to_owned(), skin::bold(17.), ink);
     job.wrap = egui::text::TextWrapping::truncate_at_width((area.width() - 30.).max(1.));
     let label = ui.fonts(|fonts| fonts.layout_job(job));
     let width = (label.size().x + 28.).min(area.width() - 2.);
@@ -147,17 +144,17 @@ fn caption(ui: &Ui, area: Rect, center: f32, name: &str) {
         color: Color32::from_black_alpha(54),
     };
     ui.painter().add(shadow.as_shape(rect, 9.));
-    ui.painter().rect_filled(rect, 9., skin::SELECTED);
+    ui.painter().rect_filled(rect, 9., background);
     let tip = pos2(center, rect.bottom());
     ui.painter().add(egui::Shape::convex_polygon(
         vec![tip - vec2(8., 1.), tip + vec2(8., -1.), tip + vec2(0., 7.)],
-        skin::SELECTED,
+        background,
         Stroke::NONE,
     ));
     ui.painter().with_clip_rect(rect.shrink(3.)).galley(
         rect.left_center() + vec2(14., -label.size().y / 2.),
         label,
-        skin::INK,
+        ink,
     );
 }
 
@@ -281,7 +278,11 @@ impl Browser {
                 offset: [0, 3],
                 blur: 26,
                 spread: 3,
-                color: Color32::from_rgba_unmultiplied(0, 199, 125, 112),
+                color: if self.linked {
+                    skin::AMBER.gamma_multiply(0.46)
+                } else {
+                    skin::ACTION.gamma_multiply(0.15)
+                },
             };
             ui.painter()
                 .add(shadow.as_shape(rect.shrink2(vec2(4., 3.)), 32.));
@@ -291,10 +292,13 @@ impl Browser {
                 vec2(rect.width() * 0.84, 5.),
             );
             ui.painter().add(shadow.as_shape(bar, 3.));
+            if self.linked {
+                ui.painter().rect_filled(bar.expand(3.), 6., Color32::WHITE);
+            }
             ui.painter().rect_filled(bar, 3., skin::ACTION);
         }
         if let Some((x, name)) = hovered.or(title) {
-            caption(ui, area, x, name);
+            caption(ui, area, x, name, self.linked);
         }
         let rect = Rect::from_center_size(
             pos2(middle(shown.len()) + 9., base - body_height * 0.5),
@@ -321,7 +325,7 @@ mod tests {
             let show = |ctx: &egui::Context| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let area = ui.available_rect_before_wrap();
-                    caption(ui, area, area.left() + 40., name);
+                    caption(ui, area, area.left() + 40., name, false);
                 });
             };
             let frame = ctx.run(raw.clone(), show);

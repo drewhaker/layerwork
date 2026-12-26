@@ -95,11 +95,7 @@ impl App {
                         ui.painter().rect_filled(
                             r,
                             8.,
-                            if chosen {
-                                skin::SELECTED
-                            } else {
-                                Color32::from_rgb(242, 249, 247)
-                            },
+                            if chosen { skin::SELECTED } else { skin::HOVER },
                         );
                     }
                     spool::paint(ui, rect(r, 12., 6., 45., 64.), color(f));
@@ -164,15 +160,8 @@ impl App {
             let action = hit(ui, (&l.id, "choose"), r, &name);
             let active = l.id == self.filaments.link.id;
             if action.hovered() || action.has_focus() || active {
-                ui.painter().rect_filled(
-                    r,
-                    9.,
-                    if active {
-                        skin::SELECTED
-                    } else {
-                        Color32::from_rgb(238, 245, 243)
-                    },
-                );
+                ui.painter()
+                    .rect_filled(r, 9., if active { skin::SELECTED } else { skin::HOVER });
             }
             pair_dots(ui, rect(r, 8., 0., 48., r.height()), pair, 10.);
             text(
@@ -298,7 +287,7 @@ impl App {
                                     overlap.min, overlap.max
                                 ))
                                 .color(if inside {
-                                    skin::ACTION
+                                    skin::GREEN
                                 } else {
                                     Color32::DARK_RED
                                 }),
@@ -367,7 +356,8 @@ impl App {
             self.link_controls(ui, v, saved, outcome);
             return;
         }
-        ui.checkbox(
+        skin::checkbox(
+            ui,
             &mut l.confirmed,
             "I reviewed both nozzle values, the shared bed and process",
         );

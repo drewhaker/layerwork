@@ -5,8 +5,7 @@ use crate::desktop::widgets::{hit, rect, rule, text};
 /// A small color-keyed illustration identifies a tower test. Captured evidence
 /// is always separate and is opened by its content hash.
 fn tower(ui: &Ui, area: Rect, ink: Color32) {
-    ui.painter()
-        .rect_filled(area, 11., Color32::from_rgb(241, 243, 243));
+    ui.painter().rect_filled(area, 11., skin::INSET);
     let origin = area.center() + vec2(-9., 31.);
     let project =
         |x: f32, y: f32, z: f32| origin + vec2(x * 0.9 + y * 0.55, x * 0.08 - y * 0.24 - z);
@@ -54,8 +53,7 @@ fn history_row(ui: &mut Ui, row: &MaterialObservation, f: &Filament, open: bool)
     let (r, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let action = hit(ui, (&row.id, "result"), r, "View temperature tower result");
     if action.hovered() || action.has_focus() {
-        ui.painter()
-            .rect_filled(r, 9., Color32::from_rgb(243, 253, 249));
+        ui.painter().rect_filled(r, 9., skin::HOVER);
     }
     let picture = rect(
         r,

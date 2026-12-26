@@ -555,15 +555,8 @@ fn tabs(ui: &mut Ui, linked: &mut bool, count: usize) {
             )
         });
         if active || response.hovered() || response.has_focus() {
-            ui.painter().rect_filled(
-                r,
-                9.,
-                if active {
-                    skin::SELECTED
-                } else {
-                    Color32::from_rgb(239, 250, 248)
-                },
-            );
+            ui.painter()
+                .rect_filled(r, 9., if active { skin::SELECTED } else { skin::HOVER });
         }
         if active {
             ui.painter()
