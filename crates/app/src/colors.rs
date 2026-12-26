@@ -101,25 +101,6 @@ impl Shelf {
     }
 }
 
-impl Design {
-    /// Check the completed plate, including other parts in the same proposal.
-    /// These trial positions never read or change the physical slot plan.
-    pub fn check_color_process(&self) -> Result<()> {
-        let used = self.used();
-        ensure!(
-            used.len() <= 4,
-            "These changes would use more than four filaments on one plate"
-        );
-        let proposed = used
-            .into_iter()
-            .enumerate()
-            .map(|(i, id)| (id, Some((i + 1) as u8)))
-            .collect();
-        self.resolve_materials(&proposed)?;
-        Ok(())
-    }
-}
-
 impl Bench {
     pub fn color_preview(&self, id: &str, plan: &ColorPlan) -> Result<crate::review::Review> {
         let mut next = self.design.clone();
@@ -139,8 +120,9 @@ impl Bench {
                 plan.profiles.len()
             )
         };
-        next.check_color_process()?;
+        let warnings = next.check_color_process()?;
         let mut review = crate::review::Review::new(self, title, next)?;
+        review.warnings.extend(warnings);
         review.require_stock(plan.profiles.iter().cloned());
         Ok(review)
     }

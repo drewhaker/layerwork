@@ -157,3 +157,42 @@ fn plate_and_slot_controls_do_not_publish_and_an_invalid_fit_disables_both_actio
     assert!(bench.lib.slot_confirmation("A1")?.is_none());
     Ok(())
 }
+
+#[test]
+fn five_filaments_with_different_temperatures_warn_and_allow_both_export_actions() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut bench = Bench::create(&dir.path().join("Mixed"), false, dir.path())?;
+    let mut design = Design::new(Scene::pins());
+    for (i, part) in design.scene.parts.iter_mut().enumerate() {
+        let profile = Filament {
+            id: format!("filament-{}", part.id),
+            name: format!("Spool {}", i + 1),
+            bed_c: 55 + i as u16,
+            ..Filament::default()
+        };
+        part.material = profile.id.clone();
+        design.profiles.insert(profile.id.clone(), profile);
+    }
+    bench.draft(design)?;
+    let view = View::read(&bench)?;
+    let mut review = Handoff::current(&bench, &AtomicBool::new(false))?;
+    assert_eq!(review.slots.len(), 5);
+    assert!(review.slots.values().all(Option::is_none));
+    let mut desktop = Screen::new(1540., 1330.);
+    assert_eq!(desktop.frame(&mut review, &view, ""), None);
+    assert!(desktop
+        .targets
+        .keys()
+        .any(|label| label.starts_with("Multiple filaments")));
+    assert_eq!(
+        desktop.frame(&mut review, &view, "Save 3MF only"),
+        Some(false)
+    );
+    assert_eq!(
+        desktop.frame(&mut review, &view, "Generate and open"),
+        Some(true)
+    );
+    assert!(bench.lib.slot_confirmation("A1")?.is_none());
+    assert!(bench.lib.exports(bench.project.id())?.is_empty());
+    Ok(())
+}

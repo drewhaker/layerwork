@@ -27,24 +27,29 @@ impl Handoff {
             subtitle,
             if example {
                 "Manual assignment · Example"
+            } else if ids.len() > 1 {
+                "Multiple filaments · Check compatibility"
             } else {
                 "Manual assignment"
             },
-            regular(22. * scale),
-            MUTED,
+            regular(if ids.len() > 1 {
+                19. * scale
+            } else {
+                22. * scale
+            }),
+            if ids.len() > 1 { ACTION } else { MUTED },
         );
         if self.selected.is_empty() {
             ui.label("Choose a nonempty build plate.");
             return Err(anyhow!("Choose a nonempty build plate."));
         }
-        if self.selected.len() > 36 || ids.len() > 4 {
-            ui.colored_label(
-                ui.visuals().error_fg_color,
-                "Select up to 36 plates using at most four filament revisions in total.",
+        if self.selected.len() > 36 || ids.len() > layerwork_studio::MAX_PROJECT_FILAMENTS {
+            let limit = layerwork_studio::MAX_PROJECT_FILAMENTS;
+            let message = format!(
+                "Select up to 36 plates using at most {limit} filament revisions in total."
             );
-            return Err(anyhow!(
-                "Select up to 36 plates using at most four filament revisions in total."
-            ));
+            ui.colored_label(ui.visuals().error_fg_color, &message);
+            return Err(anyhow!(message));
         }
         self.trays(ui, &ids, scale, compact);
         let gap = if compact { 14. } else { 22. } * scale;
@@ -281,7 +286,7 @@ impl Handoff {
         let name = if let Some(n) = slot {
             format!("A{n}")
         } else if multi {
-            "Choose".into()
+            "In Studio".into()
         } else {
             "External".into()
         };
@@ -291,7 +296,9 @@ impl Handoff {
             ("slot", id),
             &format!("Slot for {} · {name}", profile.name),
         )
-        .on_hover_text("Assign a slot. Choosing an occupied slot swaps the assignments.");
+        .on_hover_text(
+            "Assign a tray here or in Studio. Choosing an occupied tray swaps the assignments.",
+        );
         outline(
             ui,
             &response,
@@ -325,7 +332,7 @@ impl Handoff {
         menu(ui, &response, |ui| {
             for value in [None, Some(1), Some(2), Some(3), Some(4)] {
                 let mut label = if value.is_none() && multi {
-                    "Clear assignment".to_owned()
+                    "Assign in Studio".to_owned()
                 } else {
                     slot_label(value)
                 };

@@ -150,6 +150,15 @@ impl Design {
         Ok(plans)
     }
 
+    /// Inspect the final color proposal without assuming which physical
+    /// trays will be used. Actual slot warnings belong to the export review.
+    pub fn check_color_process(&self) -> Result<Vec<String>> {
+        let slots = self.used().into_iter().map(|id| (id, None)).collect();
+        let mut warnings = self.resolve_materials(&slots)?.warnings;
+        warnings.retain(|message| message != UNASSIGNED);
+        Ok(warnings)
+    }
+
     pub fn resolve_materials(&self, slots: &Slots) -> Result<Handoff> {
         let order = self.material_order(&self.scene);
         validate_slots(&order.iter().cloned().collect(), slots)?;

@@ -328,8 +328,14 @@ fn check_material_constraints_on_the_final_plate_regardless_of_operation_order()
     let r = Request::capture(&b, &input(), 0, &[])?;
     let split = bands("pin-3", &[4., 8., 12.], &[&a, &c, &third, &fourth]);
     let other = recolor("copy", &c);
-    // The unchanged copy would require the example spool as a fifth slot.
-    assert!(proposal(&b, &r, split.clone()).is_err());
+    // The unchanged copy adds a fifth project filament, independent of trays.
+    let fifth = proposal(&b, &r, split.clone())?;
+    assert_eq!(fifth.next.used().len(), 5);
+    assert!(fifth
+        .warnings
+        .iter()
+        .any(|w| w.contains("Multiple filaments")));
+    assert!(!fifth.warnings.iter().any(|w| w.contains("unassigned")));
     let preview = |ops: Value| -> Result<Review> {
         let Answer::Draft(review) = r.interpret(&b, &reply(&r, ops, &["pin-3", "copy"]))? else {
             bail!("Expected a color proposal")
@@ -349,7 +355,7 @@ fn check_material_constraints_on_the_final_plate_regardless_of_operation_order()
 }
 
 #[test]
-fn a_valid_final_plate_cannot_hide_too_many_colors_on_a_previous_one() -> Result<()> {
+fn a_final_plate_still_reports_material_advisories_from_a_previous_one() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let mut b = Bench::create(&temp.path().join("Colors"), true, temp.path())?;
     let [a, c] = palette(&b)?;
@@ -370,13 +376,14 @@ fn a_valid_final_plate_cannot_hide_too_many_colors_on_a_previous_one() -> Result
     let r = Request::capture(&b, &input(), 0, &[])?;
     let ops = json!([bands("pin-3",&[4.,8.,12.],&[&a,&c,&red,&blue]),{"tool":"add_plate"},
         {"tool":"add_box","name":"Test","xyz":[20,20,0],"size_mm":[12,12,10]}]);
-    let error = r
-        .interpret(&b, &reply(&r, ops, &["pin-3"]))
-        .err()
-        .context("Expected failure")?;
-    assert!(error
-        .to_string()
-        .contains("Plate 1 · These changes would use more than four"));
+    let Answer::Draft(review) = r.interpret(&b, &reply(&r, ops, &["pin-3"]))? else {
+        bail!("Expected a multi-plate preview");
+    };
+    assert!(review
+        .warnings
+        .iter()
+        .any(|w| w.contains("Plate 1 · Multiple filaments")));
+    assert_eq!(review.next.plate(), 2);
     assert_eq!(b.design.count(), 1);
     Ok(())
 }
