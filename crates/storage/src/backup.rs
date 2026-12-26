@@ -154,7 +154,7 @@ pub(crate) fn build_new(
     rename_noreplace(tmp.path(), &target)?;
     // Detach the guard immediately. It must never remove a new entry that
     // reuses the staging name after our move.
-    let _ = tmp.into_path();
+    let _ = tmp.keep();
     sync_directory(&parent)?;
     Ok(())
 }
