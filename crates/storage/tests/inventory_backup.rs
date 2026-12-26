@@ -79,6 +79,7 @@ fn restores_exact_inventory_and_excludes_unrelated_credential_storage() -> Resul
     assert_eq!(fs::read_dir(root.join("backup/objects"))?.count(), 0);
     let copy = restore_manifest(root, &manifest, "restored")?;
     assert_eq!(copy.inventory()?, db.inventory()?);
+    assert_eq!(copy.managed_stock()?, db.managed_stock()?);
     assert_eq!(copy.profile_records()?, db.profile_records()?);
     assert!(!copy.stock("green")?.is_available());
     assert!(!copy.stock("blue")?.is_available());
@@ -94,6 +95,12 @@ fn legacy_backups_initialize_stock_without_losing_revision_history() -> Result<(
     let root = temp.path();
     let db = seed(root)?;
     let mut manifest = archive(root, &db)?;
+    manifest["materials"]
+        .as_object_mut()
+        .unwrap()
+        .remove("managed_stock");
+    let old = restore_manifest(root, &manifest, "v4-before-stock-history")?;
+    assert!(old.managed_stock()?.contains(DEMO));
     manifest.as_object_mut().unwrap().remove("printers");
     manifest["version"] = 3.into();
     let copy = restore_manifest(root, &manifest, "v3")?;
@@ -117,6 +124,31 @@ fn legacy_backups_initialize_stock_without_losing_revision_history() -> Result<(
     let legacy = restore_manifest(root, &manifest, "v1")?;
     assert!(!legacy.stock(DEMO)?.is_available());
     assert!(legacy.stock("blue")?.is_available());
+    Ok(())
+}
+
+#[test]
+fn backup_distinguishes_unused_stock_from_stock_marked_unavailable() -> Result<()> {
+    for touched in [false, true] {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let db = Library::open(&root.join("library.sqlite3"))?;
+        db.save_profile(DEMO, b"{}")?;
+        if touched {
+            let mut stock = db.stock(DEMO)?;
+            stock.available = true;
+            db.save_stock(&stock)?;
+            stock.available = false;
+            db.save_stock(&stock)?;
+        }
+        let mut manifest = archive(root, &db)?;
+        let copy = restore_manifest(root, &manifest, "restored")?;
+        assert!(!copy.stock(DEMO)?.is_available());
+        assert_eq!(copy.managed_stock()?.contains(DEMO), touched);
+        manifest["materials"]["managed_stock"] = json!(["missing-identity"]);
+        assert!(restore_manifest(root, &manifest, "invalid").is_err());
+        assert!(!root.join("invalid").exists());
+    }
     Ok(())
 }
 

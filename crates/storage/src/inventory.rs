@@ -3,6 +3,7 @@ use crate::Library;
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -65,14 +66,37 @@ impl Library {
 
     /// Changes to physical stock leave all profile revisions untouched.
     pub fn save_stock(&self, stock: &FilamentStock) -> Result<()> {
+        self.write_stock(stock, true)
+    }
+
+    /// A read-only older library may have no marker. In that case preserve
+    /// visibility instead of guessing that a record is an unused placeholder.
+    pub fn managed_stock(&self) -> Result<BTreeSet<String>> {
+        let query = if self.is_read_only()
+            && !self.connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('filament') WHERE name='managed')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )? {
+            "SELECT filament_id FROM filament"
+        } else {
+            "SELECT filament_id FROM filament WHERE managed"
+        };
+        let mut statement = self.connection.prepare(query)?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(super) fn write_stock(&self, stock: &FilamentStock, managed: bool) -> Result<()> {
         stock.validate()?;
         let changed = self.connection.execute(
-            "UPDATE filament SET available=?,spool_label=?,archived=?
+            "UPDATE filament SET available=?,spool_label=?,archived=?,managed=(managed OR ?)
              WHERE filament_id=?",
             params![
                 stock.available,
                 stock.spool_label,
                 stock.archived,
+                managed,
                 stock.filament_id
             ],
         )?;

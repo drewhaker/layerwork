@@ -23,6 +23,10 @@ impl Stock {
                 .any(|r| &r.filament_id == id && &r.id != id)
             || self.links.iter().any(|l| l.members.contains(id))
             || self
+                .trays
+                .values()
+                .any(|plan| plan.as_ref().is_ok_and(|plan| plan.contains(id)))
+            || self
                 .tests
                 .iter()
                 .any(|t| t.test.profile_id.as_ref() == Some(id))
@@ -298,6 +302,9 @@ mod tests {
 
         stock.available = false;
         lib.save_stock(&stock)?;
+        let current = Stock::load(materials)?;
+        assert!(current.revisions.iter().any(|r| r.id == seed.id));
+        assert!(!current.is_available(&seed.id));
         let revision = materials.save_revision(
             Filament {
                 name: "My spool".into(),
@@ -313,6 +320,37 @@ mod tests {
             .revisions
             .iter()
             .any(|r| r.id == revision && r.parent.as_ref() == Some(&seed.id)));
+        Ok(())
+    }
+
+    #[test]
+    fn loaded_spools_remain_visible_when_unloaded_or_unavailable() -> Result<()> {
+        use layerwork_storage::{PrinterRevision, SlotAssignment};
+        for slot in [None, Some(2)] {
+            let root = tempfile::tempdir()?;
+            let lib = crate::materials::open_library(root.path())?;
+            let seed = Filament::default();
+            assert!(Stock::load(MaterialStore { lib: &lib })?
+                .revisions
+                .is_empty());
+            lib.confirm_slots(
+                &PrinterRevision::nominal("A1")?.revision_id,
+                &[SlotAssignment {
+                    profile_revision_id: seed.id.clone(),
+                    slot,
+                    color: seed.color.clone(),
+                }],
+            )?;
+            let stock = Stock::load(MaterialStore { lib: &lib })?;
+            assert!(stock.revisions.iter().any(|row| row.id == seed.id));
+            assert!(!stock.is_available(&seed.id));
+            lib.save_slot_plan("A1", b"{}")?;
+            drop(lib);
+            let lib = crate::materials::open_library(root.path())?;
+            let stock = Stock::load(MaterialStore { lib: &lib })?;
+            assert!(stock.revisions.iter().any(|row| row.id == seed.id));
+            assert!(!stock.is_available(&seed.id));
+        }
         Ok(())
     }
 

@@ -41,6 +41,8 @@ struct Export {
 struct Materials {
     profiles: Vec<ProfileRecord>,
     inventory: Option<Vec<FilamentStock>>, // required since backup format 3
+    #[serde(default)]
+    managed_stock: Option<BTreeSet<String>>,
     processes: Vec<(String, Vec<u8>, String)>,
     links: Vec<LinkedRecord>,
     #[serde(default)]
@@ -248,6 +250,7 @@ impl Library {
             let materials = Materials {
                 profiles: shared.profile_records()?,
                 inventory: Some(shared.inventory()?),
+                managed_stock: Some(shared.managed_stock()?),
                 processes: triples(
                     "SELECT revision_id,body,created_at FROM process_revision ORDER BY rowid",
                 )?,
@@ -422,6 +425,7 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
         let tx = library.connection.unchecked_transaction()?;
         let materials = m.materials.unwrap_or_else(|| Materials {
             inventory: None,
+            managed_stock: None,
             profiles: m
                 .profiles
                 .into_iter()
@@ -450,6 +454,7 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
         }
         // Earlier backups use the same initial defaults as an upgraded library.
         // Format 3 must account for every restored filament exactly once.
+        let mut managed = materials.managed_stock;
         if let Some(inventory) = materials.inventory {
             let count: usize = tx.query_row("SELECT COUNT(*) FROM filament", [], |r| r.get(0))?;
             ensure!(inventory.len() == count, "Incomplete filament inventory");
@@ -459,9 +464,18 @@ pub fn restore(source: &Path, destination: &Path) -> Result<()> {
                     restored.insert(&stock.filament_id),
                     "Duplicate filament inventory"
                 );
-                library.save_stock(stock)?;
+                // Backups predating stock history have only current state.
+                let touched = match &mut managed {
+                    Some(ids) => ids.remove(&stock.filament_id),
+                    None => stock.available || stock.archived || !stock.spool_label.is_empty(),
+                };
+                library.write_stock(stock, touched)?;
             }
         }
+        ensure!(
+            managed.is_none_or(|ids| ids.is_empty()),
+            "Unknown filament in inventory history"
+        );
         for (id, bytes, date) in materials.processes {
             tx.execute(
                 "INSERT INTO process_revision(revision_id,body,created_at) VALUES(?,?,?)",

@@ -15,6 +15,11 @@ pub(super) struct Plan {
 }
 
 impl Plan {
+    pub(super) fn contains(&self, revision: &str) -> bool {
+        self.external.as_deref() == Some(revision)
+            || self.trays.iter().flatten().any(|id| id == revision)
+    }
+
     fn read(b: MaterialStore<'_>, name: &str) -> Result<Self> {
         let mut plan = Self::default();
         let slots = if let Some(saved) = b.lib.slot_confirmation(name)? {

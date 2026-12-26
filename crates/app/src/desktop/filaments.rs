@@ -73,7 +73,9 @@ impl Stock {
             links,
             tests: b.lib.material_tests()?,
         };
-        stock.hide_unused_placeholder();
+        if !b.lib.managed_stock()?.contains(&Filament::default().id) {
+            stock.hide_unused_placeholder();
+        }
         Ok(stock)
     }
     fn name(&self, id: &str) -> String {

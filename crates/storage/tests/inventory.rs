@@ -1,6 +1,6 @@
 use anyhow::Result;
-use layerwork_storage::{FilamentStock, Library};
-use rusqlite::Connection;
+use layerwork_storage::{FilamentStock, Library, PrinterRevision};
+use rusqlite::{params, Connection};
 use std::fs;
 
 const EXAMPLE: &str = "example-pla-v1";
@@ -40,6 +40,7 @@ fn demo_requires_confirmation_and_a_label_change_preserves_the_choice() -> Resul
     let dir = tempfile::tempdir()?;
     let db = Library::open(&dir.path().join("library.sqlite3"))?;
     db.save_profile(EXAMPLE, b"{}")?;
+    assert!(!db.managed_stock()?.contains(EXAMPLE));
     let mut stock = db.stock(EXAMPLE)?;
     assert!(!stock.is_available());
     stock.available = true;
@@ -50,10 +51,135 @@ fn demo_requires_confirmation_and_a_label_change_preserves_the_choice() -> Resul
     db.save_stock(&stock)?;
     let mut revised = db.stock(EXAMPLE)?;
     assert!(!revised.available);
+    assert!(db.managed_stock()?.contains(EXAMPLE));
     revised.spool_label = "Blue shelf".into();
     db.save_stock(&revised)?;
     assert!(!db.stock(EXAMPLE)?.is_available());
     assert_eq!(db.stock(EXAMPLE)?.spool_label, "Blue shelf");
+    Ok(())
+}
+
+#[test]
+fn stock_history_tracks_legacy_assignments_in_either_write_order() -> Result<()> {
+    for plan_first in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let db = Library::open(&dir.path().join("library.sqlite3"))?;
+        if !plan_first {
+            db.save_profile(EXAMPLE, b"{}")?;
+        }
+        db.save_slot_plan("A1", b"{}")?;
+        db.save_slot_plan("A1", br#"{"example-pla-v1":null}"#)?;
+        if plan_first {
+            db.save_profile(EXAMPLE, b"{}")?;
+        }
+        db.save_slot_plan("A1", b"{}")?;
+        assert!(db.managed_stock()?.contains(EXAMPLE));
+        assert!(!db.stock(EXAMPLE)?.is_available());
+    }
+    Ok(())
+}
+
+#[test]
+fn v6_upgrade_retains_tray_and_external_occupants_after_unloading() -> Result<()> {
+    for (mode, seat) in [
+        ("untouched", None),
+        ("invalid", None),
+        ("label", None),
+        ("archived", None),
+        ("available", None),
+        ("legacy", Some(2)),
+        ("legacy", None),
+        ("confirmed", Some(3)),
+        ("confirmed", None),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("library.sqlite3");
+        let old = Connection::open(&path)?;
+        for migration in [
+            include_str!("../migrations/001-library.sql"),
+            include_str!("../migrations/002-projects.sql"),
+            include_str!("../migrations/003-materials.sql"),
+            include_str!("../migrations/004-export-publication.sql"),
+            include_str!("../migrations/005-inventory.sql"),
+            include_str!("../migrations/006-printers.sql"),
+        ] {
+            old.execute_batch(migration)?;
+        }
+        old.execute("INSERT INTO filament(filament_id) VALUES(?)", [EXAMPLE])?;
+        old.execute(
+            "INSERT INTO profile_revision(revision_id,filament_id,profile) VALUES(?1,?1,x'7b7d')",
+            [EXAMPLE],
+        )?;
+        let plan = serde_json::to_vec_pretty(&serde_json::json!({(EXAMPLE): seat}))?;
+        match mode {
+            "confirmed" => {
+                let printer = PrinterRevision::nominal("A1")?;
+                let date = "2026-12-23T00:00:00.000Z";
+                old.execute(
+                    "INSERT INTO printer_revision(printer_id,revision_id,profile,created_at)
+                     VALUES('A1',?,?,?)",
+                    params![printer.revision_id, serde_json::to_string(&printer)?, date],
+                )?;
+                old.execute(
+                    "INSERT INTO slot_plan(printer_id,plan,confirmed_at,printer_revision_id)
+                     VALUES('A1',?,?,?)",
+                    params![plan, date, printer.revision_id],
+                )?;
+                old.execute(
+                    "INSERT INTO slot_assignment(printer_id,printer_revision_id,slot,
+                     profile_revision_id,color,confirmed_at) VALUES('A1',?,?,?,'#388B85',?)",
+                    params![printer.revision_id, seat.unwrap_or(0), EXAMPLE, date],
+                )?;
+            }
+            "legacy" | "invalid" => {
+                let data = if mode == "invalid" {
+                    b"opaque".to_vec()
+                } else {
+                    plan
+                };
+                old.execute(
+                    "INSERT INTO slot_plan(printer_id,plan) VALUES('A1',?)",
+                    [data],
+                )?;
+            }
+            "label" => old.execute_batch("UPDATE filament SET spool_label='Shelf'")?,
+            "archived" => old.execute_batch("UPDATE profile_revision SET archived=1")?,
+            "available" => old.execute_batch("UPDATE filament SET available=1")?,
+            _ => {}
+        }
+        drop(old);
+        let db = Library::open(&path)?;
+        let expected = !matches!(mode, "untouched" | "invalid");
+        assert_eq!(
+            db.managed_stock()?.contains(EXAMPLE),
+            expected,
+            "{mode} {seat:?}"
+        );
+        assert_eq!(db.stock(EXAMPLE)?.is_available(), mode == "available");
+        if mode == "confirmed" {
+            assert_eq!(db.slot_confirmation("A1")?.unwrap().slots[0].slot, seat);
+        }
+        if mode == "invalid" {
+            assert_eq!(db.slot_plan("A1")?.unwrap(), b"opaque");
+        }
+        db.save_slot_plan("A1", b"{}")?;
+        drop(db);
+        assert_eq!(
+            Library::open(&path)?.managed_stock()?.contains(EXAMPLE),
+            expected
+        );
+        let snapshot = fs::read_dir(dir.path())?
+            .filter_map(Result::ok)
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("library-v6-")
+            })
+            .expect("pre-upgrade backup");
+        let backup = Connection::open(snapshot.path())?;
+        assert!(backup.prepare("SELECT managed FROM filament").is_err());
+    }
     Ok(())
 }
 
@@ -133,7 +259,7 @@ fn upgrading_v4_saves_the_old_database_and_initializes_inventory_once() -> Resul
     );
     assert_eq!(
         Connection::open(path)?.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0))?,
-        6
+        7
     );
     Ok(())
 }
