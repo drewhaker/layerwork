@@ -100,7 +100,7 @@ fn request_body(slug: &str, instructions: &str, prompt: &str, images: &[Image]) 
             && images.iter().map(|i| i.bytes.len()).sum::<usize>() <= 16 * 1024 * 1024,
         "Attach up to eight stills totaling 16 MiB or less"
     );
-    let mut content = vec![json!({"type":"input_text","text":prompt})];
+    let mut content = Vec::with_capacity(images.len() + 1);
     for image in images {
         image.check()?;
         let url = format!(
@@ -110,13 +110,20 @@ fn request_body(slug: &str, instructions: &str, prompt: &str, images: &[Image]) 
         );
         content.push(json!({"type":"input_image","image_url":url}));
     }
-    Ok(json!({
+    content.push(json!({"type":"input_text","text":prompt}));
+    let mut body = json!({
         "model":slug,
         "instructions":instructions,
         "input":[{"role":"user","content":content}],
         "store":false,
         "stream":true
-    }))
+    });
+    if !images.is_empty() {
+        // Both Layerwork photo workflows explicitly request a JSON object.
+        // JSON mode constrains syntax only. The app still validates the plan.
+        body["text"] = json!({"format":{"type":"json_object"}});
+    }
+    Ok(body)
 }
 
 pub async fn complete(
@@ -178,7 +185,53 @@ struct Events {
     line: Vec<u8>,
     data: String,
     output: String,
+    items: Option<Messages>,
 }
+
+/// Progress and the final answer are separate assistant messages. Combining
+/// their text breaks JSON and could turn an intermediate draft into a plan.
+#[derive(Default)]
+struct Messages {
+    answer: Option<String>,
+}
+
+impl Messages {
+    fn push(&mut self, item: &Value) -> Result<()> {
+        match item["type"].as_str() {
+            Some("reasoning") => return Ok(()),
+            Some("message") => {}
+            _ => bail!("Unexpected action in ChatGPT response"),
+        }
+        ensure!(
+            (item["role"].is_null() || item["role"] == "assistant")
+                && (item["status"].is_null() || item["status"] == "completed"),
+            "ChatGPT returned an incomplete response"
+        );
+        let commentary = item["phase"] == "commentary";
+        ensure!(
+            self.answer.is_none()
+                && (commentary || item["phase"].is_null() || item["phase"] == "final_answer"),
+            "ChatGPT returned an ambiguous answer. Ask for one result and retry."
+        );
+        let mut text = String::new();
+        for part in item["content"]
+            .as_array()
+            .context("Missing ChatGPT message content")?
+        {
+            ensure!(
+                part["type"] == "output_text",
+                "ChatGPT declined this request or returned unsupported content"
+            );
+            text.push_str(part["text"].as_str().context("Missing ChatGPT text")?);
+            ensure!(text.len() <= MAX_OUTPUT, "ChatGPT output exceeds 128 KiB");
+        }
+        if !commentary {
+            self.answer = Some(text);
+        }
+        Ok(())
+    }
+}
+
 impl Events {
     fn feed(&mut self, bytes: &[u8]) -> Result<Option<String>> {
         self.received += bytes.len();
@@ -231,32 +284,35 @@ impl Events {
                     "ChatGPT output exceeds 128 KiB"
                 );
             }
+            "response.output_item.added" => {
+                self.items.get_or_insert_default();
+            }
+            "response.output_item.done" => {
+                self.items.get_or_insert_default().push(&event["item"])?;
+            }
             "response.completed" => {
                 ensure!(
-                    response["status"].as_str().is_none_or(|s| s == "completed")
-                        && response["error"].is_null(),
+                    (response["status"].is_null() || response["status"] == "completed")
+                        && response["error"].is_null()
+                        && response["incomplete_details"].is_null(),
                     "ChatGPT returned an incomplete response"
                 );
-                if let Some(items) = response["output"].as_array() {
-                    let mut text = String::new();
-                    for item in items {
-                        match item["type"].as_str() {
-                            Some("reasoning") => continue,
-                            Some("message") => {}
-                            _ => bail!("Unexpected action in ChatGPT response"),
-                        }
-                        for part in item["content"]
-                            .as_array()
-                            .context("Missing ChatGPT message content")?
-                        {
-                            ensure!(
-                                part["type"] == "output_text",
-                                "ChatGPT declined this request or returned unsupported content"
-                            );
-                            text.push_str(part["text"].as_str().context("Missing ChatGPT text")?);
-                        }
+                // Prefer the completed snapshot. Only legacy streams without
+                // item metadata may use undifferentiated text deltas.
+                if let Some(output) = response.get("output") {
+                    let mut messages = Messages::default();
+                    for item in output
+                        .as_array()
+                        .context("Missing ChatGPT message content")?
+                    {
+                        messages.push(item)?;
                     }
-                    self.output = text;
+                    self.items = Some(messages);
+                }
+                if let Some(messages) = self.items.take() {
+                    self.output = messages
+                        .answer
+                        .context("ChatGPT returned no final answer. Retry the request.")?;
                 }
                 ensure!(
                     !self.output.trim().is_empty() && self.output.len() <= MAX_OUTPUT,
@@ -281,6 +337,90 @@ impl Events {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn message(phase: Option<&str>, text: &str) -> Value {
+        json!({"type":"message","role":"assistant","phase":phase,"status":"completed",
+               "content":[{"type":"output_text","text":text}]})
+    }
+
+    fn completed(items: Value) -> Result<String> {
+        let event =
+            json!({"type":"response.completed","response":{"status":"completed","output":items}});
+        let mut events = Events::default();
+        events.feed(
+            b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"Checking photos\"}\n\n",
+        )?;
+        events
+            .feed(format!("data: {event}\n\n").as_bytes())?
+            .context("Missing answer")
+    }
+
+    #[test]
+    fn progress_on_photos_never_becomes_part_of_the_answer() -> Result<()> {
+        let progress = message(Some("commentary"), "Checking photos");
+        let answer = r#"{"operations":[]}"#;
+        let mut final_message = message(Some("final_answer"), r#"{"operations":"#);
+        final_message["content"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type":"output_text","text":"[]}" }));
+        assert_eq!(
+            completed(json!([progress,{"type":"reasoning"},final_message]))?,
+            answer
+        );
+        assert_eq!(completed(json!([message(None, answer)]))?, answer);
+        Ok(())
+    }
+
+    #[test]
+    fn reject_ambiguous_incomplete_or_unsupported_output_even_with_a_final_answer() {
+        let progress = message(Some("commentary"), "private");
+        let answer = message(Some("final_answer"), "{}");
+        let mut incomplete = answer.clone();
+        incomplete["status"] = json!("incomplete");
+        let mut refusal = progress.clone();
+        refusal["content"][0] = json!({"type":"refusal","refusal":"private"});
+        for items in [
+            json!([progress]),
+            json!([incomplete]),
+            json!([answer, answer]),
+            json!([message(None, "private"), answer]),
+            json!([message(Some("unrecognized"), "private"), answer]),
+            json!([refusal, answer]),
+            json!([{"type":"function_call","arguments":"private"},answer]),
+        ] {
+            assert!(!completed(items)
+                .unwrap_err()
+                .to_string()
+                .contains("private"));
+        }
+    }
+
+    #[test]
+    fn item_events_keep_progress_out_when_completion_omits_the_snapshot() -> Result<()> {
+        let mut events = Events::default();
+        for (phase, text) in [("commentary", "Checking photos"), ("final_answer", "{}")] {
+            events.event(json!({"type":"response.output_text.delta","delta":text}))?;
+            assert!(events
+                .event(
+                    json!({"type":"response.output_item.done","item":message(Some(phase),text)})
+                )?
+                .is_none());
+        }
+        assert_eq!(
+            events
+                .event(json!({"type":"response.completed"}))?
+                .as_deref(),
+            Some("{}")
+        );
+        let mut events = Events::default();
+        events.event(
+            json!({"type":"response.output_item.added","item":message(Some("commentary"),"")}),
+        )?;
+        events.event(json!({"type":"response.output_text.delta","delta":"{}"}))?;
+        assert!(events.event(json!({"type":"response.completed"})).is_err());
+        Ok(())
+    }
 
     #[test]
     fn utf8_and_terminal_events_can_span_transport_chunks() -> Result<()> {
@@ -334,15 +474,35 @@ mod tests {
             mime: "image/png".into(),
             bytes: b"\x89PNG\r\n\x1a\nexample".to_vec(),
         };
-        let payload = request_body("model", "Rules", "My prompt", &[image])?;
+        let other = Image {
+            mime: "image/jpeg".into(),
+            bytes: vec![255, 216, 255, 1],
+        };
+        let payload = request_body(
+            "model",
+            "Return one JSON object",
+            "Return one JSON object",
+            &[image, other],
+        )?;
         assert_eq!(payload["store"], false);
         assert_eq!(payload["stream"], true);
-        assert_eq!(payload["input"][0]["content"][1]["type"], "input_image");
-        assert!(payload["input"][0]["content"][1]["image_url"]
+        assert_eq!(payload["text"]["format"]["type"], "json_object");
+        let content = payload["input"][0]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 3);
+        assert_eq!(content[0]["type"], "input_image");
+        assert!(content[0]["image_url"]
             .as_str()
             .unwrap()
             .starts_with("data:image/png;base64,"));
-        assert_eq!(payload.as_object().unwrap().len(), 5);
+        assert_eq!(content[1]["type"], "input_image");
+        assert_eq!(content[1]["image_url"], "data:image/jpeg;base64,/9j/AQ==");
+        assert_eq!(
+            content[2],
+            json!({"type":"input_text","text":"Return one JSON object"})
+        );
+        let plain = request_body("model", "Rules", "Prompt", &[])?;
+        assert!(plain.get("text").is_none());
+        assert_eq!(plain.as_object().unwrap().len(), 5);
         let movie = Image {
             mime: "video/mp4".into(),
             bytes: b"mp4".to_vec(),

@@ -1,8 +1,9 @@
 //! A scanned shade is a suggestion for the editable spool, separate from
 //! the text printed on its label. No pixel data enters the serialized claims.
 use crate::materials::Claims;
+use layerwork_domain::Range;
 use layerwork_media::Preview;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 pub const FILAMENT_SWATCHES: [(&str, &str); 11] = [
     ("Red", "#E53E2D"),
@@ -27,13 +28,58 @@ pub struct ScannedColor {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScannedLabel {
-    #[serde(rename = "fields")]
+    #[serde(rename = "fields", deserialize_with = "printed_fields")]
     pub printed: Box<Claims>,
     #[serde(skip_serializing_if = "Option::is_none")]
     color_sample: Option<Sample>,
     // Only the local review can set the editable preview.
     #[serde(skip)]
     pub color: Option<ScannedColor>,
+}
+
+/// A model may explicitly mark unreadable text as null. Interpret that only
+/// here, the same as an omitted printed field. Keep saved profiles strict.
+fn printed_fields<'de, D: Deserializer<'de>>(input: D) -> Result<Box<Claims>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct PrintedRange {
+        min: f64,
+        max: f64,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Fields {
+        manufacturer: Option<String>,
+        line: Option<String>,
+        product: Option<String>,
+        material: Option<String>,
+        color: Option<String>,
+        lot: Option<String>,
+        diameter_mm: Option<f64>,
+        first_nozzle: Option<PrintedRange>,
+        nozzle: Option<PrintedRange>,
+        first_bed: Option<PrintedRange>,
+        bed: Option<PrintedRange>,
+        speed: Option<PrintedRange>,
+    }
+
+    let fields = Fields::deserialize(input)?;
+    let range = |PrintedRange { min, max }| Range { min, max };
+    Ok(Box::new(Claims {
+        manufacturer: fields.manufacturer.unwrap_or_default(),
+        line: fields.line.unwrap_or_default(),
+        product: fields.product.unwrap_or_default(),
+        material: fields.material.unwrap_or_default(),
+        color: fields.color.unwrap_or_default(),
+        lot: fields.lot.unwrap_or_default(),
+        diameter_mm: fields.diameter_mm,
+        first_nozzle: fields.first_nozzle.map(range),
+        nozzle: fields.nozzle.map(range),
+        first_bed: fields.first_bed.map(range),
+        bed: fields.bed.map(range),
+        speed: fields.speed.map(range),
+    }))
 }
 
 impl ScannedLabel {
