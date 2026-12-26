@@ -194,6 +194,8 @@ fn compare_part(old: &Part, new: &Part, out: &mut Vec<String>) {
     if old.shape != new.shape {
         match (&old.shape, &new.shape) {
             (Shape::Pin(a), Shape::Pin(b)) => {
+                let a = a.scaled_dimensions(old.placement.scale);
+                let b = b.scaled_dimensions(new.placement.scale);
                 for (label, x, y) in [
                     ("shank", a.shank_mm, b.shank_mm),
                     ("head", a.head_mm, b.head_mm),

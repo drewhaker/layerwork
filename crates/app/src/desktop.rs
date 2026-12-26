@@ -673,7 +673,10 @@ impl App {
             }
             if let Shape::Pin(original) = part.shape {
                 if self.recipe.as_ref().is_none_or(|(id, _)| id != &part.id) {
-                    self.recipe = Some((part.id.clone(), original));
+                    self.recipe = Some((
+                        part.id.clone(),
+                        original.scaled_dimensions(part.placement.scale),
+                    ));
                 }
                 let pin = &mut self.recipe.as_mut().unwrap().1;
                 ui.horizontal_wrapped(|ui| {
@@ -704,7 +707,7 @@ impl App {
                             .suffix(" mm"),
                     );
                 });
-                let recipe = *pin;
+                let recipe = pin.scaled_dimensions(part.placement.scale.recip());
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Preview pin edit").clicked() {
                         let id = part.id.clone();

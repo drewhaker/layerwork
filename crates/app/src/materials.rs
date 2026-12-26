@@ -389,10 +389,12 @@ impl Joint {
         let Shape::Pin(pin) = part.shape else {
             anyhow::bail!("Select an upright pin")
         };
+        let scale = part.placement.scale;
+        let depth = (0.6 * scale * 10000.).round() / 10000.;
         Ok(Self {
-            pin,
+            pin: pin.scaled_dimensions(scale),
             rotation_deg: part.placement.rotation_deg,
-            order: format!("Body then 0.6 mm {}", inlay_name(number)),
+            order: format!("Body then {depth} mm {}", inlay_name(number)),
         })
     }
 }

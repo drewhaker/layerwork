@@ -61,6 +61,18 @@ pub struct PinRecipe {
     pub lip_mm: f64,
     pub slot_mm: f64,
 }
+impl PinRecipe {
+    /// Convert editable gauges between the source recipe and the printed
+    /// dimensions. The placement scales the entire pin, including its height.
+    pub fn scaled_dimensions(self, factor: f64) -> Self {
+        Self {
+            shank_mm: self.shank_mm * factor,
+            head_mm: self.head_mm * factor,
+            lip_mm: self.lip_mm * factor,
+            slot_mm: self.slot_mm * factor,
+        }
+    }
+}
 impl Default for PinRecipe {
     fn default() -> Self {
         Self {

@@ -686,14 +686,16 @@ impl Operation {
                 lip_mm,
                 slot_mm,
             } => {
-                let Shape::Pin(previous) = current(&id)?.shape else {
+                let part = current(&id)?;
+                let Shape::Pin(previous) = part.shape else {
                     bail!("Only editable pins have shanks")
                 };
+                let local = |mm: f64| mm / part.placement.scale;
                 let recipe = PinRecipe {
-                    shank_mm: shank_mm.unwrap_or(previous.shank_mm),
-                    head_mm: head_mm.unwrap_or(previous.head_mm),
-                    lip_mm: lip_mm.unwrap_or(previous.lip_mm),
-                    slot_mm: slot_mm.unwrap_or(previous.slot_mm),
+                    shank_mm: shank_mm.map(local).unwrap_or(previous.shank_mm),
+                    head_mm: head_mm.map(local).unwrap_or(previous.head_mm),
+                    lip_mm: lip_mm.map(local).unwrap_or(previous.lip_mm),
+                    slot_mm: slot_mm.map(local).unwrap_or(previous.slot_mm),
                 };
                 Edit::Reshape {
                     id,
@@ -701,13 +703,16 @@ impl Operation {
                 }
             }
             Self::ResizeBox { id, size_mm } => {
+                let part = current(&id)?;
                 ensure!(
-                    matches!(current(&id)?.shape, Shape::Box { .. }),
+                    matches!(part.shape, Shape::Box { .. }),
                     "Choose an editable block"
                 );
                 Edit::Reshape {
                     id,
-                    shape: Shape::Box { size: size_mm },
+                    shape: Shape::Box {
+                        size: size_mm.map(|n| n / part.placement.scale),
+                    },
                 }
             }
             Self::Move {
@@ -1285,6 +1290,41 @@ mod tests {
     fn pin(n: f64) -> Value {
         json!({"tool":"resize_pin","id":"pin-3","shank_mm":n})
     }
+    #[test]
+    fn assistant_edits_use_printed_dimensions_and_keep_the_part_scale() -> Result<()> {
+        let mut design = Design::new(layerwork_domain::Scene::pins());
+        design.scale_part("pin-3", 0.75)?;
+        let edit: Operation = serde_json::from_value(pin(6.75))?;
+        edit.edit(&mut design)?;
+        let part = design.scene.parts.iter().find(|p| p.id == "pin-3").unwrap();
+        let joint = crate::materials::Joint::from_part(part, None)?;
+        assert_eq!(joint.pin.shank_mm, 6.75);
+        assert!(joint.order.contains("0.45 mm"));
+        let mut design = Design::new(layerwork_domain::Scene::rack());
+        design.scene.parts[0].shape = Shape::Box {
+            size: [24., 20., 10.],
+        };
+        design.scale_part("rack", 1.5)?;
+        Operation::Move {
+            id: "rack".into(),
+            xyz: [40., 30., 0.],
+            rotation_deg: 0.,
+        }
+        .edit(&mut design)?;
+        Operation::ResizeBox {
+            id: "rack".into(),
+            size_mm: [21., 30., 27.],
+        }
+        .edit(&mut design)?;
+        let part = &design.scene.parts[0];
+        assert_eq!(part.placement.scale, 1.5);
+        assert_eq!(
+            part.bounds().map_err(anyhow::Error::msg)?.size(),
+            [21., 30., 27.]
+        );
+        Ok(())
+    }
+
     #[test]
     fn discard_approve_once_and_reject_stale_or_partial_batches() -> Result<()> {
         let t = tempfile::tempdir()?;

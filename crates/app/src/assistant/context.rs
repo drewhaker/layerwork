@@ -23,18 +23,19 @@ pub(super) struct Snapshot {
 
 fn geometry(part: &Part, sample: bool) -> Result<Value> {
     let (mesh, b) = part.placed_geometry().map_err(anyhow::Error::msg)?;
+    let scale = part.placement.scale;
     let feature = match &part.shape {
-        Shape::Pin(recipe) => json!({"pin":recipe}),
-        Shape::Box { size } => json!({"box":size}),
+        Shape::Pin(recipe) => json!({"pin":recipe.scaled_dimensions(scale)}),
+        Shape::Box { size } => json!({"box":size.map(|v|v * scale)}),
         Shape::Cylinder {
             diameter_mm,
             height_mm,
-        } => json!({"cylinder":[diameter_mm,height_mm]}),
-        Shape::Sphere { diameter_mm } => json!({"sphere":diameter_mm}),
-        Shape::Clip { tongue_mm, peg_mm } => json!({"clip":[tongue_mm,peg_mm]}),
+        } => json!({"cylinder":[diameter_mm * scale,height_mm * scale]}),
+        Shape::Sphere { diameter_mm } => json!({"sphere":diameter_mm * scale}),
+        Shape::Clip { tongue_mm, peg_mm } => json!({"clip":[tongue_mm * scale,peg_mm * scale]}),
         Shape::Mesh(mesh) => json!({"mesh_triangles":mesh.triangles.len()}),
         Shape::Extrude { outline, height_mm } => {
-            json!({"extrude_mm":height_mm,"outline_points":outline.len()})
+            json!({"extrude_mm":height_mm * scale,"outline_points":outline.len()})
         }
         Shape::Boolean {
             op, tool_placement, ..
@@ -46,7 +47,7 @@ fn geometry(part: &Part, sample: bool) -> Result<Value> {
             rotation_deg,
             ..
         } => {
-            json!({"section":axis,"offset_mm":offset_mm,"upper":upper,"rotation_deg":rotation_deg})
+            json!({"section":axis,"offset_mm":offset_mm * scale,"upper":upper,"rotation_deg":rotation_deg})
         }
         Shape::Oriented { xyzw, .. } => json!({"orientation_xyzw":xyzw}),
     };
@@ -54,7 +55,10 @@ fn geometry(part: &Part, sample: bool) -> Result<Value> {
         "size":b.size(),"min":b.min,"max":b.max,"placement":part.placement});
     if let Shape::Extrude { outline, .. } = &part.shape {
         if outline.len() <= 128 {
-            row["feature"]["local_outline_mm"] = json!(outline);
+            row["feature"]["local_outline_mm"] = json!(outline
+                .iter()
+                .map(|p| p.map(|n| n * scale))
+                .collect::<Vec<_>>());
         }
     }
     if sample {
