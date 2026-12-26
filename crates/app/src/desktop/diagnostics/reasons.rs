@@ -245,7 +245,7 @@ fn known(message: &str) -> Option<&'static str> {
         "Could not launch Studio" => "Studio failed to launch. Check the executable in Studio settings.",
         "This branch was already restored or changed" => "Refresh the list of deleted branches.",
         "The branches have multiple common bases" => "Choose a branch with a single merge base.",
-        "The branches changed" | "Main changed" | "The draft changed" | "The project changed" =>
+        "The branches changed" | "Main changed" =>
             "The project changed. Review the operation again.",
         "The merge was saved" => "The merge was saved. Reopen the project to refresh it.",
         _ if first.ends_with("' has a draft or pending imports") =>
