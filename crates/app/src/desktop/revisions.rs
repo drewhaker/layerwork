@@ -79,6 +79,21 @@ impl Preview {
     pub(super) fn design(&self) -> &Design {
         &self.review.next
     }
+    fn plate_hint(&self) -> Option<String> {
+        match self.affected.as_slice() {
+            [] => None,
+            [plate] if *plate == self.design().plate() => None,
+            [plate] => Some(format!("Switch to plate {plate} to see the change.")),
+            plates => {
+                let numbers = plates
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Some(format!("Changes on plates {numbers}. Use the plate menu to inspect them before applying."))
+            }
+        }
+    }
     /// Only the preview changes. The live draft and proposal's source stay
     /// fixed while the user inspects the other proposed plates.
     pub(super) fn show_plate(&mut self, number: usize) -> Result<()> {
@@ -237,16 +252,8 @@ impl App {
         if featured {
             ui.weak("Replaces the active plate with five pins.");
         }
-        if p.affected.len() > 1 || !p.affected.contains(&p.design().plate()) {
-            let plates = p
-                .affected
-                .iter()
-                .map(usize::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
-            ui.label(format!(
-                "Changes on plates {plates}. Use the plate menu to inspect them before applying."
-            ));
+        if let Some(hint) = p.plate_hint() {
+            ui.label(hint);
         }
         self.preview_actions(ui);
         if let Some(p) = self.preview.as_ref() {
@@ -508,6 +515,26 @@ mod plate_review_tests {
     use layerwork_domain::{Part, Placement};
 
     #[test]
+    fn plate_hint_only_points_to_changes_on_other_plates() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let b = Bench::create(&temp.path().join("Review"), false, temp.path())?;
+        let mut next = b.design.clone();
+        next.add_plate()?;
+        let review = Review::new(&b, "Add a plate", next.clone())?;
+        let local = Preview::from_review(&b, review, false)?;
+        assert_eq!(local.plate_hint(), None);
+        let review = Review::new(&b, "Add a plate", next)?;
+        let mut assisted = Preview::from_review(&b, review, true)?;
+        assert_eq!(assisted.plate_hint(), None);
+        assisted.show_plate(1)?;
+        assert_eq!(
+            assisted.plate_hint().as_deref(),
+            Some("Switch to plate 2 to see the change.")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn initial_preview_reports_other_plates_and_new_parts_without_switching_the_bench() -> Result<()>
     {
         let temp = tempfile::tempdir()?;
@@ -537,6 +564,7 @@ mod plate_review_tests {
         let review = Review::new(&b, "Both plates", next)?;
         let mut preview = Preview::from_review(&b, review, true)?;
         assert_eq!(preview.affected, [1, 2]);
+        assert!(preview.plate_hint().unwrap().contains("plates 1, 2"));
         assert!(preview.changes.iter().any(|s| s.contains("New cover")));
         assert!(preview.errors.is_empty());
         assert!(preview.all_errors.iter().any(|e| e.starts_with("Plate 1")));
