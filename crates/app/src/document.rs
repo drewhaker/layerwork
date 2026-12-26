@@ -5,7 +5,9 @@ use layerwork_domain::Scene;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const SCHEMA: u32 = 6;
+// Older versions ignore unknown placement fields. Mark new checkpoints so
+// they can never export a scaled design at its original size.
+pub const SCHEMA: u32 = 7;
 pub const MAX_PLATES: usize = 64;
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -87,13 +89,13 @@ impl Design {
                 .map(|(id, hash)| (id.clone(), hash.clone()))
                 .collect();
         }
-        if design.schema < SCHEMA {
+        if design.schema < 6 {
             ensure!(
                 design.links.values().all(|inlay| inlay.number.is_none()),
                 "Number inlays require design schema 6"
             );
-            design.schema = SCHEMA;
         }
+        design.schema = design.schema.max(SCHEMA);
         design.validate()?;
         Ok(design)
     }
@@ -200,7 +202,10 @@ impl Design {
                         .map(|mesh| mesh.triangles.len())
                         .sum::<usize>()
                 } else {
-                    part.mesh().map_err(anyhow::Error::msg)?.triangles.len()
+                    part.placed_mesh()
+                        .map_err(anyhow::Error::msg)?
+                        .triangles
+                        .len()
                 };
                 ensure!(
                     triangles <= 1_000_000,
@@ -375,6 +380,22 @@ impl Design {
         Ok(())
     }
 
+    /// Resize one part by a relative multiplier. The immutable source, recipe,
+    /// plate membership and stock assignments are unchanged.
+    pub fn scale_part(&mut self, id: &str, factor: f64) -> Result<()> {
+        let part = self
+            .scene
+            .parts
+            .iter()
+            .find(|part| part.id == id)
+            .context("Select a part on the active plate")?;
+        let placement = part.scaled_placement(factor).map_err(anyhow::Error::msg)?;
+        self.apply_edit(layerwork_domain::Edit::Transform {
+            id: id.into(),
+            placement,
+        })
+    }
+
     pub fn apply_edit(&mut self, edit: layerwork_domain::Edit) -> Result<()> {
         use layerwork_domain::{Edit, Proposal};
         // A modeling split or boolean changes topology and part identity.
@@ -408,6 +429,15 @@ impl Design {
             Edit::Remove { id } => Some((id.clone(), true)),
             _ => None,
         };
+        let rescaled = match &edit {
+            Edit::Transform { id, placement } => self
+                .scene
+                .parts
+                .iter()
+                .find(|part| part.id == *id && part.placement.scale != placement.scale)
+                .map(|part| (id.clone(), placement.scale / part.placement.scale)),
+            _ => None,
+        };
         Proposal::edit_with(
             &self.scene,
             edit,
@@ -416,6 +446,15 @@ impl Design {
         .map_err(anyhow::Error::msg)?
         .apply(&mut self.scene)
         .map_err(anyhow::Error::msg)?;
+        if let Some((id, factor)) = rescaled {
+            if let Some(plan) = self.colors.get_mut(&id) {
+                // Cut offsets are measured from the minimum of the placed
+                // part, so each plane moves proportionally along its axis.
+                for offset in &mut plan.offsets_mm {
+                    *offset *= factor;
+                }
+            }
+        }
         if let Some((id, deleted)) = removed {
             self.links.remove(&id);
             self.colors.remove(&id);
@@ -479,6 +518,35 @@ impl Design {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn previous_designs_default_to_actual_size_and_scaled_designs_record_their_schema() -> Result<()>
+    {
+        let mut original = Design::new(Scene::rack());
+        original.schema = 6;
+        let before = original.bytes()?;
+        let mut design = Design::read_supported(&before)?;
+        let part = &design.scene.parts[0];
+        assert_eq!(part.placement.scale, 1.);
+        let old = part.bounds().map_err(anyhow::Error::msg)?.size();
+        assert!(design.scale_part("rack", 0.).is_err());
+        assert!(design.scale_part("rack", f64::NAN).is_err());
+        assert!(design.scale_part("missing", 0.5).is_err());
+        design.scale_part("rack", 0.5)?;
+        let half = Design::read_supported(&design.bytes()?)?;
+        assert_eq!(half.schema, 7);
+        let part = &half.scene.parts[0];
+        assert_eq!(part.placement.scale, 0.5);
+        assert_eq!(
+            part.bounds().map_err(anyhow::Error::msg)?.size(),
+            old.map(|v| v / 2.)
+        );
+        let mut invalid = serde_json::to_value(&half)?;
+        invalid["scene"]["parts"][0]["placement"]["scale"] = serde_json::json!(-1.);
+        assert!(Design::read_supported(&serde_json::to_vec(&invalid)?).is_err());
+        assert_eq!(before, original.bytes()?);
+        Ok(())
+    }
+
     #[test]
     fn legacy_records_follow_the_control_pin_into_new_variants() -> Result<()> {
         let mut before = Design::new(Scene::pins());

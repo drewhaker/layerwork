@@ -167,3 +167,38 @@ fn malformed_regions_cannot_be_silently_reduced_to_one_material() -> Result<()> 
     assert!(proposal(&b, &bad).is_err());
     Ok(())
 }
+
+#[test]
+fn scaled_bands_survive_undo_reopen_export_and_replay() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut b, ids) = sample(dir.path())?;
+    b.accept(proposal(&b, &ids)?)?;
+    let unscaled = b.design.bytes()?;
+    let mut scaled = b.design.clone();
+    scaled.scale_part("pin-3", 0.75)?;
+    let after = scaled.bytes()?;
+    b.accept(Review::new(&b, "Scale pin", scaled)?)?;
+    assert_eq!(b.design.colors["pin-3"].offsets_mm, vec![6.]);
+    b.undo()?;
+    assert_eq!(b.design.bytes()?, unscaled);
+    b.redo()?;
+    assert_eq!(b.design.bytes()?, after);
+    let rev = b.commit("Scale two-color part")?;
+    drop(b);
+    let b = Bench::open(&dir.path().join("sample"), dir.path())?;
+    assert_eq!(b.design.bytes()?, after);
+    let slots = BTreeMap::from([(ids[0].clone(), Some(1)), (ids[1].clone(), Some(3))]);
+    let export = b.export(&rev, 1, None, &slots, dir.path())?;
+    let printed = layerwork_import::read(&export.path, 1.)?;
+    let height = printed
+        .parts
+        .iter()
+        .flat_map(|part| &part.mesh.vertices)
+        .map(|v| v[2])
+        .fold(f64::NEG_INFINITY, f64::max);
+    let part = &b.design.scene.parts[0];
+    let actual = part.bounds().map_err(anyhow::Error::msg)?.size();
+    assert!((height - actual[2]).abs() < 1e-5);
+    assert_eq!(b.reproduce(&export.id, dir.path())?.digest, export.digest);
+    Ok(())
+}
