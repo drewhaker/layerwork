@@ -896,7 +896,7 @@ fn inventory_restores_old_spools_without_losing_labels_or_revisions() -> Result<
             assert_eq!(library.stock(&row.filament_id)?, unavailable);
             d.click("Open inventory");
             assert!(!d.targets.contains_key("In stock"));
-            assert!(d.targets.contains_key("AMS Lite trays"));
+            assert!(d.targets.contains_key("Filament trays"));
             d.replace("Dry box", "Cabinet");
             d.click("Save label");
             assert!(!library.stock(&row.filament_id)?.is_available());

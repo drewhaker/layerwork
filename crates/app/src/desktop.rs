@@ -869,7 +869,7 @@ fn primary(ui: &mut egui::Ui, label: &str) -> bool {
         .clicked()
 }
 fn slot_label(slot: Option<u8>) -> String {
-    slot.map(|n| format!("AMS Lite A{n}"))
+    slot.map(|n| format!("Tray A{n}"))
         .unwrap_or_else(|| "External spool".into())
 }
 fn printer_picker(ui: &mut egui::Ui, p: &mut Printer) {

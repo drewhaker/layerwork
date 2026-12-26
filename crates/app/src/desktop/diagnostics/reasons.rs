@@ -128,7 +128,7 @@ const HEADLINES: &[&str] = &[
     "Choose a nonempty build plate.",
     "Select up to 36 plates using at most 32 filament revisions in total.",
     "Some parts do not fit the selected printer.",
-    "Choose a different AMS Lite slot for each revision.",
+    "Choose a different tray for each revision.",
     "The regenerated file differs from its receipt.",
 ];
 

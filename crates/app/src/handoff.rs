@@ -379,7 +379,7 @@ fn validate_slots(used: &BTreeSet<String>, slots: &Slots) -> Result<()> {
     for &n in slots.values().flatten() {
         ensure!(
             (1..=4).contains(&n) && assigned.insert(n),
-            "Choose a different AMS Lite slot for each revision"
+            "Choose a different tray for each revision"
         );
     }
     Ok(())

@@ -18,7 +18,7 @@ impl Handoff {
         let example = ids.iter().any(|id| sample::slot(id).is_some());
         let compact = ids.len() > 2;
         let title = row(ui, 65. * scale).shrink2(vec2(6. * scale, 0.));
-        caption(ui, title, "AMS Lite", bold(34. * scale), INK);
+        caption(ui, title, "Tray plan", bold(34. * scale), INK);
         let subtitle = row(ui, 32. * scale)
             .shrink2(vec2(6. * scale, 0.))
             .translate(vec2(0., -12. * scale));
