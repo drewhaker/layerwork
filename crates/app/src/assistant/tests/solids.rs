@@ -85,6 +85,18 @@ fn malformed_features_and_injected_geometry_never_reach_a_draft() -> Result<()> 
         (base.clone(), json!(vec![slot.clone(); 9])),
         (
             base.clone(),
+            json!([{"operation":"join","shape":base,"xyz":[20,0,0]}]),
+        ),
+        (
+            base.clone(),
+            json!([{"operation":"join","shape":base,"xyz":[10,0,0]}]),
+        ),
+        (
+            base.clone(),
+            json!([{"operation":"join","shape":base,"xyz":[25,0,0]},slot]),
+        ),
+        (
+            base.clone(),
             json!([{"operation":"delete","shape":base,"xyz":[1,2,3]}]),
         ),
         (

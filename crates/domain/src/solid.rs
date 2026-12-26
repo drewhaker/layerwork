@@ -76,9 +76,24 @@ fn evaluate(a: &Mesh, b: &Mesh, op: OpType) -> Result<Mesh, String> {
     Ok(mesh)
 }
 
-pub(crate) fn combine(a: &Mesh, b: &Mesh, op: BooleanOp) -> Result<Mesh, String> {
+pub(crate) fn combine(
+    a: &Mesh,
+    b: &Mesh,
+    op: BooleanOp,
+    require_overlap: bool,
+) -> Result<Mesh, String> {
     match op {
-        BooleanOp::Union => evaluate(a, b, OpType::Add),
+        BooleanOp::Union => {
+            let result = evaluate(a, b, OpType::Add)?;
+            if require_overlap
+                && signed_volume(&result) >= (signed_volume(a) + signed_volume(b)) * (1. - 1e-10)
+            {
+                return Err(
+                    "The joined feature needs to overlap the part. Move it into the solid.".into(),
+                );
+            }
+            Ok(result)
+        }
         BooleanOp::Cut => {
             let result = evaluate(a, b, OpType::Subtract)?;
             if signed_volume(&result) >= signed_volume(a) * (1. - 1e-12) {

@@ -96,7 +96,13 @@ pub enum Shape {
     },
 }
 impl Shape {
-    fn tessellate(&self, depth: usize) -> Result<Mesh, String> {
+    /// Preview only. Newly requested joins must overlap an existing solid.
+    /// Previously saved recipes may legitimately contain multiple shells.
+    pub fn check_new_joins(&self, features: usize) -> Result<(), String> {
+        self.tessellate(0, features).map(|_| ())
+    }
+
+    fn tessellate(&self, depth: usize, new_features: usize) -> Result<Mesh, String> {
         if depth > 10 {
             return Err("A part can have at most ten nested solid features".into());
         }
@@ -119,7 +125,7 @@ impl Shape {
                 if !rotation.is_finite() || (rotation.length_squared() - 1.).abs() > 1e-10 {
                     return Err("Part orientation must be a unit quaternion".into());
                 }
-                let mut mesh = source.tessellate(depth + 1)?;
+                let mut mesh = source.tessellate(depth + 1, 0)?;
                 for vertex in &mut mesh.vertices {
                     *vertex = (rotation * glam::DVec3::from_array(*vertex)).to_array();
                 }
@@ -132,9 +138,9 @@ impl Shape {
                 tool_placement,
                 op,
             } => {
-                let base = base.tessellate(depth + 1)?;
-                let tool = tool.tessellate(depth + 1)?.placed(*tool_placement)?;
-                solid::combine(&base, &tool, *op)?
+                let base = base.tessellate(depth + 1, new_features.saturating_sub(1))?;
+                let tool = tool.tessellate(depth + 1, 0)?.placed(*tool_placement)?;
+                solid::combine(&base, &tool, *op, new_features > 0)?
             }
             Shape::Section {
                 source,
@@ -143,7 +149,7 @@ impl Shape {
                 offset_mm,
                 upper,
             } => {
-                let mesh = source.tessellate(depth + 1)?.placed(Placement {
+                let mesh = source.tessellate(depth + 1, 0)?.placed(Placement {
                     xyz: [0.; 3],
                     rotation_deg: *rotation_deg,
                 })?;
@@ -155,7 +161,7 @@ impl Shape {
 }
 impl Part {
     pub fn mesh(&self) -> Result<Mesh, String> {
-        self.shape.tessellate(0)
+        self.shape.tessellate(0, 0)
     }
     pub fn placed_mesh(&self) -> Result<Mesh, String> {
         self.mesh()?.placed(self.placement)
