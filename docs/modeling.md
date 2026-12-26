@@ -21,7 +21,7 @@ Choose **Preview edit** for scale and dimension changes. Check the result, then 
 
 **Organize your spools.** In **Filaments → Inventory**, search for a name, color or label. Add a recognizable label and choose **Save label**. The newest active revision of that filament supplies its color. An older revision still opens with the settings saved at its checkpoint. Choose **Archive spool** to hide a spool from new choices. To bring it back, enable **Show archived spools** and choose **Restore spool**.
 
-**Record the printer separately.** Expand **AMS Lite trays** and choose **A1** or **A1 mini**. Select one available spool or **Empty** for each tray, then **Confirm trays**. A revision can occupy one tray. To remove this printer’s record choose **Empty all trays → Clear saved plan**. The other printer keeps its plan. The app never queries the device. [See the tray editor](evidence/inventory-trays.png)
+**Record the printer separately.** Expand **Filament trays** and choose [your printer](printers.md). Select one available spool or **Empty** for each tray, then **Confirm trays**. A revision can occupy one tray. To remove this printer’s record choose **Empty all trays → Clear saved plan**. Other printers keep their plans. The app never queries the device. [See the tray editor](evidence/inventory-trays.png)
 
 **Preview a single color.** In **Models**, select a part and open its **Material** or **Body** menu. Choose one of the available filaments. For a striped part, select **Edit color bands → 1**, choose the filament and preview the result. Applying one color replaces the part’s existing bands or inlay. Save a checkpoint first if you want to keep both versions.
 
@@ -37,7 +37,7 @@ Choose **Preview colors** and rotate the model to inspect both sides. **Apply pr
 
 The colored pieces stay together as one editable object. Moving or copying the object keeps its bands. Rotating it changes how the printer axes cross it, so check the cut positions again. For an independent solid split, cut or union, first return the affected part to one color. Color bands require a closed solid. If a boundary coincides with a flat ledge or creates a very thin piece, move the cut or choose a different axis.
 
-One part can have up to four bands. An export can contain up to 32 distinct filament revisions across the selected plates. Check both bed temperatures and wall speed against all chosen filaments. In **Open in Studio**, the Studio numbers identify project filaments. The AMS Lite numbers describe the trays you intend to use. You can choose **Assign in Studio** to leave a tray open. Check material compatibility, bed temperatures, tray mapping, purging and prime tower settings in Studio. [Two-plate review](evidence/review-plates.png)
+One part can have up to four bands. An export can contain up to 32 distinct filament revisions across the selected plates. Check both bed temperatures and wall speed against all chosen filaments. In **Open in Studio**, the Studio numbers identify project filaments. The tray numbers describe the trays you intend to use. You can choose **Assign in Studio** to leave a tray open. Check material compatibility, bed temperatures, tray mapping, purging and prime tower settings in Studio. [Two-plate review](evidence/review-plates.png)
 
 ## Number a pin or add a ring
 

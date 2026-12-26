@@ -16,7 +16,7 @@ One background worker owns the current project and serializes writes. Separate w
 
 Rust recipes retain dimensions, tool shapes and transforms. The editor uses earcutr 0.5 for planar outlines and golf_boolmesh 0.3 for triangle-based solid operations. The [STEP reader](import.md) is a bounded, separately launched C++ helper linked to Ubuntu’s Open CASCADE 7.6 libraries. CAD features are lost during tessellation. STL and 3MF file bytes remain accessible as immutable project assets. [Modeling limits](modeling.md)
 
-Fit checks use nominal A1 and A1 mini envelopes, positioned vertices and conservative convex footprints. A slot suggestion, a nominal fit and a successful 3MF round trip cannot establish physical tray contents, adhesion or slicer clearance. Those checks stay with the maker.
+Fit checks use [Bambu Studio’s nominal printer envelopes](printers.md), model-specific corner exclusions, positioned vertices and conservative convex footprints. A slot suggestion, a nominal fit and a successful 3MF round trip cannot establish physical tray contents, adhesion or slicer clearance. Those checks stay with the maker.
 
 Color bands use a separate planar cut on the placed mesh. Spade 2.15.1 triangulates the intersection with constrained edges, including holes. Each interface is reused with opposite winding on the neighboring pieces. Volume, closed edges and single-precision placement checks guard against gaps and collapsed faces. The Studio writer groups these regions as parts of one build item.
 
@@ -32,7 +32,7 @@ The shared library uses rusqlite 0.31 with bundled SQLite. A pre-migration snaps
 
 Design schema 8 adds the printer hardware for both A1 models to the checkpoint. Schema 7 added uniform scale, schema 6 added a linked pin digit and schema 5 pinned each band’s filament revision and cut positions. Earlier checkpoints migrate in memory when read. Historical exports keep their original serializer and filament order.
 
-Library schema 7 records when users manage a spool. That lets an upgrade hide an untouched starter entry while preserving a spool even after it is unloaded. Schema 6 separated stock from profiles and bound tray confirmations to printer revisions. New projects carry Generic PLA locally. Creating or opening a project leaves the shared inventory alone. Backup format 4 includes the printer registry.
+Library schema 8 adds the wider printer catalog without replacing saved hardware or tray confirmations. Library schema 7 records when users manage a spool. That lets an upgrade hide an untouched starter entry while preserving a spool even after it is unloaded. Schema 6 separated stock from profiles and bound tray confirmations to printer revisions. New projects carry Generic PLA locally. Creating or opening a project leaves the shared inventory alone. Backup format 4 includes the printer registry.
 
 ## Accounts, media and model sources
 
