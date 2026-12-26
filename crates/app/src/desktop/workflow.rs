@@ -339,6 +339,38 @@ fn project_filters_follow_available_projects() -> Result<()> {
 }
 
 #[test]
+fn first_run_offers_checkpoint_copies_once_a_project_exists() -> Result<()> {
+    isolated(
+        "first_run_offers_checkpoint_copies_once_a_project_exists",
+        |_home| {
+            let mut d = Desktop::new();
+            assert!(d.targets.contains_key("Projects"));
+            assert!(!d.targets.contains_key("Models"));
+            d.click("From a checkpoint");
+            assert!(!d.targets.contains_key("Choose a project"));
+            d.replace("Drawer organizer", "Stand");
+            d.click("Create project");
+            assert!(d.targets.contains_key("Models"));
+            let original = d.view().project_id.clone();
+            drop(d);
+
+            let mut d = Desktop::new();
+            d.click("Create new");
+            d.click("From a checkpoint");
+            d.click("Choose a project");
+            d.click("Stand");
+            assert!(d.targets.contains_key("Latest checkpoint"));
+            d.replace("Drawer organizer", "Stand alternative");
+            d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
+            assert_ne!(d.view().project_id, original);
+            assert_eq!(d.view().name, "Stand alternative");
+            assert_eq!(d.app.projects.recent.len(), 2);
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn logging_during_preview() -> Result<()> {
     isolated("logging_during_preview", |_home| {
         let mut d = Desktop::new();

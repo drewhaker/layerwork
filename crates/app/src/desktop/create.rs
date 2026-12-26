@@ -76,8 +76,7 @@ impl Setup {
             error: String::new(),
         }
     }
-    fn tile(&mut self, ui: &Ui, bounds: Rect, index: usize) {
-        let (start, label, art) = STARTS[index];
+    fn tile(&mut self, ui: &Ui, bounds: Rect, start: Start, label: &str, art: &[u8]) {
         let r = hit(ui, start, bounds, label);
         if r.clicked() {
             self.choice = start;
@@ -188,6 +187,9 @@ impl Setup {
                 GREEN,
             );
         }
+        if start == Start::Copy {
+            r.on_disabled_hover_text("Create a project first to copy one of its checkpoints.");
+        }
     }
 }
 
@@ -262,6 +264,11 @@ impl App {
                 };
                 let narrow = columns == 1;
                 let desktop = columns == 3;
+                let can_copy = self.view.is_some() || !self.projects.recent.is_empty();
+                if !can_copy && self.setup.choice == Start::Copy {
+                    self.setup.choice = Start::Blank;
+                    self.setup.choose_source(None);
+                }
                 let copy = self.setup.choice == Start::Copy;
                 let rows = STARTS.len() / columns;
                 let top = if desktop { 37. } else { 18. };
@@ -364,7 +371,7 @@ impl App {
                     }),
                     INK,
                 );
-                for index in 0..STARTS.len() {
+                for (index, (choice, label, art)) in STARTS.into_iter().enumerate() {
                     let row = index / columns;
                     let x = (index % columns) as f32 * (card_width + gap);
                     let y = start + row as f32 * (row_height + gap);
@@ -373,7 +380,12 @@ impl App {
                     } else {
                         row_height
                     };
-                    self.setup.tile(ui, box_at(x, y, card_width, height), index);
+                    let bounds = box_at(x, y, card_width, height);
+                    let mut cell = zone(ui, choice, bounds);
+                    if choice == Start::Copy && !can_copy {
+                        cell.disable();
+                    }
+                    self.setup.tile(&cell, bounds, choice, label, art);
                 }
                 if copy {
                     self.copy_source(
@@ -537,9 +549,6 @@ impl App {
                 ) {
                     selected = Some(row.clone());
                 }
-            }
-            if self.projects.recent.is_empty() && self.view.is_none() {
-                ui.label("Open a project first to copy one of its checkpoints.");
             }
         });
         if let Some(row) = selected {

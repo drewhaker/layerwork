@@ -557,7 +557,12 @@ impl App {
         } else {
             104.
         };
-        let mut rows = vec![(Panel::Model, "Models"), (Panel::Materials, "Filaments")];
+        let first = if self.view.is_some() {
+            (Panel::Model, "Models")
+        } else {
+            (Panel::Projects, "Projects")
+        };
+        let mut rows = vec![first, (Panel::Materials, "Filaments")];
         if horizontal || self.panel == Panel::Studio {
             rows.extend([(Panel::History, "History"), (Panel::Catalog, "Import")]);
         } else {
@@ -634,8 +639,6 @@ impl App {
             if r.clicked() {
                 if self.panel == Panel::Assistant && p == Panel::History {
                     self.model_state.expanded = true;
-                } else if self.view.is_none() && p == Panel::Model {
-                    self.navigate(Panel::Projects);
                 } else {
                     self.navigate(p);
                 }
