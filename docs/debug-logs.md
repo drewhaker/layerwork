@@ -9,7 +9,7 @@ Use **Settings → Debug logs** when an action fails or the Assistant answers wi
 
 1. Choose **Start logging**, then **Done**. The change takes effect immediately. Check the [notice by the Assistant’s send button](evidence/chat-logging-notice.png) before sending anything private.
 2. Repeat the action once. If the issue involves an edit, keep the preview open until you have checked it.
-3. Reopen **Debug logs** and choose **Stop logging**. This preserves the entries. Use **Refresh** if the window was already open.
+3. Reopen **Debug logs** and choose **Stop logging**. This preserves the entries. An open viewer updates automatically. Choose **Refresh** to check immediately.
 4. Select **Problems** to include failed, blocked or canceled actions and their related steps. Use **Chats** for requests with a recorded message. Use **All activity** for local operations and sends that were blocked before submission. Choose **Older** to see earlier entries.
 5. Match the short ID on the rows to follow one action across steps. Times are in GMT. The duration is measured from the start of that step.
 
@@ -29,8 +29,10 @@ The screenshot shows two offline examples. The **Ask** request failed because th
 | **Blocked** before sending | The reason identifies what prevented submission, such as missing account access, a pending review or a required attachment. The unsent draft is excluded. |
 | **ChatGPT response received** | The request returned a response. Check the interpretation step to see whether Layerwork could use it. |
 | **Explanation only** | The Assistant returned text without a change to apply. Try specifying the part, dimensions or in-stock filament. |
+| **The proposed resize requires an editable box** | The suggested operation cannot resize the selected shape. Select an editable box, or adjust the dimensions in the original editor and [import the mesh again](import.md#bring-in-a-model). |
 | **Proposed** followed by **Preview ready** | The change is waiting for your decision. Check the preview and choose **Apply preview** or **Discard**. |
 | **Apply preview** succeeded | The draft changed. Save a checkpoint to keep that version in project history. |
+| **Layerwork closed before the preview was applied** | The preview expired when the window closed. Reopen the project and request the edit again. |
 
 For a Studio problem, look for **3MF saved to export history** before a launch failure. If it appears, you can open the saved file from export history after correcting the Studio location.
 
@@ -40,15 +42,15 @@ For a Studio problem, look for **3MF saved to export history** before a launch f
 - **Copy without chat** copies the matching events, including the action names, results and reasons, without either side of the conversation.
 - **Copy with chat** also includes the recorded messages. Both buttons below the list include all matching pages.
 
-Inspect the clipboard contents before pasting into a report. Layerwork never sends the logs automatically.
+If the log changed while you were copying, review the updated entries and copy again. Inspect the clipboard contents before pasting into a report. Layerwork never sends the logs automatically.
 
 The technical entries include the Layerwork version, operating system, times and randomly generated session and action IDs. The logger excludes sign-in records, automatic project context, pairing codes, attachment bytes and raw service responses. Received text is the validated reply shown in the app. For an unrecognized error, the log gives a generic explanation. Note the message on screen while it is visible.
 
-Layerwork masks lines that match common credential formats. Other private text can still appear, so review the messages before sharing. Very long messages are shortened after 80 KiB and marked in the log.
+Layerwork masks common credential formats, including pasted private key blocks. Other private text can still appear, so review the messages before sharing. Very long messages are shortened after 80 KiB and marked in the log.
 
 ## Retention and removal
 
-Layerwork keeps two files of up to 1 MiB each. Older entries roll off automatically. **Clear logs → Delete logs** removes both files and prevents late replies from bringing back the cleared text. If logging is on, it continues with new actions. **Clear conversation** clears the in-memory conversation separately. Neither command removes copies you saved elsewhere.
+Layerwork keeps two files of up to 1 MiB each. Older entries roll off automatically. **Clear logs → Delete logs** removes both files and prevents late replies from bringing back the cleared text. If logging is on, it continues with new actions. A click on a preview that was already open can appear as a new action, without the previous messages. **Clear conversation** clears the in-memory conversation separately. Neither command removes copies in the clipboard or elsewhere.
 
 Logs are outside the project, its checkpoints and Layerwork backups. They never become part of a ChatGPT request. They cannot recover messages from before logging was enabled.
 
