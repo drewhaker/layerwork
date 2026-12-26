@@ -111,6 +111,33 @@ impl Assistant {
     pub(super) fn reviewing(&self) -> bool {
         self.packet.is_some() || self.approval.is_some()
     }
+
+    // These reviews are in memory only. Record a normal window close on
+    // each original trace, without starting new events after clear or opt-out.
+    pub(super) fn close_reviews(&self, preview: Option<&Preview>) {
+        if let Some(trace) = preview.and_then(|p| p.trace.as_ref()) {
+            trace
+                .step("Discard preview")
+                .cancel("Layerwork closed before the preview was applied");
+        }
+        if let Some(packet) = &self.packet {
+            if self.approval.is_some() {
+                packet
+                    .trace
+                    .step("Discard ChatGPT suggestion")
+                    .cancel("Layerwork closed before the suggestion was approved");
+            } else if self.response.is_some() {
+                packet
+                    .trace
+                    .step("Interpret ChatGPT response")
+                    .cancel("Layerwork closed before the response was interpreted");
+            }
+        }
+        if let Some(scan) = &self.scan {
+            scan.close_review();
+        }
+    }
+
     fn start(
         &mut self,
         ctx: &egui::Context,
@@ -899,6 +926,44 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_close_ends_only_a_logged_preview_from_the_current_opt_in() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let b = Bench::create(&dir.path().join("pins"), true, dir.path())?;
+        let review = Review::new(&b, "Suggested changes", b.design.clone())?;
+        let mut preview = Preview::from_review(&b, review, true)?;
+        let mut a = Assistant::default();
+        a.log = diagnostics::Log::new(dir.path().join("logs"));
+
+        preview.trace = Some(a.log.start("Old preview"));
+        a.log.set_enabled(true)?;
+        a.close_reviews(Some(&preview));
+        assert!(a.log.read()?.is_empty());
+
+        preview.trace = Some(a.send_trace());
+        a.close_reviews(Some(&preview));
+        let records = a
+            .log
+            .read()?
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?;
+        let outcome = records.last().unwrap();
+        assert_eq!(records[0].id, outcome.id);
+        assert_eq!(outcome.action, "Discard preview");
+        assert_eq!(outcome.status, "canceled");
+        assert!(outcome
+            .reason
+            .as_ref()
+            .unwrap()
+            .contains("Layerwork closed"));
+
+        a.log.clear()?;
+        a.close_reviews(Some(&preview));
+        assert!(a.log.read()?.is_empty());
+        Ok(())
+    }
 
     #[test]
     fn weekly_reading_and_send_fit_the_assistant_workspace() -> Result<()> {
