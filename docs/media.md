@@ -2,12 +2,19 @@
 
 Saved photos and [phone transfers](#take-a-photo-with-a-phone) work through the same photo picker on all three platforms. Webcam capture and video frame selection require Linux. On Windows or macOS, save the frame as a still image first.
 
-Open **Assistant** for a design reference or **Filaments → Scan** for filament packaging. Use the paperclip in the Assistant to add photos or frames. **Browse photo** attaches your selection. To choose video stills, select timestamps, then **Attach selected frames**. Adjust the yellow crop or remove any still you do not want to send.
+Open the paperclip in **Assistant** for design references or **Filaments → Scan** for filament packaging. Each has its own set of attachments.
+
+- **Choose photos** adds one or more files from your computer. On Ubuntu, hold Ctrl to select several files in one folder.
+- **Phone camera** lets you [take or choose multiple pictures](#take-a-photo-with-a-phone) with one QR code.
+- **Take photo** captures a single still on Linux. If more than one camera appears, choose one to take the photo.
+- **Choose frames from a video** opens the frame controls on Linux. Choose a video, set timestamps and select **Attach selected frames**.
+
+Each thumbnail shows what you will send. Select **Crop** and drag a rectangle over the part you need. Adjust the numbers for a precise crop. **Close** hides the editor and keeps your selection. Open it again and choose **Reset crop** to restore the full picture. Choose **Remove** to leave out a photo.
 
 **Send to ChatGPT** includes every attached still using its visible crop. For project chat, the arrow and Enter send the same way, with [project details](chatgpt.md#what-leaves-the-computer). **Filaments → Scan** sends a separate label request with its own photos. Check the printed values before saving a profile.
 
-Layerwork prepares media locally. Opening a file, listing cameras or selecting
-a frame makes no network request. **Use phone camera** starts a temporary
+Layerwork prepares media locally. Opening a file, taking a webcam photo or selecting
+a frame makes no network request. **Phone camera** starts a temporary
 transfer on your local network. Before sharing a still, check the preview
 for faces, labels, reflections and addresses. Cropping and metadata removal
 cannot hide information that remains visible in the picture.
@@ -16,8 +23,9 @@ cannot hide information that remains visible in the picture.
 | --- | --- |
 | JPEG, PNG or WebP | Up to 16 MiB, 8,192 pixels per side and 16 million pixels. Layerwork applies orientation before showing the crop and places transparent pixels on white. |
 | MP4, MOV, MKV, WebM or AVI | Up to 512 MiB, 30 minutes, 4,096 pixels per side and 16 million pixels. Codec support depends on the installed FFmpeg build. |
-| Camera | One silent still from a selected Linux V4L2 video device. Listing the devices reads their file information without opening a camera. |
-| Phone camera | One still per QR code. The browser prepares a JPEG up to 2,048 pixels on the longer side and 8 MiB, without the original filename or camera metadata. |
+| Camera | One silent still from a selected Linux V4L2 video device. Checking which devices are available only reads their file information. |
+| Phone camera | Up to eight photos in a single transfer. The browser converts them to JPEGs up to 2,048 pixels on the longer side, resizing large selections to fit within 8 MiB total. The original filenames and camera metadata stay on your phone. |
+| All attachments | Up to eight photos or selected frames and 64 million pixels in total before cropping. The combined JPEGs sent to ChatGPT can be up to 16 MiB. |
 | Video stills and V4L2 camera captures | Up to 1,920 pixels on the longer side, preserving aspect ratio. |
 | Reviewed image | The selected region is re-encoded at JPEG quality 90, up to 2,048 pixels on the longer side and 8 MiB. Original file metadata, audio and unselected frames are excluded. |
 
@@ -30,22 +38,23 @@ Use a trusted private network. The phone and computer need to be on the
 same IPv4 subnet. The computer can use Ethernet while the phone uses Wi-Fi.
 No phone app, account, internet connection or shared folder is needed.
 
-1. In **Photos and video**, select **Use phone camera**. If several connections appear, choose the one your phone shares.
+1. Select **Phone camera**. If several connections appear, choose the one your phone shares.
 2. Scan the QR code with the phone’s camera and open the link in its browser. Allow local network access if prompted.
-3. On the [phone page](evidence/phone-camera.png), tap **Take photo** or **Choose from library**. Check the preview, retake if needed, then tap **Send photo to Layerwork**.
-4. Review the attached photo and adjust the crop in Layerwork. The transfer ends on your computer. Your next ChatGPT message includes the photo unless you remove it first.
+3. On the [phone page](evidence/phone-camera.png), tap **Take photo** or **Choose from library**. Select multiple pictures together or use **Take another photo**. The page shows how many pictures still fit alongside your existing attachments.
+4. [Check your photos](evidence/phone-batch.png). Tap a thumbnail to see the preview. **Retake** replaces that photo and **Remove** drops it from the selection.
+5. Tap **Send** on the phone to transfer the whole selection to Layerwork. Review the thumbnails and crops on your computer before sending your chat or label scan.
 
 The code works for one successful transfer and expires after three minutes.
 **Stop phone camera** or leaving the picker closes the receiver. Start again
-for another photo. If the link does not open, check the selected network,
+for another transfer. If the link does not open, check the selected network,
 guest Wi-Fi isolation, VPN routing and whether the computer’s firewall allows
 Layerwork on that private network. If the browser cannot open a photo, try
 a smaller JPEG.
 
 Keep the QR code private. It contains the key the browser uses to encrypt
-the photo. The page loads over local HTTP, so someone who can change traffic
+the photos. The page loads over local HTTP, so someone who can change traffic
 on the network could replace the page. On public or untrusted networks,
-use **Browse photo** with a local file instead.
+use **Choose photos** with a local file instead.
 
 ## Selecting the right frame
 
@@ -85,5 +94,7 @@ above installed. The tests use generated pixels, including a clip with a
 missing frame and one with a fractional frame rate. They check metadata
 removal, valid and invalid crops, cancellation, trim boundaries and rejection
 of invalid inputs. Phone receiver tests use loopback for pairing, expiry,
-concurrent uploads and cancellation. They do not open a real camera or
-contact a provider.
+concurrent uploads, multi-photo batches and cancellation. The [mobile browser
+check](../crates/phone/web/README.md#automated-mobile-browser-check) uses
+Chromium and synthetic photos to verify the complete transfer. The tests do
+not open a real camera or contact a provider.
