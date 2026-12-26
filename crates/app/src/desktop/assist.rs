@@ -175,9 +175,23 @@ impl Assistant {
             ctx.request_repaint();
         });
     }
+    fn discard_suggestion(&mut self) {
+        let parent = self.packet.as_ref().map(|p| &p.trace);
+        let action = if parent.is_some() {
+            "Discard ChatGPT suggestion"
+        } else {
+            "Discard local suggestion"
+        };
+        self.log
+            .user_action(action, parent)
+            .succeed("Suggestion closed without approval");
+        self.approval = None;
+        self.invalidate();
+    }
+
     pub(super) fn invalidate(&mut self) {
         if let Some(scan) = &mut self.scan {
-            scan.reset();
+            scan.reset(None);
         }
         if let Some(packet) = &self.packet {
             if self.approval.is_some() {
@@ -803,13 +817,13 @@ impl App {
                 if let Some(action) = self.assistant.approval.take() {
                     let packet = self.assistant.packet.take();
                     let trace = match &packet {
-                        Some(p) => p.trace.step(match p.request.intent {
+                        Some(p) => self.log.user_action(match p.request.intent {
                             Intent::Label => "Review scanned label fields",
                             Intent::Export => "Review suggested Studio handoff",
                             Intent::Test => "Approve checkpoint observation",
                             Intent::History => "Approve ChatGPT history change",
                             _ => "Approve ChatGPT suggestion",
-                        }),
+                        }, Some(&p.trace)),
                         None => self.log.start("Approve local branch and tag"),
                     };
                     self.assistant.invalidate();
@@ -825,7 +839,7 @@ impl App {
                     });
                 }
             }
-            if ui.button("Discard suggestion").clicked() {self.assistant.invalidate();}
+            if ui.button("Discard suggestion").clicked() {self.assistant.discard_suggestion();}
         });
     }
 

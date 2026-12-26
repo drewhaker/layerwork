@@ -32,13 +32,15 @@ impl Scan {
         }
     }
 
-    pub(super) fn reset(&mut self) {
+    pub(super) fn reset(&mut self, user: Option<&diagnostics::Log>) {
         self.media.stop_phone();
         if let Stage::Read(packet, _) = &self.stage {
-            packet
-                .trace
-                .step("Discard label scan")
-                .succeed("Scan closed without opening the editor");
+            let action = "Discard label scan";
+            let trace = match user {
+                Some(log) => log.user_action(action, Some(&packet.trace)),
+                None => packet.trace.step(action),
+            };
+            trace.succeed("Scan closed without opening the editor");
         }
         self.stage = Stage::Attach;
     }
@@ -69,15 +71,16 @@ impl Scan {
         Ok(())
     }
 
-    fn into_editor(self) -> Option<(Box<crate::materials::Claims>, Vec<Vec<u8>>)> {
+    fn into_editor(
+        self,
+        log: &diagnostics::Log,
+    ) -> Option<(Box<crate::materials::Claims>, Vec<Vec<u8>>)> {
         let Stage::Read(packet, reading) = self.stage else {
             return None;
         };
         let fields = reading.fields?;
         let images = packet.images.iter().map(|i| i.bytes.clone()).collect();
-        packet
-            .trace
-            .step("Review scanned label fields")
+        log.user_action("Review scanned label fields", Some(&packet.trace))
             .succeed("Fields ready for editing. Nothing saved");
         Some((fields, images))
     }
@@ -246,7 +249,7 @@ impl App {
                                 ui.horizontal_wrapped(|ui| {
                                     if ui.button("Scan another label").clicked() {
                                         if let Some(scan) = &mut self.assistant.scan {
-                                            scan.reset();
+                                            scan.reset(Some(&self.log));
                                         }
                                     }
                                     close |= ui.button("Discard scan").clicked();
@@ -260,14 +263,14 @@ impl App {
         }
         let scan = self.assistant.end_scan();
         if edit {
-            if let Some((claims, images)) = scan.and_then(Scan::into_editor) {
+            if let Some((claims, images)) = scan.and_then(|s| s.into_editor(&self.log)) {
                 self.filaments.load_scan(*claims, images);
                 self.panel = Panel::Materials;
                 self.error = false;
                 self.status = "Check the printed claims and your own settings before saving".into();
             }
         } else if let Some(mut scan) = scan {
-            scan.reset();
+            scan.reset(Some(&self.log));
         }
     }
 
@@ -456,7 +459,10 @@ mod tests {
         assert!(review.contains("Approve or discard"));
         assert!(a.approval.is_some() && a.packet.is_some() && a.scan.is_none());
 
-        a.invalidate();
+        // This pending suggestion predates the opt-in. A new click is
+        // eligible to log, while the original suggestion remains private.
+        a.discard_suggestion();
+        assert!(a.log.read()?.contains("Suggestion closed without approval"));
         queue(&mut a, ResultData::Models(Vec::new()));
         let running = a.begin_scan().unwrap_err().to_string();
         assert!(running.contains("Finish or cancel"));
@@ -504,7 +510,7 @@ mod tests {
             })
             .to_string())
         });
-        for (interrupt, review) in [(false, true), (false, false), (true, true)] {
+        for (interrupt, review) in [(false, true), (false, false), (true, true), (true, false)] {
             a.begin_scan()?;
             a.log.clear()?;
             a.scan.as_mut().unwrap().prompt = "Can you read this label?".into();
@@ -535,9 +541,12 @@ mod tests {
             assert_eq!(revoked, interrupt);
             assert!(!a.error, "{}", a.status);
             if !review {
-                a.scan.as_mut().unwrap().reset();
+                a.scan.as_mut().unwrap().reset(Some(&a.log));
             }
-            assert_eq!(a.end_scan().and_then(Scan::into_editor).is_some(), review);
+            assert_eq!(
+                a.end_scan().and_then(|s| s.into_editor(&a.log)).is_some(),
+                review
+            );
             let raw = a.log.read()?;
             assert!(!raw.contains("Private color") && !raw.contains("source_sha256"));
             assert!(!raw.contains("test-account") && !raw.contains("operations"));
@@ -545,7 +554,20 @@ mod tests {
                 .lines()
                 .map(serde_json::from_str)
                 .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?;
-            assert!(records.iter().all(|r| r.id == records[0].id));
+            let decision = records.last().unwrap();
+            assert_eq!(decision.id != records[0].id, interrupt);
+            assert_eq!(
+                decision.action,
+                if review {
+                    "Review scanned label fields"
+                } else {
+                    "Discard label scan"
+                }
+            );
+            assert!(records
+                .iter()
+                .all(|r| r.id == records[0].id
+                    || (interrupt && r.id == decision.id && r.chat.is_none())));
             let messages = records
                 .iter()
                 .filter_map(|r| r.chat.as_ref())
@@ -557,14 +579,6 @@ mod tests {
                 assert_eq!(messages[1].role, "assistant");
                 assert!(messages[1].text.contains("Review the label carefully."));
                 assert!(messages[1].text.contains("The text is blurry."));
-                assert_eq!(
-                    records.last().unwrap().action,
-                    if review {
-                        "Review scanned label fields"
-                    } else {
-                        "Discard label scan"
-                    }
-                );
             }
         }
         Ok(())
@@ -607,7 +621,7 @@ mod tests {
         ]))?;
         a.attachments().simulate_network_choice();
         assert!(a.send_label(&ctx).is_err());
-        a.scan.as_mut().unwrap().reset();
+        a.scan.as_mut().unwrap().reset(Some(&a.log));
         assert!(!a.attachments().phone_active());
         assert_eq!(a.attachments().count(), 2);
         assert!(a.flight.is_none());
@@ -632,7 +646,7 @@ mod tests {
         assert!(a.response.is_none());
         assert_eq!(a.attachments().count(), 0);
         assert!(a.attachments().path.is_empty());
-        let (fields, images) = a.end_scan().and_then(Scan::into_editor).unwrap();
+        let (fields, images) = a.end_scan().and_then(|s| s.into_editor(&a.log)).unwrap();
         assert_eq!(fields.color, "Sky");
         assert_eq!(fields.nozzle, None);
         assert_eq!(images.len(), 2);
@@ -653,7 +667,7 @@ mod tests {
         a.begin_scan()?;
         a.scan.as_mut().unwrap().wait_for(packet.clone());
         queue(&mut a, reply(&packet)?);
-        assert!(a.end_scan().and_then(Scan::into_editor).is_none());
+        assert!(a.end_scan().and_then(|s| s.into_editor(&a.log)).is_none());
         assert!(a.begin_scan().is_err());
         a.receive(&ctx);
         assert!(a.response.is_none());
@@ -665,7 +679,7 @@ mod tests {
         assert!(a.error);
         assert_eq!(a.attachments().path, "/example/keep-for-retry.jpg");
         assert!(a.response.is_none());
-        assert!(a.end_scan().and_then(Scan::into_editor).is_none());
+        assert!(a.end_scan().and_then(|s| s.into_editor(&a.log)).is_none());
         a.begin_scan()?;
         a.scan.as_mut().unwrap().wait_for(packet.clone());
         a.invalidate();

@@ -138,7 +138,7 @@ impl Assistant {
     /// reconnection or change of account. Leave the user's input available.
     pub(super) fn release_request(&mut self) {
         if let Some(scan) = &mut self.scan {
-            scan.reset();
+            scan.reset(None);
         } else if self.approval.is_none() && self.packet.take().is_some() {
             self.question.clear();
         }
