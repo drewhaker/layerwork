@@ -94,7 +94,7 @@ above installed. The tests use generated pixels, including a clip with a
 missing frame and one with a fractional frame rate. They check metadata
 removal, valid and invalid crops, cancellation, trim boundaries and rejection
 of invalid inputs. Phone receiver tests use loopback for pairing, expiry,
-concurrent uploads, multi-photo batches and cancellation. The [mobile browser
-check](../crates/phone/web/README.md#automated-mobile-browser-check) uses
-Chromium and synthetic photos to verify the complete transfer. The tests do
+concurrent uploads, multi-photo batches and cancellation. The mobile browser
+check in the source tree at `crates/phone/web/README.md` uses Chromium and
+synthetic photos to verify the complete transfer. The tests do
 not open a real camera or contact a provider.
