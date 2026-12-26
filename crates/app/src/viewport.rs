@@ -589,6 +589,7 @@ impl Camera {
         }
         let view = self.projection(rect.size(), objects, plate.size_mm);
         environment::draw(&painter, rect, view, plate);
+        environment::rulers(&painter, rect, view, plate.size_mm);
         self.raster
             .draw(&painter, rect, view, objects, selected, click);
         if let (Some(diameter), Some(object)) = (

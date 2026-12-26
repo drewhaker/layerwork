@@ -29,8 +29,8 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
     gradient(
         painter,
         rect,
-        Color32::from_rgb(239, 244, 249),
-        Color32::from_rgb(226, 234, 243),
+        Color32::from_rgb(252, 242, 233),
+        Color32::from_rgb(247, 233, 220),
     );
     let project = |x, y| rect.min + view.project([x, y, 0.]).0;
     let bed = plate.size_mm;
@@ -44,7 +44,7 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
     };
     let corners = edges([0.; 2], [bed; 2]);
     let tilt = view.pitch.0.abs();
-    let rim = Color32::from_rgb(95, 119, 130);
+    let rim = Color32::from_rgb(159, 117, 99);
     if tilt < 0.01 {
         painter.add(Shape::closed_line(corners.to_vec(), Stroke::new(2., rim)));
         return;
@@ -56,8 +56,8 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
     for (dy, color) in [
         (thickness + 5., Color32::from_black_alpha(10)),
         (thickness + 2., Color32::from_black_alpha(16)),
-        (thickness, Color32::from_rgb(123, 143, 153)),
-        (0., Color32::from_rgb(248, 251, 252)),
+        (thickness, Color32::from_rgb(195, 156, 132)),
+        (0., skin::PAPER),
     ] {
         painter.add(Shape::convex_polygon(
             corners.map(|p| p + vec2(0., dy)).to_vec(),
@@ -65,13 +65,13 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
             Stroke::NONE,
         ));
     }
-    let spacing = f64::from(interval((11. / view.scale).max(bed as f32 / 400.)));
+    let spacing = f64::from(interval((22. / view.scale).max(bed as f32 / 400.)));
     for n in 1..(bed / spacing).ceil() as i32 {
         let mm = f64::from(n) * spacing;
         let ink = if n % 5 == 0 {
-            Color32::from_rgb(175, 194, 203)
+            Color32::from_rgb(218, 189, 173)
         } else {
-            Color32::from_rgb(213, 225, 232)
+            Color32::from_rgb(235, 216, 201)
         };
         let line = Stroke::new(0.95, ink.gamma_multiply((tilt * 5.).min(1.)));
         painter.line_segment([project(0., mm), project(bed, mm)], line);
@@ -102,37 +102,116 @@ pub(super) fn draw(painter: &Painter, rect: Rect, view: Projection, plate: &Plat
         }
     }
     painter.add(Shape::closed_line(corners.to_vec(), Stroke::new(1.65, rim)));
-    // Mark the actual (0,0) corner with short X/Y guides.
-    let origin = corners[0];
-    if rect.shrink(20.).contains(origin) && tilt > 0.25 {
-        for (point, label, color) in [
-            (corners[1], "X", Color32::from_rgb(181, 66, 56)),
-            (corners[3], "Y", skin::ACTION),
-        ] {
-            let edge = point - origin;
-            if edge.length() < 70. {
-                continue;
-            }
-            let axis = edge.normalized();
-            let tip = origin + axis * 32.;
-            painter.line_segment([origin, tip], Stroke::new(3., color));
-            let mut normal = axis.rot90();
-            if normal.dot(corners[2] - origin) > 0. {
-                normal = -normal;
-            }
-            painter.text(
-                tip + normal * 12.,
-                Align2::CENTER_CENTER,
-                label,
-                skin::bold(15.),
-                color,
-            );
-        }
-        painter.circle_filled(origin, 3., skin::INK);
+    // This is the actual (0,0) print origin, distinct from the scale bars.
+    if rect.shrink(5.).contains(corners[0]) {
+        painter.circle_filled(corners[0], 3., skin::INK);
     }
 }
 
-/// Leave room for the front edge and its XY guides.
+/// Show millimetre scales for the plane in focus. These measure apparent
+/// lengths, independent of panning. The outline and placement tool show
+/// actual coordinates on the printer bed.
+pub(super) fn rulers(painter: &Painter, rect: Rect, view: Projection, bed: f64) {
+    let size = rect.size();
+    if size.x < 385. || size.y < 340. {
+        return;
+    }
+    let scale = (size.y / 720.).min(size.x / 790.).clamp(0.72, 1.);
+    let axis = Stroke::new(1., skin::MUTED);
+    let at = |x, y| rect.min + vec2(x, y) * size;
+    let ortho = view.perspective == 0.;
+    let compact = (size.x / size.y - 1.3).clamp(0., 1.);
+    let inset = (48. * scale / size.x).max(0.064);
+    let origin = rect.min
+        + vec2(
+            if ortho { inset } else { 0.18 - 0.055 * compact } * size.x,
+            baseline(size, ortho),
+        );
+    let corner = if ortho { origin } else { at(inset, 0.605) };
+    let x_end = pos2(rect.right() - 69. * scale, origin.y);
+    let mut z_end = at(inset, if ortho { 0.21 } else { 0.265 });
+    z_end.y = z_end.y.max(
+        rect.top()
+            + if size.x < 607. || size.y < 560. {
+                135.
+            } else {
+                99.
+            },
+    );
+    let horizontal = if ortho && view.yaw.0 > 0.99 {
+        "Y (mm)"
+    } else {
+        "X (mm)"
+    };
+    let vertical = if ortho && view.pitch.0 > 0.99 {
+        "Y (mm)"
+    } else {
+        "Z (mm)"
+    };
+    let label = |p, align, s| painter.text(p, align, s, skin::regular(16.5 * scale), skin::INK);
+    let home = view.project(view.center).0;
+    let y_title = at((61. * scale / size.x).max(0.083 - 0.03 * compact), 0.765);
+    // These are scale rulers, so a millimetre on a receding axis is
+    // measured at the target plane, where the camera is focused.
+    let pixels_per_mm = |i: usize| {
+        let mut point = view.center;
+        point[i] += 1.;
+        (view.project(point).0 - home).length()
+    };
+
+    for (i, start, end, normal, align) in [
+        (0, origin, x_end, vec2(0., 1.), Align2::CENTER_TOP),
+        (1, origin, corner, vec2(-1., 0.), Align2::RIGHT_CENTER),
+        (2, corner, z_end, vec2(-1., 0.), Align2::RIGHT_CENTER),
+    ] {
+        if ortho && i == 1 {
+            continue;
+        }
+        let mm = if ortho { view.scale } else { pixels_per_mm(i) };
+        if mm < 0.02 * view.scale {
+            continue;
+        }
+        let gap = if i == 0 { 46. } else { 40. };
+        let step = interval(gap * scale / mm);
+        let direction = (end - start).normalized();
+        let length = start.distance(end);
+        let count = ((length / mm).min(bed as f32) / step) as usize;
+        painter.line_segment([start, end], axis);
+        for n in 0..=count {
+            let value = step * n as f32;
+            if (n == 0 && (i == 1 || (ortho && i == 2)))
+                || (i == 0 && length - mm * value < 17. * scale)
+                || (i == 1 && length - mm * value < 22. * scale)
+            {
+                continue;
+            }
+            let a = start + direction * mm * value;
+            painter.line_segment([a, a + normal * 7. * scale], axis);
+            let text = format!("{value:.3}")
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_string();
+            if i != 1 || (a.y - y_title.y).abs() > 21. * scale || a.x - y_title.x > 55. * scale {
+                label(a + normal * 12. * scale, align, text);
+            }
+        }
+        match i {
+            0 => label(
+                end + vec2(5., 10.) * scale,
+                Align2::LEFT_TOP,
+                horizontal.to_string(),
+            ),
+            1 => label(y_title, Align2::RIGHT_CENTER, "Y (mm)".to_string()),
+            _ => label(
+                end + vec2(10., -13.) * scale,
+                Align2::CENTER_BOTTOM,
+                vertical.to_string(),
+            ),
+        };
+    }
+}
+
+/// Leave room for labels below the front edge.
 pub(super) fn baseline(size: Vec2, ortho: bool) -> f32 {
     if size.x < 320. || size.y < 300. {
         return size.y;
@@ -266,7 +345,7 @@ pub(super) fn diameter(
     painter.rect(
         callout,
         8. * scale,
-        Color32::from_white_alpha(249),
+        skin::PAPER,
         stroke,
         egui::StrokeKind::Middle,
     );
@@ -276,6 +355,42 @@ pub(super) fn diameter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scale_labels_follow_the_camera_and_stay_within_the_build_volume() {
+        use crate::viewport::{cube::Axis, Camera};
+        let ctx = egui::Context::default();
+        skin::install(&ctx);
+        for (axis, labels) in [
+            (None, vec!["X (mm)", "Y (mm)", "Z (mm)"]),
+            (Some(Axis::X), vec!["Y (mm)", "Z (mm)"]),
+            (Some(Axis::Y), vec!["X (mm)", "Z (mm)"]),
+            (Some(Axis::Z), vec!["X (mm)", "Y (mm)"]),
+        ] {
+            let mut camera = Camera::default();
+            if let Some(axis) = axis {
+                camera.align(axis);
+            }
+            let size = vec2(814., 732.);
+            let bounds = Rect::from_min_size(Pos2::ZERO, size);
+            let view = camera.projection(size, &[], 180.);
+            let out = ctx.run(Default::default(), |ctx| {
+                rulers(&ctx.debug_painter(), bounds, view, 180.);
+            });
+            let mut seen = Vec::new();
+            for shape in out.shapes {
+                if let Shape::Text(t) = shape.shape {
+                    let value = t.galley.text();
+                    if value.ends_with("(mm)") {
+                        seen.push(value.to_owned());
+                    } else {
+                        assert!(value.parse::<f32>().unwrap() <= 180.);
+                    }
+                }
+            }
+            assert_eq!(seen, labels);
+        }
+    }
 
     #[test]
     fn labels_clear_the_toolbar_shadow_even_when_the_text_shrinks() {

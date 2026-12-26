@@ -104,7 +104,7 @@ impl Cube {
         let e = p(0., 75.);
         let f = p(0., 24.);
         let m = p(42., 48.);
-        let outline = Stroke::new(1., Color32::from_rgb(139, 149, 163));
+        let outline = Stroke::new(1., skin::BORDER);
         for i in 0..6 {
             let delta = vec2(0., i as f32 + 1.) * self.scale;
             painter.add(Shape::convex_polygon(
@@ -114,27 +114,17 @@ impl Cube {
             ));
         }
         for (axis, face, background, angle) in [
-            (
-                Axis::X,
-                [f, m, d, e],
-                Color32::from_rgb(248, 250, 252),
-                -0.24,
-            ),
-            (
-                Axis::Y,
-                [m, b, c, d],
-                Color32::from_rgb(229, 234, 240),
-                0.22,
-            ),
+            (Axis::X, [f, m, d, e], skin::PAPER, -0.24),
+            (Axis::Y, [m, b, c, d], skin::INSET, 0.22),
             (
                 Axis::Z,
                 [a, b, m, f],
-                Color32::from_rgb(252, 253, 255),
+                Color32::from_rgb(255, 250, 246),
                 0.48,
             ),
         ] {
             let fill = if hover == Some(axis) {
-                Color32::from_rgb(193, 244, 230)
+                skin::HOVER
             } else if selected == Some(axis) {
                 skin::SELECTED
             } else {
