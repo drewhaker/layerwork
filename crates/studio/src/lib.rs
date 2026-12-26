@@ -1,5 +1,6 @@
 //! Generate editable build plates and request a local Studio launch.
 use anyhow::{bail, ensure, Context, Result};
+use layerwork_domain::{Printer, FIT_EPSILON};
 use layerwork_fs::{command_path, is_plain_file, open_regular, rename_noreplace, sync_directory};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -76,12 +77,9 @@ fn valid_label(s: &str) -> bool {
             .any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
 }
 
-fn check(p: &Plate) -> Result<()> {
-    let limit = match p.printer.as_str() {
-        "A1" => 256.,
-        "A1 mini" => 180.,
-        _ => bail!("Unknown printer"),
-    };
+fn check(p: &Plate, settings: Option<&ExportSettings>) -> Result<Printer> {
+    let printer = Printer::from_studio_name(&p.printer).context("Unknown printer")?;
+    let limits = printer.volume_mm();
     ensure!(
         valid_label(&p.project_id) && valid_label(&p.revision),
         "Missing or invalid snapshot identifiers"
@@ -128,6 +126,10 @@ fn check(p: &Plate) -> Result<()> {
             );
         }
     }
+    if let Some(options) = settings {
+        options.check(p, printer)?;
+    }
+    let brim = settings.map_or(0., |s| s.process.brim_mm);
     let mut ids = HashSet::new();
     let mut triangles = 0;
     let mut vertices = 0;
@@ -149,9 +151,12 @@ fn check(p: &Plate) -> Result<()> {
         ensure!(
             part.vertices
                 .iter()
-                .flatten()
-                .all(|x| x.is_finite() && (-0.000001..=limit + 0.000001).contains(x)),
-            "Geometry exceeds nominal printer envelope"
+                .all(|point| point.iter().zip(limits).all(|(value, limit)| {
+                    (-FIT_EPSILON..=limit + FIT_EPSILON).contains(value)
+                })),
+            "{} exceeds the {} printer envelope",
+            part.name,
+            p.printer
         );
         for face in &part.triangles {
             ensure!(
@@ -172,8 +177,16 @@ fn check(p: &Plate) -> Result<()> {
                 "Degenerate triangle"
             );
         }
+        ensure!(
+            printer
+                .avoids_excluded_corner(&part.vertices, brim)
+                .map_err(anyhow::Error::msg)?,
+            "{} or its brim overlaps the reserved front-left corner on {}",
+            part.name,
+            p.printer
+        );
     }
-    Ok(())
+    Ok(printer)
 }
 
 fn checksum(path: &Path) -> Result<String> {
@@ -286,10 +299,13 @@ fn publish(
     let mut manifest = json!({
         "export_id":id, "exporter_version":env!("CARGO_PKG_VERSION"), "serializer":serializer,
         "file":name, "sha256":sha256, "project_id":project.project_id, "revision":project.revision,
-        "printer":project.printer, "nozzle_mm":project.hardware().nozzle.mm(), "surface":project.hardware().surface.studio_name(),
+        "printer":project.printer.studio_name(), "nozzle_mm":project.hardware().nozzle.mm(), "surface":project.hardware().surface.studio_name(),
         "materials":project.materials, "outer_wall_mm_s":project.outer_wall_mm_s,
         "assignments":assignments, "advisory":"Confirm physical slot assignments and slicer-dependent clearances in Studio."
     });
+    if project.printer.dual_nozzle() {
+        manifest["advisory"] = json!("Confirm nozzle reach, physical slot assignments and slicer-dependent clearances in Studio.");
+    }
     if multi {
         manifest["plate_count"] = json!(project.beds.len());
         manifest["plates"] = Value::Array(

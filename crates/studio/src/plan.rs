@@ -19,7 +19,7 @@ pub(crate) struct MeshRef<'a> {
 pub(crate) struct Project<'a> {
     pub revision: &'a str,
     pub project_id: &'a str,
-    pub printer: &'a str,
+    pub printer: Printer,
     pub outer_wall_mm_s: f64,
     pub materials: Vec<&'a Material>,
     pub settings: Option<ExportSettings>,
@@ -36,16 +36,36 @@ impl<'a> Project<'a> {
             .unwrap_or_default()
     }
 
-    /// Studio's installed preset names are specific to the model and hotend.
-    /// The 0.4 mm preset has no nozzle suffix.
+    /// Default process IDs from the BBL machine profiles at 9d78c04efd9d.
+    /// X1 has its own large-nozzle defaults but shares X1C for 0.2 and 0.4.
     pub fn process_preset(&self) -> String {
-        let model = if self.printer == "A1" { "A1" } else { "A1M" };
-        match self.hardware().nozzle {
+        let nozzle = self.hardware().nozzle;
+        let model = match self.printer {
+            Printer::A1Mini => "A1M",
+            Printer::H2DPro => "H2DP",
+            Printer::P1S | Printer::X1Carbon | Printer::X1E => "X1C",
+            Printer::X1 if matches!(nozzle, Nozzle::Mm02 | Nozzle::Mm04) => "X1C",
+            _ => self.printer.studio_name(),
+        };
+        match nozzle {
             Nozzle::Mm02 => format!("0.10mm Standard @BBL {model} 0.2 nozzle"),
             Nozzle::Mm04 => format!("0.20mm Standard @BBL {model}"),
-            Nozzle::Mm06 if model == "A1" => "0.30mm Strength @BBL A1 0.6 nozzle".into(),
+            Nozzle::Mm06 if self.printer == Printer::A1 => {
+                "0.30mm Strength @BBL A1 0.6 nozzle".into()
+            }
             Nozzle::Mm06 => format!("0.30mm Standard @BBL {model} 0.6 nozzle"),
             Nozzle::Mm08 => format!("0.40mm Standard @BBL {model} 0.8 nozzle"),
+        }
+    }
+
+    /// Reach along X for each physical nozzle. Both cover the full Y axis.
+    /// Studio assigns materials to nozzles at slicing time.
+    pub fn nozzle_ranges_mm(&self) -> Option<[[f64; 2]; 2]> {
+        let width = self.printer.bed_mm()[0];
+        match self.printer {
+            Printer::X2D => Some([[0., width], [20.5, width]]),
+            Printer::H2D | Printer::H2DPro | Printer::H2C => Some([[0., 325.], [25., width]]),
+            _ => None,
         }
     }
 
@@ -61,15 +81,12 @@ impl<'a> Project<'a> {
     }
 
     pub fn single(plate: &'a Plate, settings: Option<&'a ExportSettings>) -> Result<Self> {
-        check(plate)?;
-        if let Some(s) = settings {
-            s.check(plate)?;
-        }
+        let printer = check(plate, settings)?;
         let groups = settings.map_or(&[][..], |s| s.groups.as_slice());
         Ok(Self {
             project_id: &plate.project_id,
             revision: &plate.revision,
-            printer: &plate.printer,
+            printer,
             outer_wall_mm_s: plate.outer_wall_mm_s,
             materials: plate.materials.iter().collect(),
             settings: settings.cloned(),
@@ -126,15 +143,11 @@ impl<'a> Project<'a> {
             .as_mut()
             .context("Missing project settings")?;
         shared.groups.clear(); // scopes are recorded separately for each bed
-        let edge_mm = if first.printer == "A1" { 256. } else { 180. };
-        let stride = edge_mm * 1.2;
+        let [stride_x, stride_y] = project.printer.bed_mm().map(|mm| mm * 1.2);
         let columns = (plates.len() as f64).sqrt().ceil() as usize;
         for (index, (plate, local)) in plates.iter().enumerate().skip(1) {
             let number = index + 1;
-            check(plate).with_context(|| format!("Plate {number}"))?;
-            local
-                .check(plate)
-                .with_context(|| format!("Plate {number}"))?;
+            check(plate, Some(local)).with_context(|| format!("Plate {number}"))?;
             ensure!(
                 plate.project_id == first.project_id && plate.revision == first.revision,
                 "Plate {number} belongs to another project or snapshot"
@@ -204,8 +217,12 @@ impl<'a> Project<'a> {
             let row = index / columns;
             project.beds.push(Bed {
                 origin: [
-                    col as f64 * stride,
-                    if row == 0 { 0. } else { -(row as f64) * stride },
+                    col as f64 * stride_x,
+                    if row == 0 {
+                        0.
+                    } else {
+                        -(row as f64) * stride_y
+                    },
                 ],
                 materials,
                 groups: &local.groups,
