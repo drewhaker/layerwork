@@ -679,6 +679,9 @@ mod plate_tests;
 mod confirmation_tests;
 
 #[cfg(test)]
+mod import_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
