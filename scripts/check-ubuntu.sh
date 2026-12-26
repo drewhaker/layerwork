@@ -43,7 +43,7 @@ for file in /packages/*.deb; do
         exit 2
     fi
     previous=$version
-    # Simulate a download inside a private home folder and the README's copy.
+    # Simulate a download inside a private home folder and the temporary copy in installation.md.
     install -o ubuntu -g ubuntu -m 0600 "$file" /home/ubuntu/download.deb
     staged=$(runuser -u ubuntu -- bash -eu -c '
         file=$(mktemp /tmp/layerwork.XXXXXXXXXX.deb)

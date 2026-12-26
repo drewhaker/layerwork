@@ -63,6 +63,8 @@ class DraftTests(unittest.TestCase):
         self.assertIn("Under construction", notes)
         self.assertIn("/blob/0.9.0/docs/testing.md", notes)
         self.assertIn("[Start](https://github.com/mahaker1219/layerwork/blob/0.9.0/README.md)", notes)
+        self.assertIn("[Installation](https://github.com/mahaker1219/layerwork/blob/0.9.0/installation.md)", notes)
+        self.assertIn("[Quickstart](https://github.com/mahaker1219/layerwork/blob/0.9.0/quickstart.md)", notes)
         self.assertNotIn("Older", notes)
         with self.assertRaises(FileExistsError):
             self.stage()

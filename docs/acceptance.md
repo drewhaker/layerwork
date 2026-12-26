@@ -110,7 +110,7 @@ The [upgrade tests](testing.md#joint-test-and-upgrades) preserved projects from 
 | A07, A08 · Assistance and media | Review a [color request](chatgpt.md#ask-for-a-color-change) offline and [import a clip](evidence/imported-clip.png). | Local previews, provider fixtures, request review and a direct example import with Undo passed. Usage images show a simulated 37%. Live Layerwork sign-in and inference, a physical camera and live catalog downloads remain unverified. |
 | A09 · Recovery | Use [Projects](recovery.md#back-up-and-restore-in-layerwork) and run `cargo test --locked -p layerwork desktop::workflow::managed_workspace`. | The app created, renamed and reopened a managed project with the same ID and checkpoint. A backup restored independently. A copy made from an earlier tag had a new ID. |
 
-[Engineering decisions](decisions.md) · [Ubuntu install](../README.md#install-on-ubuntu-2404)
+[Engineering decisions](decisions.md) · [Ubuntu install](../installation.md#install-on-ubuntu-2404)
 
 ## 0.6.0 · Inventory, color bands and assistant review
 

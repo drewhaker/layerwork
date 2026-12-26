@@ -119,7 +119,7 @@ The first build downloads dependencies. Once cached, use `cargo test --workspace
 ./scripts/check-deb.sh
 ```
 
-The build puts the Debian package in `dist/`. Release builds remap home, dependency and source paths in Rust diagnostics. Package timestamps use the newest changelog date at midnight UTC unless you set `SOURCE_DATE_EPOCH`. The installed guide and release notes are under `/usr/share/doc/layerwork/`. Follow the [Ubuntu installation steps](../README.md#install-on-ubuntu-2404), then run `gtk-launch layerwork` to test the desktop entry.
+The build puts the Debian package in `dist/`. Release builds remap home, dependency and source paths in Rust diagnostics. Package timestamps use the newest changelog date at midnight UTC unless you set `SOURCE_DATE_EPOCH`. The installed guide and release notes are under `/usr/share/doc/layerwork/`. Follow the [Ubuntu installation steps](../installation.md#install-on-ubuntu-2404), then run `gtk-launch layerwork` to test the desktop entry.
 
 For a personal source install, run `./packaging/install.sh` instead. It installs the executable in `~/.local/bin` and a launcher and logo in your XDG applications and icons directories.
 
@@ -198,7 +198,7 @@ For an optional live account check, choose **Assistant → Check via Codex** wit
 
 ## Desktop checks
 
-Follow [Make your first part](../README.md#make-your-first-part). On a narrow window, switch between Models, Filaments and History and scroll to the controls. At full width, inspect the selected part alongside the plate. Dismiss a preview and check that the checkpoint remains current. Try a missing Studio path, select the correct executable, and use **Export history → Open in Studio** on the saved export. Use the [Studio round-trip check](studio.md) to inspect machine, material and process values in a real Studio build.
+Follow [Make your first part](../quickstart.md). On a narrow window, switch between Models, Filaments and History and scroll to the controls. At full width, inspect the selected part alongside the plate. Dismiss a preview and check that the checkpoint remains current. Try a missing Studio path, select the correct executable, and use **Export history → Open in Studio** on the saved export. Use the [Studio round-trip check](studio.md) to inspect machine, material and process values in a real Studio build.
 
 For keyboard and scaling checks, run `WINIT_X11_SCALE_FACTOR=1.5 layerwork` in an X11 session and repeat at `1`. Resize to 1280 × 800 and to 440 × 800. Switch workspaces with Alt+1 through Alt+6. Open the Studio review with Alt+S. Press Escape, then Enter to reopen the review from the focused button. In Assistant, type a draft and press Shift+Enter for a second line. Switch plates and check that the draft remains. Enter alone sends immediately on a connected account. On a physical touchscreen, tap to select, drag to orbit, then pan and pinch with two fingers. Lift and replace one finger and switch away mid-gesture. Check that the view resumes without a jump and that no draft is created.
 
