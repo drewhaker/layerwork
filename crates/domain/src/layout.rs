@@ -32,7 +32,15 @@ impl Mesh {
 impl Part {
     /// Measure the transformed part in printer coordinates, including rotation.
     pub fn bounds(&self) -> Result<Bounds, String> {
-        Ok(self.placed_mesh()?.extents())
+        self.placed_geometry().map(|(_, bounds)| bounds)
+    }
+
+    /// Measure and inspect the same transformed geometry without evaluating
+    /// a solid's full feature tree a second time.
+    pub fn placed_geometry(&self) -> Result<(Mesh, Bounds), String> {
+        let mesh = self.placed_mesh()?;
+        let bounds = mesh.extents();
+        Ok((mesh, bounds))
     }
 }
 

@@ -2,6 +2,7 @@
 //! records, authors and media never enter the serialized snapshot.
 mod limits;
 mod materials;
+mod sections;
 use super::*;
 use layerwork_domain::Scene;
 
@@ -20,8 +21,8 @@ pub(super) struct Snapshot {
     pub available_colors: Vec<SharedColor>,
 }
 
-fn geometry(part: &Part) -> Result<Value> {
-    let b = part.bounds().map_err(anyhow::Error::msg)?;
+fn geometry(part: &Part, sample: bool) -> Result<Value> {
+    let (mesh, b) = part.placed_geometry().map_err(anyhow::Error::msg)?;
     let feature = match &part.shape {
         Shape::Pin(recipe) => json!({"pin":recipe}),
         Shape::Box { size } => json!({"box":size}),
@@ -49,16 +50,35 @@ fn geometry(part: &Part) -> Result<Value> {
         }
         Shape::Oriented { xyzw, .. } => json!({"orientation_xyzw":xyzw}),
     };
-    Ok(json!({"id":part.id, "name":part.name, "feature":feature,
-        "size":b.size(),"min":b.min,"max":b.max,"placement":part.placement}))
+    let mut row = json!({"id":part.id, "name":part.name, "feature":feature,
+        "size":b.size(),"min":b.min,"max":b.max,"placement":part.placement});
+    if let Shape::Extrude { outline, .. } = &part.shape {
+        if outline.len() <= 128 {
+            row["feature"]["local_outline_mm"] = json!(outline);
+        }
+    }
+    if sample {
+        row["surface_samples"] = json!(sections::sample(&mesh, b));
+    }
+    Ok(row)
 }
 
 fn plate(d: &Design, scene: &Scene, number: usize) -> Result<Value> {
+    let mut sampled = 0;
     let parts = scene
         .parts
         .iter()
         .map(|part| {
-            let mut row = geometry(part)?;
+            let sample = sampled < 4
+                && matches!(
+                    part.shape,
+                    Shape::Mesh(_)
+                        | Shape::Boolean { .. }
+                        | Shape::Oriented { .. }
+                        | Shape::Section { .. }
+                );
+            sampled += usize::from(sample);
+            let mut row = geometry(part, sample)?;
             row["material"] = json!(part.material);
             row["current_colors"] = current_colors(d, part)?;
             if let Some(link) = d.link(&part.id) {
@@ -128,7 +148,7 @@ fn history(
         let mut parts = Vec::new();
         for (i, scene) in old.plates().enumerate() {
             for part in &scene.parts {
-                let mut row = geometry(part)?;
+                let mut row = geometry(part, false)?;
                 row["plate"] = json!(i + 1);
                 row["current_colors"] = current_colors(&old, part)?;
                 parts.push(row);
