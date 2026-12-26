@@ -2,6 +2,62 @@ use super::*;
 use serde_json::{json, Value};
 
 #[test]
+fn hardware_follows_checkpoint_and_printer_override_through_export_and_replay() -> Result<()> {
+    use crate::document::PrinterSetups;
+    use layerwork_domain::{BuildSurface, Hardware, Nozzle};
+    let dir = tempfile::tempdir()?;
+    let setups = PrinterSetups {
+        a1: Hardware {
+            nozzle: Nozzle::Mm08,
+            surface: BuildSurface::Engineering,
+        },
+        a1_mini: Hardware {
+            nozzle: Nozzle::Mm02,
+            surface: BuildSurface::Smooth,
+        },
+    };
+    let path = dir.path().join("pins");
+    let b = Bench::create_configured(&path, true, Printer::A1, setups, dir.path())?;
+    let bytes = b.project.scene("HEAD")?;
+    drop(b);
+    let b = Bench::open(&path, dir.path())?;
+    assert_eq!(b.design.hardware, setups);
+    let plan = BTreeMap::from([(Filament::default().id, Some(2))]);
+    for printer in [Printer::A1, Printer::A1Mini] {
+        let hardware = setups.get(printer);
+        let snapshot = PrinterRevision::configured(printer_name(&printer), hardware)?;
+        let artifact = b.export("HEAD", 1, Some(printer), &plan, dir.path())?;
+        let record = b
+            .lib
+            .exports(b.project.id())?
+            .into_iter()
+            .find(|r| r.id == artifact.id)
+            .unwrap();
+        let receipt: Value = serde_json::from_slice(&record.manifest)?;
+        assert_eq!(receipt["printer_snapshot"], json!(snapshot));
+        let studio = &receipt["studio"];
+        assert_eq!(studio["nozzle_mm"], hardware.nozzle.mm());
+        assert_eq!(studio["surface"], hardware.surface.studio_name());
+        assert_eq!(
+            studio["settings"]["process"]["layer_height_mm"],
+            hardware.nozzle.mm() / 2.
+        );
+        let confirmation = b.lib.slot_confirmation(printer_name(&printer))?.unwrap();
+        assert_eq!(confirmation.printer_revision_id, snapshot.revision_id);
+        assert_eq!(
+            b.reproduce(&artifact.id, dir.path())?.digest,
+            artifact.digest
+        );
+        assert_eq!(
+            b.lib.slot_confirmation(printer_name(&printer))?,
+            Some(confirmation)
+        );
+    }
+    assert_eq!(b.project.scene("HEAD")?, bytes);
+    Ok(())
+}
+
+#[test]
 fn receipt_records_the_effective_printer_even_for_an_override() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let b = Bench::create(&dir.path().join("pins"), true, dir.path())?;

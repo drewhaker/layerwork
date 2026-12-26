@@ -41,6 +41,7 @@ impl Bench {
                     && !slots.values().any(|s| *s == old.slot)
             }));
         }
+        materials.lib.save_printer_revision(printer)?;
         materials.lib.import_profile_snapshots(&snapshots)?;
         materials.lib.confirm_slots(&printer.revision_id, &plan)?;
         Ok(())

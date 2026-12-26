@@ -225,15 +225,31 @@ impl Default for Process {
     }
 }
 impl Process {
+    pub fn validate_for(&self, hardware: layerwork_domain::Hardware) -> Result<()> {
+        self.validate()?;
+        let range = hardware.nozzle.layer_heights_mm();
+        ensure!(
+            range.contains(&self.settings.layer_height_mm),
+            "For the {} mm nozzle choose a process with {}–{} mm layers",
+            hardware.nozzle.mm(),
+            range.start(),
+            range.end()
+        );
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<()> {
         let p = &self.settings;
         ensure!(
-            !self.name.trim().is_empty() && !self.id.is_empty() && self.surface == SURFACE,
-            "Name the process and select Textured PEI"
+            !self.name.trim().is_empty()
+                && !self.id.is_empty()
+                && layerwork_domain::BuildSurface::try_from(self.surface.clone())
+                    .is_ok_and(|s| s.supports(Printer::A1)),
+            "Name the process and choose a supported build plate"
         );
         ensure!(
-            (0.08..=0.28).contains(&p.layer_height_mm) && (0.0..=100.).contains(&p.brim_mm),
-            "Use 0.08–0.28 mm layers and 0–100 mm brim"
+            (0.04..=0.56).contains(&p.layer_height_mm) && (0.0..=100.).contains(&p.brim_mm),
+            "Use 0.04–0.56 mm layers and 0–100 mm brim"
         );
         ensure!(
             [self.outer_mm_s, p.inner_wall_mm_s, p.first_layer_mm_s]
@@ -425,7 +441,7 @@ impl Observation {
 
 impl Design {
     pub fn use_process(&mut self, process: Process) -> Result<()> {
-        process.validate()?;
+        process.validate_for(self.hardware.get(self.scene.printer))?;
         self.wall_speed = process.outer_mm_s;
         self.clearance.brim_mm = process.settings.brim_mm;
         self.process = Some(process);

@@ -118,8 +118,10 @@ fn plate(d: &Design, scene: &Scene, number: usize, selected: Option<usize>) -> R
         .into_iter()
         .take(if active { 8 } else { 2 })
         .collect::<Vec<_>>());
+    let hardware = d.hardware.get(scene.printer);
     Ok(
         json!({"plate":number,"full_plate":false,"printer":printer_name(&scene.printer),
+        "surface":hardware.surface.studio_name(),"nozzle_mm":hardware.nozzle.mm(),
         "bed_mm":[scene.printer.limit_mm(),scene.printer.limit_mm(),scene.printer.limit_mm()],
         "spacing_mm":scene.spacing_mm,"fit":summary,"part_count":parts.len(),"parts":parts}),
     )
@@ -196,8 +198,6 @@ pub(super) fn snapshot(
     project["read_only"] = json!(pinned);
     project["dirty"] = json!(!pinned && b.project.draft()?.is_some());
     project["units"] = json!("mm");
-    project["surface"] = json!(crate::materials::SURFACE);
-    project["nozzle_mm"] = json!(0.4);
     project["clearance"] = json!(d.effective_clearance(&d.clearance));
     // Reserve the longer JSON boolean until the transmitted targets are known.
     project["full_plate"] = json!(false);

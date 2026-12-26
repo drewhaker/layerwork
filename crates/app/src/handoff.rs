@@ -126,6 +126,11 @@ impl Design {
         validate_slots(&order.iter().cloned().collect(), slots)?;
         let mut overrides = BTreeMap::new();
         let mut warnings = vec![];
+        let hardware = self.hardware.get(self.scene.printer);
+        ensure!(
+            hardware.surface.supports(self.scene.printer),
+            "Review the build plate for this printer"
+        );
 
         let mut process = self.process.clone().unwrap_or_default();
         if self.process.is_some() {
@@ -133,8 +138,10 @@ impl Design {
         } else {
             process.outer_mm_s = self.wall_speed;
             process.settings.brim_mm = self.clearance.brim_mm;
+            process.settings.layer_height_mm = hardware.nozzle.mm() / 2.;
+            process.surface = hardware.surface.into();
         }
-        process.validate()?;
+        process.validate_for(hardware)?;
         let mut checked = BTreeSet::new();
         for link in self.active_links() {
             if !checked.insert(&link.id) {
@@ -176,7 +183,18 @@ impl Design {
                 f.check()?;
             }
 
-            let mut tuning = f.properties().tuning;
+            let properties = f.properties();
+            if properties.nozzle_mm != hardware.nozzle.mm()
+                || properties.surface != hardware.surface.studio_name()
+            {
+                warnings.push(format!(
+                    "{} · Check temperatures and flow for the {} mm nozzle and {}.",
+                    f.name,
+                    hardware.nozzle.mm(),
+                    hardware.surface.label()
+                ));
+            }
+            let mut tuning = properties.tuning;
             if tuning.measured_k.take().is_some() {
                 warnings.push(format!(
                     "{} · K is evidence only. Review printer calibration separately.",
@@ -205,7 +223,7 @@ impl Design {
             warnings.push("Check actual support and purge footprints after slicing. Reserve clearance on this plate before handoff.".into());
         }
         let settings = Some(studio::ExportSettings {
-            hardware: Default::default(),
+            hardware,
             filaments,
             process: process.settings,
             groups: vec![],

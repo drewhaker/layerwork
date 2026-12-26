@@ -2,14 +2,48 @@
 pub(crate) mod merge;
 use crate::workbench::Filament;
 use anyhow::{ensure, Context, Result};
-use layerwork_domain::Scene;
+use layerwork_domain::{Hardware, Printer, Scene};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-// Older versions ignore unknown placement fields. Mark new checkpoints so
-// they can never export a scaled design at its original size.
-pub const SCHEMA: u32 = 7;
+// Older releases must not export a configured printer as 0.4 mm Textured PEI.
+pub const SCHEMA: u32 = 8;
 pub const MAX_PLATES: usize = 64;
+
+/// A checkpoint keeps both setups so a printer override in Studio is
+/// reproducible even after the desktop's defaults have changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrinterSetups {
+    pub a1: Hardware,
+    pub a1_mini: Hardware,
+}
+
+impl PrinterSetups {
+    pub fn get(&self, printer: Printer) -> Hardware {
+        match printer {
+            Printer::A1 => self.a1,
+            Printer::A1Mini => self.a1_mini,
+        }
+    }
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        for printer in [Printer::A1, Printer::A1Mini] {
+            let surface = self.get(printer).surface;
+            ensure!(
+                surface.supports(printer),
+                "{} is unavailable for {}",
+                surface.label(),
+                crate::workbench::printer_name(&printer)
+            );
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Source {
@@ -26,6 +60,8 @@ pub struct Source {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Design {
     pub schema: u32,
+    #[serde(default, skip_serializing_if = "PrinterSetups::is_default")]
+    pub hardware: PrinterSetups,
     // Keep the 0.1 scene as the active plate. Others are stored in plate order.
     pub scene: Scene,
     #[serde(default)]
@@ -61,6 +97,7 @@ impl Design {
         }
         Self {
             schema: SCHEMA,
+            hardware: PrinterSetups::default(),
             scene,
             other_plates: vec![],
             active: 0,
@@ -96,6 +133,10 @@ impl Design {
                 "Number inlays require design schema 6"
             );
         }
+        ensure!(
+            design.schema >= 8 || design.hardware.is_default(),
+            "Printer defaults require design schema 8"
+        );
         design.schema = design.schema.max(SCHEMA);
         design.validate()?;
         Ok(design)
@@ -155,6 +196,7 @@ impl Design {
     }
 
     pub fn validate(&self) -> Result<()> {
+        self.hardware.validate()?;
         ensure!(
             self.origin_refs
                 .iter()

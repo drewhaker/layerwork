@@ -101,10 +101,22 @@ impl Bench {
         printer: Printer,
         data: &Path,
     ) -> Result<Self> {
+        Self::create_configured(path, demo, printer, Default::default(), data)
+    }
+
+    pub(crate) fn create_configured(
+        path: &Path,
+        demo: bool,
+        printer: Printer,
+        hardware: crate::document::PrinterSetups,
+        data: &Path,
+    ) -> Result<Self> {
+        hardware.validate()?;
         let mut scene = Scene::rack();
         scene.printer = printer;
         scene.parts.clear();
         let mut design = Design::new(scene);
+        design.hardware = hardware;
         let source = include_bytes!("../../../fixtures/spice-rack.stl");
         if demo {
             let mesh = import_stl(source, 1.0).map_err(anyhow::Error::msg)?;
@@ -127,12 +139,14 @@ impl Bench {
             let main = project.commit(&design.bytes()?, "Import rack")?;
             project.fork("end-clips", &main)?;
             let mut clips = Design::new(Scene::clips());
+            clips.hardware = hardware;
             clips.scene.printer = printer;
             clips.sources = design.sources.clone();
             project.commit(&clips.bytes()?, "Arrange six clip samples")?;
             project.fork("wide-base", &main)?;
             project.fork("pivot-pin", &main)?;
             let mut baseline = Design::new(Scene::pins());
+            baseline.hardware = hardware;
             baseline.scene.printer = printer;
             let control = baseline
                 .scene
@@ -508,9 +522,10 @@ impl Bench {
                 }
             }));
         }
-        // Keep the nominal printer metadata in our receipt. The Studio
-        // package and its checksum must stay compatible with earlier versions.
-        let printer = PrinterRevision::nominal(printer_name(&d.scene.printer))?;
+        let printer = PrinterRevision::configured(
+            printer_name(&d.scene.printer),
+            d.hardware.get(d.scene.printer),
+        )?;
         let mut receipt = None;
         let journal = |a: &studio::Artifact| -> Result<()> {
             if let ExportMode::Replay { digest, .. } = mode {
