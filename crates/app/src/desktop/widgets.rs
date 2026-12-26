@@ -4,6 +4,7 @@ use eframe::egui::{
     self, pos2, vec2, Align, Align2, Color32, FontId, Layout, Rect, Response, Sense, Stroke,
     StrokeKind, Ui, UiBuilder,
 };
+use layerwork_domain::Printer;
 use std::hash::Hash;
 
 pub(super) fn zone(parent: &mut Ui, id: impl Hash, rect: Rect) -> Ui {
@@ -118,6 +119,38 @@ pub(super) fn surface(ui: &Ui, r: &Response, selected: bool) {
 }
 
 pub(super) fn popup(ui: &Ui, response: &Response, width: f32, contents: impl FnOnce(&mut Ui)) {
+    choice_popup(ui, response, width, None, contents);
+}
+
+const PRINTER_ROW: f32 = 56.;
+const MENU_GAP: f32 = 3.;
+
+pub(super) fn printer_popup(
+    ui: &Ui,
+    response: &Response,
+    width: f32,
+    current: Printer,
+    label: impl Fn(Printer) -> String,
+) -> Option<Printer> {
+    let mut choice = None;
+    choice_popup(ui, response, width, Some(current), |ui| {
+        for p in Printer::ALL {
+            if printer_item(ui, p, &format!("Bambu Lab {}", label(p)), p == current) && p != current
+            {
+                choice = Some(p);
+            }
+        }
+    });
+    choice
+}
+
+fn choice_popup(
+    ui: &Ui,
+    response: &Response,
+    width: f32,
+    printer: Option<Printer>,
+    contents: impl FnOnce(&mut Ui),
+) {
     let id = response.id.with("choices");
     if response.clicked() {
         ui.memory_mut(|m| m.toggle_popup(id));
@@ -142,12 +175,28 @@ pub(super) fn popup(ui: &Ui, response: &Response, width: f32, contents: impl FnO
         egui::popup::PopupCloseBehavior::CloseOnClick,
         |ui| {
             ui.set_width(width.min(screen.width() - 24.));
-            ui.spacing_mut().item_spacing.y = 3.;
-            egui::ScrollArea::vertical()
-                .max_height(limit)
-                .show(ui, |ui| {
-                    ui.with_layout(Layout::top_down_justified(Align::Min), contents);
-                });
+            ui.spacing_mut().item_spacing.y = MENU_GAP;
+            let mut scroll = egui::ScrollArea::vertical().max_height(limit);
+            if let Some(selected) = printer {
+                // Keep both the machine name and its dimensions in view. Start
+                // at the current model on open, then respect manual scrolling.
+                let stride = PRINTER_ROW + MENU_GAP;
+                let rows =
+                    (((limit.min(ui.available_height()) + MENU_GAP) / stride) as usize).clamp(1, 6);
+                scroll = scroll
+                    .max_height(stride * rows as f32 - MENU_GAP)
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
+                if response.clicked() {
+                    let first = selected
+                        .index()
+                        .saturating_sub(rows / 2)
+                        .min(Printer::ALL.len() - rows);
+                    scroll = scroll.vertical_scroll_offset(first as f32 * stride);
+                }
+            }
+            scroll.show(ui, |ui| {
+                ui.with_layout(Layout::top_down_justified(Align::Min), contents);
+            });
         },
     );
 }
@@ -188,13 +237,9 @@ pub(super) fn item(ui: &mut Ui, icon: &str, label: &str, selected: bool) -> bool
 
 /// The accessible name stays the machine label. Keep XYZ visible even on a
 /// narrow menu, where a suffix on the same line would be clipped.
-pub(super) fn printer_item(
-    ui: &mut Ui,
-    printer: layerwork_domain::Printer,
-    label: &str,
-    selected: bool,
-) -> bool {
-    let (bounds, r) = ui.allocate_exact_size(vec2(ui.available_width(), 56.), Sense::click());
+fn printer_item(ui: &mut Ui, printer: Printer, label: &str, selected: bool) -> bool {
+    let (bounds, r) =
+        ui.allocate_exact_size(vec2(ui.available_width(), PRINTER_ROW), Sense::click());
     r.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::WidgetType::SelectableLabel,

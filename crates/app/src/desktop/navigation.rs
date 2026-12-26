@@ -464,25 +464,20 @@ impl App {
         if let Some(current) = printer.filter(|_| {
             writable && (studio || self.preview.is_none() && self.model_state.past.is_none())
         }) {
-            popup(ui, &r, 345., |ui| {
-                for p in Printer::ALL {
-                    let name = format!("Bambu Lab {}", printer_label(p));
-                    if widgets::printer_item(ui, p, &name, p == current) && p != current {
-                        if studio {
-                            if let Some(h) = &mut self.handoff {
-                                h.set_printer(p);
-                            }
-                        } else {
-                            self.act("Change printer", move |b| {
-                                let mut d = b.design.clone();
-                                d.scene.printer = p;
-                                b.draft(d)?;
-                                Ok(note("Printer updated in draft"))
-                            });
-                        }
+            if let Some(p) = widgets::printer_popup(ui, &r, 345., current, printer_label) {
+                if studio {
+                    if let Some(h) = &mut self.handoff {
+                        h.set_printer(p);
                     }
+                } else {
+                    self.act("Change printer", move |b| {
+                        let mut d = b.design.clone();
+                        d.scene.printer = p;
+                        b.draft(d)?;
+                        Ok(note("Printer updated in draft"))
+                    });
                 }
-            });
+            }
         } else if view.is_none() && r.clicked() {
             self.navigate(Panel::Settings);
         }
