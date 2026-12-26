@@ -931,7 +931,7 @@ fn filament_ranges_leave_print_settings_and_review_in_view() -> Result<()> {
             d.click("Enter details");
             for label in ["Nozzle", "Bed"] {
                 d.click_at(Pos2::new(d.targets["Range"].x, d.targets[label].y));
-                assert!(d.targets["Range °C"].y > d.targets[label].y);
+                assert!(d.targets["Min / max"].y > d.targets[label].y);
             }
             for size in [vec2(1586., 992.), vec2(1280., 720.)] {
                 d.size = size;
@@ -1027,12 +1027,11 @@ fn spool_editor_saves_one_temperature_and_preserves_distinct_first_layers() -> R
             };
             d.app.filaments.load_scan(claims.clone(), vec![]);
             d.draw(vec![]);
-            assert!(d.targets.contains_key("First layer · 65 °C"));
-            d.replace("55 °C", "53");
-            d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
+            assert!(d.targets.contains_key("First layer · range"));
+            assert!(!d.targets.contains_key("55 °C"));
             d.click("Save filament");
             let rose = profile("Rose")?;
-            assert_eq!((rose.bed_c, rose.properties().tuning.first_bed_c), (53, 65));
+            assert_eq!((rose.bed_c, rose.properties().tuning.first_bed_c), (55, 65));
             assert_eq!(rose.properties().claims, claims);
             Ok(())
         },

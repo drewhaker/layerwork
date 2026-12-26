@@ -1,7 +1,7 @@
 class Layerwork < Formula
   desc "Design 3D prints, track revisions and prepare build plates for Bambu Studio"
   homepage "https://github.com/drewhaker/layerwork"
-  url "https://github.com/drewhaker/layerwork.git", tag: "0.20.2"
+  url "https://github.com/drewhaker/layerwork.git", tag: "0.20.3"
   license "Apache-2.0"
 
   depends_on "cmake" => :build

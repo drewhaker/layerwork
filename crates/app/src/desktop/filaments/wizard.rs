@@ -231,6 +231,10 @@ impl Editor {
     }
 
     fn validate_review(&mut self, ui: &mut Ui, stock: &Stock) -> bool {
+        if let Some(error) = self.temperature_range_error() {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+            return false;
+        }
         let profile = self.reviewed_filament();
         if let Err(error) = profile.check() {
             ui.colored_label(ui.visuals().error_fg_color, error.to_string());
@@ -460,11 +464,15 @@ impl App {
 
     fn save_reviewed_filament(&mut self) {
         let e = &self.filaments;
+        let range_error = e.temperature_range_error();
         let mut profile = e.reviewed_filament();
         let parent = e.parent.clone();
         let labels = e.labels.clone();
         let scans = e.scans.clone();
         self.library_job("Save filament profile", move |b| {
+            if let Some(error) = range_error {
+                anyhow::bail!("{error}");
+            }
             profile.check()?;
             if let Some(properties) = &mut profile.settings {
                 anyhow::ensure!(

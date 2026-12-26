@@ -358,10 +358,10 @@ impl App {
             format!("{} {}", shade(f), f.color)
         };
         let temperature = |target: u16, first: u16, range: Option<Range>| {
-            let mut value = format!("{target} °C");
-            if let Some(r) = range {
-                value.push_str(&format!(" · {}–{} °C", r.min, r.max));
-            }
+            let mut value = range.map_or_else(
+                || format!("{target} °C"),
+                |r| format!("{}–{} °C · {target} °C target", r.min, r.max),
+            );
             if first != target {
                 value.push_str(&format!(" · {first} °C first layer"));
             }
