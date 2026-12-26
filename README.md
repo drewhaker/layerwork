@@ -101,7 +101,7 @@ The default location is `~/Documents/Layerwork`. To change it once for future pr
 - **Design a part.** On a blank plate, choose **Create a part**. Start with a pin, clip, box, sphere, cylinder or closed sketch. Open **Parts on plate → … → Part tools** for placement, alignment and cuts. Preview changes and apply the ones you want. [Modeling guide](docs/modeling.md)
 - **Inspect the model.** Drag to orbit, middle-drag to pan and scroll to zoom. Click the view cube for a straight-on view. With the view focused, press **F** to fit the selection or **Home** to reset.
 - **Add a plate.** Choose **+** beside the plate selector. To move a part, return to its plate, select it and choose **Plate → Manage plates → Move selection to plate 2**. [Try three plates](docs/testing.md#try-three-build-plates)
-- **Branch the whole project.** Save a checkpoint, then use **+** beside **Branches**. Each branch begins with every plate and part at that checkpoint. Select an earlier checkpoint to inspect it, then **Back to latest** to resume your work.
+- **Branch the whole project.** Use **+** beside **Branches**. If you have a draft, Layerwork offers to save a checkpoint first. The new branch starts with every plate, part and color from that checkpoint. Select an earlier checkpoint to inspect it, then **Back to latest** to resume your work.
 - **Export together.** In **Open in Studio**, toggle individual plates or choose **Select all**. Combine up to 36 populated plates with one printer, compatible settings and up to four filament revisions. A single material can use the external spool.
 
 ## Use your own filaments
@@ -155,7 +155,7 @@ On Ubuntu, paste this into a terminal to open a sample project. It creates a tem
 
 ## Check your installation
 
-Run `layerwork --version` and look for `0.10.0`. Try the [spice rack](#try-the-spice-rack), then close and reopen Layerwork. Select the project by name and open **Alt+S → Export history** to find the saved file.
+Open **Settings** or run `layerwork --version` and look for `0.10.0`. Try the [spice rack](#try-the-spice-rack), then close and reopen Layerwork. Select the project by name and open **Alt+S → Export history** to find the saved file.
 
 Use **Alt+1** through **Alt+6** for Models, Filaments, Assistant, History, Import part and Projects. **Alt+S** opens Studio review.
 

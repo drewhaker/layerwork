@@ -34,7 +34,7 @@ impl App {
                 name
             };
             ui.add_space(8.);
-            ui.label(strong(&format!("Save a checkpoint on {}?", v.branch), 20.));
+            ui.label(strong(format!("Save a checkpoint on {}?", v.branch), 20.));
             ui.label(format!("Save your changes to every plate on {} before opening {dest}. Both branches will start with the same parts and colors.",v.branch));
             ui.add(
                 line(

@@ -38,7 +38,7 @@ Each Layerwork project has one editor lock. After an interrupted edit, reopen th
 
 ## Whole-project branches
 
-A fork starts at one immutable Git checkpoint, with all of its plates, parts, assignments and attribution. Switching branches preserves each branch’s stored draft. Commit before forking to include uncommitted edits. A portable backup keeps the local branches, their draft imports and all recorded plate selections, even if the exported 3MF used just one plate.
+A fork starts at one immutable Git checkpoint, with all of its plates, parts, assignments and attribution. Switching branches preserves each branch’s stored draft. When you branch from the current draft, choose **Save checkpoint and create branch** to include all pending edits and imports on both branches. Cancel to keep working. Selecting a specific older checkpoint leaves the newer draft on its original branch. A portable backup keeps the local branches, their draft imports and all recorded plate selections, even if the exported 3MF used just one plate.
 
 Use distinct branch and tag names. If an older project already has both named `prototype`, specify `refs/heads/prototype` or `refs/tags/prototype` in a revision field. The checkpoint picker labels these separately. Both refs are included in new backups. If an older backup omitted a ref, create a fresh one from the original project.
 
