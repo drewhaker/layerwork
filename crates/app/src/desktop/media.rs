@@ -1,6 +1,7 @@
 use super::*;
 use layerwork_chatgpt::Image;
 use layerwork_media::{self as media, Crop, Photo, Video};
+use layerwork_phone::MAX_PHOTOS;
 use std::sync::atomic::AtomicBool;
 
 mod phone;
@@ -96,6 +97,10 @@ impl Still {
 }
 
 impl Attachments {
+    fn slots(&self) -> usize {
+        MAX_PHOTOS.saturating_sub(self.photos.len())
+    }
+
     fn remaining_pixels(&self) -> u64 {
         64_000_000 - self.photos.iter().map(|s| pixels(&s.photo)).sum::<u64>()
     }
@@ -104,7 +109,7 @@ impl Attachments {
         match change {
             Change::Photos(data) => {
                 anyhow::ensure!(
-                    self.photos.len() + data.len() <= 8,
+                    data.len() <= self.slots(),
                     "Remove another attachment to keep at most eight stills"
                 );
                 anyhow::ensure!(

@@ -12,7 +12,7 @@ pub(super) enum Picker {
     Choose(Vec<Network>),
     Waiting {
         network: String,
-        session: Session<Photo>,
+        session: Session<Vec<Photo>>,
         code: egui::TextureHandle,
     },
     Error(String),
@@ -33,23 +33,25 @@ fn qr_image(url: &str) -> Result<egui::ColorImage> {
     Ok(image)
 }
 
-fn decode(bytes: &[u8], cancel: &AtomicBool, remaining: u64) -> Result<Photo> {
-    anyhow::ensure!(
-        bytes.starts_with(&[0xff, 0xd8, 0xff]),
-        "Expected a JPEG photo"
-    );
-    let photo = media::decode_photo(bytes, cancel)?;
-    anyhow::ensure!(
-        photo.dimensions().into_iter().all(|n| n <= 2048) && pixels(&photo) <= remaining,
-        "Choose a smaller photo"
-    );
-    Ok(photo)
+fn decode(images: &[&[u8]], cancel: &AtomicBool, mut remaining: u64) -> Result<Vec<Photo>> {
+    let mut photos = Vec::with_capacity(images.len());
+    for bytes in images {
+        let photo = media::decode_photo(bytes, cancel)?;
+        anyhow::ensure!(
+            photo.dimensions().into_iter().all(|n| n <= 2048) && pixels(&photo) <= remaining,
+            "Choose a smaller photo"
+        );
+        remaining -= pixels(&photo);
+        photos.push(photo);
+    }
+    Ok(photos)
 }
 
 impl Picker {
-    fn listen(ctx: &egui::Context, network: &Network, remaining: u64) -> Result<Self> {
-        let session = Session::start(network, move |bytes, cancel| {
-            decode(bytes, cancel, remaining)
+    fn listen(ctx: &egui::Context, network: &Network, attachments: &Attachments) -> Result<Self> {
+        let remaining = attachments.remaining_pixels();
+        let session = Session::start_batch(network, attachments.slots(), move |images, cancel| {
+            decode(images, cancel, remaining)
         })?;
         let code = ctx.load_texture(
             "Phone pairing",
@@ -101,7 +103,7 @@ impl Attachments {
                     .progress(if matches!(state, Picker::Choose(_)) {
                         "Waiting for a local network selection"
                     } else {
-                        "Ready for a single phone photo"
+                        "Ready for phone photos"
                     });
                 state
             }
@@ -113,13 +115,13 @@ impl Attachments {
     }
 
     pub(super) fn open_phone(&mut self, ctx: &egui::Context) {
-        self.phone = if self.photos.len() >= 8 || self.remaining_pixels() == 0 {
+        self.phone = if self.slots() == 0 || self.remaining_pixels() == 0 {
             self.phone_trace
                 .blocked("Attachment count or total pixel limit reached");
             Picker::Error("Remove a still before adding another photo.".into())
         } else {
             self.pairing(networks().and_then(|options| match options.as_slice() {
-                [network] => Picker::listen(ctx, network, self.remaining_pixels()),
+                [network] => Picker::listen(ctx, network, self),
                 _ => Ok(Picker::Choose(options)),
             }))
         };
@@ -134,14 +136,22 @@ impl Attachments {
         self.receive_phone(result)
     }
 
-    fn receive_phone(&mut self, result: Result<Photo>) -> Option<usize> {
+    fn receive_phone(&mut self, result: Result<Vec<Photo>>) -> Option<usize> {
         let index = self.photos.len();
         let trace = std::mem::take(&mut self.phone_trace);
-        match result
-            .and_then(|photo| self.received(Change::Photos(vec![("Phone camera".into(), photo)])))
-        {
+        match result.and_then(|photos| {
+            let data = photos
+                .into_iter()
+                .map(|photo| ("Phone camera".into(), photo))
+                .collect();
+            self.received(Change::Photos(data))
+        }) {
             Ok(()) => {
-                trace.succeed("Phone photo attached locally");
+                trace.succeed(if self.photos.len() == index + 1 {
+                    "Phone photo attached locally"
+                } else {
+                    "Phone photos attached locally"
+                });
                 Some(index)
             }
             Err(e) => {
@@ -162,11 +172,7 @@ impl Attachments {
                 ui.label("Choose this computer’s Wi-Fi or Ethernet connection. Use a trusted private network.");
                 for network in options {
                     if ui.button(network.label()).clicked() {
-                        self.phone = self.pairing(Picker::listen(
-                            ui.ctx(),
-                            network,
-                            self.remaining_pixels(),
-                        ));
+                        self.phone = self.pairing(Picker::listen(ui.ctx(), network, self));
                         return true;
                     }
                 }
@@ -202,7 +208,12 @@ impl Attachments {
                 };
                 let help = |ui: &mut egui::Ui| {
                     ui.heading("Scan with your phone");
-                    ui.label("Use the same network as this computer. Open the QR link, take a photo and tap Send photo to Layerwork.");
+                    ui.label("Use the same network as this computer. Open the QR link to take photos or choose them from your library.");
+                    ui.label(if self.slots() == 1 {
+                        "Send one photo to Layerwork.".to_owned()
+                    } else {
+                        format!("Send up to {} photos together.", self.slots())
+                    });
                     ui.label("Use a trusted network. Keep this code private.");
                     ui.small(network);
                 };
@@ -238,25 +249,55 @@ mod tests {
         let input = fixture()?;
         let jpeg = input.jpeg()?;
         let cancel = AtomicBool::new(false);
-        let received = decode(&jpeg, &cancel, pixels(&input))?;
+        let received = decode(&[&jpeg], &cancel, pixels(&input))?;
         assert_eq!(picker.receive_phone(Ok(received)), Some(0));
         assert_eq!(picker.photos[0].label, "Phone camera");
         assert_eq!(encode(&picker.included()?)?.len(), 1);
-        assert!(decode(&jpeg, &cancel, pixels(&input) - 1).is_err());
-        assert!(decode(&jpeg, &AtomicBool::new(true), u64::MAX).is_err());
-        assert!(decode(b"not a photo", &cancel, u64::MAX).is_err());
-        assert!(decode(&[0xff, 0xd8, 0xff], &cancel, u64::MAX).is_err());
+        assert!(decode(&[&jpeg], &cancel, pixels(&input) - 1).is_err());
+        assert!(decode(&[&jpeg], &AtomicBool::new(true), u64::MAX).is_err());
+        assert!(decode(&[b"not a photo"], &cancel, u64::MAX).is_err());
+        assert!(decode(&[&[0xff, 0xd8, 0xff]], &cancel, u64::MAX).is_err());
         for index in 1..8 {
-            assert_eq!(picker.receive_phone(Ok(input.clone())), Some(index));
+            assert_eq!(picker.receive_phone(Ok(vec![input.clone()])), Some(index));
         }
         assert_eq!(picker.included()?.len(), 8);
-        assert_eq!(picker.receive_phone(Ok(input)), None);
+        assert_eq!(picker.receive_phone(Ok(vec![input])), None);
         assert_eq!(picker.photos.len(), 8);
         picker.open_phone(&egui::Context::default());
         assert!(matches!(picker.phone, Picker::Error(_)));
         picker.clear();
         assert!(picker.included()?.is_empty());
         assert!(matches!(picker.phone, Picker::Off));
+        Ok(())
+    }
+
+    #[test]
+    fn batch_attaches_every_photo_in_order_or_none() -> Result<()> {
+        let mut a = Attachments::default();
+        let p = fixture()?;
+        let full = p.jpeg()?;
+        let corner = p
+            .crop(Crop {
+                x: 0,
+                y: 0,
+                width: 24,
+                height: 18,
+            })?
+            .jpeg()?;
+        let group = [corner.as_slice(), full.as_slice()];
+        let cancel = AtomicBool::new(false);
+        let budget = pixels(&p) + 24 * 18;
+        assert!(decode(&group, &cancel, budget - 1).is_err());
+        assert!(decode(&[&full, b"invalid"], &cancel, budget).is_err());
+        a.received(Change::Photos(vec![("Photo".into(), p.clone())]))?;
+        assert_eq!(a.receive_phone(decode(&group, &cancel, budget)), Some(1));
+        let photos = a.included()?;
+        assert_eq!(photos.len(), 3);
+        assert_eq!(photos[1].1.dimensions(), [24, 18]);
+        assert_eq!(photos[2].1.dimensions(), p.dimensions());
+        assert_eq!(a.slots(), 5);
+        assert_eq!(a.receive_phone(Ok(vec![p; 6])), None);
+        assert_eq!(a.included()?.len(), 3);
         Ok(())
     }
 
@@ -276,11 +317,14 @@ mod tests {
             "Phone camera expired. Private pairing details"
         )));
         picker.phone_trace = log.start("Receive phone photo");
-        picker.receive_phone(Ok(fixture()?));
+        picker.receive_phone(Ok(vec![fixture()?]));
+        picker.phone_trace = log.start("Receive phone photos");
+        picker.receive_phone(Ok(vec![fixture()?, fixture()?]));
         let raw = log.read()?;
         assert!(raw.contains("canceled"));
         assert!(raw.contains("expired"));
         assert!(raw.contains("Phone photo attached locally"));
+        assert!(raw.contains("Phone photos attached locally"));
         assert!(!raw.contains("Private pairing details"));
         Ok(())
     }
