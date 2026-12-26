@@ -24,6 +24,14 @@ start_layerwork_demo
 
 From a source checkout, `cargo test --locked -p layerwork desktop::workflow::managed_workspace` exercises the desktop widgets with a private home. The [project guide](recovery.md#manage-projects-by-name) explains location changes and which names follow folder changes.
 
+## Check the tutorial
+
+1. Enter a project name, choose [**Help**](evidence/kiln-help.png) above **Settings** and select **Parts**. Press **Esc**. The project name should still be there.
+2. Follow the [quickstart](../quickstart.md) through the block preview. Press **F1** to return to **Parts**. Try **Back**, **Next** and the arrow keys. Close the tutorial and check that you can still apply the preview.
+3. Open Studio review and make the window narrow. Choose **Help** from the top-left menu and select **Studio & export** from the [step number menu](evidence/help-topics.png). **Finish** should return to the same review without saving a file. Reopen Help to check that it starts at step one.
+
+Run `cargo test --locked -p layerwork desktop::workflow::tutorial` to exercise the guide in an isolated home, including an unsent Assistant message.
+
 ## Try the Kiln workflows
 
 Use the isolated desktop above. All five checks work without a printer or ChatGPT account.
@@ -215,7 +223,7 @@ In a source checkout, `./scripts/check-colors.sh` checks each mesh, common bound
 
 ## Verify the Ubuntu package
 
-With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.20.3_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
+With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.21.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
 
 ## Assistant and media checks
 

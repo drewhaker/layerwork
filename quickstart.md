@@ -4,6 +4,10 @@ Make a block, save a checkpoint and export a 3MF you can reproduce. This takes a
 
 [Install Layerwork](installation.md) · [Back to the project](README.md)
 
+For the illustrated version, press **F1** or choose [**Help**](docs/evidence/kiln-help.png) above **Settings**. On a narrow screen, look in the top-left menu. Use **Next** and **Back** or the left and right arrow keys. You can jump to a topic from the list or [step number](docs/evidence/help-topics.png).
+
+Press **Esc** to try a step in the app. **F1** brings you back to that step until you finish the tutorial or quit Layerwork. The tutorial leaves your work untouched.
+
 ## 1. Create a blank project
 
 Open Layerwork. If you already have projects, choose **Create new**. Name the project **Fit test**, keep **Blank project** selected and choose **Create project**.

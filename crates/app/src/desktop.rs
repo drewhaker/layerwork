@@ -5,6 +5,7 @@ mod colors;
 mod create;
 mod diagnostics;
 mod filaments;
+mod help;
 mod logs;
 mod media;
 mod modeling;
@@ -149,6 +150,7 @@ struct App {
     logs: Option<logs::Viewer>,
     log_check: std::time::Instant,
     active_job: diagnostics::Trace,
+    tutorial: help::Tutorial,
     setup: create::Setup,
     defaults: preferences::Defaults,
     settings: preferences::Defaults,
@@ -236,6 +238,7 @@ impl App {
             active_job: Default::default(),
             logs: None,
             log_check: std::time::Instant::now(),
+            tutorial: Default::default(),
             setup: create::Setup::new(defaults.printer),
             settings: defaults.clone(),
             manage_account: false,
@@ -898,7 +901,9 @@ impl App {
         self.collect(ctx);
         self.collect_assistant(ctx);
         self.keys(ctx);
-        self.dropped_model(ctx);
+        if !self.tutorial.open {
+            self.dropped_model(ctx);
+        }
         navigation::adapt(ctx);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(crate::skin::PAPER))
@@ -913,6 +918,7 @@ impl App {
         self.overlays(ctx);
         self.library_scan_overlay(ctx);
         self.log_dialog(ctx);
+        self.tutorial.show(ctx);
         if remote
             && self.preview.as_ref().is_some_and(|p| p.assisted)
             && identity.as_deref() != self.assistant.identity()

@@ -9,6 +9,8 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 
 [Quickstart](quickstart.md) · [Installation](installation.md) · [Homebrew](docs/homebrew.md) · [What changed](CHANGELOG.md) · [Chat on Matrix](https://matrix.to/#/%23layerwork:matrix.org)
 
+New to Layerwork? Choose [**Help**](docs/evidence/kiln-help.png) just above **Settings** or press **F1** for a guided tour from a blank plate to your first 3MF.
+
 ![Five pin sizes on a build plate, with branch history and the selected pin’s dimensions and material](docs/evidence/kiln-project.png)
 
 ## What you can do
@@ -81,6 +83,8 @@ Review proposed edits before applying them. Requests can use your plan or credit
 CLI sample projects and print-test history are available under `layerwork test --help`. The earlier `tests` and `record-test` commands remain available for existing scripts; new scripts can use `layerwork test list` and `layerwork test record`.
 
 [Quickstart](quickstart.md) · [Installation](installation.md) · [Try the Assistant without signing in](docs/debug-logs.md#try-it-without-signing-in)
+
+Press **F1** to reopen the tutorial at the step you last viewed in this session. On a small screen, choose the [step number](docs/evidence/help-topics.png) to jump to a topic.
 
 Use **Alt+1** through **Alt+6** for Models, Filaments, Assistant, History, Import part and Projects. **Alt+S** opens Studio review.
 

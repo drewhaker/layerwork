@@ -175,6 +175,7 @@ impl App {
 
     pub(super) fn keys(&mut self, ctx: &egui::Context) {
         if self.busy
+            || self.tutorial.open
             || self.model_state.branch_review.is_some()
             || self.logs.is_some()
             || self.picker.is_some()
@@ -184,6 +185,13 @@ impl App {
             return;
         }
         ctx.input_mut(|keys| {
+            if keys.consume_key(Modifiers::NONE, Key::F1) {
+                // The modal only captures focus on the following frame.
+                // Don't submit a focused form or chat from this input batch.
+                keys.consume_key(Modifiers::NONE, Key::Enter);
+                self.tutorial.open = true;
+                return;
+            }
             if keys.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::L) {
                 self.show_debug_logs();
                 return;
@@ -335,6 +343,9 @@ impl App {
                 }
                 if item(ui, "circle-plus", "Create new", false) {
                     self.navigate(Panel::Create);
+                }
+                if item(ui, "circle-help", "Help", false) {
+                    self.tutorial.open = true;
                 }
                 if item(ui, "settings", "Settings", false) {
                     self.navigate(Panel::Settings);
@@ -542,15 +553,9 @@ impl App {
 
     fn rail(&mut self, ui: &mut Ui, bounds: Rect) {
         let roomy = bounds.width() >= 140.;
-        let horizontal = self.panel == Panel::Assistant && roomy;
-        let compact = bounds.height() < 535.;
-        let h = if horizontal || compact {
-            48.
-        } else if roomy {
-            96.
-        } else {
-            81.
-        };
+        let studio = self.panel == Panel::Studio;
+        let compact = bounds.height() < if studio { 645. } else { 580. };
+        let horizontal = roomy && (self.panel == Panel::Assistant || compact);
         let margin = if horizontal {
             7.
         } else if roomy {
@@ -558,49 +563,47 @@ impl App {
         } else {
             13.
         };
-        let start = bounds.top()
-            + if horizontal {
-                21.
-            } else if roomy {
-                25.
-            } else {
-                20.
-            };
-        let step = if horizontal || compact {
-            56.
-        } else if roomy {
-            108.
-        } else {
-            104.
-        };
         let first = if self.view.is_some() {
             (Panel::Model, "Models")
         } else {
             (Panel::Projects, "Projects")
         };
         let mut rows = vec![first, (Panel::Materials, "Filaments")];
-        if self.panel == Panel::Studio {
+        if studio {
             rows.extend([(Panel::History, "History"), (Panel::Catalog, "Import")]);
         } else {
             rows.push((Panel::Create, "Create new"));
         }
-        rows.push((Panel::Settings, "Settings"));
-        for (i, (p, label)) in rows.into_iter().enumerate() {
-            let y = if p == Panel::Settings {
-                bounds.bottom() - h - if horizontal || compact { 18. } else { 23. }
-            } else {
-                start + step * (i as f32)
-            };
+        // Keep Help and Settings together at the bottom. Allow for all six
+        // Studio buttons even in a window at the minimum height.
+        let (padding, step, h) = if horizontal || compact {
+            let stride = ((bounds.height() - 30.) / (rows.len() + 2) as f32).min(56.);
+            (15., stride, (stride - 5.).min(48.))
+        } else if roomy {
+            (25., 108., 96.)
+        } else {
+            (20., 104., 81.)
+        };
+        let settings = bounds.bottom() - padding - h;
+        let upper = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, (p, label))| (Some(p), label, bounds.top() + padding + step * i as f32));
+        for (panel, label, y) in upper.chain([
+            (None, "Help", settings - step),
+            (Some(Panel::Settings), "Settings", settings),
+        ]) {
+            let icon = panel.map_or("circle-help", nav_icon);
             let tile = Rect::from_min_size(
                 pos2(bounds.left() + margin, y),
                 vec2(bounds.width() - 2. * margin, h),
             );
-            let selected = match self.panel {
+            let selected = panel.is_some_and(|p| match self.panel {
                 Panel::Model if self.view.is_none() => p == Panel::Create,
                 Panel::Assistant | Panel::Catalog => p == Panel::Model,
                 active => p == active,
-            };
-            let r = hit(ui, p, tile, label);
+            });
+            let r = hit(ui, label, tile, label);
             if selected || r.hovered() || r.has_focus() {
                 ui.painter()
                     .rect_filled(tile, 9, if selected { SELECTED } else { HOVER });
@@ -611,12 +614,12 @@ impl App {
             }
             let icon_only = bounds.width() < 105. || compact && !horizontal;
             if icon_only {
-                paint_icon(ui, tile.center(), nav_icon(p), 29., INK);
+                paint_icon(ui, tile.center(), icon, 29., INK);
             } else if horizontal {
                 paint_icon(
                     ui,
                     tile.left_center() + vec2(21., 0.),
-                    nav_icon(p),
+                    icon,
                     27.,
                     if selected { INK } else { MUTED },
                 );
@@ -632,7 +635,7 @@ impl App {
                 paint_icon(
                     ui,
                     tile.center_top() + vec2(0., if roomy { 32. } else { 26. }),
-                    nav_icon(p),
+                    icon,
                     if roomy { 35. } else { 33. },
                     INK,
                 );
@@ -646,9 +649,15 @@ impl App {
                 );
             }
             if r.clicked() {
-                self.navigate(p);
+                if let Some(p) = panel {
+                    self.navigate(p);
+                } else {
+                    self.tutorial.open = true;
+                }
             }
-            if p == Panel::Settings && self.log.is_enabled() {
+            if panel.is_none() {
+                r.on_hover_text("Help · Layerwork tutorial · F1");
+            } else if panel == Some(Panel::Settings) && self.log.is_enabled() {
                 ui.painter()
                     .circle_filled(tile.right_top() + vec2(-9., 9.), 5., GREEN);
                 r.on_hover_text("Settings · Debug logs are recording actions and chat");
@@ -741,7 +750,7 @@ impl App {
     }
 
     pub(super) fn overlays(&mut self, ctx: &egui::Context) {
-        if self.logs.is_some() {
+        if self.logs.is_some() || self.tutorial.open {
             return;
         }
         if self.projects.switch.is_some() {

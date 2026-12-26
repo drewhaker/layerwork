@@ -294,6 +294,7 @@ mod tests {
                     "printer",
                     "git-branch",
                     "settings",
+                    "circle-help",
                     "circle-plus",
                     "arrow-up-right",
                     "spool",
