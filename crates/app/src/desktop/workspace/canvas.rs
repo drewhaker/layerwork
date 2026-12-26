@@ -337,7 +337,7 @@ impl App {
         );
         let mut switch = None;
         let mut manage = false;
-        if self.preview.is_none() {
+        if self.preview.as_ref().is_none_or(|p| p.assisted) {
             popup(ui, &picker, 243., |ui| {
                 for n in 1..=design.count() {
                     if item(ui, "layers", &format!("Plate {n}"), n == design.plate())
@@ -533,7 +533,15 @@ impl App {
             }
         }
         if let Some(n) = switch {
-            if let Some(rev) = rev {
+            if let Some(p) = self.preview.as_mut() {
+                if let Err(error) = p.show_plate(n) {
+                    self.status = error.to_string();
+                    self.error = true;
+                } else {
+                    self.selected = super::initial(p.design());
+                    self.camera.fit(None);
+                }
+            } else if let Some(rev) = rev {
                 self.view_checkpoint(rev, n);
             } else {
                 self.act("Select build plate", move |b| {

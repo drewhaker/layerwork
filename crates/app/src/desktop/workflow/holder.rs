@@ -105,6 +105,13 @@ fn snap_in_holder_uses_another_plate_and_branches_on_approval() -> Result<()> {
             );
             assert_eq!(d.view().branch, "main");
             assert!(d.view().dirty);
+            d.click("Plate 2");
+            d.click("Plate 1");
+            assert_eq!(d.app.preview.as_ref().unwrap().design().plate(), 1);
+            assert_eq!(d.view().design.plate(), 2);
+            d.click("Plate 1");
+            d.click("Plate 2");
+            assert_eq!(d.app.preview.as_ref().unwrap().design().plate(), 2);
             let caption = if d.targets.contains_key("Save, branch and apply") {
                 "Save, branch and apply"
             } else {

@@ -12,14 +12,45 @@ pub(super) struct Preview {
     review: Review,
     pub objects: Vec<Object>,
     pub errors: Vec<String>,
+    affected: Vec<usize>,
+    all_errors: Vec<String>,
     changes: Vec<String>,
 }
 impl Preview {
     pub(super) fn from_review(b: &Bench, review: Review, assisted: bool) -> Result<Self> {
         let changes = compare::revisions(&b.design, &review.next);
         let (objects, errors) = checked_objects(&review.next)?;
+        let mut affected = Vec::new();
+        let mut all_errors = Vec::new();
+        if assisted {
+            let before = &b.design;
+            let after = &review.next;
+            let clearance = after.effective_clearance(&after.clearance);
+            for (index, scene) in after.plates().enumerate() {
+                let number = index + 1;
+                if before.plates().nth(index) == Some(scene)
+                    && !scene.parts.iter().any(|p| {
+                        before.colors.get(&p.id) != after.colors.get(&p.id)
+                            || before.links.get(&p.id) != after.links.get(&p.id)
+                    })
+                {
+                    continue;
+                }
+                affected.push(number);
+                let issues = if number == after.plate() {
+                    errors.clone()
+                } else {
+                    scene.fit_with(&clearance).errors
+                };
+                all_errors.extend(issues.into_iter().map(|e| format!("Plate {number} · {e}")));
+            }
+        } else {
+            all_errors.clone_from(&errors);
+        }
         Ok(Self {
             trace: None,
+            affected,
+            all_errors,
             objects,
             errors,
             review,
@@ -45,6 +76,23 @@ impl Preview {
     }
     pub(super) fn design(&self) -> &Design {
         &self.review.next
+    }
+    /// Only the preview changes. The live draft and proposal's source stay
+    /// fixed while the user inspects the other proposed plates.
+    pub(super) fn show_plate(&mut self, number: usize) -> Result<()> {
+        let previous = self.review.next.plate();
+        self.review.next.select(number)?;
+        match checked_objects(&self.review.next) {
+            Ok((objects, errors)) => {
+                self.objects = objects;
+                self.errors = errors;
+                Ok(())
+            }
+            Err(error) => {
+                self.review.next.select(previous)?;
+                Err(error)
+            }
+        }
     }
 }
 pub(super) struct Comparison {
@@ -187,6 +235,17 @@ impl App {
         if featured {
             ui.weak("Replaces the active plate with five pins.");
         }
+        if p.affected.len() > 1 || !p.affected.contains(&p.design().plate()) {
+            let plates = p
+                .affected
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            ui.label(format!(
+                "Changes on plates {plates}. Use the plate menu to inspect them before applying."
+            ));
+        }
         self.preview_actions(ui);
         if let Some(p) = self.preview.as_ref() {
             ui.collapsing("See every change", |ui| changes(ui, &p.changes));
@@ -215,10 +274,10 @@ impl App {
         } else {
             ("Apply preview", "Apply")
         };
-        for error in &preview.errors {
+        for error in &preview.all_errors {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
-        if !preview.errors.is_empty() {
+        if !preview.all_errors.is_empty() {
             ui.label("You can save this draft. Resolve fit errors before export.");
         }
         ui.add_space(5.);
@@ -422,4 +481,54 @@ fn changes(ui: &mut egui::Ui, lines: &[String]) {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod plate_review_tests {
+    use super::*;
+    use layerwork_domain::{Part, Placement};
+
+    #[test]
+    fn initial_preview_reports_other_plates_and_new_parts_without_switching_the_bench() -> Result<()>
+    {
+        let temp = tempfile::tempdir()?;
+        let b = Bench::create(&temp.path().join("Review"), false, temp.path())?;
+        let mut next = b.design.clone();
+        let part = Part {
+            id: "outside".into(),
+            name: "Off bed".into(),
+            material: Filament::default().id,
+            placement: Placement {
+                xyz: [290., 30., 0.],
+                ..Default::default()
+            },
+            shape: Shape::Box { size: [4.; 3] },
+        };
+        next.scene.parts.push(part.clone());
+        next.add_plate()?;
+        next.scene.parts.push(Part {
+            id: "inside".into(),
+            name: "New cover".into(),
+            placement: Placement {
+                xyz: [15., 15., 0.],
+                ..Default::default()
+            },
+            ..part
+        });
+        let review = Review::new(&b, "Both plates", next)?;
+        let mut preview = Preview::from_review(&b, review, true)?;
+        assert_eq!(preview.affected, [1, 2]);
+        assert!(preview.changes.iter().any(|s| s.contains("New cover")));
+        assert!(preview.errors.is_empty());
+        assert!(preview.all_errors.iter().any(|e| e.starts_with("Plate 1")));
+        preview.show_plate(1)?;
+        assert!(!preview.errors.is_empty());
+        assert!(preview.objects[0].invalid);
+        preview.show_plate(2)?;
+        assert!(preview.errors.is_empty());
+        assert!(!preview.all_errors.is_empty());
+        assert_eq!(b.design.count(), 1);
+        assert!(b.project.draft()?.is_none());
+        Ok(())
+    }
 }

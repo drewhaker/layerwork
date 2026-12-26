@@ -12,6 +12,11 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
                 "Plate {number} {}",
                 if pair.0.is_some() { "removed" } else { "added" }
             ));
+            if let Some(scene) = pair.1 {
+                for part in &scene.parts {
+                    changes.push(format!("Added {} ({})", part.name, part.id));
+                }
+            }
             continue;
         };
         let mut plate_changes = Vec::new();
