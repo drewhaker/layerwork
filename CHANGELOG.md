@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.1 · 2026-12-26
+
+- Refresh the Layerwork icon with three warm layers and a gold filament dot. The app header, Assistant, phone transfer and desktop launchers now use the same artwork.
+- Install the published Homebrew formula with `brew install drewhaker/layerwork/layerwork` on supported Linux and macOS systems.
+
 ## 0.16.0 · 2026-12-26
 
 - Introduce the Kiln theme across the desktop, launcher and phone. Burgundy headers, ivory panels, peach selections and terracotta actions keep the colors of your filament and parts visible.
