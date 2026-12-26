@@ -97,10 +97,22 @@ impl Packet {
 
 impl Assistant {
     fn begin_scan(&mut self) -> Result<()> {
-        anyhow::ensure!(
-            self.flight.is_none() && self.response.is_none() && self.scan.is_none(),
-            "Finish or cancel the current assistant request first."
-        );
+        let trace = self.log.start("Open label scanner");
+        // A completed suggestion can still own the editor packet. Explain
+        // that before the user starts attaching and preparing photos.
+        let blocked = if self.approval.is_some() && self.packet.is_some() {
+            Some("Approve or discard the suggestion in Assistant before scanning a label.")
+        } else if self.scan.is_some() {
+            Some("A label scan is already open.")
+        } else if self.flight.is_some() || self.response.is_some() || self.packet.is_some() {
+            Some("Finish or cancel the current assistant request first.")
+        } else {
+            None
+        };
+        if let Some(reason) = blocked {
+            trace.blocked(reason);
+            anyhow::bail!(reason);
+        }
         self.status.clear();
         self.error = false;
         self.scan = Some(Scan {
@@ -108,6 +120,7 @@ impl Assistant {
             media: Default::default(),
             stage: Stage::Attach,
         });
+        trace.succeed("Ready to attach label photos");
         Ok(())
     }
 
@@ -333,6 +346,75 @@ mod tests {
         });
     }
 
+    fn pending_suggestion(a: &mut Assistant, bench: &Bench) -> Result<()> {
+        a.input.intent = Intent::History;
+        a.input.prompt = "Create a branch".into();
+        let packet = Packet::prepare(
+            bench,
+            &a.input,
+            0,
+            &[],
+            None,
+            &AtomicBool::new(false),
+            a.send_trace(),
+        )?;
+        let payload: Value = serde_json::from_str(&packet.request.text)?;
+        let response = json!({
+            "request_id": payload["request_id"],
+            "source_sha256": payload["source_sha256"],
+            "rationale": "Try this branch.", "assumptions": [], "affected_ids": [],
+            "operations": [{"tool":"branch","name":"private-branch"}]
+        });
+        let Answer::Approval(action) =
+            packet
+                .request
+                .interpret_with_progress(bench, &response.to_string(), |_| {})?
+        else {
+            panic!("Expected a branch suggestion")
+        };
+        a.approval = Some(action);
+        a.packet = Some(Arc::new(packet));
+        Ok(())
+    }
+
+    #[test]
+    fn opening_the_scanner_distinguishes_unapproved_suggestions_from_active_work() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let bench = Bench::create(&dir.path().join("pins"), true, dir.path())?;
+        let mut a = Assistant::default();
+        pending_suggestion(&mut a, &bench)?;
+        a.log = diagnostics::Log::new(dir.path().join("logs"));
+        a.log.set_enabled(true)?;
+        let review = a.begin_scan().unwrap_err().to_string();
+        assert!(review.contains("Approve or discard"));
+        assert!(a.approval.is_some() && a.packet.is_some() && a.scan.is_none());
+
+        a.invalidate();
+        queue(&mut a, ResultData::Models(Vec::new()));
+        let running = a.begin_scan().unwrap_err().to_string();
+        assert!(running.contains("Finish or cancel"));
+        assert!(a.flight.is_some() && a.scan.is_none());
+        a.receive(&egui::Context::default());
+        a.begin_scan()?;
+
+        let raw = a.log.read()?;
+        assert!(!raw.contains("private-"));
+        let outcomes = raw
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?
+            .into_iter()
+            .filter(|r| r.action == "Open label scanner" && r.status != "started")
+            .collect::<Vec<_>>();
+        assert_eq!(outcomes.len(), 3);
+        for (entry, reason) in outcomes.iter().zip([review, running]) {
+            assert_eq!(entry.status, "blocked");
+            assert_eq!(entry.reason.as_ref(), Some(&reason));
+        }
+        assert_eq!(outcomes[2].status, "succeeded");
+        Ok(())
+    }
+
     #[test]
     fn logged_label_reply_excludes_scanned_fields_and_respects_an_interrupted_opt_in() -> Result<()>
     {
@@ -356,8 +438,8 @@ mod tests {
             .to_string())
         });
         for (interrupt, review) in [(false, true), (false, false), (true, true)] {
-            a.log.clear()?;
             a.begin_scan()?;
+            a.log.clear()?;
             a.scan.as_mut().unwrap().prompt = "Can you read this label?".into();
             let photo = layerwork_media::decode_photo(
                 include_bytes!("../../../../../packaging/layerwork.png"),
