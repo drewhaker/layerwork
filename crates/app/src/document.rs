@@ -582,8 +582,16 @@ mod tests {
         assert!(design.scale_part("rack", f64::NAN).is_err());
         assert!(design.scale_part("missing", 0.5).is_err());
         design.scale_part("rack", 0.5)?;
-        let half = Design::read_supported(&design.bytes()?)?;
-        assert_eq!(half.schema, 7);
+        design.schema = 7;
+        let scaled = design.bytes()?;
+        // Schema 7 recorded scaling before projects carried printer setups.
+        assert!(!String::from_utf8_lossy(&scaled).contains("\"hardware\""));
+        let half = Design::read_supported(&scaled)?;
+        assert_eq!(half.schema, SCHEMA);
+        assert!(half.hardware.is_default());
+        assert_eq!(design.bytes()?, scaled);
+        design.hardware.a1.nozzle = layerwork_domain::Nozzle::Mm06;
+        assert!(Design::read_supported(&design.bytes()?).is_err());
         let part = &half.scene.parts[0];
         assert_eq!(part.placement.scale, 0.5);
         assert_eq!(
