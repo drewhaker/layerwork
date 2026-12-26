@@ -18,7 +18,7 @@ Base and feature shapes also support {"kind":"sphere","diameter_mm":8} and {"kin
 {"tool":"rotate","id":"...","axis":"X","degrees":90}
 {"tool":"duplicate","id":"...","offset_mm":[50,0,0]}
 {"tool":"split","id":"...","axis":"X","offset_mm":20}
-For color tools use only exact profile_id values in available_colors marked compatible=true. Assigned material, band and link IDs describe existing colors only:
+For color tools use only exact profile_id values in available_colors whose compatible_plates includes the target plate number. The compatible flag is for the initially selected plate. Assigned material, band and link IDs describe existing colors only:
 {"tool":"recolor","id":"...","profile_id":"..."} applies one filament to the entire part.
 {"tool":"split_colors","id":"...","axis":"Z","offsets_mm":[4,8],"profile_ids":["...","...","..."]} creates 2–4 registered bands in one part. Each of 1–3 increasing cuts is measured in mm from the placed part's minimum on the chosen bed axis, strictly inside its extent. Provide one more profile ID than cuts, from low to high. Use different colors for adjacent bands. Use split_colors for color bands and split only for separate physical pieces.
 Both color tools replace any previous bands or inlay. Current colors are descriptive. Never invent a match, substitute a hex code for a profile ID or assume an unavailable color is in stock. Ask if the intended filament is unclear.

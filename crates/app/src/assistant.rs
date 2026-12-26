@@ -51,6 +51,7 @@ pub struct SharedColor {
     pub hex: String,
     family: String,
     compatible: bool,
+    compatible_plates: Vec<usize>,
 }
 /// A pinned source and the live editor are independent. Recheck both before
 /// trusting the response and again before publishing any references.
@@ -1001,6 +1002,7 @@ impl Request {
             let mut d = b.design.clone();
             d.select(base.plate)?;
             let mut required = BTreeSet::new();
+            let mut colored = BTreeSet::new();
             for op in operations {
                 let (id, axis, offsets, profiles) = match op {
                     Operation::Recolor { id, profile_id } => {
@@ -1025,15 +1027,20 @@ impl Request {
                     }
                 };
                 ensure!(
-                    profiles.iter().all(|id| self.shared_colors().iter().any(|c| c.profile_id == *id)),
+                    profiles.iter().all(|id| self.shared_colors().iter().any(|c| c.profile_id == *id && c.compatible_plates.contains(&d.plate()))),
                     "The suggestion uses a filament outside the shared colors. Send a fresh request."
                 );
                 b.set_colors(&mut d, &id, axis, &offsets, &profiles)?;
+                colored.insert(d.plate());
                 required.extend(profiles);
             }
-            if !required.is_empty() {
-                d.check_color_process()?;
+            let destination = d.plate();
+            for plate in colored {
+                d.select(plate)?;
+                d.check_color_process()
+                    .map_err(|e| anyhow!("Plate {plate} · {e}"))?;
             }
+            d.select(destination)?;
             let title = if d.count() == 1 {
                 "Review suggested changes".into()
             } else {

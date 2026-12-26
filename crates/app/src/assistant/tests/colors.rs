@@ -347,3 +347,74 @@ fn check_material_constraints_on_the_final_plate_regardless_of_operation_order()
     assert_eq!(before, b.design.bytes()?);
     Ok(())
 }
+
+#[test]
+fn a_valid_final_plate_cannot_hide_too_many_colors_on_a_previous_one() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut b = Bench::create(&temp.path().join("Colors"), true, temp.path())?;
+    let [a, c] = palette(&b)?;
+    let extra = |hex: &str| {
+        b.save_profile(Filament {
+            color: hex.into(),
+            ..Default::default()
+        })
+    };
+    let (red, blue) = (extra("#E22021")?, extra("#203EC0")?);
+    let mut next = b.design.clone();
+    next.apply_edit(Edit::Duplicate {
+        id: "pin-3".into(),
+        new_id: "copy".into(),
+        offset_mm: [36., 0., 0.],
+    })?;
+    b.draft(next)?;
+    let r = Request::capture(&b, &input(), 0, &[])?;
+    let ops = json!([bands("pin-3",&[4.,8.,12.],&[&a,&c,&red,&blue]),{"tool":"add_plate"},
+        {"tool":"add_box","name":"Test","xyz":[20,20,0],"size_mm":[12,12,10]}]);
+    let error = r
+        .interpret(&b, &reply(&r, ops, &["pin-3"]))
+        .err()
+        .context("Expected failure")?;
+    assert!(error
+        .to_string()
+        .contains("Plate 1 · These changes would use more than four"));
+    assert_eq!(b.design.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn compatible_colors_follow_the_target_printer_even_after_navigation() -> Result<()> {
+    use layerwork_domain::Printer;
+    let temp = tempfile::tempdir()?;
+    let mut b = Bench::create(&temp.path().join("Two printers"), true, temp.path())?;
+    let [mut f, _] = example_filaments();
+    f.settings.as_mut().unwrap().printer = Some(Printer::A1);
+    let id = b.save_profile(f)?;
+    set_available(&b, &id, true)?;
+    let mut draft = b.design.clone();
+    draft.add_plate()?;
+    draft.scene.printer = Printer::A1Mini;
+    b.draft(draft)?;
+    let r = Request::capture(&b, &input(), 0, &[])?;
+    let data: Value = serde_json::from_str(&r.text)?;
+    let color = data["available_colors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["profile_id"] == id)
+        .unwrap();
+    assert_eq!(color["compatible"], false);
+    assert_eq!(color["compatible_plates"], json!([1]));
+    let ops = json!([{"tool":"select_plate","plate":1},recolor("pin-3",&id)]);
+    let Answer::Draft(review) = r.interpret(&b, &reply(&r, ops, &["pin-3"]))? else {
+        panic!()
+    };
+    assert_eq!(review.next.scene.parts[0].material, id);
+    assert_eq!(b.design.plate(), 2);
+    b.design.select(1)?;
+    let r = Request::capture(&b, &input(), 0, &[])?;
+    b.design.select(2)?;
+    b.accept(proposal(&b, &r, recolor("pin-3", &id))?)?;
+    assert_eq!(b.design.plate(), 1);
+    assert_eq!(b.design.scene.parts[0].material, id);
+    Ok(())
+}

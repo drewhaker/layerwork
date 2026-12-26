@@ -223,7 +223,7 @@ pub(super) fn snapshot(
         .collect();
     if !pinned {
         colors.truncate(data["available_colors"].as_array().unwrap().len());
-        colors.retain(|color| color.compatible);
+        colors.retain(|color| !color.compatible_plates.is_empty());
     }
     let text = serde_json::to_string(&data)?;
     bounded(&text, limits::MAX_TEXT)

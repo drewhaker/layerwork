@@ -165,7 +165,7 @@ impl Bench {
             .iter_mut()
             .find(|part| part.id == id)
             .context("Select a part on this plate")?;
-        let palette = self.available_colors()?;
+        let palette = self.available_colors(d.scene.printer, d.wall_speed)?;
         for key in profile_ids {
             let f = palette
                 .iter()
@@ -197,7 +197,11 @@ impl Bench {
 
     /// One revision per physical spool, newest first. Preserve duplicate hex
     /// codes since they can have different process limits or materials.
-    pub fn available_colors(&self) -> Result<Vec<Filament>> {
+    fn available_colors(
+        &self,
+        printer: layerwork_domain::Printer,
+        wall_speed: f64,
+    ) -> Result<Vec<Filament>> {
         let lib = self.materials().lib;
         let rows = lib.profile_records()?;
         let shelf = Shelf::from_library(lib, &rows)?;
@@ -211,10 +215,7 @@ impl Bench {
                 profile.id == row.id,
                 "A library revision has the wrong identity"
             );
-            if profile
-                .compatible(self.design.scene.printer, self.design.wall_speed)
-                .is_ok()
-            {
+            if profile.compatible(printer, wall_speed).is_ok() {
                 colors.push(profile);
             }
         }

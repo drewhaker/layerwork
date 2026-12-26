@@ -14,17 +14,24 @@ fn palette(b: &Bench, d: &Design) -> Result<Vec<SharedColor>> {
         }
         let f: Filament = serde_json::from_slice(&row.profile)?;
         ensure!(f.id == row.id, "A library revision has the wrong identity");
-        let compatible = f.compatible(d.scene.printer, d.wall_speed).is_ok();
+        let compatible_plates = d
+            .plates()
+            .enumerate()
+            .filter(|(_, scene)| f.compatible(scene.printer, d.wall_speed).is_ok())
+            .map(|(i, _)| i + 1)
+            .collect::<Vec<_>>();
+        let compatible = compatible_plates.contains(&d.plate());
         colors.push(SharedColor {
             profile_id: f.id,
             name: f.name,
             family: f.family,
             hex: f.color,
             compatible,
+            compatible_plates,
         });
     }
     // Prefer actionable choices if a very large library needs shortening.
-    colors.sort_by_key(|c| !c.compatible);
+    colors.sort_by_key(|c| (!c.compatible, c.compatible_plates.is_empty()));
     Ok(colors)
 }
 
