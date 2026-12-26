@@ -125,6 +125,18 @@ impl Sample {
         }
         let x = (u32::from(self.x) * (image.width - 1) + 500) / 1000;
         let y = (u32::from(self.y) * (image.height - 1) + 500) / 1000;
+        let mut channels_by_strength = [0, 1, 2];
+        channels_by_strength.sort_by_key(|&index| target[index]);
+        let [low, _, high] = channels_by_strength;
+        let corroborates = |rgb: &[u8]| {
+            // Allow brightness to vary with lighting, but a pale colored
+            // strand must retain some of its tint. A plain white label or
+            // black spool can otherwise pass a per-channel tolerance.
+            if target[high] - target[low] > 16 && rgb[high].saturating_sub(rgb[low]) < 8 {
+                return false;
+            }
+            rgb.iter().zip(target).all(|(c, t)| c.abs_diff(t) <= 48)
+        };
         // A 5×5 neighborhood on a 128 px thumbnail smooths compression
         // artifacts and highlights while staying on a small printed swatch.
         let mut channels = [vec![], vec![], vec![]];
@@ -134,7 +146,7 @@ impl Sample {
                 total += 1;
                 let start = ((row * image.width + col) * 4) as usize;
                 let rgb = image.rgba.get(start..start + 3)?;
-                if rgb.iter().zip(target).all(|(c, t)| c.abs_diff(t) <= 48) {
+                if corroborates(rgb) {
                     for (values, &channel) in channels.iter_mut().zip(rgb) {
                         values.push(channel);
                     }
@@ -245,6 +257,22 @@ mod tests {
             assert_eq!(estimate.evidence, "Estimated from swatch · photo 2");
             assert_eq!(scan.printed.color, color);
         }
+    }
+
+    #[test]
+    fn neutral_paper_cannot_confirm_a_pale_tint_but_white_filament_is_supported() {
+        let paper = Preview {
+            width: 8,
+            height: 8,
+            rgba: vec![255; 8 * 8 * 4],
+        };
+        let mut candidate = Sample {
+            hex: "#E4EDFF".into(),
+            ..sample()
+        };
+        assert!(candidate.estimate(std::slice::from_ref(&paper)).is_none());
+        candidate.hex = "#FBFAF9".into();
+        assert_eq!(candidate.estimate(&[paper]).unwrap().hex, "#FFFFFF");
     }
 
     #[test]
