@@ -1039,7 +1039,7 @@ fn dismiss_phone_picker() -> Result<()> {
         assert!(d
             .targets
             .contains_key("Which network does your phone share?"));
-        assert!(!d.targets.contains_key("Done"));
+        assert!(!d.targets.keys().any(|s| s.ends_with("Done")));
         assert!(d.app.assistant.media.included().is_err());
         d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
         assert!(!d.app.assistant.media.phone_active());
@@ -1571,6 +1571,18 @@ fn attach_local_photos() -> Result<()> {
                 "scan={scan}, {:?}",
                 d.targets.keys()
             );
+            if !scan {
+                d.size = vec2(460., 720.);
+                d.draw(vec![]);
+                d.draw(vec![]);
+                assert!(
+                    d.targets.keys().any(|s| s.ends_with("Done")),
+                    "Unable to finish cropping"
+                );
+                d.size = vec2(1586., 992.);
+                d.draw(vec![]);
+                d.draw(vec![]);
+            }
             d.click("Close");
             assert!(!d.targets.contains_key("Left"));
             d.click("Remove");

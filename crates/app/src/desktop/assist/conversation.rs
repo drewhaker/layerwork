@@ -696,25 +696,28 @@ impl App {
                     });
                 });
                 ui.separator();
+                let footer =
+                    if dialog == Dialog::Attachments && !self.assistant.media.phone_active() {
+                        60.
+                    } else {
+                        0.
+                    };
                 egui::ScrollArea::vertical()
                     .id_salt(dialog)
-                    .max_height((size.y - 172.).max(120.))
+                    .max_height((size.y - 172. - footer).max(120.))
                     .show(ui, |ui| match dialog {
-                        Dialog::Attachments => {
-                            self.attachment_controls(ui);
-                            let a = &mut self.assistant;
-                            if a.flight.is_none()
-                                && !a.media.phone_active()
-                                && action(ui, "Done", "check", ui.available_width(), 48., true)
-                                    .clicked()
-                            {
-                                a.focus_prompt = true;
-                                close = true;
-                            }
-                        }
+                        Dialog::Attachments => self.attachment_controls(ui),
                         Dialog::Approval => self.approval_ui(ui),
                         Dialog::Names => self.reference_names(ui),
                     });
+                if dialog == Dialog::Attachments
+                    && self.assistant.flight.is_none()
+                    && !self.assistant.media.phone_active()
+                    && action(ui, "Done", "check", ui.available_width(), 48., true).clicked()
+                {
+                    self.assistant.focus_prompt = true;
+                    close = true;
+                }
             });
         if !self.busy && self.picker.is_none() && (close || response.should_close()) {
             self.assistant.media.stop_phone();
