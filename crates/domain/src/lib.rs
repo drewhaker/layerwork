@@ -190,11 +190,7 @@ impl Part {
         if !next.scale.is_finite() || next.scale <= 0. {
             return Err("Enter a positive, finite scale".into());
         }
-        let bounds = self.bounds()?;
-        let mut pivot = bounds.min;
-        for (axis, value) in pivot.iter_mut().enumerate().take(2) {
-            *value = (bounds.min[axis] + bounds.max[axis]) * 0.5;
-        }
+        let pivot = self.bounds()?.base_center();
         for (value, center) in next.xyz.iter_mut().zip(pivot) {
             *value += (*value - center) * (factor - 1.);
         }

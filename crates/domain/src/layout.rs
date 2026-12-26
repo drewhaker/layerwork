@@ -12,6 +12,15 @@ impl Bounds {
     pub fn size(self) -> [f64; 3] {
         std::array::from_fn(|i| self.max[i] - self.min[i])
     }
+
+    /// The center of the bottom face stays fixed during uniform scaling.
+    pub fn base_center(self) -> [f64; 3] {
+        [
+            (self.min[0] + self.max[0]) * 0.5,
+            (self.min[1] + self.max[1]) * 0.5,
+            self.min[2],
+        ]
+    }
 }
 
 impl Mesh {

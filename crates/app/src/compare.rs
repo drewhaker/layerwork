@@ -153,15 +153,35 @@ fn compare_part(old: &Part, new: &Part, out: &mut Vec<String>) {
     if old.name != new.name {
         out.push(format!("Renamed {} → {}", old.name, new.name));
     }
-    if old.placement != new.placement {
+    if old.placement.scale != new.placement.scale {
         out.push(format!(
-            "{} placement: {:?} → {:?}",
-            new.name, old.placement, new.placement
+            "{} scale · {:.2}% → {:.2}%",
+            new.name,
+            old.placement.scale * 100.,
+            new.placement.scale * 100.
+        ));
+    }
+    if old.placement.rotation_deg != new.placement.rotation_deg {
+        out.push(format!(
+            "{} rotation · {:.2}° → {:.2}°",
+            new.name, old.placement.rotation_deg, new.placement.rotation_deg
         ));
     }
     if old.shape != new.shape || old.placement != new.placement {
         if let (Ok(a), Ok(b)) = (old.bounds(), new.bounds()) {
-            if a.size() != b.size() {
+            let (start, end) = (a.base_center(), b.base_center());
+            let [dx, dy, dz]: [f64; 3] = std::array::from_fn(|i| end[i] - start[i]);
+            if [dx, dy, dz].iter().any(|v| v.abs() > 1e-6) {
+                out.push(format!(
+                    "{} moved · X {dx:+.2}  Y {dy:+.2}  Z {dz:+.2} mm",
+                    new.name
+                ));
+            }
+            if a.size()
+                .iter()
+                .zip(b.size())
+                .any(|(v, w)| (v - w).abs() > 1e-6)
+            {
                 let [x, y, z] = a.size();
                 let [w, d, h] = b.size();
                 out.push(format!(
