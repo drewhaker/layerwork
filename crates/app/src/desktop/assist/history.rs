@@ -45,7 +45,12 @@ fn panel(ui: &Ui, r: Rect) {
 
 /// Always show the actual names from the validated operation. Free-form
 /// model prose stays in the full approval sheet alongside the consequences.
-pub(super) fn plan(ui: &mut Ui, logo: &egui::TextureHandle, proposal: HistoryPlan<'_>) -> bool {
+pub(super) fn plan(
+    ui: &mut Ui,
+    logo: &egui::TextureHandle,
+    proposal: HistoryPlan<'_>,
+    draft: bool,
+) -> bool {
     let w = ui.available_width();
     let narrow = w < 338.;
     let gutter = if narrow { 38. } else { 56. };
@@ -56,7 +61,15 @@ pub(super) fn plan(ui: &mut Ui, logo: &egui::TextureHandle, proposal: HistoryPla
     if let Some(tag) = proposal.tag {
         fields.push(("tag", "Add tag", tag));
     }
-    fields.push(("git-commit-horizontal", "From", &proposal.revision[..8]));
+    fields.push((
+        "git-commit-horizontal",
+        "From",
+        if draft {
+            "Draft"
+        } else {
+            &proposal.revision[..8]
+        },
+    ));
     let h = 47. * fields.len() as f32 + 7.;
     let (row, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     let card = rect(row, gutter, 0., w - gutter, h);

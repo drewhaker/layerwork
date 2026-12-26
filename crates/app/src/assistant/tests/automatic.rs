@@ -82,3 +82,72 @@ fn operations_can_use_other_plates_without_borrowing_the_wrong_part_ids() -> Res
     assert_eq!(b.design.plate(), 2);
     Ok(())
 }
+
+#[test]
+fn fork_before_modeling_saves_all_original_plates_and_imports_only_after_review() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut b = Bench::create(&temp.path().join("fixture"), true, temp.path())?;
+    let mut second = b.design.clone();
+    second.add_plate()?;
+    b.draft(second)?;
+    let stl =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+    b.accept(b.import_preview(&stl, 1., Default::default(), &Default::default())?)?;
+    let original = b.design.bytes()?;
+    let starting_head = b.project.head()?;
+    let parent = b.project.branch()?;
+    let hash = b.design.sources.values().next().unwrap().clone();
+    let request = make_request(&b, Intent::Auto)?;
+    let branch = |name| json!({"tool":"branch","name":name});
+    let select = json!({"tool":"select_plate","plate":1});
+    for bad in [
+        json!([branch("invalid/name"), select, pin(9.)]),
+        json!([branch("main"), select, pin(9.)]),
+        json!([branch("trial"), select, pin(-5.)]),
+        json!([branch("trial"), branch("two")]),
+        json!([select, pin(9.), branch("trial")]),
+        json!([branch("trial"),{"tool":"commit","message":"no"}]),
+    ] {
+        let ids: &[&str] = if bad.to_string().contains("pin-3") {
+            &["pin-3"]
+        } else {
+            &[]
+        };
+        assert!(request.interpret(&b, &reply(&request, bad, ids)).is_err());
+    }
+    let propose = |b: &Bench, name| -> Result<_> {
+        let Answer::Draft(review) = request.interpret(
+            b,
+            &reply(&request, json!([branch(name), select, pin(9.)]), &["pin-3"]),
+        )?
+        else {
+            panic!()
+        };
+        assert!(review.branch.as_ref().unwrap().saves_checkpoint());
+        Ok(*review)
+    };
+    drop(propose(&b, "discarded")?);
+    let invalidated = propose(&b, "taken")?;
+    b.project.tag("taken", "HEAD")?;
+    assert!(b.accept(invalidated).is_err());
+    assert_eq!(b.project.head()?, starting_head);
+    assert_eq!(b.project.branch()?, parent);
+    assert_eq!(
+        Design::read(&b.project.draft()?.unwrap())?.bytes()?,
+        original
+    );
+    assert!(b.project.resolve("discarded").is_err());
+    b.accept(propose(&b, "trial")?)?;
+    assert_eq!(b.project.branch()?, "trial");
+    assert_eq!(b.project.head()?, b.project.resolve(&parent)?);
+    assert_ne!(b.project.head()?, starting_head);
+    assert_eq!(Design::read(&b.project.scene(&parent)?)?.bytes()?, original);
+    assert_eq!(b.project.asset(&parent, &hash)?, std::fs::read(stl)?);
+    assert_eq!(b.design.nonempty_plates(), [1, 2]);
+    assert!(matches!(b.design.scene.parts[0].shape, Shape::Pin(p) if p.shank_mm==9.));
+    assert!(b.project.draft()?.is_some());
+    b.undo()?;
+    assert_eq!(b.design.bytes()?, original);
+    assert!(b.project.draft()?.is_none());
+    Ok(())
+}

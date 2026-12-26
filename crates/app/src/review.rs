@@ -46,12 +46,51 @@ impl Base {
     }
 }
 
+/// A fork is part of the review, so discarding a preview cannot create
+/// references or save the original branch's outstanding changes.
+pub struct NewBranch {
+    pub name: String,
+    draft: Option<String>,
+}
+
+impl NewBranch {
+    pub fn capture(b: &Bench, name: &str) -> Result<Self> {
+        b.project.check_new_refs(Some(name), None)?;
+        Ok(Self {
+            name: name.to_owned(),
+            draft: b.project.draft()?.as_deref().map(digest),
+        })
+    }
+
+    pub fn saves_checkpoint(&self) -> bool {
+        self.draft.is_some()
+    }
+
+    pub fn check(&self, b: &Bench) -> Result<()> {
+        b.project.check_new_refs(Some(&self.name), None)?;
+        ensure!(
+            b.project.draft()?.as_deref().map(digest) == self.draft,
+            "The draft changed. Review the branch again."
+        );
+        Ok(())
+    }
+
+    pub fn create(self, b: &mut Bench) -> Result<()> {
+        self.check(b)?;
+        let message = self
+            .saves_checkpoint()
+            .then(|| format!("Before branching to {}", self.name));
+        b.fork_current(&self.name, message.as_deref())
+    }
+}
+
 pub struct Review {
     pub base: Base,
     pub title: String,
     pub next: Design,
     pub warnings: Vec<String>,
     pub assets: Vec<Vec<u8>>,
+    pub branch: Option<NewBranch>,
     required_stock: BTreeSet<String>,
 }
 impl Review {
@@ -65,6 +104,7 @@ impl Review {
             next,
             warnings: vec![],
             assets: vec![],
+            branch: None,
             required_stock: BTreeSet::new(),
         })
     }
@@ -158,6 +198,15 @@ impl Bench {
             "The draft or checkpoint changed. Review a fresh preview."
         );
         self.check_stock(&review.next.profiles, &review.required_stock)?;
+        if let Some(branch) = review.branch {
+            ensure!(
+                self.design.bytes()? != review.next.bytes()?,
+                "These values are already applied"
+            );
+            branch.create(self)?;
+            return self.write_edit(review.next, review.assets)
+                .context("The new branch was created but its edit could not be saved. The original checkpoint is intact.");
+        }
         self.write_edit(review.next, review.assets)
     }
     pub fn write_edit(&mut self, next: Design, added_assets: Vec<Vec<u8>>) -> Result<()> {

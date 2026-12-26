@@ -315,6 +315,7 @@ impl App {
             self.chat_preview(ui);
             if self.preview.is_none() {
                 self.assistant.question.clear();
+                self.assistant.answer.clear();
             }
             return;
         }
@@ -344,7 +345,7 @@ impl App {
         }
         if let Some(p) = &a.approval {
             if let Some(plan) = p.history_plan() {
-                if super::history::plan(ui, &self.logo, plan) {
+                if super::history::plan(ui, &self.logo, plan, p.saves_checkpoint()) {
                     self.assistant.dialog = Some(Dialog::Approval);
                 }
                 return;

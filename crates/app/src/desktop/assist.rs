@@ -786,6 +786,7 @@ impl App {
         };
         ui.label(&approval.description);
         let label = match approval.intent() {
+            Intent::History if approval.saves_checkpoint() => "Save checkpoint and branch",
             Intent::Label => "Review fields in editor",
             Intent::Export => "Review handoff",
             _ => "Approve this action",

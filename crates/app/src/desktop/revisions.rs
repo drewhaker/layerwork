@@ -197,6 +197,24 @@ impl App {
         let Some(preview) = self.preview.as_ref() else {
             return;
         };
+        let (caption, short) = if let Some(branch) = &preview.review.branch {
+            if branch.saves_checkpoint() {
+                ui.strong(format!(
+                    "Save a checkpoint on {}?",
+                    preview.review.base.branch
+                ));
+                ui.label(format!("Save every plate and import, then apply these changes only on the new branch “{}”.", branch.name));
+                ("Save, branch and apply", "Save & branch")
+            } else {
+                ui.label(format!(
+                    "Apply only on a new branch named “{}”. The current branch stays unchanged.",
+                    branch.name
+                ));
+                ("Branch and apply", "Branch")
+            }
+        } else {
+            ("Apply preview", "Apply")
+        };
         for error in &preview.errors {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
@@ -208,7 +226,7 @@ impl App {
             ui.allocate_exact_size(vec2(ui.available_width(), 52.), egui::Sense::hover());
         let narrow = row.width() < 319.;
         let w = row.width() - if narrow { 96. } else { 126. };
-        let apply = preview_action(ui, rect(row, 0., 0., w, 52.), "Apply preview", "Apply");
+        let apply = preview_action(ui, rect(row, 0., 0., w, 52.), caption, short);
         let gap = if narrow { 8. } else { 14. };
         let mut side = super::widgets::zone(
             ui,
@@ -227,6 +245,7 @@ impl App {
             let selection = preview.objects.get(self.selected).map(|o| o.id.clone());
             self.act(action, move |b| {
                 let added = preview.added().map(str::to_owned);
+                let branch = preview.review.branch.as_ref().map(|plan| plan.name.clone());
                 b.accept(preview.review)?;
                 Ok(if added.is_some() {
                     Notice {
@@ -236,7 +255,10 @@ impl App {
                 } else {
                     Notice {
                         selection,
-                        ..note("Preview applied to draft")
+                        ..note(branch.map_or_else(
+                            || "Preview applied to draft".into(),
+                            |name| format!("Changes applied to {name}"),
+                        ))
                     }
                 })
             });

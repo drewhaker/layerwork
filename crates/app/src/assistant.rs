@@ -3,7 +3,7 @@
 mod context;
 use crate::{
     materials::Claims,
-    review::{Base, Review},
+    review::{Base, NewBranch, Review},
     workbench::{printer_name, Bench, Design, Filament},
 };
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -719,6 +719,20 @@ pub struct Pending {
     pub description: String,
     reply_end: usize,
     op: Operation,
+    fork: Option<NewBranch>,
+}
+
+fn check_name(name: &str) -> Result<()> {
+    ensure!(
+        !name.is_empty()
+            && name.len() <= 96
+            && !name.starts_with('-')
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)),
+        "Use a short branch or tag name without paths"
+    );
+    Ok(())
 }
 
 impl Request {
@@ -759,7 +773,11 @@ impl Request {
                 && r.affected_ids.into_iter().collect::<BTreeSet<_>>() == targets,
             "The response targets parts outside the active plate or its stated change list"
         );
+        let branch_and_edit = self.intent == Intent::Auto
+            && r.operations.len() > 1
+            && matches!(r.operations.first(), Some(Operation::Branch { .. }));
         let kind = match self.intent {
+            Intent::Auto if branch_and_edit => Intent::Design,
             Intent::Auto => r
                 .operations
                 .first()
@@ -776,7 +794,7 @@ impl Request {
         let mut plate_count = self.others.len() + 1;
         for (index, op) in r.operations.iter().enumerate() {
             ensure!(
-                op.intent() == kind,
+                op.intent() == kind || (branch_and_edit && index == 0),
                 "The proposal falls outside the selected request type"
             );
             if let Some(pinned) = &self.pinned {
@@ -909,12 +927,21 @@ impl Request {
         mut progress: impl FnMut(&'static str),
     ) -> Result<Answer> {
         let base = self.current(b)?;
-        let (mut explain, reply_end, operations) = self.checked(text)?;
+        let (mut explain, reply_end, mut operations) = self.checked(text)?;
         if operations.is_empty() {
             return Ok(Answer::Explanation(explain));
         }
         for operation in &operations {
             progress(operation.proposal());
+        }
+        let mut fork = None;
+        if operations.len() > 1 {
+            if let Operation::Branch { name } = &operations[0] {
+                check_name(name)?;
+                fork = Some(NewBranch::capture(b, name)?);
+                operations.remove(0);
+                explain.truncate(reply_end);
+            }
         }
         if operations[0].intent() == Intent::Design {
             let mut d = b.design.clone();
@@ -959,6 +986,7 @@ impl Request {
                 format!("Review changes · Plate {}", d.plate())
             };
             let mut review = Review::new(b, title, d)?;
+            review.branch = fork;
             review.require_stock(required);
             review.warnings.push(explain);
             return Ok(Answer::Draft(Box::new(review)));
@@ -971,18 +999,24 @@ impl Request {
                     .history_plan(checkpoint)
                     .context("Missing checkpoint action")?;
                 for name in plan.branch.into_iter().chain(plan.tag) {
-                    ensure!(
-                        !name.is_empty()
-                            && name.len() <= 96
-                            && !name.starts_with('-')
-                            && name
-                                .chars()
-                                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)),
-                        "Use a short branch or tag name without paths"
-                    );
+                    check_name(name)?;
                 }
                 b.project.check_new_refs(plan.branch, plan.tag)?;
-                explain.push_str(&format!("\nUses checkpoint {checkpoint} and every saved plate. Any draft stays on its original branch."));
+                if let Some(name) = plan
+                    .branch
+                    .filter(|_| self.intent == Intent::Auto && self.pinned.is_none())
+                {
+                    let target = NewBranch::capture(b, name)?;
+                    if target.saves_checkpoint() {
+                        explain.push_str(&format!("\nSave a checkpoint on {} before branching? The checkpoint includes every plate, color and pending import.", base.branch));
+                    } else {
+                        explain
+                            .push_str("\nIncludes every plate and part at the current checkpoint.");
+                    }
+                    fork = Some(target);
+                } else {
+                    explain.push_str(&format!("\nUses checkpoint {checkpoint} and every saved plate. Any draft stays on its original branch."));
+                }
             }
             Operation::Commit { message } => {
                 ensure!(b.project.draft()?.is_some(), "There is no draft to commit");
@@ -1018,11 +1052,16 @@ impl Request {
             description: explain,
             reply_end,
             op,
+            fork,
         })))
     }
 }
 
 impl Pending {
+    pub fn saves_checkpoint(&self) -> bool {
+        self.fork.as_ref().is_some_and(NewBranch::saves_checkpoint)
+    }
+
     pub fn intent(&self) -> Intent {
         self.op.intent()
     }
@@ -1051,6 +1090,7 @@ impl Pending {
             reply_end: 0,
             description:format!("Create branch “{branch}” and tag “{tag}” at {revision}. Both will include every plate and part. Your current branch and its draft will stay in place."),
             op: Operation::BranchAndTag {branch:branch.into(),tag:tag.into()},
+            fork: None,
         })
     }
 
@@ -1073,9 +1113,26 @@ impl Pending {
         }
         let message = match self.op {
             Operation::Branch { name } if self.pinned.is_none() => {
-                b.project.fork(&name, &self.base.head)?;
-                b.reload()?;
+                if let Some(branch) = self.fork {
+                    branch.create(b)?;
+                } else {
+                    b.project.fork(&name, &self.base.head)?;
+                    b.reload()?;
+                }
                 format!("Opened branch {name}")
+            }
+            Operation::BranchAndTag { branch, tag } if self.fork.is_some() => {
+                let plan = self.fork.context("Missing branch plan")?;
+                plan.check(b)?;
+                b.project.check_new_refs(Some(&branch), Some(&tag))?;
+                let revision = if plan.saves_checkpoint() {
+                    b.commit(&format!("Before branching to {branch}"))?
+                } else {
+                    self.base.head
+                };
+                b.project
+                    .create_refs(&revision, Some(&branch), Some(&tag))?;
+                format!("Created branch {branch} and tag {tag}")
             }
             Operation::Branch { .. } | Operation::Tag { .. } | Operation::BranchAndTag { .. } => {
                 let plan = self.history_plan().context("Missing checkpoint action")?;
