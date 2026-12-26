@@ -23,6 +23,19 @@ start_layerwork_demo
 
 From a source checkout, `cargo test --locked -p layerwork desktop::workflow::managed_workspace` exercises the desktop widgets with a private home. The [project guide](recovery.md#manage-projects-by-name) explains location changes and which names follow folder changes.
 
+## Test placement and scaling
+
+Create a box on an empty plate. Choose **Move**, drag it near a corner and choose **Apply move**. Use **Duplicate** and **Place copy**, then delete one of the two. Discard the first deletion, approve the second and undo it. Both parts should return.
+
+Select one copy, enter **150%** for Scale and fold and reopen **Dimensions**. Each dimension should be 1.5 times its previous value. Apply the preview. Check that the other copy is unchanged, then save a checkpoint and reopen the project. Review the fit warning if the larger part overlaps its neighbor.
+
+```sh
+cargo test --locked -p layerwork placement_controls_preview
+cargo test --locked -p layerwork uniform_scale_updates
+cargo test --locked -p layerwork percentage_is_absolute
+cargo test --locked -p layerwork-domain --test scale
+```
+
 ## Check branching and chat continuity
 
 1. In **Settings**, check the version directly below the heading. Create a project, add two plates and import a part. Apply the import preview and leave the draft uncommitted.

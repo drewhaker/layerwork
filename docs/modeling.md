@@ -2,6 +2,17 @@
 
 All distances use millimeters. The fit report measures the geometry in printer coordinates after rotation and placement. A preview lets you inspect a change before applying it to your draft. Switching printer changes the envelope used for validation.
 
+## Place and scale a part
+
+The grid stops at the edge of your printer’s plate. The fit check includes the brim and reserved areas. Select a part on the plate or in its thumbnail strip, then open **Part**.
+
+- Choose **Move** to drag it in the top view. You can also type an X and Y offset, or use **Center on plate**. Zoom with the wheel or pinch. Pan with the middle button or two fingers. Choose **Apply move** or **Cancel**.
+- Choose **Duplicate** and position the copy with the same controls. **Place copy** leaves the original in place. A fit problem opens a review before you save.
+- **Delete** shows what would be removed. Choose **Apply preview** to remove the part, or **Discard** to keep it. Other copies retain their source and material assignments.
+- Use **Scale** for a uniform percentage. At 150%, a 24 × 16 × 12 mm part becomes 36 × 24 × 18 mm. The center on the plate and bottom height stay fixed. Color band boundaries move proportionally. **Dimensions** shows the resulting print measurements. Fold it to hide the individual fields without losing your input.
+
+Choose **Preview edit** for scale and dimension changes. Check the result, then apply or discard. **Undo** and **Redo** cover changes to the draft until you save a checkpoint. A scale of 100% restores the multiplier on the current shape. It preserves separate changes to the shape’s dimensions.
+
 ## Color a part
 
 **Set up your shelf.** Choose **Filaments → Add new** to enter a spool. For a packaging photo, choose **Scan** and review every suggested setting before saving it. The [filament shelf](evidence/filament-shelf.png) shows the current in-stock revisions. Select a spool to see its settings, tests and linked profiles. Use the **…** menu for profile revisions, processes and print tests.
