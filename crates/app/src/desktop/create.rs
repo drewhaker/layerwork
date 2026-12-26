@@ -630,22 +630,4 @@ impl App {
         );
         Ok(())
     }
-    pub(super) fn spice_sample(&mut self) {
-        let directory = self.defaults.directory();
-        self.submit(
-            "Create Spice rack sample",
-            Box::new(move |b| {
-                let mut bench = projects::managed::create(
-                    &directory?,
-                    "Spice rack",
-                    Printer::A1,
-                    true,
-                    &data_dir()?,
-                )?;
-                bench.finish_spice_sample()?;
-                *b = Some(bench);
-                projects::recent("")
-            }),
-        );
-    }
 }

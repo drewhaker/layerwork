@@ -223,9 +223,6 @@ impl App {
         if item(ui, "folders", "Open & manage projects", false) {
             self.navigate(Panel::Projects);
         }
-        if item(ui, "boxes", "Create Spice rack sample", false) {
-            self.spice_sample();
-        }
         if self.view.as_ref().is_some_and(|v| v.recovered)
             && item(ui, "check", "Resume recovered copy", true)
         {

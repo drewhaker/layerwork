@@ -279,7 +279,7 @@ impl App {
 
     fn projects_header(&mut self, ui: &mut Ui) {
         let width = ui.available_width();
-        let compact = width < 740.;
+        let compact = width < 380.;
         let (row, _) = ui.allocate_exact_size(
             vec2(width, if compact { 112. } else { 58. }),
             Sense::hover(),
@@ -294,35 +294,6 @@ impl App {
         );
         let top = if compact { 62. } else { 5. };
         let create_width = if width < 470. { 147. } else { 189. };
-        let sample_width = (width - create_width - 12.).min(268.);
-        let mut sample = zone(
-            ui,
-            "sample",
-            rect(
-                row,
-                width - create_width - sample_width - 12.,
-                top,
-                sample_width,
-                50.,
-            ),
-        );
-        if action(
-            &mut sample,
-            if sample_width < 250. {
-                "Spice rack"
-            } else {
-                "Spice rack sample"
-            },
-            "boxes",
-            sample_width,
-            48.,
-            false,
-        )
-        .on_hover_text("Create an editable Spice rack sample")
-        .clicked()
-        {
-            self.spice_sample();
-        }
         let mut create = zone(
             ui,
             "new",
@@ -502,7 +473,7 @@ impl App {
             ui.add_space(14.);
             ui.label(
                 RichText::new(if self.projects.recent.is_empty() {
-                    "Create a project or try the Spice rack sample. Your projects will appear here."
+                    "Your projects will appear here."
                 } else if query.is_empty() {
                     "Select Show archived to see your archived projects."
                 } else {

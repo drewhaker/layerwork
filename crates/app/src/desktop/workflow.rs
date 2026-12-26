@@ -129,6 +129,25 @@ impl Desktop {
         self.draw(events);
     }
 
+    // The old desktop sample still exercises multi-plate history, export and
+    // material compatibility. Load it like any previously saved project.
+    fn open_legacy_project(&mut self) -> Result<()> {
+        let mut legacy = projects::managed::create(
+            &self.app.defaults.directory()?,
+            "Spice rack",
+            Printer::A1,
+            true,
+            &data_dir()?,
+        )?;
+        legacy.finish_spice_sample()?;
+        drop(legacy);
+        self.app
+            .submit("Refresh project list", Box::new(|_| projects::recent("")));
+        self.draw(vec![]);
+        self.click("Spice rack");
+        Ok(())
+    }
+
     fn add_spool(&mut self, name: &str, color: &str) {
         self.click("Add new");
         self.click_at(self.targets["Profile name"] + vec2(0., 32.));
@@ -258,11 +277,45 @@ fn local_debug_logs() -> Result<()> {
 }
 
 #[test]
+fn projects_start_empty_and_keep_user_titles() -> Result<()> {
+    isolated("projects_start_empty_and_keep_user_titles", |_home| {
+        let mut d = Desktop::new();
+        assert!(d.targets.contains_key("Create new project"));
+        assert!(!d.targets.keys().any(|label| label.contains("Spice rack")));
+        d.click("Open project");
+        assert!(d.targets.contains_key("Create new project"));
+        assert!(!d.targets.keys().any(|label| label.contains("Spice rack")));
+        d.click("Open & manage projects");
+        assert!(d.app.projects.recent.is_empty());
+        assert!(d.targets.contains_key("Your projects will appear here."));
+        assert!(!d.targets.keys().any(|label| label.contains("Spice rack")));
+
+        // A title used by an older example is still a valid project name.
+        d.click("Create new");
+        d.replace("Drawer organizer", "Spice rack");
+        d.click("Create project");
+        assert!(d.view().objects.is_empty());
+        let id = d.view().project_id.clone();
+        drop(d);
+        let mut d = Desktop::new();
+        assert_eq!(d.app.projects.recent.len(), 1);
+        assert!(!d
+            .targets
+            .keys()
+            .any(|label| label.contains("Spice rack sample")));
+        d.click("Spice rack");
+        assert_eq!(d.view().project_id, id);
+        assert!(d.view().objects.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
 fn logging_during_preview() -> Result<()> {
     isolated("logging_during_preview", |_home| {
         let mut d = Desktop::new();
         d.alt(Key::Num6);
-        d.click("Spice rack sample");
+        d.open_legacy_project()?;
         let open_log = || key(Key::L, Modifiers::COMMAND | Modifiers::SHIFT).to_vec();
         d.click("Inlay · Honey");
         d.click("Shoulder ring");
@@ -451,7 +504,7 @@ fn managed_steps(home: PathBuf) -> Result<()> {
     assert!(!d.view().recovered);
     assert_eq!(d.view().project_id, id);
     d.alt(Key::Num6);
-    d.click("Spice rack sample");
+    d.open_legacy_project()?;
     assert_eq!(d.view().objects.len(), 5);
     assert_eq!(d.view().design.nonempty_plates(), [1, 2]);
     assert_eq!(d.view().root, projects.join("Spice rack"));
@@ -783,7 +836,7 @@ fn filament_steps(home: PathBuf) -> Result<()> {
     assert_eq!(d.view().head, head);
     assert!(!d.view().dirty);
     d.alt(Key::Num6);
-    d.click("Spice rack sample");
+    d.open_legacy_project()?;
     assert!(d.view().stock.is_available(&white));
     assert_eq!(d.view().stock.stock_label(&id), Some("Dry box 2"));
     Ok(())
@@ -933,7 +986,7 @@ fn local_pin_chat() -> Result<()> {
     isolated("local_pin_chat", |_home| {
         let mut d = Desktop::new();
         d.alt(Key::Num6);
-        d.click("Spice rack sample");
+        d.open_legacy_project()?;
         d.alt(Key::Num3);
         d.app.log.set_enabled(true)?;
         d.replace("Ask about this plate…", "Unsent private draft");
@@ -980,7 +1033,7 @@ fn local_history_chat() -> Result<()> {
     isolated("local_history_chat", |_home| {
         let mut d = Desktop::new();
         d.alt(Key::Num6);
-        d.click("Spice rack sample");
+        d.open_legacy_project()?;
         let rev = d.view().head.clone();
         d.app.model_state.past = Some(workspace::Past::new(rev.clone(), d.view().design.clone())?);
         d.alt(Key::Num3);
