@@ -542,9 +542,21 @@ impl App {
             editor.request_focus();
             editor.scroll_to_me(None);
         }
+        // egui's consume_key(NONE, Enter) also matches Shift+Enter. Only
+        // submit an unmodified, non-repeating key press in this editor.
         let submit = a.dialog.is_none()
             && editor.has_focus()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+            && ui.input_mut(|i| {
+                let mut submit = false;
+                i.events.retain(|e| {
+                    let plain_enter = matches!(e, egui::Event::Key {
+                        key:egui::Key::Enter, pressed:true, repeat:false, modifiers, ..
+                    } if modifiers.is_none());
+                    submit |= plain_enter;
+                    !plain_enter
+                });
+                submit
+            });
         ui.painter().rect_stroke(
             input,
             12,

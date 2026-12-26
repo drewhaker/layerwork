@@ -1052,3 +1052,47 @@ fn dismiss_phone_picker() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn shift_enter_keeps_a_multiline_draft_until_plain_enter() -> Result<()> {
+    isolated(
+        "shift_enter_keeps_a_multiline_draft_until_plain_enter",
+        |_| {
+            use serde_json::{json, Value};
+            let mut d = Desktop::new();
+            d.replace("Drawer organizer", "Multiline");
+            d.click("Create project");
+            d.alt(Key::Num3);
+            let (tx, rx) = mpsc::channel();
+            d.app.assistant.fixture(move |body, _| {
+                let data: Value = serde_json::from_str(body)?;
+                tx.send(data["request"].clone())?;
+                Ok(
+                    json!({"request_id":data["request_id"],"source_sha256":data["source_sha256"],
+               "rationale":"Reply","assumptions":[],"operations":[],"affected_ids":[]})
+                    .to_string(),
+                )
+            });
+            d.draw(vec![]);
+            d.replace("Ask about this plate…", "Make a hook");
+            d.draw(key(Key::Enter, Modifiers::SHIFT).to_vec());
+            assert!(
+                !d.app.assistant.sending() && rx.try_recv().is_err(),
+                "Shift+Enter sent a message"
+            );
+            d.draw(vec![Event::Text("Keep the back flat".into())]);
+            d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
+            assert_eq!(
+                rx.recv_timeout(Duration::from_secs(5))?,
+                "Make a hook\nKeep the back flat"
+            );
+            let until = Instant::now() + Duration::from_secs(8);
+            while d.app.assistant.sending() {
+                assert!(Instant::now() < until);
+                d.draw(vec![]);
+            }
+            assert!(rx.try_recv().is_err());
+            Ok(())
+        },
+    )
+}
