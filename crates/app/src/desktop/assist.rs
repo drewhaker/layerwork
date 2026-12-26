@@ -602,111 +602,6 @@ impl Packet {
     }
 }
 
-impl Assistant {
-    fn compose(
-        &mut self,
-        ui: &mut egui::Ui,
-        v: &View,
-        index: usize,
-        past: Option<&workspace::Past>,
-    ) -> bool {
-        let d = past.map_or(&v.design, |p| &p.design);
-        let mut intent = self.input.intent;
-        ui.horizontal_wrapped(|ui| {
-            for (choice, label) in [
-                (Intent::Design, "Model"),
-                (Intent::Reference, "From photo"),
-                (Intent::Inspect, "Ask"),
-                (Intent::History, "History"),
-                (Intent::Test, "Test result"),
-                (Intent::Label, "Scan label"),
-                (Intent::Export, "Handoff"),
-            ] {
-                if past.is_none() || matches!(choice, Intent::History | Intent::Inspect) {
-                    ui.selectable_value(&mut intent, choice, label);
-                }
-            }
-        });
-        if intent != self.input.intent {
-            self.change_intent(intent);
-        }
-        let i = &mut self.input;
-        ui.label(match intent{
-            Intent::Design=>"Describe an edit or a new dimensioned part.",
-            Intent::Reference=>"Describe the reference photo and the feature you measured.",
-            Intent::Inspect=>"Ask about the selected geometry, fit or revisions. This mode only returns an explanation.",
-            Intent::History if past.is_some()=>"Ask for a branch, tag or both from this checkpoint. Use distinct names. Your current draft stays in place.",
-            Intent::History=>"Request a branch, tag or checkpoint. Branches and tags include every saved plate.",
-            Intent::Test=>"Describe your physical test of the selected part at this checkpoint.",
-            Intent::Export=>"Ask to prepare the local Studio handoff. File creation requires a separate confirmation.",
-            Intent::Label=>"Add one or more label photos. Printed claims go to your profile editor for review.",
-        });
-        if self.log.is_enabled() {
-            ui.label(crate::skin::strong(CHAT_LOG_NOTICE, 16.));
-        }
-        let wide = ui.available_width() >= 480.;
-        let mut send = false;
-        let prompt = ui
-            .horizontal(|ui| {
-                let space = if wide { 165. } else { 10. };
-                let text = ui.add(
-                    egui::TextEdit::multiline(&mut i.prompt)
-                        .desired_width(ui.available_width() - space)
-                        .hint_text("Describe what you want to make or change…")
-                        .desired_rows(4)
-                        .char_limit(8192),
-                );
-                if wide {
-                    send = primary(ui, "Send to ChatGPT");
-                }
-                text
-            })
-            .inner;
-        if std::mem::take(&mut self.focus_prompt) {
-            prompt.request_focus();
-            prompt.scroll_to_me(None);
-        }
-        if intent == Intent::Reference {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Measured reference length");
-                ui.add(
-                    egui::DragValue::new(&mut i.reference_mm)
-                        .speed(0.1)
-                        .suffix(" mm"),
-                );
-            });
-            field(ui, "Hidden features (or unknown)", &mut i.hidden);
-            field(
-                ui,
-                "Tolerances and intended fit (or unknown)",
-                &mut i.tolerance,
-            );
-        }
-        let part = d
-            .scene
-            .parts
-            .get(index)
-            .map_or("No selected part", |p| p.name.as_str());
-        ui.strong(format!(
-            "{} · {} · {} · plate {}",
-            part,
-            past.map_or(v.branch.as_str(), |p| &p.rev[..8]),
-            printer_name(&d.scene.printer),
-            d.plate()
-        ));
-        ui.label(if past.is_some() {
-            "Send includes your conversation, the saved project at this checkpoint, history and any attachments. Your current draft stays local."
-        } else {
-            "Send includes your conversation, all plates, materials, stock colors, print settings, history, test notes and any attachments."
-        });
-        field(ui, "Compare with a revision (optional)", &mut i.compare);
-        if !wide {
-            send = primary(ui, "Send to ChatGPT");
-        }
-        send
-    }
-}
-
 impl App {
     pub(super) fn attach_photo(&mut self, ctx: &egui::Context, path: String) {
         let task = media::load_photo(path.into());
@@ -802,7 +697,7 @@ impl App {
                 a.show_local(trace, format!("{label}."), reply);
             }
             Update::Intent(i) => {
-                a.choose_intent(i);
+                a.choose_intent(Intent::Auto);
                 if i == Intent::Reference || i == Intent::Label {
                     a.dialog = Some(Dialog::Attachments);
                 } else {
@@ -890,9 +785,9 @@ impl App {
             return;
         };
         ui.label(&approval.description);
-        let label = match self.assistant.packet.as_ref().map(|p| p.request.intent) {
-            Some(Intent::Label) => "Review fields in editor",
-            Some(Intent::Export) => "Review handoff",
+        let label = match approval.intent() {
+            Intent::Label => "Review fields in editor",
+            Intent::Export => "Review handoff",
             _ => "Approve this action",
         };
         ui.horizontal_wrapped(|ui|{
@@ -900,7 +795,7 @@ impl App {
                 if let Some(action) = self.assistant.approval.take() {
                     let packet = self.assistant.packet.take();
                     let trace = match &packet {
-                        Some(p) => self.log.user_action(match p.request.intent {
+                        Some(p) => self.log.user_action(match action.intent() {
                             Intent::Label => "Review scanned label fields",
                             Intent::Export => "Review suggested Studio handoff",
                             Intent::Test => "Approve checkpoint observation",
@@ -963,24 +858,6 @@ impl App {
                 return;
             }
         };
-        if matches!(input.intent, Intent::Reference | Intent::Label) && photos.is_empty() {
-            trace.blocked("This request type needs a photo or video frame");
-            self.assistant.dialog = Some(Dialog::Attachments);
-            self.status = "Attach a photo or select a video frame.".into();
-            self.error = false;
-            return;
-        }
-        if input.intent == Intent::Reference
-            && (!(0.01..=10_000.).contains(&input.reference_mm)
-                || input.hidden.trim().is_empty()
-                || input.tolerance.trim().is_empty())
-        {
-            trace.blocked("Reference length, hidden features or tolerance missing or invalid");
-            self.assistant.dialog = Some(Dialog::Context);
-            self.status = "Enter a reference length and describe the hidden features and fit, or enter unknown.".into();
-            self.error = false;
-            return;
-        }
         let target = match self.assistant.send_target() {
             Ok(target) => target,
             Err(e) => {
@@ -1063,10 +940,7 @@ mod tests {
     }
 
     #[test]
-    fn weekly_reading_and_send_fit_the_assistant_workspace() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let b = Bench::create(&dir.path().join("pins"), true, dir.path())?;
-        let view = View::read(&b)?;
+    fn weekly_reading_fits_the_account_panel() -> Result<()> {
         for width in [320., 440., 855., 1080., 1280.] {
             let ctx = egui::Context::default();
             let mut a = Assistant::default();
@@ -1091,12 +965,6 @@ mod tests {
                     ui.spacing_mut().button_padding = egui::vec2(9., 6.);
                     let available = ui.available_width();
                     a.account_and_usage(ui);
-                    ui.separator();
-                    filaments::two_cards(ui, |ui, right| {
-                        if !right {
-                            assert!(!a.compose(ui, &view, 0, None));
-                        }
-                    });
                     assert!(
                         ui.min_rect().width() <= available + 1.,
                         "content at {width} points: {:?}",
@@ -1104,7 +972,8 @@ mod tests {
                     );
                 });
             });
-            for name in ["37% used · 63% left", "Send to ChatGPT"] {
+            {
+                let name = "37% used · 63% left";
                 let text = frame
                     .shapes
                     .iter()

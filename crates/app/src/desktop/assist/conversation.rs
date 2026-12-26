@@ -2,28 +2,17 @@
 //! message directly. Applying any proposed edits remains a separate action.
 use super::*;
 use crate::{
-    desktop::widgets::{hit, item, popup, preview_action, rect, text, zone},
+    desktop::widgets::{hit, preview_action, rect, text, zone},
     skin::{action, bold, paint_icon, regular, strong, MUTED, PAPER},
 };
 use egui::{vec2, Align, Rect, Sense, Stroke, StrokeKind, Ui};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Dialog {
-    Context,
     Attachments,
     Approval,
     Names,
 }
-
-const INTENTS: &[(Intent, &str, &str)] = &[
-    (Intent::Design, "Model", "box"),
-    (Intent::Reference, "From photo", "image"),
-    (Intent::Inspect, "Ask", "message-square"),
-    (Intent::History, "History", "git-branch"),
-    (Intent::Test, "Test result", "clipboard-check"),
-    (Intent::Label, "Scan label", "scan-barcode"),
-    (Intent::Export, "Handoff", "printer"),
-];
 
 const LOG_ROW: f32 = 22.;
 
@@ -146,18 +135,6 @@ impl Assistant {
         }
         self.current.as_ref().map(|a| a.id.as_str())
     }
-    pub(super) fn change_intent(&mut self, intent: Intent) {
-        let dialog = self.dialog;
-        let prompt = std::mem::take(&mut self.input.prompt);
-        let label = self.input.intent == Intent::Label;
-        let attachments = std::mem::take(&mut self.media);
-        self.choose_intent(intent);
-        self.media = attachments;
-        self.dialog = dialog;
-        if !label && !prompt.is_empty() && intent != Intent::Label {
-            self.input.prompt = prompt;
-        }
-    }
     /// The active preview, approval or answer has its own presentation below
     /// the transcript. A repeated question still needs its earlier answer.
     fn prior_turns(&self, preview: bool) -> &[(String, String)] {
@@ -207,7 +184,7 @@ impl App {
         let compact = w < 326. || h < 530.;
         let head = if compact { 63. } else { 87. };
         let logging = self.assistant.log.is_enabled();
-        let footer = if compact { 148. } else { 176. } + if logging { LOG_ROW } else { 0. };
+        let footer = if compact { 116. } else { 143. } + if logging { LOG_ROW } else { 0. };
         let area = rect(
             bounds,
             if compact { 0. } else { 10. },
@@ -312,7 +289,7 @@ impl App {
             });
         let mut footer = zone(ui, "composer", rect(bounds, 0., h - footer, w, footer));
         self.composer(&mut footer, compact, logging);
-        self.conversation_dialog(ui.ctx(), v);
+        self.conversation_dialog(ui.ctx());
     }
 
     fn thread_ui(&mut self, ui: &mut Ui, v: &View) {
@@ -430,21 +407,17 @@ impl App {
     fn suggestions(&mut self, ui: &mut Ui, v: &View) {
         let part = v.design.scene.parts.get(self.selected);
         let pin = part.filter(|p| matches!(p.shape, Shape::Pin(_)));
-        let intro=match self.assistant.input.intent {
-            Intent::Design if pin.is_some()=>"Describe a change to the pin or try a few sizes side by side.",
-            Intent::Design if part.is_some()=>"Describe a change to this part. You can also choose colors from your filament inventory.",
-            Intent::Design=>"What would you like to make? Describe a part or tell me what it should do.",
-            Intent::Reference=>"Attach a photo and enter one real measurement to set the scale.",
-            Intent::Inspect=>"Ask about this plate, its dimensions or a fit issue.",
-            Intent::History=>"Ask for a branch or a tag at this checkpoint, or a checkpoint for your draft.",
-            Intent::Test=>"Describe your test and the result for this part.",
-            Intent::Label=>"Attach a label photo. Check the printed information before saving a profile.",
-            Intent::Export=>"Ask to prepare a Studio handoff. You’ll review the file and materials separately.",
+        let intro = if pin.is_some() {
+            "Describe a change to the pin or try a few sizes side by side."
+        } else if part.is_some() {
+            "What would you like to change? You can also ask about a different plate."
+        } else {
+            "What would you like to make? Describe it or attach a photo."
         };
         bubble(ui, &self.logo, false, intro);
         ui.add_space(8.);
         let w = ui.available_width();
-        if self.assistant.input.intent == Intent::Design {
+        if matches!(self.assistant.input.intent, Intent::Auto | Intent::Design) {
             if let Some(p) = pin {
                 let control = matches!(p.shape,Shape::Pin(r) if (r.shank_mm-8.9).abs()<0.0001);
                 let label = if control {
@@ -542,23 +515,35 @@ impl App {
         if a.reviewing() || a.flight.is_some() {
             entry.disable();
         }
-        let editor = entry.add(
-            egui::TextEdit::singleline(&mut a.input.prompt)
-                .desired_width(field.width())
-                .min_size(field.size())
-                .vertical_align(Align::Center)
-                .frame(false)
-                .hint_text(hint)
-                .font(regular(if compact { 17. } else { 19. }))
-                .char_limit(8192),
-        );
+        let editor = egui::ScrollArea::vertical()
+            .max_height(field.height())
+            .auto_shrink([false, false])
+            .show(&mut entry, |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(&mut a.input.prompt)
+                        .desired_width(field.width())
+                        .desired_rows(1)
+                        .min_size(field.size())
+                        .vertical_align(Align::Center)
+                        .return_key(egui::KeyboardShortcut::new(
+                            egui::Modifiers::SHIFT,
+                            egui::Key::Enter,
+                        ))
+                        .frame(false)
+                        .hint_text(hint)
+                        .font(regular(if compact { 17. } else { 19. }))
+                        .char_limit(8192),
+                )
+            })
+            .inner
+            .on_hover_text("Enter to send · Shift+Enter for a new line");
         if a.dialog.is_none() && !blocked && std::mem::take(&mut a.focus_prompt) {
             editor.request_focus();
             editor.scroll_to_me(None);
         }
         let submit = a.dialog.is_none()
-            && editor.lost_focus()
-            && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            && editor.has_focus()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
         ui.painter().rect_stroke(
             input,
             12,
@@ -635,101 +620,11 @@ impl App {
         );
         send_note(ui, note, a.checkpoint.is_some(), attached, compact);
 
-        let mut y = note.bottom() - bounds.top();
         if logging {
-            logging_note(ui, rect(bounds, 0., y, w, LOG_ROW));
-            y += LOG_ROW;
-        }
-        let row = bounds.height() - y;
-        let left = (w - 164.).max(if compact { 119. } else { 165. });
-        let label = if a.approval.is_some() {
-            if compact {
-                "Review"
-            } else {
-                "Review changes"
-            }
-        } else if self.preview.is_some() {
-            "Preview"
-        } else {
-            "Expand"
-        };
-        let link = hit(ui, "expand", rect(bounds, 2., y, left - 6., row), label);
-        let color = if a.flight.is_some() { MUTED } else { TEAL };
-        paint_icon(
-            ui,
-            link.rect.left_center() + vec2(14., 0.),
-            "square-arrow-out-up-right",
-            19.,
-            color,
-        );
-        let tip = rect(link.rect, 31., 0., link.rect.width() - 31., row);
-        let font = bold(17.5);
-        let length = ui.fonts(|f| f.layout_no_wrap(label.into(), font.clone(), color).size().x);
-        text(ui, tip, Align::Min, label, font, color);
-        let base = tip.left_center() + vec2(0., 11.);
-        ui.painter().line_segment(
-            [base, base + vec2(length.min(tip.width()), 0.)],
-            Stroke::new(1., color),
-        );
-        if link
-            .on_hover_text(if blocked {
-                label
-            } else {
-                "Edit a longer message, add a measurement or compare revisions"
-            })
-            .clicked()
-            && a.flight.is_none()
-        {
-            if a.approval.is_some() {
-                a.dialog = Some(Dialog::Approval);
-            } else if self.preview.is_some() {
-                self.panel = Panel::Model;
-            } else {
-                a.dialog = Some(Dialog::Context);
-                a.focus_prompt = true;
-            }
-        }
-        let label = INTENTS
-            .iter()
-            .find(|(i, _, _)| *i == a.input.intent)
-            .map_or("Model", |(_, label, _)| label);
-        let menu = hit(
-            ui,
-            "intent",
-            rect(bounds, left, y, w - left, row),
-            "Request type",
-        );
-        text(
-            ui,
-            rect(menu.rect, 0., 0., menu.rect.width() - 24., row),
-            Align::Max,
-            label,
-            regular(17.),
-            MUTED,
-        );
-        paint_icon(
-            ui,
-            menu.rect.right_center() - vec2(11., 0.),
-            "chevron-down",
-            18.,
-            MUTED,
-        );
-        if !blocked {
-            popup(ui, &menu, 219., |ui| {
-                for &(intent, label, icon) in INTENTS {
-                    if a.checkpoint.is_some()
-                        && !matches!(intent, Intent::History | Intent::Inspect)
-                    {
-                        continue;
-                    }
-                    if item(ui, icon, label, intent == a.input.intent) && intent != a.input.intent {
-                        a.change_intent(intent);
-                        if matches!(intent, Intent::Reference | Intent::Label) {
-                            a.dialog = Some(Dialog::Attachments);
-                        }
-                    }
-                }
-            });
+            logging_note(
+                ui,
+                rect(bounds, 0., note.bottom() - bounds.top(), w, LOG_ROW),
+            );
         }
         if next && blocked {
             a.send_trace().blocked(blocked_reason);
@@ -740,7 +635,7 @@ impl App {
         }
     }
 
-    fn conversation_dialog(&mut self, ctx: &egui::Context, v: &View) {
+    fn conversation_dialog(&mut self, ctx: &egui::Context) {
         let Some(dialog) = self.assistant.dialog else {
             return;
         };
@@ -751,11 +646,9 @@ impl App {
         let size = ctx.screen_rect().size();
         let title = match dialog {
             Dialog::Attachments => "Photos and video",
-            Dialog::Context => "Message details",
             Dialog::Approval => "Review changes",
             Dialog::Names => "Create branch and tag",
         };
-        let wide = dialog == Dialog::Context;
         let id = egui::Id::new(("request", dialog));
         let response = egui::Modal::new(id)
             .area(egui::Modal::default_area(id).default_height(size.y - 30.))
@@ -764,7 +657,7 @@ impl App {
                 if self.busy || self.picker.is_some() {
                     ui.disable();
                 }
-                ui.set_width((size.x - 66.).min(if wide { 900. } else { 674. }));
+                ui.set_width((size.x - 66.).min(674.));
                 ui.set_max_height(size.y - 82.);
                 ui.horizontal(|ui| {
                     ui.label(strong(title, 28.));
@@ -786,47 +679,13 @@ impl App {
                         Dialog::Attachments => {
                             self.attachment_controls(ui);
                             let a = &mut self.assistant;
-                            let measure =
-                                a.input.intent == Intent::Reference && a.input.reference_mm <= 0.;
                             if a.flight.is_none()
                                 && !a.media.phone_active()
-                                && action(
-                                    ui,
-                                    if measure {
-                                        "Add reference size"
-                                    } else {
-                                        "Done"
-                                    },
-                                    if measure { "ruler" } else { "check" },
-                                    ui.available_width(),
-                                    48.,
-                                    true,
-                                )
-                                .clicked()
+                                && action(ui, "Done", "check", ui.available_width(), 48., true)
+                                    .clicked()
                             {
-                                if measure {
-                                    a.dialog = Some(Dialog::Context);
-                                } else {
-                                    a.focus_prompt = true;
-                                    close = true;
-                                }
-                            }
-                        }
-                        Dialog::Context => {
-                            self.assistant.progress(ui);
-                            let send = self.assistant.compose(
-                                ui,
-                                v,
-                                self.selected,
-                                self.model_state.past.as_ref(),
-                            );
-                            ui.separator();
-                            if action(ui, "Photos and video", "paperclip", 0., 46., false).clicked()
-                            {
-                                self.assistant.dialog = Some(Dialog::Attachments);
-                            }
-                            if send {
-                                self.submit_request();
+                                a.focus_prompt = true;
+                                close = true;
                             }
                         }
                         Dialog::Approval => self.approval_ui(ui),

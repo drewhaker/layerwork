@@ -898,8 +898,9 @@ fn chat_steps(_home: PathBuf) -> Result<()> {
             "Describe this plate" => d.draw(key(Key::Enter, Modifiers::NONE).to_vec()),
             "Which materials?" => d.click(crate::skin::glyph("send")),
             _ => {
-                d.click("Expand");
-                d.click("Send to ChatGPT");
+                assert!(!d.targets.contains_key("Expand"));
+                assert!(!d.targets.contains_key("Model"));
+                d.click(crate::skin::glyph("send"));
             }
         }
         let until = Instant::now() + Duration::from_secs(5);
@@ -912,6 +913,7 @@ fn chat_steps(_home: PathBuf) -> Result<()> {
             .try_recv()
             .unwrap_or_else(|e| panic!("Missing request ({e}) among {:?}", d.targets.keys()));
         assert_eq!(sent["request"], prompt);
+        assert_eq!(sent["intent"], "auto");
         assert!(!d.targets.contains_key("Review before sharing"));
         assert!(rx.try_recv().is_err());
         if prompt == "Describe this plate" {

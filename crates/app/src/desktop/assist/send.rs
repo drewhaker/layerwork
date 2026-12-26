@@ -52,6 +52,7 @@ impl Assistant {
 
     pub(super) fn send_trace(&self) -> Trace {
         self.log.start(match self.input.intent {
+            Intent::Auto => "Prepare ChatGPT message · Assistant",
             Intent::Inspect => "Prepare ChatGPT message · Ask (read-only)",
             Intent::Design => "Prepare ChatGPT message · Model",
             Intent::Reference => "Prepare ChatGPT message · From photo",
