@@ -432,7 +432,8 @@ fn show_record(ui: &mut Ui, row: &Record) {
         });
     let color = match row.status.as_str() {
         "failed" | "blocked" => ui.visuals().error_fg_color,
-        "succeeded" | "message" => ACTION,
+        "succeeded" => crate::skin::GREEN,
+        "message" => INK,
         _ => MUTED,
     };
     ui.horizontal_wrapped(|ui| {
