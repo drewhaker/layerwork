@@ -5,7 +5,9 @@ use layerwork_media::{self as media, Crop, Photo, Video};
 use layerwork_phone::{Purpose, MAX_PHOTOS};
 use std::sync::atomic::AtomicBool;
 
+mod crop;
 mod phone;
+mod review;
 
 pub(super) enum Change {
     Photos(Vec<(String, Photo)>),
@@ -26,6 +28,9 @@ fn capture(device: &Path, cancel: &AtomicBool) -> Result<Change> {
 pub(super) struct Attachments {
     purpose: Purpose,
     photos: Vec<Still>,
+    selected: usize,
+    scroll_to_selected: bool,
+    adding: bool,
     video: Option<Video>,
     start: u64,
     end: u64,
@@ -40,6 +45,7 @@ pub(super) struct Still {
     photo: Photo,
     crop: Crop,
     editing: bool,
+    drag: Option<crop::Drag>,
     texture: Option<egui::TextureHandle>,
 }
 impl Still {
@@ -55,6 +61,7 @@ impl Still {
                 height,
             },
             editing: false,
+            drag: None,
             texture: None,
         }
     }
@@ -65,7 +72,7 @@ impl Still {
     }
     fn texture(&mut self, ui: &egui::Ui) -> &egui::TextureHandle {
         self.texture.get_or_insert_with(|| {
-            let t = self.photo.thumbnail(576);
+            let t = self.photo.thumbnail(1024);
             let pixels = egui::ColorImage::from_rgba_unmultiplied(
                 [t.width as usize, t.height as usize],
                 &t.rgba,
@@ -82,6 +89,9 @@ impl Still {
     }
 
     fn paint_preview(&mut self, ui: &egui::Ui, rect: egui::Rect) {
+        if !ui.is_rect_visible(rect) {
+            return;
+        }
         let [width, height] = self.photo.dimensions();
         let c = self.crop;
         let uv = egui::Rect::from_min_max(
@@ -96,119 +106,18 @@ impl Still {
         let image_rect = egui::Rect::from_center_size(rect.center(), size * scale);
         ui.painter()
             .rect_filled(rect, 7., ui.visuals().faint_bg_color);
-        ui.painter()
-            .image(self.texture(ui).id(), image_rect, uv, Color32::WHITE);
-    }
-
-    fn summary(&mut self, ui: &mut egui::Ui, index: usize) -> bool {
-        let c = self.crop;
-        let (rect, image) = ui.allocate_exact_size(egui::Vec2::splat(60.), egui::Sense::click());
-        self.paint_preview(ui, rect);
-        if image
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text("View and crop")
-            .clicked()
-        {
-            self.editing = !self.editing;
-        }
-        let compact = ui.available_width() < 420.;
-        let (edit, remove) = if compact { (44., 44.) } else { (109., 133.) };
-        let details = ui.available_width() - edit - remove - 2. * ui.spacing().item_spacing.x;
-        ui.allocate_ui_with_layout(
-            egui::vec2(details.max(0.), 56.),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                ui.set_width(details.max(0.));
-                ui.spacing_mut().item_spacing.y = 4.;
-                ui.add(
-                    egui::Label::new(crate::skin::strong(
-                        format!("{} · {}", index + 1, self.label),
-                        17.,
-                    ))
-                    .truncate(),
-                );
-                let prefix = if self.complete() { "" } else { "Cropped · " };
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(format!("{prefix}{} × {}", c.width, c.height)).small(),
-                    )
-                    .truncate(),
-                );
-            },
-        );
-        let crop = if self.editing { "Close" } else { "Crop" };
-        let symbol = if self.editing { "check" } else { "crop" };
-        if action(
-            ui,
-            if compact { "" } else { crop },
-            symbol,
-            edit,
-            40.,
-            false,
-        )
-        .on_hover_text(crop)
-        .clicked()
-        {
-            self.editing = !self.editing;
-        }
-        action(
-            ui,
-            if compact { "" } else { "Remove" },
-            "trash-2",
-            remove,
-            40.,
-            false,
-        )
-        .on_hover_text("Remove photo")
-        .clicked()
+        egui::Image::new((self.texture(ui).id(), image_rect.size()))
+            .uv(uv)
+            .corner_radius(7)
+            .paint_at(ui, image_rect);
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui) {
         let [w, h] = self.photo.dimensions();
-        if self.editing {
-            ui.weak("Drag a rectangle to crop, or adjust the values below.");
-        } else {
-            ui.label(format!("{} · {w} × {h} pixels", self.label));
-        }
-        let image = self.texture(ui).clone();
-        let size = image.size_vec2();
+        ui.label(format!("{} · {w} × {h} pixels", self.label));
+        let size = egui::vec2(w as f32, h as f32);
         let factor = (ui.available_width() / size.x).min(320. / size.y).min(1.);
-        if !self.editing {
-            self.draw_preview(ui, size * factor);
-            return;
-        }
-        let photo = egui::Image::new((image.id(), size * factor));
-        let response = ui
-            .add(photo.sense(egui::Sense::drag()))
-            .on_hover_cursor(egui::CursorIcon::Crosshair);
-        if response.dragged() {
-            if let Some((a, b)) =
-                ui.input(|i| i.pointer.press_origin().zip(i.pointer.interact_pos()))
-            {
-                self.crop = drag_crop(response.rect, [w, h], a, b);
-            }
-        }
-        let display = response.rect;
-        if !self.complete() {
-            let x = display.width() / w as f32;
-            let y = display.height() / h as f32;
-            let clip = egui::Rect::from_min_size(
-                display.min + egui::vec2(x * self.crop.x as f32, y * self.crop.y as f32),
-                egui::vec2(x * self.crop.width as f32, y * self.crop.height as f32),
-            );
-            ui.painter().rect_stroke(
-                clip,
-                1.,
-                egui::Stroke::new(2., Color32::BLACK),
-                egui::StrokeKind::Outside,
-            );
-            ui.painter().rect_stroke(
-                clip,
-                1.,
-                egui::Stroke::new(2., Color32::YELLOW),
-                egui::StrokeKind::Inside,
-            );
-        }
+        self.draw_preview(ui, size * factor);
     }
 }
 
@@ -274,6 +183,11 @@ impl Attachments {
                     data.iter().map(|(_, p)| pixels(p)).sum::<u64>() <= self.remaining_pixels(),
                     "Reduce the total resolution of these images"
                 );
+                if !data.is_empty() {
+                    self.selected = self.count();
+                    self.scroll_to_selected = self.selected != 0;
+                    self.adding = false;
+                }
                 self.photos
                     .extend(data.into_iter().map(|(label, p)| Still::new(label, p)));
             }
@@ -299,7 +213,7 @@ impl Attachments {
     }
 
     pub(super) fn reviewing(&self) -> bool {
-        self.count() > 0 && !self.phone_active()
+        self.count() > 0 && !self.adding && !self.phone_active()
     }
 
     /// Take precisely the visible selection. The immutable Photo views share
@@ -394,7 +308,11 @@ impl Attachments {
         pick: &mut Option<Pick>,
         log: &diagnostics::Log,
     ) -> Option<Task> {
-        let arrival = self.poll_phone();
+        self.poll_phone();
+        if self.reviewing() {
+            self.review_photos(ui);
+            return None;
+        }
         if self.phone_panel(ui) {
             return None;
         }
@@ -463,63 +381,12 @@ impl Attachments {
                 }
             });
         }
-        if !available {
-            ui.weak("Remove an attachment to add another photo.");
-        } else if self.photos.is_empty() {
+        if self.photos.is_empty() {
             ui.weak(format!(
                 "Add up to {MAX_PHOTOS} photos. You can crop or remove each one before sending."
             ));
-        } else {
-            ui.weak(format!(
-                "{} of {MAX_PHOTOS} attached · All images shown will be sent.",
-                self.photos.len()
-            ));
-        }
-        let mut remove = None;
-        for (i, s) in self.photos.iter_mut().enumerate() {
-            ui.separator();
-            if arrival == Some(i) {
-                ui.scroll_to_cursor(Some(egui::Align::Min));
-            }
-            ui.push_id(i, |ui| {
-                if ui.horizontal(|ui| s.summary(ui, i)).inner {
-                    remove = Some(i);
-                    return;
-                }
-                if !s.editing {
-                    return;
-                }
-                s.show(ui);
-                let [width, height] = s.photo.dimensions();
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Left");
-                    ui.add(egui::DragValue::new(&mut s.crop.x).range(0..=width - 1));
-                    ui.label("Top");
-                    ui.add(egui::DragValue::new(&mut s.crop.y).range(0..=height - 1));
-                    s.crop.width = s.crop.width.min(width - s.crop.x);
-                    s.crop.height = s.crop.height.min(height - s.crop.y);
-                    ui.label("Width");
-                    ui.add(egui::DragValue::new(&mut s.crop.width).range(1..=width - s.crop.x));
-                    ui.label("Height");
-                    ui.add(egui::DragValue::new(&mut s.crop.height).range(1..=height - s.crop.y));
-                });
-                if !s.complete() {
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button("Reset crop").clicked() {
-                            s.crop = Crop {
-                                x: 0,
-                                y: 0,
-                                width,
-                                height,
-                            };
-                        }
-                        ui.label("Only the area inside the yellow rectangle will be sent.");
-                    });
-                }
-            });
-        }
-        if let Some(i) = remove {
-            self.photos.remove(i);
+        } else if action(ui, "Back to photos", "arrow-left", 0., 44., false).clicked() {
+            self.adding = false;
         }
         work
     }

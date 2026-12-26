@@ -126,10 +126,9 @@ impl App {
                 } else {
                     ui.horizontal(|ui| {
                         ui.label(icon("info", 21.));
-                        ui.add_sized(
-                            [width - 394., 46.],
-                            egui::Label::new(RichText::new(note).size(16.)).wrap(),
-                        );
+                        ui.allocate_ui(vec2(width - 394., 46.), |ui| {
+                            ui.add(egui::Label::new(RichText::new(note).size(16.)).wrap());
+                        });
                         buttons(ui);
                     });
                 }
