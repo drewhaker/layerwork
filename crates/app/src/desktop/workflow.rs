@@ -156,7 +156,7 @@ impl Desktop {
         assert!(self.targets.contains_key(name));
         self.replace("#388B85", color);
         self.click("Review filament");
-        assert!(self.targets.contains_key("In stock"));
+        assert!(!self.targets.contains_key("In stock"));
         self.click("Save filament");
     }
 
@@ -749,7 +749,7 @@ fn add_filament_preserves_the_draft_and_only_saves_on_review() -> Result<()> {
             d.click("Enter details");
             d.replace("Profile name", "Dusty plum");
             d.click("Review filament");
-            d.click("In stock");
+            assert!(!d.targets.contains_key("In stock"));
             d.click("Back");
             d.click("Back");
             d.click("Enter details");
@@ -763,7 +763,7 @@ fn add_filament_preserves_the_draft_and_only_saves_on_review() -> Result<()> {
             d.click("Enter details");
             d.replace("Profile name", "Cloud grey");
             d.click("Review filament");
-            d.click("In stock");
+            assert!(!d.targets.contains_key("In stock"));
             d.size = vec2(420., 540.);
             d.draw(vec![]);
             d.click("Back");
@@ -776,13 +776,65 @@ fn add_filament_preserves_the_draft_and_only_saves_on_review() -> Result<()> {
                 serde_json::from_slice::<Filament>(&row.profile)?.name,
                 "Cloud grey"
             );
-            assert!(!library.stock(&row.filament_id)?.available);
-            assert!(!d
+            assert!(library.stock(&row.filament_id)?.is_available());
+            assert!(d
                 .app
                 .standalone_stock
                 .as_ref()
                 .unwrap()
                 .is_available(&row.id));
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn inventory_restores_old_spools_without_losing_labels_or_revisions() -> Result<()> {
+    isolated(
+        "inventory_restores_old_spools_without_losing_labels_or_revisions",
+        |_| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num2);
+            d.add_spool("Slate", "#647787");
+            let library = crate::materials::open_library(&data_dir()?)?;
+            let row = library.profile_records()?.remove(0);
+            let mut unavailable = library.stock(&row.filament_id)?;
+            unavailable.available = false;
+            unavailable.spool_label = "Dry box".into();
+            library.save_stock(&unavailable)?;
+            drop(d);
+
+            let mut d = Desktop::new();
+            d.alt(Key::Num2);
+            d.click(crate::skin::glyph("ellipsis"));
+            d.click("Profile revisions");
+            d.click("View or revise");
+            d.click("Review filament");
+            assert!(!d.targets.contains_key("In stock"));
+            d.click("Save filament");
+            let latest = library.profile_records()?.remove(0);
+            assert_eq!(latest.parent.as_ref(), Some(&row.id));
+            assert_eq!(library.stock(&row.filament_id)?, unavailable);
+            d.click("Open inventory");
+            assert!(!d.targets.contains_key("In stock"));
+            assert!(d.targets.contains_key("AMS Lite trays"));
+            d.replace("Dry box", "Cabinet");
+            d.click("Save label");
+            assert!(!library.stock(&row.filament_id)?.is_available());
+            d.click("Restore spool");
+            let available = library.stock(&row.filament_id)?;
+            assert!(available.is_available());
+            assert_eq!(available.spool_label, "Cabinet");
+            d.click("Archive spool");
+            assert!(library.stock(&row.filament_id)?.archived);
+            d.click("Show archived spools");
+            d.click("Restore spool");
+            assert_eq!(library.stock(&row.filament_id)?, available);
+            let shelf = d.app.standalone_stock.as_ref().unwrap();
+            assert!(shelf.is_available(&latest.id));
+            assert!(!shelf.is_available(&row.id));
+            assert_eq!(shelf.stock_label(&latest.id), Some("Cabinet"));
+            assert_eq!(library.profile_records()?.len(), 2);
             Ok(())
         },
     )

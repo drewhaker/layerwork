@@ -26,7 +26,6 @@ enum Method {
 pub(super) struct Wizard {
     step: Step,
     method: Method,
-    pub(super) available: Option<bool>,
     photo: usize,
     preview: Option<Result<media::Still, String>>,
     reset_scroll: bool,
@@ -251,7 +250,6 @@ impl Editor {
                 .clicked()
             {
                 self.parent = Some(row.id.clone());
-                self.wizard.available = None;
             }
             ui.checkbox(
                 &mut self.duplicate,
@@ -450,7 +448,6 @@ impl App {
         let parent = e.parent.clone();
         let labels = e.labels.clone();
         let scans = e.scans.clone();
-        let available = e.wizard.available;
         self.library_job("Save filament profile", move |b| {
             profile.check()?;
             if let Some(properties) = &mut profile.settings {
@@ -465,14 +462,12 @@ impl App {
                     }
                 }
             }
-            let id = b.save_revision_with_stock(profile, parent.as_deref(), &labels, available)?;
+            // New spools appear on the shelf. Revising a saved profile keeps
+            // its inventory state, including imported and archived spools.
+            let id = b.save_revision(profile, parent.as_deref(), &labels)?;
             Ok(Notice {
                 saved: Some(Saved::Profile(id)),
-                ..note(if available == Some(false) {
-                    "Profile saved out of stock in Inventory"
-                } else {
-                    "Profile revision saved"
-                })
+                ..note("Profile revision saved")
             })
         });
     }

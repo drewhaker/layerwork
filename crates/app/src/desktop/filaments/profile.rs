@@ -297,27 +297,17 @@ impl Editor {
                 }
             });
         }
-        if review {
-            let spool = self.parent.as_ref().and_then(|parent| {
+        if review
+            && self.parent.as_ref().is_some_and(|id| {
                 v.stock
                     .revisions
                     .iter()
-                    .find(|row| row.id == *parent)
+                    .find(|row| &row.id == id)
                     .and_then(|row| v.stock.shelf.spools.get(&row.filament_id))
-            });
-            ui.separator();
-            if spool.is_some_and(|s| s.archived) {
-                ui.weak("Archived spool. Unarchive it in Inventory to use it.");
-            } else {
-                let stored = spool.is_none_or(|s| s.available);
-                let mut in_stock = self.wizard.available.unwrap_or(stored);
-                if skin::checkbox(ui, &mut in_stock, "In stock").changed() {
-                    self.wizard.available = (in_stock != stored).then_some(in_stock);
-                }
-                if !in_stock {
-                    ui.weak("Available in Inventory, hidden from the shelf.");
-                }
-            }
+                    .is_some_and(|s| !s.is_available())
+            })
+        {
+            ui.weak("This spool stays off the shelf until you restore it in Inventory.");
         }
         let original = p.printer;
         ui.collapsing("Print settings", |ui| {

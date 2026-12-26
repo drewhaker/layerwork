@@ -94,9 +94,9 @@ impl Shelf {
         } else if !self.representatives.contains(&row.id) {
             "Earlier revision"
         } else if !self.spools[&row.filament_id].is_available() {
-            "Out of stock"
+            "Off the shelf"
         } else {
-            "In stock"
+            "Current revision"
         }
     }
 }

@@ -95,7 +95,7 @@ impl Stock {
             .show_ui(ui, |ui| {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 if palette_only && self.palette().next().is_none() {
-                    ui.label("Mark a spool in stock in Inventory first.");
+                    ui.label("Add a filament or restore a spool in Inventory first.");
                 }
                 for row in self
                     .revisions
@@ -527,7 +527,7 @@ impl App {
                 design.plate()
             ));
         }
-        ui.label("Manage spool availability and labels in Inventory. Assign colors from the latest active revisions.");
+        ui.label("Manage spool labels and archives in Inventory. Assign colors from the latest active revisions.");
         for row in &stock.revisions {
             if row.archived && !self.filaments.archived {
                 continue;

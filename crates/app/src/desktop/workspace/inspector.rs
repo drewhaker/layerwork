@@ -412,7 +412,7 @@ impl App {
                     count += 1;
                 }
                 if count == 0 {
-                    ui.label("Add or mark compatible spools in stock in Inventory.");
+                    ui.label("Add a compatible spool in Filaments or restore one in Inventory.");
                 }
                 if item(ui, "palette", "Split into colors", false) {
                     self.color_edit = Some(colors::Editor::new(v, part, &v.objects[selected]));

@@ -302,7 +302,7 @@ impl App {
                 if searching {
                     "No matching filaments"
                 } else {
-                    "No spools in stock"
+                    "Your shelf is empty"
                 },
                 29.,
             ));
@@ -311,7 +311,7 @@ impl App {
                     b.query.clear();
                 }
             } else {
-                ui.label("Your library is shared across projects. Add a filament, scan its label, or mark a saved spool in stock.");
+                ui.label("Add a filament, scan a label, or restore a spool from Inventory. Your library is shared across projects.");
                 ui.horizontal_wrapped(|ui| {
                     if skin::action(ui, "Scan box photo", "camera", 0., 46., true).clicked() {
                         self.start_library_scan();
