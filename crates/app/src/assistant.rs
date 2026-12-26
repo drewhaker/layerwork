@@ -66,7 +66,7 @@ pub struct Input {
     pub tolerance: String,
 }
 /// A live palette row has no physical spool label, lot or attached photo.
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct SharedColor {
     pub profile_id: String,
     pub name: String,
@@ -98,6 +98,7 @@ impl Checkpoint {
     }
 }
 
+#[derive(Clone)]
 enum Source {
     Project(Base),
     Label(String),
@@ -115,6 +116,7 @@ impl LabelReading {
     }
 }
 
+#[derive(Clone)]
 pub struct Request {
     source: Source,
     pinned: Option<Checkpoint>,
@@ -385,12 +387,28 @@ impl Request {
     pub fn matches(&self, base: &Base) -> bool {
         matches!(&self.source, Source::Project(original) if original == base)
     }
+    pub fn branch(&self) -> Option<&str> {
+        match &self.source {
+            Source::Project(base) => Some(&base.branch),
+            Source::Label(_) => None,
+        }
+    }
+    pub fn reopened(&mut self, current: &Base) {
+        if let Source::Project(original) = &mut self.source {
+            original.reopened(current);
+        }
+    }
+    pub fn reply_away(&self, response: &str) -> Result<(String, bool)> {
+        let (mut text, end, edits) = self.checked(response)?;
+        text.truncate(end);
+        Ok((text, !edits.is_empty()))
+    }
     pub fn current(&self, b: &Bench) -> Result<&Base> {
         let Source::Project(base) = &self.source else {
             bail!("A label scan cannot act on a project");
         };
         ensure!(
-            *base == b.base()?,
+            base.matches_view(&b.base()?, &b.design)?,
             "The project changed. Send a fresh request."
         );
         if let Some(pinned) = &self.pinned {
@@ -865,6 +883,7 @@ impl Request {
         }
         if matches!(self.intent, Intent::Design | Intent::Reference) {
             let mut d = b.design.clone();
+            d.select(base.plate)?;
             let mut required = BTreeSet::new();
             for op in operations {
                 let (id, axis, offsets, profiles) = match op {
@@ -899,7 +918,12 @@ impl Request {
             if !required.is_empty() {
                 d.check_color_process()?;
             }
-            let mut review = Review::new(b, "Review suggested changes", d)?;
+            let title = if base.plate == b.design.plate() {
+                "Review suggested changes".into()
+            } else {
+                format!("Review changes on plate {}", base.plate)
+            };
+            let mut review = Review::new(b, title, d)?;
             review.require_stock(required);
             review.warnings.push(explain);
             return Ok(Answer::Draft(Box::new(review)));
@@ -1001,7 +1025,7 @@ impl Pending {
 
     pub fn accept(self, b: &mut Bench) -> Result<Outcome> {
         ensure!(
-            self.base == b.base()?,
+            self.base.matches_view(&b.base()?, &b.design)?,
             "The project changed. Request a fresh proposal."
         );
         if let Some(pinned) = &self.pinned {

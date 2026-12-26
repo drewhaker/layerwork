@@ -8,9 +8,42 @@ use std::collections::{BTreeSet, VecDeque};
 pub struct Base {
     project: String,
     pub head: String,
-    branch: String,
+    pub branch: String,
+    pub plate: usize,
     pub hash: String,
     generation: u64,
+}
+
+impl Base {
+    pub fn same_revision(&self, other: &Self) -> bool {
+        self.project == other.project
+            && self.branch == other.branch
+            && self.head == other.head
+            && self.generation == other.generation
+    }
+
+    /// Reloading a branch clears its undo stack. Renew that counter only
+    /// for the in-flight request returning to this same saved revision.
+    /// The full content hash is still checked before use.
+    pub fn reopened(&mut self, current: &Self) {
+        if self.project == current.project
+            && self.branch == current.branch
+            && self.head == current.head
+        {
+            self.generation = current.generation;
+        }
+    }
+
+    /// The selected plate is serialized in a design. Compare the exact bytes
+    /// at the request's plate, without moving the live camera or editor.
+    pub fn matches_view(&self, current: &Self, design: &Design) -> Result<bool> {
+        if self.plate == current.plate || !self.same_revision(current) {
+            return Ok(self == current);
+        }
+        let mut original = design.clone();
+        original.select(self.plate)?;
+        Ok(self.hash == digest(&original.bytes()?))
+    }
 }
 
 pub struct Review {
@@ -114,6 +147,7 @@ impl Bench {
             project: self.project.id().into(),
             head: self.project.head()?,
             branch: self.project.branch()?,
+            plate: self.design.plate(),
             hash: digest(&self.design.bytes()?),
             generation: self.edits.generation,
         })

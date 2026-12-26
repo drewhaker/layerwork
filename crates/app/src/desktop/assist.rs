@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const LABEL_PROMPT: &str = "Read the printed label. Keep missing or uncertain values unknown.";
 const CHAT_LOG_NOTICE: &str = "Debug logs include chat text";
+#[derive(Clone)]
 pub(super) struct Packet {
     // Keep the initial opt-in and action ID across the project and network
     // workers. Enabling logging later must never expose a previous request.
@@ -81,6 +82,9 @@ pub(super) struct Assistant {
     approval: Option<Box<Pending>>,
     answer: String,
     response: Option<String>,
+    // A validated response can arrive while the user is on another branch.
+    // Retain it until they return or explicitly dismiss the suggestion.
+    away: Option<String>,
 }
 impl Drop for Assistant {
     fn drop(&mut self) {
@@ -231,8 +235,64 @@ impl Assistant {
         self.approval = None;
         self.answer.clear();
         self.response = None;
+        self.away = None;
         self.media.clear();
     }
+    pub(super) fn branch_changed(&mut self, view: &View) {
+        // Leave the transcript, unsent message, attachments and any network
+        // request in this project. An approval belongs to the old revision.
+        if self.approval.is_some() || self.local_trace.is_some() {
+            self.invalidate();
+        } else if let Some(packet) = self.packet.as_mut() {
+            if packet.request.branch() == Some(&view.branch) {
+                Arc::make_mut(packet).request.reopened(&view.base);
+                self.away = None;
+            }
+        }
+    }
+
+    fn hold_reply_away(&mut self, view: &View) -> bool {
+        let (Some(packet), Some(response)) = (&self.packet, &self.response) else {
+            return false;
+        };
+        if self.away.is_some() {
+            return true;
+        }
+        if packet
+            .request
+            .branch()
+            .is_none_or(|branch| branch == view.branch)
+        {
+            return false;
+        }
+        let trace = packet.trace.step("Receive reply for another branch");
+        match packet.request.reply_away(response) {
+            Ok((reply, edits)) => {
+                if edits {
+                    trace.succeed("Suggestion waiting for its original branch");
+                    self.away = Some(reply);
+                } else {
+                    trace.assistant_message(&reply);
+                    trace.succeed("Explanation only. No changes proposed");
+                    self.remember(&reply);
+                    self.answer = reply;
+                    self.input.prompt.clear();
+                    self.packet = None;
+                    self.response = None;
+                    self.media.clear();
+                }
+            }
+            Err(e) => {
+                trace.failed(&e);
+                self.response = None;
+                self.release_request();
+                self.error = true;
+                self.status = e.to_string();
+            }
+        }
+        true
+    }
+
     pub(super) fn reset_project(&mut self) {
         self.scan = None;
         self.invalidate();
@@ -723,15 +783,14 @@ impl App {
             Update::Answer(text, request) => {
                 let trace = request.step("Show ChatGPT reply");
                 if let Some(rationale) = self.preview.as_ref().and_then(Preview::explanation) {
-                    // The conversation stores a short title for a draft. The
-                    // visible chat bubble contains the actual explanation.
                     trace.assistant_message(rationale);
                     trace.succeed("Design changes await preview approval. Nothing applied");
+                    a.remember(rationale);
                 } else {
                     trace.assistant_message(&text);
                     trace.succeed("Explanation only. No changes proposed");
+                    a.remember(&text);
                 }
-                a.remember(&text);
                 let question = std::mem::take(&mut a.question);
                 a.invalidate();
                 a.input.prompt.clear();
@@ -782,7 +841,13 @@ impl App {
         self.assistant
             .checkpoint_changed(self.model_state.past.as_ref());
         self.assistant.receive(ctx);
-        if self.busy || self.preview.is_some() {
+        if self.busy
+            || self.preview.is_some()
+            || self
+                .view
+                .as_ref()
+                .is_some_and(|v| self.assistant.hold_reply_away(v))
+        {
             return;
         }
         let Some(response) = self.assistant.response.take() else {

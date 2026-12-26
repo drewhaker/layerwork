@@ -425,15 +425,19 @@ impl App {
             }
             match view {
                 Ok(v) => {
-                    let changed = match (&self.view, &v) {
-                        (Some(a), Some(b)) => {
-                            a.project_id != b.project_id || a.root != b.root || a.branch != b.branch
-                        }
+                    let project_changed = match (&self.view, &v) {
+                        (Some(a), Some(b)) => a.project_id != b.project_id || a.root != b.root,
                         (None, None) => false,
                         _ => true,
                     };
-                    if changed {
-                        self.assistant.reset_project();
+                    let switched =
+                        matches!((&self.view, &v), (Some(a), Some(b)) if a.branch != b.branch);
+                    if project_changed || switched {
+                        if project_changed {
+                            self.assistant.reset_project();
+                        } else if let Some(after) = &v {
+                            self.assistant.branch_changed(after);
+                        }
                         self.setup = create::Setup::new(self.defaults.printer);
                         self.picker = None;
                         self.preview = None;
@@ -458,7 +462,9 @@ impl App {
                         self.photo.clear();
                         self.message.clear();
                         self.ref_name.clear();
-                        self.panel = Panel::Model;
+                        if project_changed || self.panel != Panel::Assistant {
+                            self.panel = Panel::Model;
+                        }
                         if let Some(view) = &v {
                             self.projects.reset(&view.name);
                         }
@@ -474,7 +480,11 @@ impl App {
                         if before.base != after.base {
                             self.model_state.past = None;
                             self.model_state.added = None;
-                            self.assistant.invalidate();
+                            let navigated = before.base.plate != after.base.plate
+                                && before.base.same_revision(&after.base);
+                            if !navigated && !switched && !project_changed {
+                                self.assistant.invalidate();
+                            }
                         }
                     }
                     self.view = v;

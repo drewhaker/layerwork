@@ -8,7 +8,9 @@ Layerwork uses [OpenAI’s sign-in flow for locally hosted and open-source apps]
 
 Press **Alt+3** in an open project. The [prompt area](evidence/assistant-direct.png) tells you what goes with your message. **Expand** opens [message details](evidence/assistant-message.png), optional revision comparison and any required measurements. The paperclip opens local photos and video frames. **Enter** in the single-line prompt, the send arrow and **Send to ChatGPT** each send the message immediately. There is no second confirmation. If the account or model is unavailable, connect it and send again.
 
-To try the interface without sending a message, leave the prompt empty and use the local example below. Choose **Clear conversation** to forget the chat in memory. Opening a different project, branch or historical checkpoint starts a separate conversation.
+To try the interface without sending a message, leave the prompt empty and use the local example below. Choose **Clear conversation** to forget the chat in memory. Your conversation follows you across plates, branches and saved checkpoints in the same project. Opening a different project or changing accounts clears it.
+
+You can inspect another plate while the Assistant works. A suggestion still targets the plate you asked about. If you switch branches, return to the original branch to review its proposal, or dismiss it. Layerwork checks the source design again before showing the preview and before applying it.
 
 For an offline edit, open **Projects → Spice rack sample**, select Pin 3 and choose **Try two looser and two tighter pins** in the Assistant. Inspect the proposed shank diameters, then choose **Discard** to leave your project unchanged. To try history tools, select a past checkpoint and open the Assistant in **History** mode. You can [review a proposed branch and tag](evidence/assistant-history.png) before creating them. Use distinct names for the two. Select **Back to latest** to resume work.
 
@@ -63,7 +65,7 @@ A proposed edit can use only the compatible revisions and active-plate parts in 
 
 ## If a message did not change the design
 
-By default, conversation text lasts only for the open Assistant session. Before closing the app, changing projects or switching checkpoints, select the relevant text in the chat bubbles and copy it. On Ubuntu use **Ctrl+C**. The project library, saved checkpoints and backups do not contain a transcript.
+By default, conversation text lasts only for the open Assistant session. Before closing the app or changing projects, select the relevant text in the chat bubbles and copy it. On Ubuntu use **Ctrl+C**. The project library, saved checkpoints and backups do not contain a transcript.
 
 To diagnose a new exchange, open [**Settings → Debug logs**](debug-logs.md) before sending. While logging is on, Layerwork stores new messages and replies in plain text on this computer. Turn logging off after reproducing the issue. In **Chats**, open **Steps** to follow the selected mode, submission, response, interpretation, proposed changes and review outcome. **Copy this chat** copies just that exchange and its steps. Review private details before sharing any text. **Clear conversation** and **Clear logs** are separate actions.
 
@@ -73,7 +75,7 @@ For a part change, return to the latest draft, open the plate containing the par
 
 ## What leaves the computer
 
-Each project request includes your prompt, recent completed chat turns, the displayed design across all plates, part names, dimensions and positions, selected part, fit, print and material settings, color assignments, branch and checkpoint history, relevant test results and notes, and every attached still. The current project also includes available filaments and confirmed trays. A historical view uses the selected saved design and its ancestry, keeping newer work out of the request. The standalone scanner under **Filaments** sends just its label prompt, images and request identifiers.
+Each project request includes your prompt, recent completed chat turns, the displayed design across all plates, part names, dimensions and positions, selected part, fit, print and material settings, color assignments, branch and checkpoint history, relevant test results and notes, and every attached still. The current project also includes available filaments and confirmed trays. A historical view uses the selected saved design and its ancestry, alongside the same conversation. Choose **Clear conversation** first if chat about newer work should stay out of the request. The standalone scanner under **Filaments** sends just its label prompt, images and request identifiers.
 
 The adapter accepts up to 128 KiB of combined instructions and text and up to eight images totaling at most 16 MiB. Large projects can have shorter lists and fewer previous messages. The active selection takes priority, and suggested edits are restricted to the parts and compatible colors provided. Choose a model that accepts images. Only selected frames and visible crops are attached. Layerwork excludes source files, raw video, audio, credentials, spool labels and lot numbers. Check names and notes for private information before sending. [Provider input limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 

@@ -345,6 +345,26 @@ impl App {
         if a.flight.is_some() {
             return;
         }
+        if let Some((reply, branch)) = a
+            .away
+            .as_ref()
+            .zip(a.packet.as_ref().and_then(|p| p.request.branch()))
+        {
+            bubble(ui, &self.logo, false, reply);
+            ui.label(format!("Return to {branch} to review these changes."));
+            if !v.dirty && ui.button(format!("Return to {branch}")).clicked() {
+                self.switch_to(branch.to_owned(), None);
+            } else if ui.link("Dismiss suggestion").clicked() {
+                let reply = reply.clone();
+                if let Some(packet) = &a.packet {
+                    packet.trace.assistant_message(&reply);
+                }
+                self.assistant.remember(&reply);
+                self.assistant.input.prompt.clear();
+                self.assistant.invalidate();
+            }
+            return;
+        }
         if let Some(p) = &a.approval {
             if let Some(plan) = p.history_plan() {
                 if super::history::plan(ui, &self.logo, plan) {

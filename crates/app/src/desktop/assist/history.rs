@@ -1,5 +1,5 @@
-//! A checkpoint starts a fresh conversation about the saved design. Restore
-//! the unsent draft prompt on return without reusing the other view’s chat.
+//! Chat belongs to the project. Keep the live composer separate from a
+//! saved checkpoint and bind any action to the snapshot it came from.
 use super::*;
 use crate::{
     assistant::HistoryPlan,
@@ -14,6 +14,12 @@ impl Assistant {
         if next == self.checkpoint {
             return;
         }
+        if let (Some((old, _)), Some((new, _))) = (&self.checkpoint, &next) {
+            if old == new {
+                self.checkpoint = next;
+                return;
+            }
+        }
         if let Some(f) = &self.flight {
             if f.label == "Waiting for ChatGPT" {
                 f.cancel.store(true, Ordering::Release);
@@ -22,7 +28,6 @@ impl Assistant {
         if self.checkpoint.is_none() {
             self.live_input = Some(std::mem::take(&mut self.input));
         }
-        self.forget_history();
         self.checkpoint = next;
         if self.checkpoint.is_some() {
             self.choose_intent(Intent::History);
@@ -241,7 +246,7 @@ impl App {
 mod tests {
     use super::*;
     #[test]
-    fn changing_checkpoint_separates_chat_and_stills_but_keeps_the_draft_prompt() -> Result<()> {
+    fn changing_checkpoint_keeps_the_conversation_but_separates_draft_inputs() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let b = Bench::create(&tmp.path().join("pins"), true, tmp.path())?;
         let past = workspace::Past::new(b.project.head()?, b.design.clone())?;
@@ -260,7 +265,7 @@ mod tests {
         a.checkpoint_changed(Some(&past));
         assert_eq!(a.input.intent, Intent::History);
         assert!(a.input.prompt.is_empty());
-        assert!(a.turns.is_empty());
+        assert_eq!(a.turns.len(), 1);
         assert_eq!(a.media.count(), 0);
 
         a.input.prompt = "Tag this checkpoint".into();
@@ -268,11 +273,11 @@ mod tests {
             .push(("Question about the checkpoint".into(), "Reply".into()));
         a.checkpoint_changed(Some(&past));
         assert_eq!(a.input.prompt, "Tag this checkpoint");
-        assert_eq!(a.turns.len(), 1);
+        assert_eq!(a.turns.len(), 2);
 
         a.checkpoint_changed(None);
         assert_eq!(a.input.prompt, "Edit the working draft");
-        assert!(a.turns.is_empty());
+        assert_eq!(a.turns.len(), 2);
         Ok(())
     }
 }

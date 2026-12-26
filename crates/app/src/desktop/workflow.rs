@@ -579,6 +579,98 @@ fn branch_prompt_keeps_the_draft_until_confirmed() -> Result<()> {
 }
 
 #[test]
+fn chat_follows_navigation_without_retargeting_a_pending_edit() -> Result<()> {
+    isolated(
+        "chat_follows_navigation_without_retargeting_a_pending_edit",
+        |_| {
+            use serde_json::{json, Value};
+            let mut d = Desktop::new();
+            d.replace("Drawer organizer", "Navigation");
+            d.click("Create project");
+            d.app.act("Add build plate", |b| {
+                let mut design = b.design.clone();
+                design.add_plate()?;
+                design.select(1)?;
+                b.draft(design)?;
+                b.fork_current("trial", Some("Two empty plates"))?;
+                Ok(note("Two plates"))
+            });
+            d.draw(vec![]);
+            d.alt(Key::Num3);
+            let (sent, received) = mpsc::channel();
+            let (release, ready) = mpsc::channel();
+            let ready = std::sync::Mutex::new(ready);
+            d.app.assistant.fixture(move |body, _| {
+            let data: Value = serde_json::from_str(body)?;
+            sent.send(data.clone())?;
+            ready.lock().unwrap().recv_timeout(Duration::from_secs(10))?;
+            Ok(json!({
+                "request_id":data["request_id"], "source_sha256":data["source_sha256"],
+                "rationale":"Preview a small block", "assumptions":[], "affected_ids":[],
+                "operations":[{"tool":"add_box","name":"Test block","size_mm":[40,20,6],"xyz":[30,30,0]}]
+            }).to_string())
+        });
+            d.draw(vec![]);
+            d.replace("Ask about this plate…", "Make my first block");
+            d.click(crate::skin::glyph("send"));
+            assert!(
+                received.recv_timeout(Duration::from_secs(5))?["conversation"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+            d.app.act("Select build plate", |b| {
+                b.design.select(2)?;
+                Ok(Notice::default())
+            });
+            d.draw(vec![]);
+            assert_eq!(d.view().design.plate(), 2);
+            release.send(())?;
+            let until = Instant::now() + Duration::from_secs(8);
+            while d.app.preview.is_none() {
+                d.draw(vec![]);
+                assert!(Instant::now() < until, "Missing plate preview");
+            }
+            let preview = d.app.preview.as_ref().unwrap().design();
+            assert_eq!(preview.plate(), 1);
+            assert_eq!(preview.nonempty_plates(), [1]);
+            d.click("Discard");
+            d.replace("Ask about this plate…", "Try that again");
+            d.app.switch_to("main".into(), None);
+            d.draw(vec![]);
+            assert!(d.targets.contains_key("Try that again"));
+            d.click(crate::skin::glyph("send"));
+            let data = received.recv_timeout(Duration::from_secs(5))?;
+            assert_eq!(data["conversation"][0]["user"], "Make my first block");
+            assert_eq!(
+                data["conversation"][0]["assistant"],
+                "Preview a small block"
+            );
+            d.app.switch_to("trial".into(), None);
+            d.draw(vec![]);
+            release.send(())?;
+            let until = Instant::now() + Duration::from_secs(8);
+            while !d.targets.contains_key("Return to main") {
+                d.draw(vec![]);
+                assert!(Instant::now() < until, "Missing branch notice");
+            }
+            assert!(d.app.preview.is_none() && !d.view().dirty);
+            assert_eq!(d.view().branch, "trial");
+            d.click("Return to main");
+            d.draw(vec![]);
+            assert_eq!(d.view().branch, "main");
+            assert_eq!(
+                d.app.preview.as_ref().unwrap().design().nonempty_plates(),
+                [1]
+            );
+            assert!(!d.view().dirty);
+            assert!(received.try_recv().is_err());
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn local_pin_chat() -> Result<()> {
     isolated("local_pin_chat", |_home| {
         let mut d = Desktop::new();
