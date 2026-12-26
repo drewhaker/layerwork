@@ -1292,15 +1292,15 @@ fn placement_controls_preview_and_undo_one_part() -> Result<()> {
 fn imported_part_tools_on_second_plate_preserve_history_and_sources() -> Result<()> {
     isolated(
         "imported_part_tools_on_second_plate_preserve_history_and_sources",
-        |_| {
+        |home| {
             let mut d = project_with_box();
             let first = d.view().design.scene.clone();
-            d.app.act("Import on second plate", |b| {
+            let path = home.join("Rack.stl");
+            std::fs::write(&path, include_bytes!("../../../../fixtures/spice-rack.stl"))?;
+            d.app.act("Import on second plate", move |b| {
                 let mut design = b.design.clone();
                 design.add_plate()?;
                 b.draft(design)?;
-                let path =
-                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
                 b.accept(b.import_on(2, &path, 0.25, Default::default(), &Default::default())?)?;
                 b.commit("Import on another plate")?;
                 Ok(note("Imported"))
@@ -1524,7 +1524,11 @@ fn unmerged_branch_removal_requires_typing_the_exact_name() -> Result<()> {
 
 #[test]
 fn attach_local_photos() -> Result<()> {
-    isolated("attach_local_photos", |_home| {
+    isolated("attach_local_photos", |home| {
+        let paths = [home.join("Front.png"), home.join("Back.png")];
+        for path in &paths {
+            std::fs::write(path, include_bytes!("../../../../packaging/layerwork.png"))?;
+        }
         let mut d = Desktop::new();
         d.replace("Drawer organizer", "Local photos");
         d.click("Create project");
@@ -1547,8 +1551,10 @@ fn attach_local_photos() -> Result<()> {
             assert_eq!(d.app.assistant.attachments().count(), 0);
             // Simulate a single native picker reply. The real worker decodes
             // both stills and the modal shows them without another click.
-            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/layerwork.png");
-            let paths = vec![path.to_string_lossy().into_owned(); 2];
+            let paths = paths
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect();
             let (tx, rx) = mpsc::channel();
             d.app.picker = Some(rx);
             assert!(tx.send(Ok((Pick::AiPhoto, paths))).is_ok());
@@ -1618,7 +1624,7 @@ fn review_new_browser_download() -> Result<()> {
 
 #[test]
 fn import_local_or_paste_model_link() -> Result<()> {
-    isolated("import_local_or_paste_model_link", |_home| {
+    isolated("import_local_or_paste_model_link", |home| {
         let mut d = Desktop::new();
         d.replace("Drawer organizer", "Catalog import");
         d.click("Create project");
@@ -1638,8 +1644,11 @@ fn import_local_or_paste_model_link() -> Result<()> {
         ] {
             assert!(!d.targets.contains_key(old));
         }
-        let file =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/gallery/snap-in-holder.stl");
+        let file = home.join("Holder.stl");
+        std::fs::write(
+            &file,
+            include_bytes!("../../../../fixtures/gallery/snap-in-holder.stl"),
+        )?;
         d.app.catalog.choose(file.to_string_lossy().into_owned());
         d.draw(vec![]);
         assert!(!d.targets.contains_key("Millimeters per file unit"));
