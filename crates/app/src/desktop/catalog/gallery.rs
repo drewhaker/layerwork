@@ -403,9 +403,11 @@ impl App {
         let plate = self.catalog.plate.unwrap_or(1);
         if let Some((index, preview)) = self.catalog.gallery.show(ui, plate) {
             if preview {
-                self.stage(move |b| b.gallery_preview(index, plate));
+                self.stage("Preview gallery part", move |b| {
+                    b.gallery_preview(index, plate)
+                });
             } else {
-                self.act(move |b| {
+                self.act("Add gallery part", move |b| {
                     let review = b.gallery_preview(index, plate)?;
                     let id = review
                         .next

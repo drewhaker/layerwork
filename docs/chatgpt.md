@@ -63,7 +63,9 @@ A proposed edit can use only the compatible revisions and active-plate parts in 
 
 ## If a message did not change the design
 
-Layerwork keeps the conversation in the open Assistant session. The project library, saved checkpoints and backups do not contain a transcript. Before closing the app, changing projects or switching checkpoints, select the relevant text in the chat bubbles and copy it. On Ubuntu use **Ctrl+C**. If you want help, share only the request, the reply or error, and what you expected to change. A cropped screenshot also works. Remove identifying details, sign-in links and private project data first.
+By default, conversation text lasts only for the open Assistant session. Before closing the app, changing projects or switching checkpoints, select the relevant text in the chat bubbles and copy it. On Ubuntu use **Ctrl+C**. The project library, saved checkpoints and backups do not contain a transcript.
+
+To diagnose a new exchange, open [**Settings → Debug logs**](debug-logs.md) before sending. While logging is on, Layerwork stores new messages and replies in plain text on this computer. Turn logging off after reproducing the issue. In **Chats**, open **Steps** to follow the selected mode, submission, response, interpretation, proposed changes and review outcome. **Copy this chat** copies just that exchange and its steps. Review private details before sharing any text. **Clear conversation** and **Clear logs** are separate actions.
 
 **Send** submits a request immediately. A reply can be an explanation, a question or a proposed edit. In the last case, check the preview before choosing **Apply preview**. For a suggestion with **Review changes**, open it and check the action before accepting. Save a checkpoint to keep an applied edit in the project history.
 

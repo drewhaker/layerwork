@@ -155,6 +155,8 @@ impl Recalled {
 }
 
 pub(super) struct Handoff {
+    // Repaint often, but report validation only when a control changed.
+    check_action: Option<&'static str>,
     rev: String,
     draft: Option<crate::review::Base>,
     previews: Vec<Vec<Object>>,
@@ -248,6 +250,7 @@ impl Handoff {
             saved.each_ref().map(|s| s.slots.clone())
         };
         let mut h = Self {
+            check_action: Some("Check export settings"),
             selected,
             previews,
             dialog: None,
@@ -281,6 +284,7 @@ impl Handoff {
             self.plans[previous].extend(self.slots.clone());
             self.printer = printer;
             self.restore_slots();
+            self.check_action = Some("Change export printer");
         }
     }
 
@@ -308,6 +312,7 @@ impl Handoff {
         if self.selected != plates {
             self.selected = plates;
             self.restore_slots();
+            self.check_action = Some("Select plates for export");
         }
     }
 
@@ -327,6 +332,7 @@ impl Handoff {
         }
         self.plans[index].insert(id.to_owned(), slot);
         self.restore_slots();
+        self.check_action = Some("Assign export filament slot");
     }
 
     fn ordered_revisions(&self) -> Vec<String> {
@@ -391,7 +397,7 @@ impl App {
         self.studio_revision = "HEAD".into();
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
-        self.act(move |b| {
+        self.act("Review current plates in Studio", move |b| {
             Ok(Notice {
                 handoff: Some(Handoff::current(b, &cancel)?),
                 ..Notice::default()
@@ -406,22 +412,29 @@ impl App {
         let r = self.studio_revision.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
-        self.act(move |b| {
-            b.writable()?;
-            let rev = if draft {
-                b.project.snapshot(&b.design.bytes()?)?
+        self.act(
+            if draft {
+                "Prepare draft for Studio"
             } else {
-                b.project.resolve(&r)?
-            };
-            let mut design = Design::read_supported(&b.project.scene(&rev)?)?;
-            if (draft || rev == b.project.head()?) && b.design.plate() <= design.count() {
-                design.select(b.design.plate())?;
-            }
-            Ok(Notice {
-                handoff: Some(Handoff::new(b, rev, design, &cancel)?),
-                ..Notice::default()
-            })
-        });
+                "Prepare checkpoint for Studio"
+            },
+            move |b| {
+                b.writable()?;
+                let rev = if draft {
+                    b.project.snapshot(&b.design.bytes()?)?
+                } else {
+                    b.project.resolve(&r)?
+                };
+                let mut design = Design::read_supported(&b.project.scene(&rev)?)?;
+                if (draft || rev == b.project.head()?) && b.design.plate() <= design.count() {
+                    design.select(b.design.plate())?;
+                }
+                Ok(Notice {
+                    handoff: Some(Handoff::new(b, rev, design, &cancel)?),
+                    ..Notice::default()
+                })
+            },
+        );
     }
 
     pub(super) fn studio(&mut self, ui: &mut egui::Ui, v: &View) {
@@ -429,7 +442,7 @@ impl App {
             self.studio_setup(ui, v);
             return;
         };
-        if let Some(launch) = h.review(ui, v, &self.exe) {
+        if let Some(launch) = h.review(ui, v, &self.exe, &self.log) {
             let (rev, draft, numbers, printer, slots) = (
                 h.rev.clone(),
                 h.draft.clone(),
@@ -440,8 +453,19 @@ impl App {
             let exe = self.exe.clone();
             let gate = Arc::new(ExportGate::default());
             self.export_gate = Some(gate.clone());
-            self.act(move |b| {
+            let trace = self.log.start(if launch {
+                "Save 3MF and open Studio"
+            } else {
+                "Save 3MF"
+            });
+            let progress = trace.clone();
+            self.act(trace, move |b| {
                 let rev = Handoff::export_revision(b, rev, draft)?;
+                progress.progress(if numbers.len() > 1 {
+                    "Exporting multiple plates"
+                } else {
+                    "Exporting one plate"
+                });
                 let e = b.write_export(
                     &rev,
                     &numbers,
@@ -450,7 +474,9 @@ impl App {
                     &b.data.join("exports"),
                     ExportMode::Interactive(&gate),
                 )?;
+                progress.progress("3MF saved to export history");
                 if launch {
+                    progress.progress("Requesting Studio launch");
                     b.launch(&e.id, Path::new(&exe))?;
                 }
                 Ok(Notice {

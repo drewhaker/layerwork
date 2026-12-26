@@ -3,7 +3,9 @@ mod assist;
 mod catalog;
 mod colors;
 mod create;
+mod diagnostics;
 mod filaments;
+mod logs;
 mod media;
 mod modeling;
 mod navigation;
@@ -142,6 +144,10 @@ enum Pick {
 }
 type PickerReply = Result<(Pick, Option<String>)>;
 struct App {
+    log: diagnostics::Log,
+    logs: Option<logs::Viewer>,
+    log_check: std::time::Instant,
+    active_job: diagnostics::Trace,
     setup: create::Setup,
     defaults: preferences::Defaults,
     settings: preferences::Defaults,
@@ -216,13 +222,17 @@ impl App {
             ),
             Default::default(),
         );
-        let loaded = preferences::Defaults::load();
-        let warning = loaded
-            .as_ref()
-            .err()
-            .map(|err| format!("Could not read settings. {err}"));
-        let defaults = loaded.unwrap_or_default();
+        let (defaults, load_error) = match preferences::Defaults::load() {
+            Ok(saved) => (saved, None),
+            Err(error) => (preferences::Defaults::default(), Some(error)),
+        };
         let mut app = Self {
+            log: data_dir()
+                .map(|root| diagnostics::Log::new(root.join("debug-logs")))
+                .unwrap_or_default(),
+            active_job: Default::default(),
+            logs: None,
+            log_check: std::time::Instant::now(),
             setup: create::Setup::new(defaults.printer),
             settings: defaults.clone(),
             manage_account: false,
@@ -265,19 +275,31 @@ impl App {
             cancel: None,
             recipe: None,
         };
-        if let Some(warning) = warning {
+        app.assistant.log = app.log.clone();
+        if let Some(error) = load_error {
+            app.log.start("Load settings").failed(&error);
             app.error = true;
-            app.status = warning;
+            app.status = format!("Could not read settings. {error}");
         }
         if let Some(path) = path {
             app.open(path);
         } else {
-            app.submit(Box::new(|_| projects::landing("")));
+            app.submit("Load project library", Box::new(|_| projects::landing("")));
         }
         app
     }
     fn pick(&mut self, ctx: &egui::Context, kind: Pick) {
+        let trace = self.log.start(match kind {
+            Pick::AiPhoto => "Select assistant photo",
+            Pick::AiVideo => "Select assistant video",
+            Pick::Photo => "Select test photo",
+            Pick::Label => "Select label photo",
+            Pick::MaterialTest => "Select material test photo",
+            Pick::ModelFile => "Select model file",
+            Pick::Studio => "Locate Studio",
+        });
         if self.picker.is_some() {
+            trace.blocked("A file picker is already open");
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -285,43 +307,67 @@ impl App {
         let ctx = ctx.clone();
         thread::spawn(move || {
             let result = picker::choose(kind).map(|path| (kind, path));
+            match &result {
+                Ok((_, Some(_))) => trace.succeed("File selected"),
+                Ok((_, None)) => trace.cancel("No file selected"),
+                Err(error) => trace.failed(error),
+            }
             let _ = tx.send(result);
             ctx.request_repaint();
         });
     }
-    fn submit(&mut self, job: Job) {
-        if !self.busy && self.tx.try_send(job).is_ok() {
+    fn submit(&mut self, action: impl Into<diagnostics::Action>, job: Job) {
+        let trace = self.log.begin(action);
+        if self.busy {
+            trace.blocked("Another project operation is running");
+        } else if self.tx.try_send(job).is_ok() {
+            self.active_job = trace;
             self.busy = true;
+        } else {
+            trace.blocked("The project worker is unavailable");
+            self.status = "The project worker is unavailable. Restart Layerwork.".into();
+            self.error = true;
         }
     }
-    fn act(&mut self, op: impl FnOnce(&mut Bench) -> Result<Notice> + Send + 'static) {
-        self.submit(Box::new(move |b| {
-            op(b.as_mut().context("Open a project")?)
-        }))
+    fn act(
+        &mut self,
+        action: impl Into<diagnostics::Action>,
+        op: impl FnOnce(&mut Bench) -> Result<Notice> + Send + 'static,
+    ) {
+        self.submit(
+            action,
+            Box::new(move |b| op(b.as_mut().context("Open a project")?)),
+        )
     }
     fn open(&mut self, path: PathBuf) {
-        self.submit(Box::new(move |b| {
-            let data = data_dir()?;
-            *b = Some(projects::with_inventory(Bench::open(&path, &data)?, &data)?);
-            projects::recent("")
-        }));
+        self.submit(
+            "Open project",
+            Box::new(move |b| {
+                let data = data_dir()?;
+                *b = Some(projects::with_inventory(Bench::open(&path, &data)?, &data)?);
+                projects::recent("")
+            }),
+        );
     }
     /// A managed folder may have moved since the user last saw the list.
     /// Verify its identity while holding the project lock and before indexing
     /// anything. A failed selection leaves the current editor untouched.
     fn open_listed(&mut self, row: layerwork_storage::ProjectRecord, show_studio: bool) {
-        self.submit(Box::new(move |b| {
-            let project = layerwork_storage::Project::open_listed(&row)?;
-            let data = data_dir()?;
-            *b = Some(projects::with_inventory(
-                Bench::from_project(project, &data)?,
-                &data,
-            )?);
-            Ok(Notice {
-                show_studio,
-                ..projects::recent("Project opened")?
-            })
-        }));
+        self.submit(
+            "Open listed project",
+            Box::new(move |b| {
+                let project = layerwork_storage::Project::open_listed(&row)?;
+                let data = data_dir()?;
+                *b = Some(projects::with_inventory(
+                    Bench::from_project(project, &data)?,
+                    &data,
+                )?);
+                Ok(Notice {
+                    show_studio,
+                    ..projects::recent("Project opened")?
+                })
+            }),
+        );
     }
     fn collect(&mut self, ctx: &egui::Context) {
         if let Some(result) = self.picker.as_ref().and_then(|rx| rx.try_recv().ok()) {
@@ -344,9 +390,23 @@ impl App {
             }
         }
 
-        if let Ok((result, view)) = self.rx.try_recv() {
+        if self.busy {
+            let (result, view) = match self.rx.try_recv() {
+                Ok(reply) => reply,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.active_job
+                        .blocked("The project worker stopped before returning a result");
+                    self.busy = false;
+                    self.error = true;
+                    self.status = "The project worker stopped. Restart Layerwork.".into();
+                    return;
+                }
+            };
+            let trace = std::mem::take(&mut self.active_job);
             self.busy = false;
             if self.export_gate.take().is_some_and(|g| g.cancelled()) {
+                trace.cancel("Export canceled before writing the 3MF");
                 self.status =
                     "Export canceled before saving. Your plate selection is still available."
                         .into();
@@ -358,6 +418,7 @@ impl App {
                 .take()
                 .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
             {
+                trace.cancel("Canceled before applying any changes");
                 self.status = "Canceled".into();
                 self.error = false;
                 return;
@@ -419,13 +480,18 @@ impl App {
                     self.view = v;
                 }
                 Err(e) => {
+                    match &result {
+                        Ok(_) => trace
+                            .succeed("Operation completed but the project could not be refreshed"),
+                        Err(error) => trace.failed(error),
+                    }
                     self.error = true;
                     self.assistant.reset_project();
                     self.preview = None;
                     self.comparison = None;
                     self.handoff = None;
                     self.view = None;
-                    self.submit(Box::new(move|b| {
+                    self.submit(trace.step("Reload project after operation"), Box::new(move|b| {
                         *b=None;
                         Err(e.context("Could not read the updated project. Check the library and reopen the project."))
                     }));
@@ -433,7 +499,17 @@ impl App {
                 }
             }
             match result {
-                Ok(n) => {
+                Ok(mut n) => {
+                    if let Some(preview) = n.preview.as_mut() {
+                        preview.trace.get_or_insert_with(|| trace.clone());
+                        trace.succeed(if preview.errors.is_empty() {
+                            "Preview ready for review"
+                        } else {
+                            "Preview ready with fit problems that must be resolved before export"
+                        });
+                    } else {
+                        trace.succeed("Completed");
+                    }
                     self.error = false;
                     if let Some(stock) = n.standalone_stock {
                         self.standalone_stock = Some(stock);
@@ -537,6 +613,7 @@ impl App {
                     }
                 }
                 Err(e) => {
+                    trace.failed(&e);
                     self.error = true;
                     self.status = format!("{e:#}");
                 }
@@ -558,7 +635,7 @@ impl App {
                 .add_enabled(v.can_undo, egui::Button::new("Undo"))
                 .clicked()
             {
-                self.act(|b| {
+                self.act("Undo edit", |b| {
                     b.undo()?;
                     Ok(note("Edit undone"))
                 });
@@ -567,7 +644,7 @@ impl App {
                 .add_enabled(v.can_redo, egui::Button::new("Redo"))
                 .clicked()
             {
-                self.act(|b| {
+                self.act("Redo edit", |b| {
                     b.redo()?;
                     Ok(note("Edit restored"))
                 });
@@ -616,7 +693,7 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Preview pin edit").clicked() {
                         let id = part.id.clone();
-                        self.stage(move |b| {
+                        self.stage("Preview pin dimensions", move |b| {
                             let mut d = b.design.clone();
                             Proposal::edit_pin(&d.scene, &id, recipe)
                                 .map_err(anyhow::Error::msg)?
@@ -664,7 +741,7 @@ impl App {
                     let outcome = self.outcome.clone();
                     let notes = self.notes.clone();
                     let photo = self.photo.trim().to_owned();
-                    self.act(move |b| {
+                    self.act("Record physical test", move |b| {
                         b.project.record_test(
                             &rev,
                             &id,
@@ -680,7 +757,7 @@ impl App {
         self.operations(ui, v);
         ui.collapsing("Manage plates", |ui| {
             if ui.button("Add empty plate").clicked() {
-                self.act(|b| {
+                self.act("Add build plate", |b| {
                     let mut d = b.design.clone();
                     d.add_plate()?;
                     b.draft(d)?;
@@ -691,7 +768,7 @@ impl App {
                 && v.design.count() > 1
                 && ui.button("Remove empty plate").clicked()
             {
-                self.act(|b| {
+                self.act("Remove empty plate", |b| {
                     let mut d = b.design.clone();
                     d.remove_empty()?;
                     b.draft(d)?;
@@ -704,7 +781,7 @@ impl App {
                         && ui.button(format!("Move selection to plate {n}")).clicked()
                     {
                         let id = part.id.clone();
-                        self.act(move |b| {
+                        self.act("Move part between plates", move |b| {
                             let mut d = b.design.clone();
                             d.move_part(&id, n)?;
                             b.draft(d)?;
@@ -774,9 +851,14 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.frame(ctx);
     }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.assistant.close_reviews(self.preview.as_ref());
+    }
 }
 impl App {
     fn frame(&mut self, ctx: &egui::Context) {
+        self.refresh_log_status(ctx);
         let identity = self.assistant.identity().map(str::to_owned);
         let remote = !self.assistant.local;
         self.collect(ctx);
@@ -796,10 +878,20 @@ impl App {
         self.assistant.welcome(ctx);
         self.overlays(ctx);
         self.library_scan_overlay(ctx);
+        self.log_dialog(ctx);
         if remote
             && self.preview.as_ref().is_some_and(|p| p.assisted)
             && identity.as_deref() != self.assistant.identity()
         {
+            if let Some(trace) = self
+                .preview
+                .as_ref()
+                .and_then(|preview| preview.trace.as_ref())
+            {
+                trace
+                    .step("Discard preview")
+                    .cancel("The ChatGPT account changed");
+            }
             self.preview = None;
             self.status = "Assistant preview cleared after account change".into();
             self.error = false;

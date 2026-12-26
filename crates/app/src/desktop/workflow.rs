@@ -44,6 +44,10 @@ impl Desktop {
     }
 
     fn draw(&mut self, events: Vec<Event>) {
+        self.try_draw(events).unwrap();
+    }
+
+    fn try_draw(&mut self, events: Vec<Event>) -> Result<()> {
         let bounds = Rect::from_min_size(Pos2::ZERO, vec2(1586., 992.));
         let mut events = events;
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -65,7 +69,7 @@ impl Desktop {
                     thread::sleep(Duration::from_millis(5));
                 }
             }
-            assert!(!self.app.error, "{}", self.app.status);
+            anyhow::ensure!(!self.app.error, "{}", self.app.status);
             self.targets.clear();
             for drawing in result.shapes {
                 if let egui::Shape::Text(t) = drawing.shape {
@@ -78,6 +82,7 @@ impl Desktop {
                 }
             }
         }
+        Ok(())
     }
 
     fn click(&mut self, label: &str) {
@@ -178,6 +183,100 @@ fn isolated(name: &str, run: fn(PathBuf) -> Result<()>) -> Result<()> {
     assert_eq!(home, env::current_dir()?.canonicalize()?);
     assert!(home.read_dir()?.next().is_none());
     run(home)
+}
+
+#[test]
+fn local_debug_logs() -> Result<()> {
+    isolated("local_debug_logs", |home| {
+        let path = home.join("data/layerwork/debug-logs");
+        let mut d = Desktop::new();
+        d.click("Settings");
+        d.click("Debug logs");
+        assert!(d.targets.contains_key("Start logging"));
+        assert!(!path.exists());
+        d.click("Start logging");
+        assert!(d.app.log.is_enabled());
+        d.click("Done");
+        d.click("Save changes");
+        let records = d.app.log.read()?;
+        assert!(records.contains("Preferences saved"));
+        assert!(!records.contains("Documents"));
+        assert!(!records.contains(&home.display().to_string()));
+        d.click("Create new");
+        d.click("Create project");
+        let invalid = d.app.log.read()?;
+        assert!(invalid.contains("Enter a project name."));
+        assert!(invalid.contains("\"status\":\"failed\""));
+        drop(d);
+
+        let mut d = Desktop::new();
+        assert!(d.app.log.is_enabled());
+        d.click("Settings");
+        d.click("Debug logs");
+        d.click("Stop logging");
+        let retained = d.app.log.read()?;
+        assert!(retained.contains("Preferences saved"));
+        d.click("Done");
+        d.click("Save changes");
+        assert_eq!(d.app.log.read()?, retained);
+        d.click("Debug logs");
+        d.click("Clear logs");
+        d.click("Keep logs");
+        assert_eq!(d.app.log.read()?, retained);
+        d.click("Clear logs");
+        d.click("Delete logs");
+        assert_eq!(d.app.log.read()?, "");
+        assert!(!path.join("debug.log").exists());
+        // A crash can leave text on disk without one complete displayable
+        // event. The user can still erase it without first opting in.
+        std::fs::write(path.join("enabled"), b"")?;
+        std::fs::write(path.join("debug.log"), b"{\"text\":\"interrupted")?;
+        d.click("Refresh");
+        assert!(d.app.log.read()?.is_empty());
+        assert!(d.app.log.has_logs());
+        d.click("Clear logs");
+        d.click("Delete logs");
+        assert!(!d.app.log.has_logs());
+        assert!(!path.join("enabled").exists());
+        d.click("Done");
+        assert!(!Desktop::new().app.log.is_enabled());
+        Ok(())
+    })
+}
+
+#[test]
+fn logging_during_preview() -> Result<()> {
+    isolated("logging_during_preview", |_home| {
+        let mut d = Desktop::new();
+        d.alt(Key::Num6);
+        d.click("Spice rack sample");
+        let open_log = || key(Key::L, Modifiers::COMMAND | Modifiers::SHIFT).to_vec();
+        d.click("Inlay · Honey");
+        d.click("Shoulder ring");
+        assert!(d.app.preview.is_some());
+        d.draw(open_log());
+        d.click("Start logging");
+        d.click("Done");
+        d.click("Discard");
+        assert!(!d.view().dirty);
+        assert!(d.app.log.read()?.contains("No changes applied"));
+
+        d.click("Inlay · Honey");
+        d.click("Shoulder ring");
+        assert!(d.app.preview.is_some());
+        d.draw(open_log());
+        d.click("Clear logs");
+        d.click("Delete logs");
+        d.click("Done");
+        assert!(d.app.log.read()?.is_empty());
+        d.click("Apply preview");
+        assert!(d.view().dirty);
+        let log = d.app.log.read()?;
+        assert!(log.contains("Apply preview"));
+        assert!(log.contains("succeeded"));
+        assert!(!log.contains("No changes applied"));
+        Ok(())
+    })
 }
 
 #[test]
@@ -435,6 +534,86 @@ fn filament_steps(home: PathBuf) -> Result<()> {
 }
 
 #[test]
+fn explain_rejected_chat_edit() -> Result<()> {
+    use serde_json::{json, Value};
+    isolated("explain_rejected_chat_edit", |_home| {
+        let mut d = Desktop::new();
+        d.replace("Drawer organizer", "Private project");
+        d.click("Create project");
+        d.alt(Key::Num3);
+        d.app.log.set_enabled(true)?;
+        // A previous conversation in the profile is separate from this
+        // project's active chat, even when debug logging is still enabled.
+        d.app
+            .log
+            .start("Previous chat")
+            .user_message("Old private exchange");
+        assert!(d.app.log.read()?.contains("Old private exchange"));
+        d.app.assistant.fixture(|body, _| {
+            assert!(!body.contains("Old private exchange"));
+            let data: Value = serde_json::from_str(body)?;
+            Ok(json!({
+                "request_id": data["request_id"], "source_sha256": data["source_sha256"],
+                "rationale": "Unvalidated reply text", "assumptions": [], "affected_ids": [],
+                "operations": [{"tool": "add_box", "name": "Private part", "size_mm": [4, 4, 4], "xyz": [10, 10, 0]}],
+            }).to_string())
+        });
+        d.app
+            .assistant
+            .choose_intent(crate::assistant::Intent::Inspect);
+        d.draw(vec![]);
+        let hint = d
+            .targets
+            .keys()
+            .find(|s| s.starts_with("Ask about this ") && s.ends_with('…'))
+            .unwrap()
+            .clone();
+        d.replace(&hint, "Explain the shape");
+        let mut result = d.try_draw(key(Key::Enter, Modifiers::NONE).to_vec());
+        let until = Instant::now() + Duration::from_secs(10);
+        while result.is_ok() && d.app.assistant.sending() {
+            assert!(Instant::now() < until);
+            result = d.try_draw(vec![]);
+        }
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("outside the selected request type"));
+        assert!(!d.view().dirty);
+        assert!(d.app.preview.is_none());
+        let raw = d.app.log.read()?;
+        let rows = raw
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?;
+        let sent = rows
+            .iter()
+            .find(|r| {
+                r.chat
+                    .as_ref()
+                    .is_some_and(|m| m.text == "Explain the shape")
+            })
+            .unwrap();
+        assert!(rows
+            .iter()
+            .any(|r| r.id == sent.id && r.action.contains("Ask (read-only)")));
+        assert!(rows.iter().any(|r| r.id == sent.id
+            && r.status == "failed"
+            && r.reason.as_deref()
+                == Some("The proposed action is outside the selected assistant mode.")));
+        for private in [
+            "Private project",
+            "Private part",
+            "Unvalidated reply text",
+            "source_sha256",
+        ] {
+            assert!(!raw.contains(private));
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn send_chat_once() -> Result<()> {
     isolated("send_chat_once", chat_steps)
 }
@@ -442,6 +621,11 @@ fn send_chat_once() -> Result<()> {
 fn chat_steps(_home: PathBuf) -> Result<()> {
     use serde_json::{json, Value};
     let mut d = Desktop::new();
+    d.click("Settings");
+    d.click("Debug logs");
+    d.click("Start logging");
+    d.click("Done");
+    d.click("Create new");
     d.replace("Drawer organizer", "Design chat");
     d.click("Create project");
     d.alt(Key::Num3);
@@ -508,6 +692,80 @@ fn chat_steps(_home: PathBuf) -> Result<()> {
     assert!(d.app.preview.is_none());
     assert!(!d.view().dirty);
     assert!(rx.try_recv().is_err());
+    let raw = d.app.log.read()?;
+    assert!(raw.contains("Proposed adding a box"));
+    assert!(raw.contains("Explanation only. No changes proposed"));
+    for private in [
+        "Design chat",
+        "test-account",
+        "source_sha256",
+        "request_id",
+        "Test block",
+        "add_box",
+    ] {
+        assert!(!raw.contains(private));
+    }
+    let rows = raw
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<serde_json::Result<Vec<diagnostics::Record>>>()?;
+    let turns: Vec<_> = rows
+        .iter()
+        .filter_map(|row| row.chat.as_ref().map(|m| (&row.id, m)))
+        .collect();
+    assert_eq!(turns.len(), 6);
+    for (pair, prompt) in
+        turns
+            .chunks_exact(2)
+            .zip(["Describe this plate", "Which materials?", "Make one"])
+    {
+        assert_eq!(pair[0].0, pair[1].0);
+        assert_eq!(pair[0].1.role, "user");
+        assert_eq!(pair[0].1.text, prompt);
+        assert_eq!(pair[1].1.role, "assistant");
+        assert_eq!(pair[1].1.text, "A sample reply");
+    }
+    assert_ne!(turns[0].0, turns[2].0);
+    assert_ne!(turns[2].0, turns[4].0);
+    assert!(rows
+        .iter()
+        .any(|r| r.id == *turns[4].0 && r.action == "Discard preview" && r.status == "succeeded"));
+    d.click("Clear conversation");
+    assert!(d.app.log.read()?.contains("Describe this plate"));
+    d.alt(Key::Num6);
+    d.click("Back up project and library");
+    let restore = d
+        .targets
+        .keys()
+        .find(|name| name.contains("Restore Design chat"))
+        .expect("Expected a backup for the test project")
+        .clone();
+    d.click(&restore);
+    assert!(d.view().recovered);
+    check_no_chat_files(&data_dir()?.join("backups"))?;
+    check_no_chat_files(d.view().root.parent().unwrap())?;
+    assert!(d.app.log.read()?.contains("A sample reply"));
+    Ok(())
+}
+
+// Check both the portable backup and its restored project and data folder.
+fn check_no_chat_files(folder: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        assert_ne!(entry.file_name(), "debug-logs");
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            check_no_chat_files(&entry.path())?;
+        } else if kind.is_file() {
+            let bytes = std::fs::read(entry.path())?;
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(
+                !text.contains("Describe this plate") && !text.contains("A sample reply"),
+                "Chat found in {}",
+                entry.path().display()
+            );
+        }
+    }
     Ok(())
 }
 

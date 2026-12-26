@@ -86,19 +86,42 @@ impl Attachments {
     }
 
     pub(in crate::desktop) fn stop_phone(&mut self) {
+        if self.phone_active() {
+            self.phone_trace
+                .cancel("Phone transfer stopped before receiving a photo");
+        }
+        self.phone_trace = Default::default();
         self.phone = Picker::Off;
+    }
+
+    fn pairing(&self, picker: Result<Picker>) -> Picker {
+        match picker {
+            Ok(state) => {
+                self.phone_trace
+                    .progress(if matches!(state, Picker::Choose(_)) {
+                        "Waiting for a local network selection"
+                    } else {
+                        "Ready for a single phone photo"
+                    });
+                state
+            }
+            Err(error) => {
+                self.phone_trace.failed(&error);
+                Picker::error(error)
+            }
+        }
     }
 
     pub(super) fn open_phone(&mut self, ctx: &egui::Context) {
         self.phone = if self.photos.len() >= 8 || self.remaining_pixels() == 0 {
+            self.phone_trace
+                .blocked("Attachment count or total pixel limit reached");
             Picker::Error("Remove a still before adding another photo.".into())
         } else {
-            networks()
-                .and_then(|options| match options.as_slice() {
-                    [network] => Picker::listen(ctx, network, self.remaining_pixels()),
-                    _ => Ok(Picker::Choose(options)),
-                })
-                .unwrap_or_else(Picker::error)
+            self.pairing(networks().and_then(|options| match options.as_slice() {
+                [network] => Picker::listen(ctx, network, self.remaining_pixels()),
+                _ => Ok(Picker::Choose(options)),
+            }))
         };
     }
 
@@ -107,17 +130,22 @@ impl Attachments {
             return None;
         };
         let result = session.poll()?;
-        self.stop_phone();
+        self.phone = Picker::Off;
         self.receive_phone(result)
     }
 
     fn receive_phone(&mut self, result: Result<Photo>) -> Option<usize> {
         let index = self.photos.len();
+        let trace = std::mem::take(&mut self.phone_trace);
         match result
             .and_then(|photo| self.received(Change::Photos(vec![("Phone camera".into(), photo)])))
         {
-            Ok(()) => Some(index),
+            Ok(()) => {
+                trace.succeed("Phone photo attached locally");
+                Some(index)
+            }
             Err(e) => {
+                trace.failed(&e);
                 self.phone = Picker::error(e);
                 None
             }
@@ -134,8 +162,11 @@ impl Attachments {
                 ui.label("Choose this computer’s Wi-Fi or Ethernet connection. Use a trusted private network.");
                 for network in options {
                     if ui.button(network.label()).clicked() {
-                        self.phone = Picker::listen(ui.ctx(), network, self.remaining_pixels())
-                            .unwrap_or_else(Picker::error);
+                        self.phone = self.pairing(Picker::listen(
+                            ui.ctx(),
+                            network,
+                            self.remaining_pixels(),
+                        ));
                         return true;
                     }
                 }
@@ -226,6 +257,31 @@ mod tests {
         picker.clear();
         assert!(picker.included()?.is_empty());
         assert!(matches!(picker.phone, Picker::Off));
+        Ok(())
+    }
+
+    #[test]
+    fn transfer_log_distinguishes_cancel_expiry_and_success_without_pairing_data() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let log = diagnostics::Log::new(folder.path().join("logs"));
+        log.set_enabled(true)?;
+        let mut picker = Attachments {
+            phone_trace: log.start("Receive phone photo"),
+            ..Default::default()
+        };
+        picker.simulate_network_choice();
+        picker.stop_phone();
+        picker.phone_trace = log.start("Receive phone photo");
+        picker.receive_phone(Err(anyhow!(
+            "Phone camera expired. Private pairing details"
+        )));
+        picker.phone_trace = log.start("Receive phone photo");
+        picker.receive_phone(Ok(fixture()?));
+        let raw = log.read()?;
+        assert!(raw.contains("canceled"));
+        assert!(raw.contains("expired"));
+        assert!(raw.contains("Phone photo attached locally"));
+        assert!(!raw.contains("Private pairing details"));
         Ok(())
     }
 

@@ -396,22 +396,26 @@ impl App {
     /// inventory. A project already reloads its stock through View::read.
     fn library_job(
         &mut self,
+        action: &'static str,
         op: impl FnOnce(MaterialStore<'_>) -> Result<Notice> + Send + 'static,
     ) {
-        self.submit(Box::new(move |bench| {
-            if let Some(bench) = bench {
-                return op(bench.materials());
-            }
-            let lib = crate::materials::open_library(&data_dir()?)?;
-            let store = MaterialStore { lib: &lib };
-            let mut notice = op(store)?;
-            notice.standalone_stock = Some(Arc::new(Stock::load(store)?));
-            Ok(notice)
-        }));
+        self.submit(
+            action,
+            Box::new(move |bench| {
+                if let Some(bench) = bench {
+                    return op(bench.materials());
+                }
+                let lib = crate::materials::open_library(&data_dir()?)?;
+                let store = MaterialStore { lib: &lib };
+                let mut notice = op(store)?;
+                notice.standalone_stock = Some(Arc::new(Stock::load(store)?));
+                Ok(notice)
+            }),
+        );
     }
 
     pub(super) fn refresh_library(&mut self) {
-        self.library_job(|_| Ok(Notice::default()));
+        self.library_job("Load filament library", |_| Ok(Notice::default()));
     }
 
     pub(super) fn filament_workspace(&mut self, ui: &mut egui::Ui) {
@@ -439,7 +443,7 @@ impl App {
     }
 
     fn example_pair(&mut self) {
-        self.library_job(|b| {
+        self.library_job("Add example filaments", |b| {
             let [a, c] = example_filaments();
             let pair = [b.save_profile(a)?, b.save_profile(c)?];
             Ok(Notice {
@@ -452,14 +456,14 @@ impl App {
         if ui.button("Assign selection").clicked() {
             let id = f.id.clone();
             let i = self.selected;
-            self.act(move |b| {
+            self.act("Assign filament", move |b| {
                 b.assign(i, &id)?;
                 Ok(note("Material assigned to selection"))
             });
         }
         if ui.button("Assign plate").clicked() {
             let f = f.clone();
-            self.stage(move |b| {
+            self.stage("Preview filament on plate", move |b| {
                 let mut d = b.design.clone();
                 for part in &mut d.scene.parts {
                     part.material = f.id.clone();
@@ -545,7 +549,7 @@ impl App {
                     }
                     if ui.button(if row.archived {"Unarchive revision"}else{"Archive revision"}).clicked() {
                         let id=row.id.clone();let archive=!row.archived;
-                        self.library_job(move|b|{b.lib.set_profile_archived(&id,archive)?;Ok(note("Updated the library. Existing checkpoints keep their profiles."))});
+                        self.library_job(if archive { "Archive filament" } else { "Restore filament" }, move|b|{b.lib.set_profile_archived(&id,archive)?;Ok(note("Updated the library. Existing checkpoints keep their profiles."))});
                     }
                 });
             }));
@@ -704,7 +708,7 @@ impl App {
             self.material_evidence(id);
         }
         if let Some((mut profile, parent, labels, scans)) = save {
-            self.library_job(move |b| {
+            self.library_job("Save filament profile", move |b| {
                 profile.check()?;
                 if let Some(properties) = &mut profile.settings {
                     anyhow::ensure!(
@@ -730,7 +734,7 @@ impl App {
 
 impl App {
     fn material_evidence(&mut self, hash: String) {
-        self.library_job(move |b| {
+        self.library_job("Open material test photo", move |b| {
             let photo =
                 layerwork_media::decode_photo(&b.lib.material_photo(&hash)?, &Default::default())?;
             Ok(Notice {
@@ -763,7 +767,7 @@ impl App {
                             ui.colored_label(TEAL, "In use");
                         } else if v.design.is_some() && ui.button("Preview on project").clicked() {
                             let p = p.clone();
-                            self.stage(move |b| {
+                            self.stage("Preview print process on all plates", move |b| {
                                 let mut d = b.design.clone();
                                 d.use_process(p.clone())?;
                                 Review::new(b, format!("Apply {} on every plate", p.name), d)
@@ -789,7 +793,7 @@ impl App {
             );
             if primary(ui, "Save process") {
                 let p = p.clone();
-                self.library_job(move |b| {
+                self.library_job("Save print process", move |b| {
                     Ok(Notice {
                         saved: Some(Saved::Process(b.save_process(p)?)),
                         ..note("Process saved. Preview to apply it to the project.")
@@ -1020,7 +1024,7 @@ impl App {
             self.pick(ui.ctx(), Pick::MaterialTest);
         }
         if let Some((mut test, details, photo)) = record {
-            self.library_job(move |b| {
+            self.library_job("Record material test", move |b| {
                 details.validate()?;
                 if let Some(id) = &test.profile_id {
                     anyhow::ensure!(!id.is_empty(), "Choose the tested profile");

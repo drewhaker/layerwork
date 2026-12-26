@@ -374,7 +374,7 @@ impl App {
             .inner
             .clicked();
         if let Some(process) = save_process {
-            self.library_job(move |b| {
+            self.library_job("Save print process", move |b| {
                 Ok(Notice {
                     saved: Some(Saved::Process(b.save_process(process)?)),
                     ..note("New process revision saved")
@@ -382,7 +382,7 @@ impl App {
             });
         } else if save {
             let link = l.clone();
-            self.library_job(move |b| save_link(b, link));
+            self.library_job("Save filament link", move |b| save_link(b, link));
         } else {
             ui.label("Save the linked profile to prepare a one-pin test.");
         }

@@ -34,6 +34,7 @@ pub(super) struct Attachments {
     times: String,
     devices: Vec<PathBuf>,
     phone: phone::Picker,
+    phone_trace: diagnostics::Trace,
     pub evidence: Option<Still>,
 }
 pub(super) struct Still {
@@ -153,13 +154,19 @@ impl Attachments {
 
     /// A label saved as local evidence is independent of chat attachments.
     pub(super) fn clear(&mut self) {
+        self.stop_phone();
         *self = Self {
             evidence: self.evidence.take(),
             ..Default::default()
         };
     }
 
-    pub(super) fn ui(&mut self, ui: &mut egui::Ui, pick: &mut Option<Pick>) -> Option<Task> {
+    pub(super) fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        pick: &mut Option<Pick>,
+        log: &diagnostics::Log,
+    ) -> Option<Task> {
         let arrival = self.poll_phone();
         if self.phone_panel(ui) {
             return None;
@@ -179,6 +186,7 @@ impl Attachments {
                 work = Some(Box::new(|_| Ok(Change::Cameras(media::camera_devices()?))));
             }
             if ui.button("Use phone camera").clicked() {
+                self.phone_trace = log.start("Receive phone photo");
                 self.open_phone(ui.ctx());
             }
         });

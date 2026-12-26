@@ -219,7 +219,7 @@ impl App {
         let id = s.id.clone();
         let values = s.values;
         let base = s.base.clone();
-        self.stage(move |b| {
+        self.stage("Preview part dimensions", move |b| {
             anyhow::ensure!(
                 base == b.base()?,
                 "The design changed. Recheck the dimensions."

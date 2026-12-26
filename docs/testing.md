@@ -23,6 +23,14 @@ start_layerwork_demo
 
 From a source checkout, `cargo test --locked -p layerwork desktop::workflow::managed_workspace` exercises the desktop widgets with a private home. The [project guide](recovery.md#manage-projects-by-name) explains location changes and which names follow folder changes.
 
+## Check debug logging
+
+1. In the isolated desktop above, choose **Settings → Debug logs**. Confirm logging starts off. Choose **Start logging**, then **Done**.
+2. Open **Create new**, leave the name empty and press **Create project**. Open **Debug logs** with **Ctrl+Shift+L**. Under **Problems**, the failed creation should say **Enter a project name**. Enter a name, create the project and check **All activity** for a separate successful action.
+3. Restart the isolated app. The setting and events should persist. Choose **Stop logging**, perform a new action, then check that the log has stayed unchanged. Choose **Clear logs → Delete logs**.
+4. From a source checkout, run `cargo test --locked -p layerwork desktop::workflow::send_chat_once` to test all three send controls with offline replies. It checks the chat text, action IDs, proposal, discard and exclusion of automatic project context. It also clears the conversation and verifies that saved messages stay in the log and out of both a backup and its restored copy.
+5. Run `cargo test --locked -p layerwork desktop::workflow::explain_rejected_chat_edit` to check how the log explains a proposed edit in read-only **Ask** mode. This test checks that a previous message only present in the logs stays out of the request. [Reading a real exchange](debug-logs.md)
+
 ## Check the shared filament library
 
 1. Start Layerwork with the temporary home above. Before opening a project, press **Alt+2**. Choose **Add new**, enter a name and color, then scroll down to **Save reviewed profile**.
@@ -119,7 +127,7 @@ In a source checkout, `./scripts/check-colors.sh` checks each mesh, common bound
 
 ## Verify the Ubuntu package
 
-With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.9.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
+With a local amd64 Docker engine and an available `ubuntu:24.04` image, run `./scripts/check-ubuntu.sh dist/layerwork_0.10.0_amd64.deb`. Pass an older package first to check an upgrade. The script downloads signed Ubuntu dependencies, disconnects the disposable container from its network, then tests APT installation, an unprivileged launch through the desktop menu and removal. It verifies that project files, saved settings and the Studio path survive those steps. The host installation stays unchanged.
 
 ## Assistant and media checks
 

@@ -632,7 +632,7 @@ impl App {
             self.filaments.tab = Tab::Tests;
             self.filaments.test_link = Some(id);
         } else {
-            self.stage(move |b| {
+            self.stage("Preview linked filaments", move |b| {
                 b.link_preview(
                     &id,
                     selected,

@@ -31,6 +31,7 @@ fn restoring_is_local_and_survives_opening_a_project() {
     let cancel = Arc::new(AtomicBool::new(false));
     a.lookup = Lookup::Reading {
         receiver,
+        trace: Trace::default(),
         cancel: cancel.clone(),
     };
     a.reset_project();
@@ -78,6 +79,7 @@ fn a_lookup_blocks_sends_and_never_replays_the_unsent_prompt() {
     let (sender, receiver) = mpsc::channel();
     a.lookup = Lookup::Reading {
         receiver,
+        trace: Trace::default(),
         cancel: Arc::new(AtomicBool::new(false)),
     };
     assert!(a.send_target().is_err());
@@ -96,6 +98,7 @@ fn an_unavailable_keyring_does_not_block_offline_work_or_loop() {
     a.input.prompt = "Local preview".into();
     a.lookup = Lookup::Reading {
         receiver,
+        trace: Trace::default(),
         cancel: Arc::new(AtomicBool::new(false)),
     };
     tx.send(Err(anyhow!("Keyring locked"))).unwrap();
@@ -106,27 +109,50 @@ fn an_unavailable_keyring_does_not_block_offline_work_or_loop() {
     assert!(!a.connected() && a.flight.is_none());
 }
 
+#[test]
+fn lookup_logs_the_outcome_without_account_details_or_raw_errors() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let ctx = egui::Context::default();
+    let mut a = Assistant::default();
+    a.log = diagnostics::Log::new(dir.path().join("logs"));
+    a.log.set_enabled(true)?;
+    for result in [
+        Ok(vec![account("private-user")]),
+        Err(anyhow!("Keyring locked for private-user")),
+    ] {
+        let (tx, receiver) = mpsc::channel();
+        a.lookup = Lookup::Reading {
+            receiver,
+            cancel: Default::default(),
+            trace: a.log.start("Check saved ChatGPT accounts"),
+        };
+        tx.send(result)?;
+        a.restore_account(&ctx, true);
+    }
+    let log = a.log.read()?;
+    assert!(log.contains("Saved account and model restored"));
+    assert!(log.contains("failed"));
+    assert!(!log.contains("interrupted"));
+    assert!(!log.contains("private-user") && !log.contains("chosen"));
+    Ok(())
+}
+
 // Run the real Secret Service adapter against a private bus, with no browser,
 // network requests, project files or access to the user's accounts.
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "requires dbus-run-session, gnome-keyring-daemon and secret-tool"]
 fn ubuntu_keyring_upgrade() -> Result<()> {
-    const CHILD: &str = "LAYERWORK_TEST_KEYRING_HOME";
-    let Some(home) = env::var_os(CHILD) else {
-        let home = tempfile::tempdir()?;
+    let Some(base) = env::var_os("LAYERWORK_ISOLATED_KEYRING") else {
+        let session =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/with-test-keyring.sh");
         let test = std::thread::current().name().unwrap().to_owned();
         let output = Command::new("timeout")
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
-            .env("HOME", home.path())
-            .env(CHILD, home.path())
-            .current_dir(home.path())
-            .args(["30s", "dbus-run-session", "--", "sh", "-eu", "-c", r#"
-                export XDG_RUNTIME_DIR="$HOME/run" XDG_DATA_HOME="$HOME/data"
-                mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME"
-                printf test | gnome-keyring-daemon --unlock --components=secrets
-                test -d "$XDG_DATA_HOME/keyrings"
+            .arg("30s")
+            .arg(session)
+            .args(["sh", "-eu", "-c", r#"
                 secret-tool store --label=Fixture application layerwork service chatgpt version 1 <<'JSON'
                 {"host":"fixture","welcomed":true,"entries":[
                     {"id":"old-a","client_id":"a","session":{"access":"a","expires_at":4102444800,"scope":"resource.invoke chatgpt.tokens.use.direct","nonce":"a"}},
@@ -146,7 +172,17 @@ JSON
         );
         return Ok(());
     };
-    assert_eq!(PathBuf::from(home), env::current_dir()?);
+    let base = PathBuf::from(base);
+    assert_eq!(base.join("home"), env::current_dir()?);
+    assert_eq!(
+        PathBuf::from(env::var_os("HOME").unwrap()),
+        base.join("home")
+    );
+    assert_eq!(
+        PathBuf::from(env::var_os("XDG_RUNTIME_DIR").unwrap()),
+        base.join("run")
+    );
+    assert!(env::var("DBUS_SESSION_BUS_ADDRESS")?.starts_with("unix:"));
     let ctx = egui::Context::default();
     let reopen = || {
         let mut app = App::new(&ctx, None);

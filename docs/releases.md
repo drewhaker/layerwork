@@ -6,9 +6,9 @@
 
 | Target | Download | What the packaging job verifies |
 | --- | --- | --- |
-| Ubuntu 24.04 x86-64 | `layerwork_0.9.0_amd64.deb` | Native launcher, STEP import, offline installation, recovery, exports and data retention after uninstall |
-| Apple Silicon, macOS 15 or newer | `Layerwork-0.9.0-macos-arm64.dmg` and `.tar.gz` | Launchable bundle structure, bundled libraries, ad hoc signatures, app CLI, STEP and exports from the archives |
-| Windows x64 | `Layerwork-0.9.0-windows-x86_64-setup.exe` | User installation, Start shortcut, installed CLI, STEP, exports, reinstall and removal with data retained |
+| Ubuntu 24.04 x86-64 | `layerwork_0.10.0_amd64.deb` | Native launcher, STEP import, offline installation, recovery, exports and data retention after uninstall |
+| Apple Silicon, macOS 15 or newer | `Layerwork-0.10.0-macos-arm64.dmg` and `.tar.gz` | Launchable bundle structure, bundled libraries, ad hoc signatures, app CLI, STEP and exports from the archives |
+| Windows x64 | `Layerwork-0.10.0-windows-x86_64-setup.exe` | User installation, Start shortcut, installed CLI, STEP, exports, reinstall and removal with data retained |
 | Homebrew on Linux x64 and macOS 15 arm64 | Two `.bottle.tar.gz` files | Install the exact commit through a disposable tap, check launcher assets, import a STEP assembly and reopen its checkpoint |
 
 The Windows installer uses the current user's profile. Install Git for Windows first. macOS needs Git, available from the Xcode command line tools. The app does not ship Bambu Studio. Webcam capture and video frame selection require Linux. Live ChatGPT verification and a physical phone trial are separate [manual checks](testing.md).
@@ -18,11 +18,11 @@ The Windows installer uses the current user's profile. Install Git for Windows f
 For a branch preview, use `gh workflow run ci.yml --ref BRANCH -f platform=macos` or select `windows` or `ubuntu`. A single platform preview includes its package checks. The default `all` runs the standard branch checks. Main always verifies all packages and both Homebrew builds.
 
 1. **Review the change.** Use small commits and a pull request. [Enable the staged secret check](secrets.md) in every clone. Protect `main`, restrict numeric tag creation to maintainers and require review for workflow changes. Keep credentials out of build jobs.
-2. **Prepare one commit.** Match the app manifest, lockfile, formula tag, package examples and the newest [changelog](../CHANGELOG.md) entry. Keep the release heading in the form `## 0.9.0 · 2026-12-25`. Run `python3 scripts/update-licenses.py` and review new dependencies and licenses. Verify the guide and upgrade from the prior package.
+2. **Prepare one commit.** Match the app manifest, lockfile, formula tag, package examples and the newest [changelog](../CHANGELOG.md) entry. Keep the release heading in the form `## 0.10.0 · 2026-12-25`. Run `python3 scripts/update-licenses.py` and review new dependencies and licenses. Verify the guide and upgrade from the prior package.
 3. **Verify on main.** [Verify Layerwork](https://github.com/mahaker1219/layerwork/actions/workflows/ci.yml) scans history and tests source changes on Ubuntu, Windows and macOS. A main build runs both formula builds and all packaging jobs. A cold Windows STEP build takes longer than an incremental build. CI caches vcpkg binaries. Main packages are available as workflow artifacts for 14 days.
-4. **Tag the tested commit.** From a clean, up-to-date main checkout, match `git rev-parse HEAD` with the successful run. For example, use `git tag -a 0.9.0 -m "Layerwork 0.9.0"` and `git push origin refs/tags/0.9.0`. Keep existing tags fixed. If a build needs a code change after tagging, choose a new patch version.
+4. **Tag the tested commit.** From a clean, up-to-date main checkout, match `git rev-parse HEAD` with the successful run. For example, use `git tag -a 0.10.0 -m "Layerwork 0.10.0"` and `git push origin refs/tags/0.10.0`. Keep existing tags fixed. If a build needs a code change after tagging, choose a new patch version.
 5. **Inspect the draft.** [Draft Layerwork release](https://github.com/mahaker1219/layerwork/actions/workflows/release.yml) accepts an annotated version tag on main. It requires successful main CI on that exact commit. It downloads those five artifact groups, matches both Homebrew hashes and revisions, and prepares six files plus `SHA256SUMS`. Only the final job can create the draft. For a transient failure use the same tag in the workflow's manual run menu after resolving the issue. An existing release is never replaced.
-6. **Test before publishing.** Download all six packages and run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. On Windows compare `Get-FileHash -Algorithm SHA256 .\Layerwork-0.9.0-windows-x86_64-setup.exe` with its line in the manifest. Try installation, a restart, the [sample project](../README.md#try-the-spice-rack), upgrade, import, browser sign-in, Studio handoff and uninstall on actual desktops. Publish manually once the checks and notices are satisfactory.
+6. **Test before publishing.** Download all six packages and run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. On Windows compare `Get-FileHash -Algorithm SHA256 .\Layerwork-0.10.0-windows-x86_64-setup.exe` with its line in the manifest. Try installation, a restart, the [sample project](../README.md#try-the-spice-rack), upgrade, import, browser sign-in, Studio handoff and uninstall on actual desktops. Publish manually once the checks and notices are satisfactory.
 
 Before wider distribution, sign the Windows app and installer with Authenticode. On macOS, sign nested code and the app with Developer ID, notarize and staple the distribution. Perform signing on a protected release runner, then test and checksum the final signed files. Checksums alone cannot authenticate the publisher.
 
@@ -62,7 +62,7 @@ cargo test --workspace --locked
 cargo test --locked -p layerwork-import -- --include-ignored
 python packaging/build-release.py
 Copy-Item target/release/layerwork.exe stage/
-python packaging/windows/build.py --input stage --version 0.9.0 --output-dir dist
+python packaging/windows/build.py --input stage --version 0.10.0 --output-dir dist
 ```
 
 Run `packaging/windows/smoke.ps1` only on a disposable Windows CI account. It really installs and removes the application. Supply `-Installer`, `-Version` and `-RequireStep`. Supply `-PreviousInstaller` as well to exercise a particular earlier installer.

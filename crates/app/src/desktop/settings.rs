@@ -111,6 +111,48 @@ impl App {
                     bold(if narrow { 36. } else { 45. }),
                     INK,
                 );
+                let logging = self.log.is_enabled();
+                let width = if w < 348. {
+                    94.
+                } else if tight {
+                    156.
+                } else {
+                    220.
+                };
+                let log_button = field(w - width, if narrow { 19. } else { 34. }, width, 46.);
+                let r = hit(ui, "debug logs", log_button, "Debug logs");
+                surface(ui, &r, logging);
+                let left = if tight { 16. } else { 42. };
+                if !tight {
+                    paint_icon(
+                        ui,
+                        log_button.left_center() + vec2(23., 0.),
+                        "scroll-text",
+                        23.,
+                        TEAL,
+                    );
+                }
+                text(
+                    ui,
+                    rect(log_button, left, 0., width - left - 8., 46.),
+                    Align::Min,
+                    if w < 348. { "Logs" } else { "Debug logs" },
+                    regular(if tight { 17. } else { 21. }),
+                    INK,
+                );
+                text(
+                    ui,
+                    rect(log_button, width - 47., 0., 35., 46.),
+                    Align::Max,
+                    if logging { "On" } else { "Off" },
+                    bold(16.),
+                    if logging { TEAL } else { MUTED },
+                );
+                if r.on_hover_text("Review local events and chat logging")
+                    .clicked()
+                {
+                    self.show_debug_logs();
+                }
                 title(
                     ui,
                     if narrow { 87. } else { 123. },
@@ -322,8 +364,10 @@ impl App {
                     field(w - width, y + 22., width, 58.),
                 );
                 if action(&mut controls, "Save changes", "", width, 55., true).clicked() {
+                    let trace = self.log.start("Save settings");
                     match self.settings.save(&self.defaults) {
                         Ok(()) => {
+                            trace.succeed("Preferences saved");
                             let changed = self.defaults.directory != self.settings.directory
                                 || self.defaults.previous_locations
                                     != self.settings.previous_locations;
@@ -332,10 +376,14 @@ impl App {
                             self.error = false;
                             self.status = "Settings saved".into();
                             if changed {
-                                self.submit(Box::new(|_| projects::recent("Settings saved")));
+                                self.submit(
+                                    "Refresh project list after settings change",
+                                    Box::new(|_| projects::recent("Settings saved")),
+                                );
                             }
                         }
                         Err(e) => {
+                            trace.failed(&e);
                             self.error = true;
                             self.status = format!("Could not save settings. {e:#}");
                         }

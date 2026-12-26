@@ -7,6 +7,7 @@ use crate::{
 use egui::vec2;
 
 pub(super) struct Preview {
+    pub(super) trace: Option<diagnostics::Trace>,
     pub assisted: bool,
     review: Review,
     pub objects: Vec<Object>,
@@ -18,6 +19,7 @@ impl Preview {
         let changes = compare::revisions(&b.design, &review.next);
         let (objects, errors) = checked_objects(&review.next)?;
         Ok(Self {
+            trace: None,
             objects,
             errors,
             review,
@@ -105,19 +107,27 @@ fn objects(design: &Design) -> Result<Vec<Object>> {
 impl App {
     // A cancelable job only computes a preview. The worker owns the editable
     // project, and publishes nothing until a separate user action approves it.
-    pub(super) fn stage(&mut self, build: impl FnOnce(&Bench) -> Result<Review> + Send + 'static) {
-        self.stage_cancellable(move |b, _| build(b));
+    pub(super) fn stage(
+        &mut self,
+        action: &'static str,
+        build: impl FnOnce(&Bench) -> Result<Review> + Send + 'static,
+    ) {
+        self.stage_cancellable(action, move |b, _| build(b));
     }
     pub(super) fn stage_cancellable(
         &mut self,
+        action: &'static str,
         build: impl FnOnce(&Bench, &std::sync::atomic::AtomicBool) -> Result<Review> + Send + 'static,
     ) {
         if self.busy {
+            self.log
+                .start(action)
+                .blocked("Another project operation is running");
             return;
         }
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
-        self.act(move |b| {
+        self.act(action, move |b| {
             let review = build(b, &cancel)?;
             if cancel.load(std::sync::atomic::Ordering::Acquire) {
                 return Ok(note("Canceled"));
@@ -207,11 +217,14 @@ impl App {
         let discard = action(&mut side, "Discard", "", row.width() - w - gap, 52., false).clicked();
         if apply.clicked() {
             let preview = self.preview.take().unwrap();
+            let action = self
+                .log
+                .user_action("Apply preview", preview.trace.as_ref());
             if self.message.trim().is_empty() {
                 self.message = preview.review.title.clone();
             }
             let selection = preview.objects.get(self.selected).map(|o| o.id.clone());
-            self.act(move |b| {
+            self.act(action, move |b| {
                 let added = preview.added().map(str::to_owned);
                 b.accept(preview.review)?;
                 Ok(if added.is_some() {
@@ -228,6 +241,10 @@ impl App {
             });
         } else if discard {
             let preview = self.preview.take().unwrap();
+            let action = self
+                .log
+                .user_action("Discard preview", preview.trace.as_ref());
+            action.succeed("No changes applied");
             if preview.assisted {
                 self.assistant.invalidate();
             }
@@ -270,7 +287,7 @@ impl App {
             .clicked()
             {
                 let revision = self.revision.value().to_owned();
-                self.act(move |b| {
+                self.act("Compare revisions", move |b| {
                     let rev = b.project.resolve(&revision)?;
                     let mut old = Design::read_supported(&b.project.scene(&rev)?)?;
                     old.select(b.design.plate().min(old.count()))?;
@@ -296,7 +313,9 @@ impl App {
             }
             if action(ui, "Preview restore", "rotate-ccw", restore, 47., false).clicked() {
                 let rev = self.revision.value().to_owned();
-                self.stage(move |b| b.restore_preview(&rev));
+                self.stage("Preview checkpoint restore", move |b| {
+                    b.restore_preview(&rev)
+                });
             }
         };
         if stacked {
@@ -353,7 +372,9 @@ impl App {
                 }
             });
             if let Some((rev, id, replace)) = action {
-                self.stage(move |b| b.transfer_preview(&rev, &id, replace));
+                self.stage("Preview part transfer", move |b| {
+                    b.transfer_preview(&rev, &id, replace)
+                });
             }
         }
     }

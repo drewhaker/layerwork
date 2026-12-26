@@ -4,12 +4,14 @@ use super::*;
 use std::time::Duration;
 
 struct Check {
+    trace: Trace,
     receiver: mpsc::Receiver<Result<chat::WeeklyUsage>>,
     cancel: Arc<AtomicBool>,
 }
 impl Drop for Check {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
+        self.trace.cancel("Weekly usage check interrupted");
     }
 }
 
@@ -21,10 +23,11 @@ pub(super) struct Meter {
     error: Option<String>,
 }
 impl Meter {
-    fn start(&mut self, ctx: &egui::Context, active: Option<&Account>) {
+    fn start(&mut self, ctx: &egui::Context, active: Option<&Account>, log: &diagnostics::Log) {
         let (tx, receiver) = mpsc::sync_channel(1);
         let cancel = Arc::new(AtomicBool::new(false));
         self.check = Some(Check {
+            trace: log.start("Check weekly ChatGPT usage via Codex"),
             receiver,
             cancel: cancel.clone(),
         });
@@ -43,7 +46,7 @@ impl Meter {
         self.error = None;
     }
     fn poll(&mut self, now: u64) {
-        if let Some(check) = &self.check {
+        if let Some(check) = &mut self.check {
             let result = match check.receiver.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => None,
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -52,10 +55,15 @@ impl Meter {
                 Ok(r) => Some(r),
             };
             if let Some(result) = result {
+                let trace = std::mem::take(&mut check.trace);
                 self.check = None;
                 match result {
-                    Ok(r) => self.response(r),
+                    Ok(r) => {
+                        trace.succeed("Weekly usage updated");
+                        self.response(r);
+                    }
                     Err(e) => {
+                        trace.failed(&e);
                         self.report = None;
                         self.error = Some(e.to_string());
                         self.refresh = false;
@@ -67,7 +75,7 @@ impl Meter {
             self.report = None;
         }
     }
-    fn update(&mut self, ui: &egui::Ui, active: Option<&Account>) -> u64 {
+    fn update(&mut self, ui: &egui::Ui, active: Option<&Account>, log: &diagnostics::Log) -> u64 {
         let now = chat::unix_now();
         self.poll(now);
         if self.refresh
@@ -77,7 +85,7 @@ impl Meter {
                 .as_ref()
                 .is_none_or(|r| now.saturating_sub(r.checked_at) >= 300)
         {
-            self.start(ui.ctx(), active);
+            self.start(ui.ctx(), active, log);
         }
         if let Some(report) = &self.report {
             let next = report
@@ -95,13 +103,14 @@ impl Meter {
         ui: &egui::Ui,
         bounds: egui::Rect,
         active: Option<&Account>,
+        log: &diagnostics::Log,
     ) -> bool {
         use crate::{
             desktop::widgets::{hit, rect, text},
             skin::{paint_icon, regular, MINT, MUTED},
         };
         use egui::{vec2, Align};
-        let now = self.update(ui, active);
+        let now = self.update(ui, active, log);
         let wide = bounds.width() > 650.;
         let h = bounds.height();
         if let Some(report) = &self.report {
@@ -212,13 +221,18 @@ impl Meter {
             if self.error.is_some() {
                 return true;
             }
-            self.start(ui.ctx(), active);
+            self.start(ui.ctx(), active, log);
         }
         false
     }
 
-    pub(super) fn ui(&mut self, ui: &mut egui::Ui, active: Option<&Account>) {
-        let now = self.update(ui, active);
+    pub(super) fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        active: Option<&Account>,
+        log: &diagnostics::Log,
+    ) {
+        let now = self.update(ui, active, log);
         ui.horizontal_wrapped(|ui| {
             ui.heading("Weekly ChatGPT usage");
             if self.check.is_some() {
@@ -229,11 +243,12 @@ impl Meter {
                 if ui.button(button).on_hover_text(
                     "Read your weekly allowance using the signed-in Codex CLI. Refresh every five minutes while this pane is open. No prompt is sent."
                 ).clicked() {
-                    self.start(ui.ctx(), active);
+                    self.start(ui.ctx(), active, log);
                 }
             }
             if self.refresh && ui.button("Stop").on_hover_text("Stop checking Codex and clear this reading").clicked() {
                 *self = Self::default();
+                log.start("Stop checking weekly usage").succeed("Reading cleared");
             }
             if active.is_none_or(|a| !a.plan_enabled || !a.signed_in) {
                 usage(ui);
@@ -347,6 +362,7 @@ mod tests {
         m.response(value());
         let (tx, receiver) = mpsc::sync_channel(1);
         m.check = Some(Check {
+            trace: Trace::default(),
             receiver,
             cancel: Default::default(),
         });
@@ -392,7 +408,7 @@ mod tests {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let (row, _) =
                         ui.allocate_exact_size(egui::vec2(width, 39.), egui::Sense::hover());
-                    assert!(!meter.strip(ui, row, None));
+                    assert!(!meter.strip(ui, row, None, &diagnostics::Log::default()));
                 });
             });
             assert!(frame.shapes.iter().any(
@@ -408,6 +424,7 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
         a.weekly.response(value());
         a.weekly.check = Some(Check {
+            trace: Trace::default(),
             receiver: mpsc::channel().1,
             cancel: cancel.clone(),
         });

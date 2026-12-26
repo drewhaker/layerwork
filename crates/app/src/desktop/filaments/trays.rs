@@ -276,7 +276,7 @@ impl App {
             .default_open(false)
             .show(ui, |ui| {
                 if let Some((printer, draft)) = self.filaments.trays.show(ui, v.stock, v.printer) {
-                    self.library_job(move |b| draft.save(b, printer));
+                    self.library_job("Save printer trays", move |b| draft.save(b, printer));
                 }
             });
     }

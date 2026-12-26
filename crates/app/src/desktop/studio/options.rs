@@ -185,7 +185,7 @@ impl App {
             ui.add(line(&mut self.message, width - 12.));
             if ui.button("Commit and review").clicked() {
                 let msg = self.message.clone();
-                self.act(move |b| {
+                self.act("Commit draft for export", move |b| {
                     let rev = b.commit(&msg)?;
                     Ok(Notice {
                         handoff: Some(Handoff::new(
@@ -210,7 +210,7 @@ impl App {
             }
             if ui.button("Remember path").clicked() {
                 let exe = self.exe.clone();
-                self.act(move |_| {
+                self.act("Save Studio location", move |_| {
                     save_preference(&exe)?;
                     Ok(keep_review("Saved the Studio path for this user"))
                 });
@@ -244,14 +244,14 @@ impl App {
                 if skin::action(ui, "Open in Studio", "arrow-up-right", 0., 44., true).clicked() {
                     let exe = self.exe.clone();
                     let id = id.clone();
-                    self.act(move |b| {
+                    self.act("Launch Studio with saved 3MF", move |b| {
                         b.launch(&id, Path::new(&exe))?;
                         Ok(keep_review("Launch requested"))
                     });
                 }
                 if skin::action(ui, "Reproduce 3MF", "copy", 0., 44., false).clicked() {
                     let id = id.clone();
-                    self.act(move |b| {
+                    self.act("Reproduce saved export", move |b| {
                         b.reproduce(&id, &b.data.join("exports"))?;
                         Ok(keep_review("Verified copy saved to export history"))
                     });
@@ -272,7 +272,7 @@ impl App {
                         }
                         if ui.button("Show file").clicked() {
                             let path = path.clone();
-                            self.act(move |_| {
+                            self.act("Show 3MF in folder", move |_| {
                                 let folder = path
                                     .canonicalize()?
                                     .parent()

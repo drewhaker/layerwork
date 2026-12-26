@@ -105,7 +105,14 @@ enum Source {
 
 pub struct LabelReading {
     pub description: String,
+    reply_end: usize,
     pub fields: Option<Box<Claims>>,
+}
+
+impl LabelReading {
+    pub fn reply_text(&self) -> &str {
+        &self.description[..self.reply_end]
+    }
 }
 
 pub struct Request {
@@ -493,6 +500,33 @@ enum Operation {
     PrepareExport {},
 }
 impl Operation {
+    // Record the kind of proposal without names, coordinates, material IDs
+    // or any other automatically supplied project and operation fields.
+    fn proposal(&self) -> &'static str {
+        match self {
+            Self::AddBox { .. } => "Proposed adding a box",
+            Self::AddCylinder { .. } => "Proposed adding a cylinder",
+            Self::AddPin { .. } => "Proposed adding a pin",
+            Self::ResizePin { .. } => "Proposed resizing a pin",
+            Self::ResizeBox { .. } => "Proposed resizing a box",
+            Self::Move { .. } => "Proposed moving a part",
+            Self::Rotate { .. } => "Proposed rotating a part",
+            Self::Duplicate { .. } => "Proposed duplicating a part",
+            Self::Split { .. } => "Proposed splitting a part into separate pieces",
+            Self::Recolor { .. } => "Proposed changing a part's filament",
+            Self::SplitColors { .. } => "Proposed splitting a part into color bands",
+            Self::Variants { .. } => "Proposed creating five pin variants",
+            Self::Arrange { .. } => "Proposed arranging the plate",
+            Self::Branch { .. } => "Proposed creating a branch",
+            Self::Tag { .. } => "Proposed adding a tag",
+            Self::BranchAndTag { .. } => "Proposed creating a branch and tag",
+            Self::Commit { .. } => "Proposed saving a checkpoint",
+            Self::RecordTest { .. } => "Proposed recording a test",
+            Self::Label { .. } => "Proposed a filament profile from a label",
+            Self::PrepareExport {} => "Proposed opening the Studio review",
+        }
+    }
+
     fn history_plan<'a>(&'a self, revision: &'a str) -> Option<HistoryPlan<'a>> {
         let (branch, tag) = match self {
             Self::Branch { name } => (Some(name.as_str()), None),
@@ -667,11 +701,12 @@ pub struct Pending {
     base: Base,
     pinned: Option<Checkpoint>,
     pub description: String,
+    reply_end: usize,
     op: Operation,
 }
 
 impl Request {
-    fn checked(&self, text: &str) -> Result<(String, Vec<Operation>)> {
+    fn checked(&self, text: &str) -> Result<(String, usize, Vec<Operation>)> {
         ensure!(
             text.len() <= 128 * 1024,
             "Response was too long. Ask for a smaller change."
@@ -695,6 +730,9 @@ impl Request {
             bounded(&item, 512)?;
             explain.push_str(&format!("\nAssumption · {item}"));
         }
+        // Only this prefix is chat text. The rest includes generated review
+        // details such as part IDs, label fields and checkpoint references.
+        let reply_end = explain.len();
         let targets = r
             .operations
             .iter()
@@ -785,7 +823,7 @@ impl Request {
             kind == Intent::Design || r.operations.len() <= 1,
             "Approve one history, test, label or export operation at a time"
         );
-        Ok((explain, r.operations))
+        Ok((explain, reply_end, r.operations))
     }
 
     pub fn read_label(&self, text: &str) -> Result<LabelReading> {
@@ -793,7 +831,7 @@ impl Request {
             matches!(self.source, Source::Label(_)),
             "Open the shelf scanner first"
         );
-        let (description, mut operations) = self.checked(text)?;
+        let (description, reply_end, mut operations) = self.checked(text)?;
         let fields = match operations.pop() {
             Some(Operation::Label { fields }) => Some(fields),
             None => None,
@@ -801,15 +839,29 @@ impl Request {
         };
         Ok(LabelReading {
             description,
+            reply_end,
             fields,
         })
     }
 
-    pub fn interpret(&self, b: &Bench, text: &str) -> Result<Answer> {
+    #[cfg(test)]
+    fn interpret(&self, b: &Bench, text: &str) -> Result<Answer> {
+        self.interpret_with_progress(b, text, |_| {})
+    }
+
+    pub fn interpret_with_progress(
+        &self,
+        b: &Bench,
+        text: &str,
+        mut progress: impl FnMut(&'static str),
+    ) -> Result<Answer> {
         let base = self.current(b)?;
-        let (mut explain, operations) = self.checked(text)?;
+        let (mut explain, reply_end, operations) = self.checked(text)?;
         if operations.is_empty() {
             return Ok(Answer::Explanation(explain));
+        }
+        for operation in &operations {
+            progress(operation.proposal());
         }
         if matches!(self.intent, Intent::Design | Intent::Reference) {
             let mut d = b.design.clone();
@@ -905,12 +957,17 @@ impl Request {
             base: base.clone(),
             pinned: self.pinned.clone(),
             description: explain,
+            reply_end,
             op,
         })))
     }
 }
 
 impl Pending {
+    pub fn reply_text(&self) -> &str {
+        &self.description[..self.reply_end]
+    }
+
     /// Stage the same history approval locally when the user supplied both
     /// names. No model, account or serialized provider response is involved.
     pub fn named_pair(b: &Bench, revision: &str, branch: &str, tag: &str) -> Result<Self> {
@@ -928,6 +985,7 @@ impl Pending {
         Ok(Self {
             base:b.base()?,
             pinned:Some(target),
+            reply_end: 0,
             description:format!("Create branch “{branch}” and tag “{tag}” at {revision}. Both will include every plate and part. Your current branch and its draft will stay in place."),
             op: Operation::BranchAndTag {branch:branch.into(),tag:tag.into()},
         })
@@ -1114,6 +1172,10 @@ mod tests {
         let reply_text = reply(&scan, json!([op]), &[]);
         let reading = scan.read_label(&reply_text)?;
         assert!(reading.description.contains("color · Red"));
+        assert_eq!(
+            reading.reply_text(),
+            "Example suggestion\nAssumption · Dimensions are millimeters"
+        );
         let fields = reading.fields.unwrap();
         assert_eq!(fields.product, "Matte PLA");
         assert_eq!(fields.nozzle, None);
@@ -1201,6 +1263,11 @@ mod tests {
         let Answer::Approval(duplicate) = r.interpret(&b, &response)? else {
             panic!()
         };
+        assert_eq!(
+            a.reply_text(),
+            "Example suggestion\nAssumption · Dimensions are millimeters"
+        );
+        assert!(a.description.contains("Inspect the seam"));
         assert!(b.project.tests("HEAD")?.is_empty());
         a.accept(&mut b)?;
         assert!(duplicate.accept(&mut b).is_err());

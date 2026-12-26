@@ -4,6 +4,7 @@ use super::*;
 use layerwork_domain::Scene;
 
 struct Screen {
+    log: diagnostics::Log,
     ctx: egui::Context,
     bounds: Rect,
     targets: BTreeMap<String, egui::Pos2>,
@@ -14,6 +15,7 @@ impl Screen {
         let ctx = egui::Context::default();
         skin::install(&ctx);
         Self {
+            log: Default::default(),
             ctx,
             bounds: Rect::from_min_size(egui::Pos2::ZERO, vec2(w, h)),
             targets: BTreeMap::new(),
@@ -47,7 +49,7 @@ impl Screen {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ctx, |ui| {
-                    action = h.review(ui, v, "test-studio");
+                    action = h.review(ui, v, "test-studio", &self.log);
                 });
         });
         self.targets.clear();
@@ -76,6 +78,8 @@ fn plate_and_slot_controls_do_not_publish_and_an_invalid_fit_disables_both_actio
     let view = View::read(&bench)?;
     let mut h = Handoff::current(&bench, &AtomicBool::new(false))?;
     let mut desktop = Screen::new(1460., 924.);
+    desktop.log = diagnostics::Log::new(dir.path().join("debug-logs"));
+    desktop.log.set_enabled(true)?;
     for label in ["", "Plate 1"] {
         assert_eq!(desktop.frame(&mut h, &view, label), None);
     }
@@ -90,10 +94,17 @@ fn plate_and_slot_controls_do_not_publish_and_an_invalid_fit_disables_both_actio
         assert_eq!(desktop.frame(&mut h, &view, label), None);
     }
     h.set_printer(Printer::A1);
+    let invalid = desktop.log.read()?;
+    assert!(invalid.contains("Some parts do not fit the selected printer."));
+    assert_eq!(invalid.matches("Change export printer").count(), 2);
     for label in ["", "A3", "", "1 · Example PLA", ""] {
         assert_eq!(desktop.frame(&mut h, &view, label), None);
     }
     assert_eq!(h.slots[&Filament::default().id], Some(3));
+    let ready = desktop.log.read()?;
+    assert_eq!(ready.matches("Change export printer").count(), 4);
+    assert!(ready.contains("Assign export filament slot"));
+    assert!(!ready.contains("Example PLA"));
     assert_eq!(desktop.frame(&mut h, &view, "Save 3MF only"), Some(false));
     assert_eq!(
         desktop.frame(&mut h, &view, "Generate and open"),

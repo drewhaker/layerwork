@@ -536,14 +536,14 @@ impl App {
             if let Some(rev) = rev {
                 self.view_checkpoint(rev, n);
             } else {
-                self.act(move |b| {
+                self.act("Select build plate", move |b| {
                     b.design.select(n)?;
                     Ok(Notice::default())
                 });
             }
         }
         if add {
-            self.act(|b| {
+            self.act("Add build plate", |b| {
                 let mut d = b.design.clone();
                 d.add_plate()?;
                 b.draft(d)?;
