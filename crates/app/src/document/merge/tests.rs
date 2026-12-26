@@ -78,11 +78,11 @@ fn independent_plates_profiles_and_assets_merge_as_complete_parts() -> Result<()
         std::fs::read(path)?
     );
     drop(b);
-    let b = Bench::open(&tmp.path().join("Layout"), tmp.path())?;
+    let mut b = Bench::open(&tmp.path().join("Layout"), tmp.path())?;
     assert_eq!(b.design.count(), 4);
     let plates = b.design.plates().collect::<Vec<_>>();
     assert_eq!(plates[2].parts[0].id, "pin-2");
-    assert_eq!(plates[3].parts, [imported.clone()]);
+    assert_eq!(plates[3].parts, std::slice::from_ref(&imported));
     assert_eq!(b.design.source(&imported.id).unwrap().author, "Workshop");
     assert_eq!(b.design.wall_speed, 43.);
     assert_eq!(b.design.clearance.brim_mm, 0.5);
@@ -93,6 +93,25 @@ fn independent_plates_profiles_and_assets_merge_as_complete_parts() -> Result<()
     }
     assert!(!b.edits.can_undo());
     assert!(b.preview_merge("test").is_err());
+    // The incoming branch knows the imported part as plate 3, but the
+    // first merge appended that plate to main as plate 4.
+    b.project.switch("test")?;
+    b.reload()?;
+    let mut d = b.design.clone();
+    d.select(3)?;
+    d.scale_part(&imported.id, 0.5)?;
+    b.draft(d)?;
+    b.commit("Scale imported part on original branch")?;
+    let second = b.preview_merge("test")?;
+    assert!(second.ready());
+    assert_eq!(second.heads.base, incoming);
+    b.merge_into_main(second)?;
+    let plates = b.design.plates().collect::<Vec<_>>();
+    assert_eq!(plates.len(), 4);
+    assert_eq!(plates[2].parts.len(), 1);
+    assert_eq!(plates[2].parts[0].id, "pin-2");
+    assert_eq!(plates[3].parts[0].id, imported.id);
+    assert_eq!(plates[3].parts[0].placement.scale, 0.5);
     Ok(())
 }
 
@@ -153,6 +172,40 @@ fn conflicts_require_explicit_review_and_cannot_publish_after_a_new_draft() -> R
     b.merge_into_main(review)?;
     assert!(!b.design.scene.parts.iter().any(|p| p.id == "pin-2"));
     assert_eq!(b.design.wall_speed, 50.);
+    Ok(())
+}
+
+#[test]
+fn concurrent_plate_moves_need_a_destination_and_preserve_other_edits() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut b = project(tmp.path())?;
+    let mut d = b.design.clone();
+    d.add_plate()?;
+    d.select(1)?;
+    b.draft(d)?;
+    b.commit("Three plates")?;
+    start(&mut b)?;
+    let mut d = b.design.clone();
+    d.move_part("pin-1", 2)?;
+    b.draft(d)?;
+    b.commit("Move to second plate")?;
+    main(&mut b)?;
+    let mut d = b.design.clone();
+    d.scene.parts[0].name = "Named on main".into();
+    d.move_part("pin-1", 3)?;
+    b.draft(d)?;
+    b.commit("Rename and move to third plate")?;
+    let mut review = b.preview_merge("test")?;
+    assert_eq!(review.conflicts.len(), 1);
+    assert_eq!(review.conflicts[0].main, "Plate 3");
+    assert_eq!(review.conflicts[0].branch, "Plate 2");
+    review.conflicts[0].choice = Some(Side::Branch);
+    let review = b.resolve_merge(review)?;
+    b.merge_into_main(review)?;
+    let plates = b.design.plates().collect::<Vec<_>>();
+    assert_eq!(plates[1].parts[0].id, "pin-1");
+    assert_eq!(plates[1].parts[0].name, "Named on main");
+    assert!(plates[2].parts.is_empty());
     Ok(())
 }
 

@@ -413,12 +413,30 @@ impl Resolver<'_> {
             .flat_map(|e| e.keys().copied())
             .collect::<BTreeSet<_>>()
         {
-            let variants = entries.each_ref().map(|m| m.get(id).copied());
+            let mut variants = entries.each_ref().map(|m| m.get(id).copied());
             let title = variants
                 .iter()
                 .flatten()
                 .find_map(|v| v.part.map(|(_, p)| p.name.as_str()))
                 .unwrap_or("Imported source");
+            // A prior merge can have appended this plate to a different
+            // position on main. Keep that destination when the branch later
+            // changes the part itself. Deletion still conflicts with a move.
+            if let [Some(old), Some(left), Some(right)] =
+                variants.map(|v| v.and_then(|item| item.part.map(|(i, _)| i)))
+            {
+                let number = self.choose(
+                    format!("destination-{id}"),
+                    format!("Plate for {title}"),
+                    [old, left, right],
+                    |i, _| format!("Plate {}", i + 1),
+                );
+                for variant in variants.iter_mut().flatten() {
+                    if let Some((plate, _)) = &mut variant.part {
+                        *plate = number;
+                    }
+                }
+            }
             let value = self.choose(format!("part-{id}"), title, variants, |item, side| {
                 describe(item, if side == Side::Main { main } else { branch })
             });
