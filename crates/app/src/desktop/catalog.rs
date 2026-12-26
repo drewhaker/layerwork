@@ -91,9 +91,14 @@ impl Search {
     }
 
     fn link(&mut self, input: &str) -> bool {
+        self.handoff = None;
+        self.download = None;
         if let Some((site, url)) = Catalog::listing(input) {
             self.switch(Tab::Site(site));
-            self.download = None;
+            if Catalog::listing(&self.query).is_some_and(|(_, old)| old != url) {
+                self.path.clear();
+                self.scale = 1.;
+            }
             self.query = url;
         } else if let Some(file) = Download::parse(input) {
             self.switch(Tab::Site(file.site));
@@ -102,12 +107,12 @@ impl Search {
             self.query = file.public_url().into();
             self.download = Some(file);
         } else {
+            self.query.clear();
             self.feedback =
                 "Choose a MakerWorld or Thingiverse model page or direct file link.".into();
             return false;
         }
         self.feedback.clear();
-        self.handoff = None;
         true
     }
 
@@ -640,6 +645,18 @@ mod tests {
         form.switch(Tab::File);
         assert!(form.source().url.is_empty());
         assert_eq!(form.plate, Some(2));
+    }
+
+    #[test]
+    fn changing_a_link_clears_the_previous_download() {
+        let mut form = Search::default();
+        assert!(form.link("https://makerworld.com/en/models/123"));
+        form.choose("already selected.stl".into());
+        assert!(form.link("https://makerworld.com/en/models/234"));
+        assert!(form.path.is_empty());
+        assert!(form.link("https://makerworld.com/download/a.stl"));
+        assert!(!form.link("https://other.invalid/file.stl"));
+        assert!(form.query.is_empty() && form.download.is_none());
     }
 
     #[test]

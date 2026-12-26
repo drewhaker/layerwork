@@ -178,6 +178,9 @@ fn makerworld(path: &str) -> bool {
     match slug.split_once('-') {
         None => identifier(slug),
         Some((id, name)) => {
+            let Ok(name) = percent_encoding::percent_decode_str(name).decode_utf8() else {
+                return false;
+            };
             identifier(id)
                 && !name.is_empty()
                 && name
@@ -351,6 +354,12 @@ mod tests {
     #[test]
     fn only_known_metadata_is_needed_and_query_fields_stay_out_of_the_project() {
         let site = Catalog::MakerWorld;
+        let localized = "https://makerworld.com/zh-CN/models/42-%E9%85%8D%E4%BB%B6";
+        assert_eq!(
+            Catalog::listing(localized),
+            Some((site, localized.to_owned()))
+        );
+        assert!(Catalog::listing("https://makerworld.com/en/models/42-%2fredirect").is_none());
         let valid = source("https://makerworld.com/en/models/10");
         let (catalog, url) =
             Catalog::listing("https://makerworld.com/en/models/10?share=private#profileId-6")
