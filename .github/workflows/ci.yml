@@ -85,6 +85,31 @@ jobs:
   macos:
     name: macOS 15 Apple Silicon
     needs: safety
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      statuses: read
+    timeout-minutes: 5
+    steps:
+      - name: Verify the owner's private Mac result for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/statuses?per_page=100" \
+            --jq '[.[] | select(.context == "layerwork/private-macos" and .creator.id == 76918498)][0].state')
+          if [[ "$result" != success ]]; then
+            echo "::error::No passing owner result for $SHA. After review, run layerwork-build pr $SHA on the Mac and rerun this job."
+            exit 1
+          fi
+          echo "The owner reported a passing private macOS 15 build for $SHA."
+
+  macos-hosted:
+    if: github.event_name != 'pull_request'
+    name: Hosted macOS 15 Apple Silicon
+    needs: safety
     runs-on: macos-15
     timeout-minutes: 75
     env:
