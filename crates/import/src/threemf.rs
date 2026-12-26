@@ -1,6 +1,6 @@
 use crate::{
     package::{target, xml, Package},
-    ImportedPart, MAX_PARTS,
+    ImportedPart, Metadata, MAX_PARTS,
 };
 use anyhow::{bail, ensure, Context, Result};
 use layerwork_domain::{Mesh, MAX_TRIANGLES};
@@ -200,8 +200,27 @@ struct Assembly {
     warnings: BTreeSet<&'static str>,
 }
 
+fn read_metadata(model: Node<'_, '_>, metadata: &mut Metadata) {
+    for node in model
+        .children()
+        .filter(|n| n.has_tag_name((CORE, "metadata")))
+    {
+        let (field, max) = match node.attribute("name") {
+            Some("Designer") => (&mut metadata.designer, 256),
+            Some("LicenseTerms" | "License") => (&mut metadata.license, 512),
+            Some("Origin" | "Source") => (&mut metadata.origin, 4096),
+            _ => continue,
+        };
+        if let Some(value) = node.text().map(str::trim) {
+            if field.is_empty() && value.len() <= max && !value.chars().any(char::is_control) {
+                value.clone_into(field);
+            }
+        }
+    }
+}
+
 impl Assembly {
-    fn load(&mut self, files: &Package) -> Result<()> {
+    fn load(&mut self, files: &Package, metadata: &mut Metadata) -> Result<()> {
         let names = studio_names(files.settings.as_deref(), &mut self.warnings)?;
         let mut remaining = MAX_TRIANGLES;
         let mut references = MAX_REFERENCES;
@@ -213,6 +232,9 @@ impl Assembly {
                 "Invalid 3MF root element"
             );
             let scale = unit_mm(model.attribute("unit").unwrap_or("millimeter"))?;
+            if path == &files.root {
+                read_metadata(model, metadata);
+            }
             for prefix in model
                 .attribute("requiredextensions")
                 .unwrap_or_default()
@@ -374,10 +396,14 @@ impl Assembly {
     }
 }
 
-pub fn parse(bytes: &[u8], warnings: &mut Vec<String>) -> Result<Vec<ImportedPart>> {
+pub fn parse(
+    bytes: &[u8],
+    warnings: &mut Vec<String>,
+    metadata: &mut Metadata,
+) -> Result<Vec<ImportedPart>> {
     let files = Package::read(bytes, warnings)?;
     let mut assembly = Assembly::default();
-    assembly.load(&files)?;
+    assembly.load(&files, metadata)?;
     let mut depths = BTreeMap::new();
     for key in assembly.objects.keys() {
         assembly.check_references(key, MAX_DEPTH, &mut depths)?;

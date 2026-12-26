@@ -53,6 +53,34 @@ fn import(model: &str, extras: &[(&str, &str)]) -> Result<Imported> {
 }
 
 #[test]
+fn only_the_root_model_can_supply_bounded_source_metadata() -> Result<()> {
+    let root = MODEL.replace(
+        "<resources>",
+        r#"
+        <metadata name="Designer">Taylor &amp; Jo</metadata>
+        <metadata name="LicenseTerms">CC BY 4.0</metadata>
+        <metadata name="Origin">https://makerworld.com/en/models/42</metadata>
+        <metadata name="Description">Unrelated</metadata>
+        <resources>"#,
+    );
+    let other = MODEL.replace(
+        "<resources>",
+        r#"<metadata name="Designer">Other</metadata><resources>"#,
+    );
+    let d = import(&root, &[("3D/Objects/sub.model", &other)])?;
+    assert_eq!(d.metadata.designer, "Taylor & Jo");
+    assert_eq!(d.metadata.license, "CC BY 4.0");
+    assert_eq!(d.metadata.origin, "https://makerworld.com/en/models/42");
+    let bad = root
+        .replace("Taylor &amp; Jo", &"x".repeat(257))
+        .replace("LicenseTerms", "License")
+        .replace("CC BY 4.0", "line one&#10;line two");
+    let d = import(&bad, &[])?;
+    assert!(d.metadata.designer.is_empty() && d.metadata.license.is_empty());
+    Ok(())
+}
+
+#[test]
 fn transforms_components_in_declared_units_and_preserves_mirror_winding() -> Result<()> {
     let d = import(MODEL, &[])?;
     assert_eq!(d.parts.len(), 2);

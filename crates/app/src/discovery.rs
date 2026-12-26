@@ -94,6 +94,21 @@ impl Catalog {
     }
 }
 
+pub fn add_metadata(source: &mut Source, metadata: layerwork_import::Metadata) {
+    if source.author.is_empty() && plain(&metadata.designer, 256) {
+        source.author = metadata.designer;
+    }
+    if source.license.is_empty() && plain(&metadata.license, 512) {
+        source.license = metadata.license;
+    }
+    if source.url.is_empty() {
+        if let Some((_, url)) = Catalog::listing(&metadata.origin) {
+            source.url = url;
+            source.retrieved = today();
+        }
+    }
+}
+
 fn plain(text: &str, max: usize) -> bool {
     text.len() <= max
         && !text.trim().is_empty()
@@ -361,6 +376,42 @@ mod tests {
             ..valid
         };
         assert!(site.validate(&free).is_ok());
+    }
+
+    #[test]
+    fn untrusted_metadata_cannot_replace_a_listing_or_add_an_arbitrary_link() {
+        let mut record = Source::default();
+        add_metadata(
+            &mut record,
+            layerwork_import::Metadata {
+                designer: "Studio".into(),
+                license: "CC BY 4.0".into(),
+                origin: "file:///etc/local".into(),
+            },
+        );
+        assert_eq!(record.author, "Studio");
+        assert_eq!(record.license, "CC BY 4.0");
+        assert!(record.url.is_empty());
+        add_metadata(
+            &mut record,
+            layerwork_import::Metadata {
+                designer: "Other".into(),
+                license: "Other".into(),
+                origin: "https://www.thingiverse.com/thing:123?private=value".into(),
+            },
+        );
+        assert_eq!(record.author, "Studio");
+        assert_eq!(record.license, "CC BY 4.0");
+        assert_eq!(record.url, "https://www.thingiverse.com/thing:123");
+        assert!(Catalog::Thingiverse.validate(&record).is_ok());
+        add_metadata(
+            &mut record,
+            layerwork_import::Metadata {
+                origin: "https://makerworld.com/en/models/99".into(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(record.url, "https://www.thingiverse.com/thing:123");
     }
 
     #[test]

@@ -299,6 +299,7 @@ impl Bench {
         let mut design = self.design.clone();
         design.select(plate)?;
         let input = layerwork_import::read_cancellable(path, scale, cancelled)?;
+        crate::discovery::add_metadata(&mut source, input.metadata);
         let hash = layerwork_storage::digest(&input.bytes);
         let first = design.scene.parts.len();
         let mut warnings = input.warnings;
@@ -314,7 +315,7 @@ impl Bench {
             }
         }
         source.warnings = warnings.clone();
-        if !source.url.is_empty() {
+        if !source.url.is_empty() || !source.author.is_empty() || !source.license.is_empty() {
             let mut details = [
                 &source.url,
                 &source.author,
@@ -325,7 +326,9 @@ impl Bench {
             .filter(|s| !s.is_empty())
             .cloned()
             .collect::<Vec<_>>();
-            details.push(format!("Retrieved {}", source.retrieved));
+            if !source.retrieved.is_empty() {
+                details.push(format!("Retrieved {}", source.retrieved));
+            }
             warnings.push(details.join(" · "));
         }
         let file_name = source.file_name.clone();

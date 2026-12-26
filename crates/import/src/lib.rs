@@ -20,6 +20,16 @@ pub struct Imported {
     pub bytes: Vec<u8>,
     pub parts: Vec<ImportedPart>,
     pub warnings: Vec<String>,
+    pub metadata: Metadata,
+}
+
+/// Optional, unverified statements embedded in the model. The caller decides
+/// which origins can be saved or opened. No URL is followed while decoding.
+#[derive(Default, Debug)]
+pub struct Metadata {
+    pub designer: String,
+    pub license: String,
+    pub origin: String,
 }
 
 #[derive(Debug)]
@@ -50,6 +60,7 @@ pub fn read_cancellable(path: &Path, scale_mm: f64, cancelled: &AtomicBool) -> R
         .to_string_lossy()
         .to_ascii_lowercase();
     let mut warnings = Vec::new();
+    let mut metadata = Metadata::default();
     let parts = match extension.as_str() {
         "stl" => vec![ImportedPart {
             name: path
@@ -59,7 +70,7 @@ pub fn read_cancellable(path: &Path, scale_mm: f64, cancelled: &AtomicBool) -> R
                 .into_owned(),
             mesh: import_stl(&bytes, scale_mm).map_err(anyhow::Error::msg)?,
         }],
-        "3mf" => threemf::parse(&bytes, &mut warnings)?,
+        "3mf" => threemf::parse(&bytes, &mut warnings, &mut metadata)?,
         "step" | "stp" => {
             warnings.push("STEP solids are tessellated in millimeters. CAD history, surface-only geometry, annotations and materials are omitted.".into());
             step::convert(&bytes, cancelled)?
@@ -71,5 +82,6 @@ pub fn read_cancellable(path: &Path, scale_mm: f64, cancelled: &AtomicBool) -> R
         bytes,
         parts,
         warnings,
+        metadata,
     })
 }

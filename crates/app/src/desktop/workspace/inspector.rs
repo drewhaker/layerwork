@@ -53,13 +53,7 @@ fn source(ui: &mut Ui, source: &crate::document::Source) {
     let site = [Catalog::MakerWorld, Catalog::Thingiverse]
         .into_iter()
         .find(|s| s.validate(source).is_ok());
-    let label = site
-        .map(Catalog::name)
-        .unwrap_or(if source.author == "Layerwork" {
-            "Layerwork examples"
-        } else {
-            "Local file"
-        });
+    let label = site.map(Catalog::name).unwrap_or("Local file");
     for (i, name) in [label, &source.file_name].into_iter().enumerate() {
         let row = slot(ui, 36.);
         let link = i == 0 && site.is_some();
@@ -90,6 +84,20 @@ fn source(ui: &mut Ui, source: &crate::document::Source) {
         {
             ui.ctx()
                 .open_url(egui::OpenUrl::new_tab(source.url.clone()));
+        }
+    }
+    for (label, detail) in [
+        ("Designer", &source.author),
+        ("License", &source.license),
+        ("Terms", &source.restrictions),
+        ("Retrieved", &source.retrieved),
+    ] {
+        if !detail.is_empty() {
+            let caption = format!("{label} · {detail}");
+            ui.add(
+                egui::Label::new(egui::RichText::new(&caption).size(16.).color(MUTED)).truncate(),
+            )
+            .on_hover_text(caption);
         }
     }
     ui.add_space(14.);
