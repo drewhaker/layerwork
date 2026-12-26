@@ -1,6 +1,6 @@
 //! The composer and review share one draft. Back keeps edits and never sends.
 use super::*;
-use crate::skin::{icon, SELECTED};
+use crate::skin::{forward, icon, SELECTED};
 
 impl App {
     pub(super) fn photo_dialog(&mut self, ctx: &egui::Context) {
@@ -101,16 +101,14 @@ impl App {
                 };
                 let mut buttons = |ui: &mut Ui| {
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        let tiny = width < 315.;
+                        let tiny = width < 345.;
                         send = ui
                             .add_enabled_ui(ready && !a.input.prompt.trim().is_empty(), |ui| {
-                                action(
+                                forward(
                                     ui,
                                     if tiny { "Send" } else { "Send to ChatGPT" },
-                                    "",
-                                    if tiny { 110. } else { 212. },
+                                    if tiny { 120. } else { 242. },
                                     48.,
-                                    true,
                                 )
                                 .clicked()
                             })
@@ -126,15 +124,16 @@ impl App {
                 } else {
                     ui.horizontal(|ui| {
                         ui.label(icon("info", 21.));
-                        ui.allocate_ui(vec2(width - 394., 46.), |ui| {
-                            ui.add(egui::Label::new(RichText::new(note).size(16.)).wrap());
-                        });
+                        let notice =
+                            ui.painter()
+                                .layout(note.into(), regular(18.), INK, width - 424.);
+                        ui.label(notice);
                         buttons(ui);
                     });
                 }
             });
         if !self.busy && self.picker.is_none() && (send || close || response.should_close()) {
-            self.assistant.media.stop_phone();
+            self.assistant.media.back_to_review();
             self.assistant.dialog = None;
             if send {
                 self.submit_request();

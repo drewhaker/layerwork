@@ -22,69 +22,76 @@ impl Attachments {
             remove = self.photo_controls(ui, height).then_some(self.selected);
             self.thumbnail_strip(ui);
         } else {
-            ui.horizontal_top(|ui| {
-                let sidebar = (width * if label { 0.33 } else { 0.30 }).min(390.);
-                ui.vertical(|ui| {
-                    ui.set_width(width - sidebar - 27.);
-                    remove = self.photo_controls(ui, height).then_some(self.selected);
-                });
-                let (divider, _) = ui.allocate_exact_size(vec2(4., height + 52.), Sense::hover());
-                ui.painter().vline(
-                    divider.center().x,
-                    divider.y_range(),
-                    Stroke::new(1., crate::skin::LINE),
-                );
-                ui.vertical(|ui| {
-                    ui.set_width(sidebar);
-                    let count = self.count();
-                    let heading = if count == 1 {
-                        "1 photo attached".to_owned()
-                    } else {
-                        format!("{count} photos attached")
-                    };
-                    ui.label(strong(heading, if sidebar > 239. { 23. } else { 19. }));
-                    egui::ScrollArea::vertical()
-                        .id_salt("photo-list")
-                        .max_height(height - 44.)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            let row = ((height - 64.) * 0.5).max(82.);
-                            for i in 0..count {
-                                ui.push_id(i, |ui| {
-                                    if label {
-                                        ui.horizontal(|ui| {
-                                            let width = ui.available_width();
-                                            self.thumbnail(ui, i, vec2(width * 0.48, row));
-                                            let still = &self.photos[i];
-                                            ui.vertical(|ui| {
-                                                ui.set_width(width * 0.52 - 13.);
-                                                ui.add(
-                                                    egui::Label::new(strong(
-                                                        format!("{} · {}", i + 1, still.label),
-                                                        16.,
-                                                    ))
-                                                    .truncate(),
-                                                );
-                                                if action(ui, "", "trash-2", 43., 42., false)
-                                                    .on_hover_text(format!(
-                                                        "Remove photo {}",
-                                                        i + 1
-                                                    ))
-                                                    .clicked()
-                                                {
-                                                    remove = Some(i);
-                                                }
+            // Size the columns to the preview so the prompt stays nearby.
+            // Pixel controls can still grow the row when expanded.
+            ui.allocate_ui_with_layout(
+                vec2(width, height + 52.),
+                egui::Layout::left_to_right(egui::Align::Min),
+                |ui| {
+                    let sidebar = (width * if label { 0.33 } else { 0.30 }).min(390.);
+                    ui.vertical(|ui| {
+                        ui.set_width(width - sidebar - 27.);
+                        remove = self.photo_controls(ui, height).then_some(self.selected);
+                    });
+                    let (divider, _) =
+                        ui.allocate_exact_size(vec2(4., height + 52.), Sense::hover());
+                    ui.painter().vline(
+                        divider.center().x,
+                        divider.y_range(),
+                        Stroke::new(1., crate::skin::LINE),
+                    );
+                    ui.vertical(|ui| {
+                        ui.set_width(sidebar);
+                        let count = self.count();
+                        let heading = if count == 1 {
+                            "1 photo attached".to_owned()
+                        } else {
+                            format!("{count} photos attached")
+                        };
+                        ui.label(strong(heading, if sidebar > 239. { 23. } else { 19. }));
+                        egui::ScrollArea::vertical()
+                            .id_salt("photo-list")
+                            .max_height(height - 44.)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                let row = ((height - 64.) * 0.5).max(82.);
+                                for i in 0..count {
+                                    ui.push_id(i, |ui| {
+                                        if label {
+                                            ui.horizontal(|ui| {
+                                                let width = ui.available_width();
+                                                self.thumbnail(ui, i, vec2(width * 0.48, row));
+                                                let still = &self.photos[i];
+                                                ui.vertical(|ui| {
+                                                    ui.set_width(width * 0.52 - 13.);
+                                                    ui.add(
+                                                        egui::Label::new(strong(
+                                                            format!("{} · {}", i + 1, still.label),
+                                                            16.,
+                                                        ))
+                                                        .truncate(),
+                                                    );
+                                                    if action(ui, "", "trash-2", 43., 42., false)
+                                                        .on_hover_text(format!(
+                                                            "Remove photo {}",
+                                                            i + 1
+                                                        ))
+                                                        .clicked()
+                                                    {
+                                                        remove = Some(i);
+                                                    }
+                                                });
                                             });
-                                        });
-                                    } else {
-                                        self.thumbnail(ui, i, vec2(ui.available_width(), row));
-                                    }
-                                });
-                            }
-                        });
-                    self.add_button(ui, sidebar);
-                });
-            });
+                                        } else {
+                                            self.thumbnail(ui, i, vec2(ui.available_width(), row));
+                                        }
+                                    });
+                                }
+                            });
+                        self.add_button(ui, sidebar);
+                    });
+                },
+            );
         }
         if let Some(index) = remove {
             self.remove_photo(index);
@@ -212,7 +219,7 @@ impl Attachments {
             })
             .inner;
         if add {
-            self.adding = true;
+            self.add_more();
         }
     }
 
@@ -240,7 +247,7 @@ mod tests {
         let photo = ("Camera".into(), image);
         a.received(Change::Photos(vec![photo.clone(), photo.clone()]))?;
         assert!(a.reviewing());
-        a.adding = true;
+        a.add_more();
         assert!(!a.reviewing());
         a.received(Change::Photos(vec![photo.clone(), photo]))?;
         assert!(a.reviewing());
@@ -261,6 +268,30 @@ mod tests {
         assert!(!a.reviewing());
         a.clear();
         assert!(a.purpose == Purpose::Label);
+        Ok(())
+    }
+
+    #[test]
+    fn back_from_a_full_label_scan_keeps_the_draft_and_its_crops() -> Result<()> {
+        let photo = media::decode_photo(
+            include_bytes!("../../../../../packaging/layerwork.png"),
+            &AtomicBool::new(false),
+        )?;
+        let mut scan = Attachments::label_scan();
+        scan.received(Change::Photos(vec![
+            ("Photo".to_owned(), photo);
+            MAX_PHOTOS
+        ]))?;
+        scan.selected = 2;
+        scan.photos[2].crop.width = 30;
+        scan.add_more();
+        assert!(!scan.reviewing());
+        assert_eq!(scan.slots(), 0);
+        scan.back_to_review();
+        assert!(scan.reviewing());
+        assert_eq!(scan.selected, 2);
+        assert_eq!(scan.count(), MAX_PHOTOS);
+        assert_eq!(scan.included()?[2].1.dimensions()[0], 30);
         Ok(())
     }
 }

@@ -97,6 +97,7 @@ impl Attachments {
             if action(ui, "Back to photos", "arrow-left", 0., 44., false).clicked() {
                 self.back_to_review();
             }
+            ui.add_space(12.);
         }
         job
     }
@@ -181,10 +182,13 @@ impl Attachments {
             )
         };
         ui.vertical_centered(|ui| {
-            ui.add_space(22.);
-            let (tile, _) = ui.allocate_exact_size(vec2(94., 94.), Sense::hover());
-            ui.painter().rect_filled(tile, 18, SELECTED);
-            paint_icon(ui, tile.center(), symbol, 56., INK);
+            let screen = ui.ctx().screen_rect();
+            if screen.width() >= 860. || screen.height() > 800. {
+                ui.add_space(22.);
+                let (tile, _) = ui.allocate_exact_size(vec2(94., 94.), Sense::hover());
+                ui.painter().rect_filled(tile, 18, SELECTED);
+                paint_icon(ui, tile.center(), symbol, 56., INK);
+            }
             ui.label(strong(
                 title,
                 if ui.available_width() < 390. {
