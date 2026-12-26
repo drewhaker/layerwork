@@ -293,12 +293,23 @@ impl Bench {
         plate: usize,
         path: &Path,
         scale: f64,
-        mut source: crate::document::Source,
+        source: crate::document::Source,
         cancelled: &std::sync::atomic::AtomicBool,
+    ) -> Result<crate::review::Review> {
+        let input = layerwork_import::read_cancellable(path, scale, cancelled)?;
+        self.review_import(plate, path, scale, source, input)
+    }
+
+    pub fn review_import(
+        &self,
+        plate: usize,
+        path: &Path,
+        scale: f64,
+        mut source: crate::document::Source,
+        input: layerwork_import::Imported,
     ) -> Result<crate::review::Review> {
         let mut design = self.design.clone();
         design.select(plate)?;
-        let input = layerwork_import::read_cancellable(path, scale, cancelled)?;
         crate::discovery::add_metadata(&mut source, input.metadata);
         let hash = layerwork_storage::digest(&input.bytes);
         let first = design.scene.parts.len();

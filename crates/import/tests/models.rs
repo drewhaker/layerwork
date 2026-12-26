@@ -53,6 +53,20 @@ fn import(model: &str, extras: &[(&str, &str)]) -> Result<Imported> {
 }
 
 #[test]
+fn downloaded_models_use_the_local_parser_without_opening_their_filename() -> Result<()> {
+    let bytes = include_bytes!("../../../fixtures/gallery/snap-in-holder.stl").to_vec();
+    let name = std::path::Path::new("Downloaded.stl");
+    let model = layerwork_import::read_bytes(name, bytes.clone(), 1., &Default::default())?;
+    assert_eq!(model.parts[0].name, "Downloaded");
+    assert_eq!(model.bytes, bytes);
+    assert!(layerwork_import::read_bytes(name, bytes, 1., &true.into()).is_err());
+    assert!(
+        layerwork_import::read_bytes(name, b"invalid".to_vec(), 1., &Default::default()).is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn only_the_root_model_can_supply_bounded_source_metadata() -> Result<()> {
     let root = MODEL.replace(
         "<resources>",

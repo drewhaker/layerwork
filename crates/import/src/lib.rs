@@ -53,6 +53,18 @@ pub fn read_cancellable(path: &Path, scale_mm: f64, cancelled: &AtomicBool) -> R
     let mut bytes = Vec::new();
     file.take(MAX_STL_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
+    read_bytes(path, bytes, scale_mm, cancelled)
+}
+
+/// Read a downloaded model with the same limits and converters as a local
+/// file. The name selects the format and is never opened as a path.
+pub fn read_bytes(
+    path: &Path,
+    bytes: Vec<u8>,
+    scale_mm: f64,
+    cancelled: &AtomicBool,
+) -> Result<Imported> {
+    ensure!(!cancelled.load(Ordering::Relaxed), "Import canceled");
     ensure!(bytes.len() <= MAX_STL_BYTES, "Model exceeds 32 MiB");
     let extension = path
         .extension()
