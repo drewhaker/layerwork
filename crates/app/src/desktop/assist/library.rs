@@ -101,7 +101,8 @@ impl Packet {
             .iter()
             .map(|i| layerwork_storage::digest(&i.bytes))
             .collect();
-        let request = Request::capture_label(&prompt, &labels, &hashes)?;
+        let request =
+            Request::capture_label(&prompt, &labels, &hashes)?.with_label_previews(photos);
         Ok(Self {
             trace,
             request,

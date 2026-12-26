@@ -1,6 +1,7 @@
 //! The model sees a bounded read-only snapshot. Only this allowlist can turn
 //! a response into a proposal. All mutation paths require a second, local act.
 mod context;
+mod label_color;
 mod modeling;
 use crate::{
     materials::Claims,
@@ -8,6 +9,7 @@ use crate::{
     workbench::{printer_name, Bench, Design, Filament},
 };
 use anyhow::{anyhow, bail, ensure, Context, Result};
+pub use label_color::{ScannedColor, ScannedLabel, FILAMENT_SWATCHES};
 use layerwork_domain::{Axis, Edit, Part, PinRecipe, Placement, Shape};
 use layerwork_storage::digest;
 use modeling::{Feature, Primitive};
@@ -104,6 +106,8 @@ pub struct Request {
     pub intent: Intent,
     available_colors: Vec<SharedColor>,
     has_stills: bool,
+    // Local, orientation-corrected crops used only to check a proposed shade.
+    label_previews: Vec<layerwork_media::Preview>,
     targets: BTreeSet<String>,
     branches: BTreeSet<String>,
     full_plate: bool,
@@ -245,12 +249,23 @@ impl Request {
             intent: Intent::Label,
             available_colors: Vec::new(),
             has_stills: true,
+            label_previews: vec![],
             targets: BTreeSet::new(),
             full_plate: false,
             plate: 0,
             others: vec![],
             branches: BTreeSet::new(),
         })
+    }
+
+    pub fn with_label_previews(mut self, photos: &[(String, layerwork_media::Photo)]) -> Self {
+        if matches!(self.intent, Intent::Label | Intent::Auto) && self.pinned.is_none() {
+            self.label_previews = photos
+                .iter()
+                .map(|(_, photo)| photo.thumbnail(128))
+                .collect();
+        }
+        self
     }
 
     pub fn capture(b: &Bench, input: &Input, selected: usize, media: &[String]) -> Result<Self> {
@@ -361,6 +376,7 @@ impl Request {
             intent,
             available_colors: snapshot.available_colors,
             has_stills: !media.is_empty(),
+            label_previews: vec![],
             targets: snapshot.targets,
             full_plate: snapshot.full_plate,
             plate: d.plate(),
@@ -539,9 +555,7 @@ enum Operation {
         outcome: String,
         notes: String,
     },
-    Label {
-        fields: Box<Claims>,
-    },
+    Label(ScannedLabel),
     PrepareExport {},
 }
 impl Operation {
@@ -576,7 +590,7 @@ impl Operation {
             Self::BranchAndTag { .. } => "Proposed creating a branch and tag",
             Self::Commit { .. } => "Proposed saving a checkpoint",
             Self::RecordTest { .. } => "Proposed recording a test",
-            Self::Label { .. } => "Proposed a filament profile from a label",
+            Self::Label(_) => "Proposed a filament profile from a label",
             Self::PrepareExport {} => "Proposed opening the Studio review",
         }
     }
@@ -623,7 +637,7 @@ impl Operation {
             | Self::BranchAndTag { .. }
             | Self::Commit { .. } => Intent::History,
             Self::RecordTest { .. } => Intent::Test,
-            Self::Label { .. } => Intent::Label,
+            Self::Label(_) => Intent::Label,
             Self::PrepareExport {} => Intent::Export,
             _ => Intent::Design,
         }
@@ -836,7 +850,7 @@ impl Request {
             .filter(|(marker, _)| matches!(marker.trim_end(), "```json" | "```"))
             .and_then(|(_, rest)| rest.strip_suffix("\n```"))
             .unwrap_or(text);
-        let r: Response = serde_json::from_str(body).map_err(|_| {
+        let mut r: Response = serde_json::from_str(body).map_err(|_| {
             anyhow!(
                 "Unexpected response format. No changes made. Ask for a smaller change or retry."
             )
@@ -858,6 +872,11 @@ impl Request {
         // Only this prefix is chat text. The rest includes generated review
         // details such as part IDs, label fields and checkpoint references.
         let reply_end = explain.len();
+        for op in &mut r.operations {
+            if let Operation::Label(label) = op {
+                label.resolve_color(&self.label_previews);
+            }
+        }
         let targets = r
             .operations
             .iter()
@@ -978,14 +997,21 @@ impl Request {
                     format!("Part {id} · {outcome} · {notes}")
                 }
                 Operation::PrepareExport {} => "Prepare Studio handoff".into(),
-                Operation::Label { fields } => {
-                    fields.validate()?;
+                Operation::Label(scan) => {
+                    scan.printed.validate()?;
                     let mut lines = Vec::new();
-                    for (key, value) in serde_json::to_value(fields)?
+                    if let Some(detail) = scan.color_detail() {
+                        lines.push(detail);
+                    }
+                    for (key, value) in serde_json::to_value(&scan.printed)?
                         .as_object()
                         .context("Invalid label")?
                     {
-                        let label = key.replace('_', " ");
+                        let label = if key == "color" {
+                            "Printed color".to_string()
+                        } else {
+                            key.replace('_', " ")
+                        };
                         let display = match value {
                             Value::Null => "unknown".into(),
                             Value::String(v) if v.is_empty() => "unknown".into(),
@@ -1015,7 +1041,7 @@ impl Request {
         );
         let (description, reply_end, mut operations) = self.checked(text)?;
         let fields = match operations.pop() {
-            Some(Operation::Label { fields }) => Some(fields),
+            Some(Operation::Label(label)) => Some(label.printed),
             None => None,
             _ => bail!("Only printed label fields are allowed"),
         };
@@ -1157,7 +1183,7 @@ impl Request {
                 bounded(message, 256)?;
                 explain.push_str("\nCommits all plates in the current draft.");
             }
-            Operation::Label { .. } => {
+            Operation::Label(_) => {
                 explain.push_str("\nOpens the profile editor. Check the printed claims and your own settings before saving.");
             }
             Operation::RecordTest { outcome, notes, .. } => {
@@ -1296,7 +1322,7 @@ impl Pending {
                     .record_test(&self.base.head, &id, &outcome, &notes, None)?;
                 "Saved checkpoint observation".into()
             }
-            Operation::Label { fields } => return Ok(Outcome::ReviewLabel(fields)),
+            Operation::Label(label) => return Ok(Outcome::ReviewLabel(label.printed)),
             Operation::PrepareExport {} => return Ok(Outcome::InspectExport),
             _ => bail!("Only a reviewed design preview may edit a model"),
         };
@@ -1481,6 +1507,9 @@ mod tests {
         let fields = reading.fields.unwrap();
         assert_eq!(fields.product, "Matte PLA");
         assert_eq!(fields.nozzle, None);
+        assert!(reading
+            .description
+            .contains("Approximate printed color · #E53E2D"));
         assert!(scan
             .read_label(&reply(&scan, json!([]), &[]))?
             .fields
