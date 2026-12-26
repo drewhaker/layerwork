@@ -9,7 +9,6 @@ mod phone;
 
 pub(super) enum Change {
     Photos(Vec<(String, Photo)>),
-    Crop(usize, Photo),
     Video(Video),
     Cameras(Vec<PathBuf>),
     Evidence(Photo),
@@ -39,6 +38,7 @@ pub(super) struct Still {
     label: String,
     photo: Photo,
     crop: Crop,
+    editing: bool,
     texture: Option<egui::TextureHandle>,
 }
 impl Still {
@@ -53,6 +53,7 @@ impl Still {
                 width,
                 height,
             },
+            editing: false,
             texture: None,
         }
     }
@@ -61,8 +62,8 @@ impl Still {
             && self.crop.y == 0
             && [self.crop.width, self.crop.height] == self.photo.dimensions()
     }
-    pub(super) fn show(&mut self, ui: &mut egui::Ui) {
-        let image = self.texture.get_or_insert_with(|| {
+    fn texture(&mut self, ui: &egui::Ui) -> &egui::TextureHandle {
+        self.texture.get_or_insert_with(|| {
             let t = self.photo.thumbnail(576);
             let pixels = egui::ColorImage::from_rgba_unmultiplied(
                 [t.width as usize, t.height as usize],
@@ -70,12 +71,112 @@ impl Still {
             );
             ui.ctx()
                 .load_texture("local preview", pixels, Default::default())
-        });
+        })
+    }
+
+    fn summary(&mut self, ui: &mut egui::Ui, index: usize) -> bool {
+        let [width, height] = self.photo.dimensions();
+        let c = self.crop;
+        let uv = egui::Rect::from_min_max(
+            egui::pos2(c.x as f32 / width as f32, c.y as f32 / height as f32),
+            egui::pos2(
+                (c.x + c.width) as f32 / width as f32,
+                (c.y + c.height) as f32 / height as f32,
+            ),
+        );
+        let (rect, image) = ui.allocate_exact_size(egui::Vec2::splat(60.), egui::Sense::click());
+        let size = egui::vec2(c.width as f32, c.height as f32);
+        let image_rect =
+            egui::Rect::from_center_size(rect.center(), size * (60. / size.max_elem()));
+        ui.painter()
+            .rect_filled(rect, 7., ui.visuals().faint_bg_color);
+        ui.painter()
+            .image(self.texture(ui).id(), image_rect, uv, Color32::WHITE);
+        if image
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("View and crop")
+            .clicked()
+        {
+            self.editing = !self.editing;
+        }
+        let compact = ui.available_width() < 420.;
+        let (edit, remove) = if compact { (44., 44.) } else { (109., 133.) };
+        let details = ui.available_width() - edit - remove - 2. * ui.spacing().item_spacing.x;
+        ui.allocate_ui_with_layout(
+            egui::vec2(details.max(0.), 56.),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(details.max(0.));
+                ui.spacing_mut().item_spacing.y = 4.;
+                ui.add(
+                    egui::Label::new(crate::skin::strong(
+                        format!("{} · {}", index + 1, self.label),
+                        17.,
+                    ))
+                    .truncate(),
+                );
+                let prefix = if self.complete() { "" } else { "Cropped · " };
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(format!("{prefix}{} × {}", c.width, c.height)).small(),
+                    )
+                    .truncate(),
+                );
+            },
+        );
+        let crop = if self.editing { "Close" } else { "Crop" };
+        let symbol = if self.editing { "check" } else { "crop" };
+        if action(
+            ui,
+            if compact { "" } else { crop },
+            symbol,
+            edit,
+            40.,
+            false,
+        )
+        .on_hover_text(crop)
+        .clicked()
+        {
+            self.editing = !self.editing;
+        }
+        action(
+            ui,
+            if compact { "" } else { "Remove" },
+            "trash-2",
+            remove,
+            40.,
+            false,
+        )
+        .on_hover_text("Remove photo")
+        .clicked()
+    }
+
+    pub(super) fn show(&mut self, ui: &mut egui::Ui) {
         let [w, h] = self.photo.dimensions();
-        ui.label(format!("{} · {w} × {h} pixels", self.label));
+        if self.editing {
+            ui.weak("Drag a rectangle to crop, or adjust the values below.");
+        } else {
+            ui.label(format!("{} · {w} × {h} pixels", self.label));
+        }
+        let image = self.texture(ui);
         let size = image.size_vec2();
         let factor = (ui.available_width() / size.x).min(320. / size.y).min(1.);
-        let display = ui.image((image.id(), size * factor)).rect;
+        let photo = egui::Image::new((image.id(), size * factor));
+        let display = if self.editing {
+            let response = ui
+                .add(photo.sense(egui::Sense::drag()))
+                .on_hover_cursor(egui::CursorIcon::Crosshair);
+            if response.dragged() {
+                if let Some((a, b)) =
+                    ui.input(|i| i.pointer.press_origin().zip(i.pointer.interact_pos()))
+                {
+                    self.crop = drag_crop(response.rect, [w, h], a, b);
+                }
+            }
+            response.rect
+        } else {
+            ui.add(photo).rect
+        };
         if !self.complete() {
             let x = display.width() / w as f32;
             let y = display.height() / h as f32;
@@ -86,10 +187,31 @@ impl Still {
             ui.painter().rect_stroke(
                 clip,
                 1.,
+                egui::Stroke::new(2., Color32::BLACK),
+                egui::StrokeKind::Outside,
+            );
+            ui.painter().rect_stroke(
+                clip,
+                1.,
                 egui::Stroke::new(2., Color32::YELLOW),
                 egui::StrokeKind::Inside,
             );
         }
+    }
+}
+
+fn drag_crop(display: egui::Rect, [w, h]: [u32; 2], a: egui::Pos2, b: egui::Pos2) -> Crop {
+    let selection = egui::Rect::from_two_pos(display.clamp(a), display.clamp(b));
+    let scale = egui::vec2(w as f32, h as f32) / display.size();
+    let min = (selection.min - display.min) * scale;
+    let max = (selection.max - display.min) * scale;
+    let x = (min.x.floor() as u32).min(w - 1);
+    let y = (min.y.floor() as u32).min(h - 1);
+    Crop {
+        x,
+        y,
+        width: (max.x.ceil() as u32).clamp(x + 1, w) - x,
+        height: (max.y.ceil() as u32).clamp(y + 1, h) - y,
     }
 }
 
@@ -141,10 +263,6 @@ impl Attachments {
                 self.end = v.duration_ms;
                 self.times = "0".into();
                 self.video = Some(v);
-            }
-            Change::Crop(i, photo) => {
-                let s = self.photos.get_mut(i).context("Reopen the photo")?;
-                *s = Still::new(s.label.clone(), photo);
             }
             Change::Cameras(devices) => {
                 self.devices = devices;
@@ -329,7 +447,7 @@ impl Attachments {
             ));
         } else {
             ui.weak(format!(
-                "{} of {MAX_PHOTOS} attached · Your next message includes these images.",
+                "{} of {MAX_PHOTOS} attached · All images shown will be sent.",
                 self.photos.len()
             ));
         }
@@ -340,6 +458,13 @@ impl Attachments {
                 ui.scroll_to_cursor(Some(egui::Align::Min));
             }
             ui.push_id(i, |ui| {
+                if ui.horizontal(|ui| s.summary(ui, i)).inner {
+                    remove = Some(i);
+                    return;
+                }
+                if !s.editing {
+                    return;
+                }
                 s.show(ui);
                 let [width, height] = s.photo.dimensions();
                 ui.horizontal_wrapped(|ui| {
@@ -347,19 +472,16 @@ impl Attachments {
                     ui.add(egui::DragValue::new(&mut s.crop.x).range(0..=width - 1));
                     ui.label("Top");
                     ui.add(egui::DragValue::new(&mut s.crop.y).range(0..=height - 1));
+                    s.crop.width = s.crop.width.min(width - s.crop.x);
+                    s.crop.height = s.crop.height.min(height - s.crop.y);
                     ui.label("Width");
                     ui.add(egui::DragValue::new(&mut s.crop.width).range(1..=width - s.crop.x));
                     ui.label("Height");
                     ui.add(egui::DragValue::new(&mut s.crop.height).range(1..=height - s.crop.y));
                 });
                 if !s.complete() {
-                    ui.label("Only the area inside the yellow rectangle will be sent.");
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button("Preview crop").clicked() {
-                            let (p, c) = (s.photo.clone(), s.crop);
-                            work = Some(Box::new(move |_| Ok(Change::Crop(i, p.crop(c)?))));
-                        }
-                        if ui.button("Reset rectangle").clicked() {
+                        if ui.button("Reset crop").clicked() {
                             s.crop = Crop {
                                 x: 0,
                                 y: 0,
@@ -367,10 +489,8 @@ impl Attachments {
                                 height,
                             };
                         }
+                        ui.label("Only the area inside the yellow rectangle will be sent.");
                     });
-                }
-                if ui.button("Remove still").clicked() {
-                    remove = Some(i);
                 }
             });
         }
@@ -406,6 +526,30 @@ pub(super) fn encode(photos: &[(String, Photo)]) -> Result<Vec<Image>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dragging_a_crop_in_either_direction_stays_in_the_visible_image() {
+        let display = egui::Rect::from_min_size(egui::pos2(10., 20.), egui::vec2(100., 50.));
+        let a = egui::pos2(60., 45.);
+        let b = egui::pos2(112., 92.);
+        let expected = Crop {
+            x: 100,
+            y: 50,
+            width: 100,
+            height: 50,
+        };
+        assert_eq!(drag_crop(display, [200, 100], a, b), expected);
+        assert_eq!(drag_crop(display, [200, 100], b, a), expected);
+        assert_eq!(
+            drag_crop(display, [200, 100], b, b),
+            Crop {
+                x: 199,
+                y: 99,
+                width: 1,
+                height: 1
+            }
+        );
+    }
+
     fn photo() -> Result<Photo> {
         media::decode_photo(
             include_bytes!("../../../../packaging/layerwork.png"),
@@ -441,12 +585,13 @@ mod tests {
             media::decode_photo(&encoded[0].bytes, &Default::default())?.dimensions(),
             [30, 22]
         );
-        // Previewing a crop and then narrowing it again never brings back
-        // pixels outside the first rectangle.
-        a.received(Change::Crop(0, stills[0].1.clone()))?;
+        // Closing and reopening the editor retains the visible selection.
+        a.photos[0].editing = false;
+        assert_eq!(a.included()?[0].1.dimensions(), [30, 22]);
+        a.photos[0].editing = true;
         a.photos[0].crop.width = 10;
         assert_eq!(a.included()?[0].1.dimensions(), [10, 22]);
-        a.photos[0].crop.width = 31;
+        a.photos[0].crop.width = photo.dimensions()[0];
         assert!(a.included().is_err());
         a.clear();
         assert!(a.included()?.is_empty());

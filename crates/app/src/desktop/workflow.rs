@@ -1521,3 +1521,57 @@ fn unmerged_branch_removal_requires_typing_the_exact_name() -> Result<()> {
         },
     )
 }
+
+#[test]
+fn attach_local_photos() -> Result<()> {
+    isolated("attach_local_photos", |_home| {
+        let mut d = Desktop::new();
+        d.replace("Drawer organizer", "Local photos");
+        d.click("Create project");
+        d.alt(Key::Num3);
+        d.click(crate::skin::glyph("paperclip"));
+        for scan in [false, true] {
+            if scan {
+                d.alt(Key::Num2);
+                d.click("Scan");
+            }
+            for label in ["Choose photos", "Phone camera"] {
+                assert!(d.targets.keys().any(|s| s.ends_with(label)));
+            }
+            if cfg!(target_os = "linux") {
+                assert!(d.targets.keys().any(|s| s.ends_with("Take photo")));
+            }
+            for old in ["Attach photo", "Photo path", "Browse photo", "List cameras"] {
+                assert!(!d.targets.contains_key(old));
+            }
+            assert_eq!(d.app.assistant.attachments().count(), 0);
+            // Simulate a single native picker reply. The real worker decodes
+            // both stills and the modal shows them without another click.
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/layerwork.png");
+            let paths = vec![path.to_string_lossy().into_owned(); 2];
+            let (tx, rx) = mpsc::channel();
+            d.app.picker = Some(rx);
+            assert!(tx.send(Ok((Pick::AiPhoto, paths))).is_ok());
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while d.app.assistant.attachments().count() < 2 {
+                assert!(Instant::now() < deadline, "Photo worker timeout");
+                d.draw(vec![]);
+            }
+            d.draw(vec![]);
+            assert_eq!(d.app.assistant.attachments().included()?.len(), 2);
+            d.click("Crop");
+            assert!(
+                d.targets.keys().any(|s| s.ends_with("Close")),
+                "scan={scan}, {:?}",
+                d.targets.keys()
+            );
+            d.click("Close");
+            assert!(!d.targets.contains_key("Left"));
+            d.click("Remove");
+            assert_eq!(d.app.assistant.attachments().included()?.len(), 1);
+            d.draw(key(Key::Escape, Modifiers::NONE).to_vec());
+            assert_eq!(d.app.assistant.media.count(), 1);
+        }
+        Ok(())
+    })
+}
