@@ -35,6 +35,18 @@ Before wider distribution, sign the Windows app and installer with Authenticode.
 
 The Homebrew tap builds the tagged source. The bottles in a draft are for validation. For public distribution, use a stable release download URL and add the published bottle hashes to the tap. Keep the previous release available for rollback. On Windows start with [WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/) after stable installers are available. [Scoop](https://scoop.sh/) is another option for a separate portable archive. The workflow does not submit to either catalog.
 
+## Matrix notifications
+
+[Notify Matrix](https://github.com/mahaker1219/layerwork/actions/workflows/matrix.yml) shares the number, short title, status and public link when an issue or pull request opens, reopens, closes or merges. It excludes descriptions, comments and attachments. The workflow runs without checking out code and has no GitHub token permissions.
+
+Delivery stays off until a maintainer saves an HTTPS incoming webhook for the Layerwork room. Use a webhook that accepts a JSON `text` field. Paste its private URL at the hidden prompt.
+
+```sh
+gh secret set MATRIX_WEBHOOK_URL --repo mahaker1219/layerwork
+```
+
+New events start posting automatically. Earlier events are skipped. To share an existing public issue or pull request, select **Notify Matrix → Run workflow** on `main` and enter its number. To pause delivery, remove the repository secret. A configured webhook that rejects a request produces a failed run.
+
 ## Build for a single platform
 
 Use the pinned Rust toolchain and Git. [Ubuntu build and smoke tests](testing.md#build-from-source) include the Debian package and sample projects. For the offline packaging tests, use Python 3.11 or later.

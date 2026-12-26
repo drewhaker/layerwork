@@ -24,8 +24,16 @@ jobs:
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
+    env:
+      MATRIX_CONFIGURED: ${{ secrets.MATRIX_WEBHOOK_URL != '' }}
     steps:
+      - name: Explain why delivery is off
+        if: env.MATRIX_CONFIGURED != 'true'
+        run: |
+          echo '::notice::No Matrix webhook is configured. Skipping delivery.'
+          echo 'No message was sent. Set the repository secret `MATRIX_WEBHOOK_URL` to enable future notifications.' >> "$GITHUB_STEP_SUMMARY"
       - name: Share the public title and link with the Layerwork room
+        if: env.MATRIX_CONFIGURED == 'true'
         env:
           MATRIX_WEBHOOK_URL: ${{ secrets.MATRIX_WEBHOOK_URL }}
         shell: bash
