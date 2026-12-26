@@ -10,16 +10,17 @@ Start Layerwork from the app menu. You can run these checks offline with no prin
 demo=$(mktemp -d)
 echo "Test data is in $demo"
 start_layerwork_demo() {
-  HOME="$demo" XDG_CONFIG_HOME="$demo/config" XDG_DATA_HOME="$demo/data" XDG_CACHE_HOME="$demo/cache" DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null layerwork
+  XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" HOME="$demo" XDG_CONFIG_HOME="$demo/config" XDG_DATA_HOME="$demo/data" XDG_CACHE_HOME="$demo/cache" DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null layerwork
 }
 start_layerwork_demo
 ```
 
 1. In **Settings**, change **Default project location** to `~/My projects` and save. Create a blank project named `Tray / base`. Press **Alt+6** and rename it `Kitchen tray`. The app should manage its folder without asking you to pick one. Try creating a second project with the same name. Both should be available separately.
-2. Choose **Projects → Spice rack sample**. On Pin 3, open **Inlay · Honey → Shoulder ring**. Check the preview, then **Discard**. The number should return. Select the **Five pin sizes** checkpoint for the earlier row of pins. Choose **Back to latest** to return to the numbered layout.
-3. Press **Alt+S**. Look for five pins on plate 1 and six clips on plate 2. Verify both boxes are checked. Select **Save 3MF only**. The history should show one file for plates 1 and 2. Close the history with **Escape**. [How to check the file in Studio](studio.md#two-plates-from-the-spice-rack-sample)
-4. In **Projects**, choose **Duplicate a checkpoint** and create an independent copy of the latest checkpoint. Reopen the copy by name. Check both plates, change one dimension and apply the preview. **Back up project and library**, then restore the dated entry. Check that the recovered copy has your draft. The original sample should be unchanged.
-5. Restart Layerwork. **Projects** should show the original and the independent copy, with the recovery listed separately. Open the original by name. In **Alt+S → Export history**, choose **Reproduce 3MF**.
+2. On plate 1, leave **Block** selected under **Create a part**. Choose **Preview new part → Apply preview**. Use **+** by the plate selector to create plate 2. Choose **Pin** in place of Block, preview it and apply. Press **Alt+2** and verify [the shelf remains empty](evidence/empty-shelf.png) in a fresh installation.
+3. Return to Models with **Alt+1**. Click **+** beside Branches and name the branch `fit-options`. The [checkpoint prompt](evidence/branch-from-draft.png) should name main. Choose **Save checkpoint and create branch**. Switch between main and `fit-options` and check the block and pin on both branches.
+4. Press **Alt+S**. Check both plates and the external spool. Choose **Save 3MF only** and look for a single file for plates 1 and 2. Close the history and the review. [Check the file in Studio](studio.md#review-a-project-in-studio) if installed.
+5. In **Projects**, choose **Duplicate a checkpoint** and create an independent copy of the latest checkpoint. Reopen the copy by name. Check both plates, change one dimension and apply the preview. **Back up project and library**, then restore the dated entry. Check that the recovered copy has your draft. The original should be unchanged.
+6. Restart Layerwork. **Projects** should show the original and the independent copy, with the recovery listed separately. Open the original by name. In **Alt+S → Export history**, choose **Reproduce 3MF**.
 
 From a source checkout, `cargo test --locked -p layerwork desktop::workflow::managed_workspace` exercises the desktop widgets with a private home. The [project guide](recovery.md#manage-projects-by-name) explains location changes and which names follow folder changes.
 
@@ -69,16 +70,17 @@ For an optional live check, start a disposable project and add a slotted part to
 
 1. In the isolated desktop above, choose **Settings → Debug logs**. Confirm logging starts off. Choose **Start logging**, then **Done**.
 2. Open **Create new**, leave the name empty and press **Create project**. Open **Debug logs** with **Ctrl+Shift+L**. Under **Problems**, the failed creation should say **Enter a project name**. Enter a name, create the project and check **All activity** for a separate successful action.
-3. [Try the sample pin chat](debug-logs.md#try-it-without-signing-in). Leave the preview open and restart the isolated app. Under **Chats**, check both messages and the reason the preview was canceled. Choose **Stop logging**, perform a new action, then check that the log has stayed unchanged. Choose **Clear logs → Delete logs**.
+3. [Try the local pin preview](debug-logs.md#try-it-without-signing-in). Leave the preview open and restart the isolated app. Under **Chats**, check both messages and the reason the preview was canceled. Choose **Stop logging**, perform a new action, then check that the log has stayed unchanged. Choose **Clear logs → Delete logs**.
 4. From a source checkout, run `cargo test --locked -p layerwork desktop::workflow::send_chat_once` to test Enter and the send arrow with offline replies. It checks the chat text, action IDs, proposal, discard and exclusion of automatic project context. It also clears the conversation and verifies that saved messages stay in the log and out of both a backup and its restored copy.
 5. Run `cargo test --locked -p layerwork desktop::workflow::explain_rejected_chat_edit` to check how the log explains a proposed edit to a part missing from the target plate. This test checks that a previous message only present in the logs stays out of the request. [Reading a real exchange](debug-logs.md)
 
 ## Check the shared filament library
 
-1. Start Layerwork with the temporary home above. Before opening a project, press **Alt+2**. Choose **Add new**, enter a name and color, then scroll down to **Save reviewed profile**.
+1. In a fresh temporary home, press **Alt+2** before opening a project and verify the shelf and inventory are empty. Under **Settings → Printer defaults**, save A1 with a 0.2 mm nozzle and Cool Plate SuperTack. Give A1 mini a 0.6 mm nozzle and Textured PEI Plate. Switch back to A1 and check that its settings survived. In **Filaments → Add new**, enter a name and color. Enable both temperature ranges, enter a target inside each range and set **Maximum printing speed**. Choose **Save reviewed profile**. Check the [temperatures and speed on the shelf](evidence/saved-spool.png).
 2. Close the app and run `start_layerwork_demo` again in the same terminal. Check the profile under **Filaments → Inventory**. Add a spool label, mark it in stock and save.
 3. Create a project and choose **Projects → Back up project and library**. Change the label in Inventory, set the spool out of stock and save. Restore the older backup. Inventory should show the newer label and availability. A color already assigned to a part stays on that part.
 4. Add another spool from the recovered copy. Reopen the original, then a different project. Both should show the new spool. Change your project location in Settings and check again.
+5. Create another blank project, add a block and press **Alt+S**. Check the printer and surface in the review. Change the defaults in Settings, then reopen the first block. It should retain its original setup. Choose **Filaments → Scan** and check the photo buttons. Dismiss the scanner without sending anything.
 
 The desktop test `cargo test --locked -p layerwork desktop::workflow::shared_filaments` uses an isolated home and a simulated display. It also opens and dismisses the photo scanner without sending a request.
 
@@ -158,7 +160,20 @@ The desktop selects plates in project order. For a different order use `export-p
 
 ## Try inventory and multicolor parts
 
-Start the [isolated pencil cup example](../README.md#try-the-four-color-pencil-cup) and keep the temporary data directory active for the whole test. Running `color-demo` directly in your everyday library would add four example profiles and save new A1 assignments.
+Use a temporary home for this optional test. The command sets up four colored spools and A1 trays for the test only. Keep this window open while working through the steps. Running `color-demo` with your everyday data directory would save those spools and assignments to your own library.
+
+```sh
+(
+  set -e
+  demo=$(mktemp -d)
+  echo "Test files are in $demo"
+  export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
+  export HOME="$demo" XDG_CONFIG_HOME="$demo/config" XDG_DATA_HOME="$demo/data"
+  export XDG_CACHE_HOME="$demo/cache" DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null
+  layerwork color-demo "$demo/Pencil cup" "$demo/output"
+  layerwork gui "$demo/Pencil cup"
+)
+```
 
 1. Open **Filaments → Inventory → AMS Lite trays**. The A1 plan should show Cobalt, Lagoon, Honey and Coral. Give the A1 mini a single Honey spool in tray 1 and select **Confirm trays**. Switch back to the A1 and verify its four entries. Return to A1 mini and choose **Empty all trays → Clear saved plan**.
 2. In **Models**, select the cup, use **Edit color bands → 1** to preview a single color and discard its preview. The cup should still have four stripes. In **Edit color bands**, try a two-color X split at 40 mm. Apply it and undo it. The [blue tray and four stripes](evidence/studio-color-prepare.png) should still be on their original plates.
@@ -183,13 +198,13 @@ For an optional live account check, choose **Assistant → Check via Codex** wit
 
 ## Desktop checks
 
-Follow the spice-rack walkthrough in the README. On a narrow window, switch between Models, Filaments and History and scroll to the controls. At full width, inspect the selected part alongside the plate. Dismiss a preview and check that the checkpoint remains current. Try a missing Studio path, select the correct executable, and use **Export history → Open in Studio** on the saved export. Use the [Studio round-trip check](studio.md) to inspect machine, material and process values in a real Studio build.
+Follow [Make your first part](../README.md#make-your-first-part). On a narrow window, switch between Models, Filaments and History and scroll to the controls. At full width, inspect the selected part alongside the plate. Dismiss a preview and check that the checkpoint remains current. Try a missing Studio path, select the correct executable, and use **Export history → Open in Studio** on the saved export. Use the [Studio round-trip check](studio.md) to inspect machine, material and process values in a real Studio build.
 
-For keyboard and scaling checks, run `WINIT_X11_SCALE_FACTOR=1.5 layerwork` in an X11 session and repeat at `1`. Resize to 1280 × 800 and to 440 × 800. Switch workspaces with Alt+1 through Alt+6. Open the Studio review with Alt+S. Press Escape, then Enter to reopen the review from the focused button. In Assistant, type a prompt and press Enter to review it. Escape should let you continue typing directly in the original prompt. On a physical touchscreen, tap to select, drag to orbit, then pan and pinch with two fingers. Lift and replace one finger and switch away mid-gesture. Check that the view resumes without a jump and that no draft is created.
+For keyboard and scaling checks, run `WINIT_X11_SCALE_FACTOR=1.5 layerwork` in an X11 session and repeat at `1`. Resize to 1280 × 800 and to 440 × 800. Switch workspaces with Alt+1 through Alt+6. Open the Studio review with Alt+S. Press Escape, then Enter to reopen the review from the focused button. In Assistant, type a draft and press Shift+Enter for a second line. Switch plates and check that the draft remains. Enter alone sends immediately on a connected account. On a physical touchscreen, tap to select, drag to orbit, then pan and pinch with two fingers. Lift and replace one finger and switch away mid-gesture. Check that the view resumes without a jump and that no draft is created.
 
 ### Native Wayland
 
-In a Wayland session, open the [sample cup](../README.md#try-the-four-color-pencil-cup) with `env -u DISPLAY layerwork gui "$demo/Pencil cup"` in place of the last command inside the example. In the display settings, try 100%, 150% and 200% scaling. Under **Edit color bands** choose **X → Equal → Preview colors**. Four vertical bands should replace the horizontal stripes in the preview. Discard the preview and check that the stripes return.
+In a Wayland session, open the [isolated test cup](#try-inventory-and-multicolor-parts) with `env -u DISPLAY layerwork gui "$demo/Pencil cup"` in place of the last command inside the example. In the display settings, try 100%, 150% and 200% scaling. Under **Edit color bands** choose **X → Equal → Preview colors**. Four vertical bands should replace the horizontal stripes in the preview. Discard the preview and check that the stripes return.
 
 The 0.7.0 desktop ran under headless Sway with Xwayland disabled at 1,280 × 800 logical pixels. At 100%, 150% and 200%, change plate selections, choose a different tray, type an unsent prompt and preview a clip height change. Check that each survives a scale change and that an applied draft survives restart. [Studio review at 150%](evidence/wayland-spice.png)
 

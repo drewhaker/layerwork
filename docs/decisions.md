@@ -30,15 +30,17 @@ Git command arguments are passed directly. The project uses a versioned `models/
 
 The shared library uses rusqlite 0.31 with bundled SQLite. A pre-migration snapshot protects the previous schema. The library stores independent filament and process revisions, project indexes, slot plans, observations and export receipts. A [portable backup](recovery.md) includes the project, retained snapshots, evidence and validated artifacts. An externally renamed or deleted branch with a pending draft blocks backup until that draft can be accounted for. Future design schemas allow inspection of recognized fields only.
 
-Design schema 6 adds an optional digit to each linked pin. Schema 5 pinned each band’s filament revision and cut positions. Library schema 6 tracks stock separately and binds tray confirmations to printer revisions. Backup format 4 includes the printer registry. Earlier checkpoints migrate in memory when read. Historical exports keep their original serializer and filament order.
+Design schema 8 adds the printer hardware for both A1 models to the checkpoint. Schema 7 added uniform scale, schema 6 added a linked pin digit and schema 5 pinned each band’s filament revision and cut positions. Earlier checkpoints migrate in memory when read. Historical exports keep their original serializer and filament order.
+
+Library schema 7 records when users manage a spool. That lets an upgrade hide an untouched starter entry while preserving a spool even after it is unloaded. Schema 6 separated stock from profiles and bound tray confirmations to printer revisions. New projects carry Generic PLA locally. Creating or opening a project leaves the shared inventory alone. Backup format 4 includes the printer registry.
 
 ## Accounts, media and model sources
 
 The [ChatGPT adapter](chatgpt.md) uses browser authorization, an ephemeral local callback with PKCE and the desktop Secret Service. It does not require an API key. Selecting the optional weekly meter starts a read-only Codex CLI session. The application never uses the CLI to submit design requests. Local answer fixtures and an actual weekly lookup cover different integration paths.
 
-The send action binds one request to the selected account, model, project and historical view. Layerwork includes the current conversation and a bounded snapshot of all plates. Historical requests use the selected revision. The active selection takes priority if a project is large. Only compatible colors and transmitted active parts can be used in proposed edits. Editing and approval still check the request identity, revision and live stock. A network failure or cancellation leaves the draft message available without a retry on repaint.
+The send action binds one request to the selected account, model, project and historical view. Layerwork includes the current conversation and a bounded snapshot of all plates. Historical requests use the selected revision. The active selection takes priority if a project is large. Proposals can select another plate, add geometry and refer to compatible colors or identified parts. The app validates structured edits and previews them as a batch. Editing and approval still check the request identity, revision and live stock. A network failure or cancellation leaves the draft message available without a retry on repaint.
 
-[Reviewed media](media.md) uses locally decoded crops and timestamped FFmpeg stills. [Catalog adapters](discovery.md) use the browser and explicit local file selection because Layerwork has no approved automated download integration. A model cannot invoke a shell, download a file or start Studio.
+[Reviewed media](media.md) uses locally decoded crops and timestamped FFmpeg stills. A phone can transfer up to eight images through one temporary pairing. [Catalog adapters](discovery.md) accept direct HTTPS model files from supported hosts and use the browser for listings, sign-in and interactive downloads. The importer limits sources to 64 MiB and the project to one million triangles across all plates. A model cannot invoke a shell, download a file or start Studio.
 
 ## Distribution and compatibility
 

@@ -1,13 +1,26 @@
 # Bambu Studio compatibility
 
-## Two plates from the Spice rack sample
+## Review a project in Studio
 
-1. In **Projects** choose **Spice rack sample**, then **Open in Studio** or **Alt+S**. Layerwork [selects both populated plates](evidence/spice-review.png). Toggle a plate to change the selection. The menu under the title lets you choose another checkpoint or review the working draft.
-2. Check the printer and the bed, nozzle and layer settings. The sample suggests Lagoon on A1 and Honey on A3 without changing your saved trays. Verify the spools on your printer separately.
+1. Open your project and choose **Open in Studio** or **Alt+S**. Layerwork [selects populated plates](evidence/review-plates.png). Toggle a plate to change the selection. The menu under the title lets you choose another checkpoint or review the working draft.
+2. Check the printer, build surface, nozzle and layer settings. Confirm each AMS Lite assignment against the physical trays. A single material can use **External**. If the project still uses Generic PLA, verify the actual filament before slicing.
 3. Choose **Save 3MF only**. [Export history](evidence/export-history.png) lets you reopen or reproduce the file. Expand **File details** only if you need **Copy path** or **Show file**.
 4. To launch Studio directly, choose **Studio settings → Locate Studio** and select your executable or executable AppImage. Choose **Remember path** to reuse it. **Generate and open** creates a new file. **Open in Studio** in the history opens an existing one. Neither action starts a print.
 
-For a repeatable terminal check, use a temporary library and leave the resulting directory in place for comparison.
+## Printer defaults
+
+In **Settings → Printer defaults**, select a printer, choose the nozzle diameter and [build surface](evidence/build-surfaces.png), and save. Repeat for the other printer. A new project remembers both setups. Existing projects keep the hardware saved with their checkpoints. For earlier designs that means a 0.4 mm nozzle and Textured PEI Plate.
+
+| Printer | Nozzle diameter in mm | Available in Layerwork |
+| --- | --- | --- |
+| [Bambu Lab A1](https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1.json) | 0.2, 0.4, 0.6, 0.8 | Textured PEI, Smooth PEI / High Temp, Cool Plate SuperTack, Cool Plate, Engineering Plate |
+| [Bambu Lab A1 mini](https://raw.githubusercontent.com/bambulab/BambuStudio/master/resources/profiles/BBL/machine/Bambu%20Lab%20A1%20mini.json) | 0.2, 0.4, 0.6, 0.8 | Textured PEI, Smooth PEI / High Temp, Cool Plate SuperTack |
+
+The menu shows unavailable surfaces in gray. This includes the 3D Effect Plate for both printers. Check the physical nozzle and plate before slicing. When linking filaments or recording print tests, use a saved process with the same hardware.
+
+## Two plates from the Spice rack sample
+
+This is a compatibility record for a former desktop sample. For a repeatable terminal check, use a temporary library and leave the resulting directory in place for comparison.
 
 ```sh
 demo=$(mktemp -d)
@@ -64,7 +77,7 @@ Studio supports [up to 36 plates](https://github.com/bambulab/BambuStudio/blob/v
 
 ## One object with four colors
 
-On December 25, 2026, the [pencil cup example](../README.md#try-the-four-color-pencil-cup) opened in the same Studio build. **Prepare → Objects** showed four individually assigned parts in a single cup on plate 1. The Cobalt tray stayed on plate 2. The command-line round trip and a desktop **Save Project as** kept all 1,016 triangles. The largest observed vertex shift was 0.000010 mm.
+On December 25, 2026, the [pencil cup fixture](testing.md#try-inventory-and-multicolor-parts) opened in the same Studio build. **Prepare → Objects** showed four individually assigned parts in a single cup on plate 1. The Cobalt tray stayed on plate 2. The command-line round trip and a desktop **Save Project as** kept all 1,016 triangles. The largest observed vertex shift was 0.000010 mm.
 
 | Studio filament | Profile color | Cup height above base | Cup triangles |
 | --- | --- | --- | --- |

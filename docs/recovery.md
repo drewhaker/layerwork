@@ -2,9 +2,9 @@
 
 ## Manage projects by name
 
-Press **Alt+6** to open [Projects](evidence/project-library.png). You can also open it from the project menu. On a fresh installation, [Create new project](evidence/project-start.png) opens first. Once you have projects, Layerwork starts in the project list. Search by name to reopen one.
+Press **Alt+6** to open [Projects](evidence/manage-project.png). You can also open it from the project menu. On a fresh installation, [Create new project](evidence/blank-project.png) opens first. Once you have projects, Layerwork starts in the project list. Search by name to reopen one.
 
-- **Where new projects go.** Open [Settings](evidence/project-settings.png) and edit **Project storage → Default project location**. The initial value is `~/Documents/Layerwork`. Enter an absolute location or one starting with `~/` and choose **Save changes**. Layerwork creates missing folders and checks that it can read and write there. Keep this location outside individual projects, backups and recovered copies.
+- **Where new projects go.** Open [Settings](evidence/settings.png) and edit **Project storage → Default project location**. The initial value is `~/Documents/Layerwork`. Enter an absolute location or one starting with `~/` and choose **Save changes**. Layerwork creates missing folders and checks that it can read and write there. Keep this location outside individual projects, backups and recovered copies.
 - **Changing the default.** New projects, copies and recoveries use the new location. Existing projects stay where they are and remain in the list. Layerwork also checks earlier locations for recovered copies. If you reconnect an external drive, choose **Refresh projects**.
 - **Renaming.** In **Projects → Current project**, edit **Project name** and choose **Rename**. Layerwork updates the title across branches and renames the managed folder in place. The app replaces path separators in folder names and adds a number if the name is taken. It leaves existing folders intact. A restored copy or an externally managed repository outside the project location keeps its folder when you change its title.
 - **Copying.** Choose **Duplicate a checkpoint**, pick a checkpoint, branch or tag, and give the copy a name. **Create independent copy** starts a new project with one branch and one checkpoint containing all the plates, material snapshots and source files from that version. Save your draft first if you want to include it.
@@ -27,9 +27,9 @@ Local backups share the computer with the originals. To protect against drive fa
 For a move between computers, you can copy the dated backup into the other computer’s Layerwork backups directory and restore it from **Projects**. The optional commands below let you specify paths yourself. Close the project in Layerwork first. Use fresh destinations.
 
 ```sh
-layerwork backup "/path/to/Spice rack" "/path/to/rack-backup"
-layerwork restore "/path/to/rack-backup" "/path/to/restored-rack"
-XDG_DATA_HOME="/path/to/restored-rack/data-home" layerwork open "/path/to/restored-rack/project"
+layerwork backup "/path/to/Fit test" "/path/to/fit-backup"
+layerwork restore "/path/to/fit-backup" "/path/to/restored-fit"
+XDG_DATA_HOME="/path/to/restored-fit/data-home" layerwork open "/path/to/restored-fit/project"
 ```
 
 The restored project has its original ID, local branches, tags, retained export snapshots and drafts for existing branches. The restored library contains material revisions, slot plans, this project's manifests, recorded export events and fresh local paths for the copied 3MF files. The command above sets a separate data directory to inspect the original inventory in isolation. Launch Layerwork normally to use your everyday shelf. The desktop uses `${XDG_DATA_HOME:-~/.local/share}/layerwork/library.sqlite3` for your shared inventory, regardless of the project folder. Missing or changed export files stop a backup and identify an incomplete set of inputs. The restore checks the Git bundle and the content digests and publishes its destination after those checks pass.
@@ -105,7 +105,11 @@ All profile revisions for the same filament share one availability setting and a
 
 Archiving a filament makes it unavailable until you restore it. Restoring it brings back the previous availability setting. Archiving one profile revision affects only that revision. Confirm the physical spool and AMS slot separately during handoff.
 
-Portable backup format 3 added availability, archive status and spool labels. Restoring a format 1 or 2 backup or upgrading an older library initializes existing filaments as available with a blank label. The built-in example PLA starts unavailable. Mark it available only if you have a matching spool. These initial choices apply once and you can change them at any time.
+Your [shelf](evidence/empty-shelf.png) starts empty. You can model and save a 3MF using Generic PLA before you have a spool. Only a deliberate stock or tray assignment adds that project material to the library.
+
+After upgrading, the unused built-in PLA entry stays hidden. Saved designs, print tests, tray records, edits, labels and stock changes are preserved. Older example spools added by hand can have the same names as your own spools. If any remain, review the label and use **Inventory → Archive spool → Save stock** to hide the ones you no longer use. Archiving leaves prior exports reproducible.
+
+Portable backup format 3 added availability, archive status and spool labels. Restoring a format 1 or 2 backup makes existing filaments available with a blank label, except for the old built-in placeholder.
 
 Layerwork has used backup format 4 since 0.6.0. It also saves printer revisions and the last confirmed tray assignments, including their UTC confirmation times. Formats 1–3 remain readable. An earlier slot suggestion may lack a confirmed revision or date. Check each tray in **Filaments → Inventory → AMS Lite trays** before confirming it.
 

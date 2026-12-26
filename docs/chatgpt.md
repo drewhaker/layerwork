@@ -4,7 +4,7 @@
 
 Layerwork uses [OpenAI’s sign-in flow for locally hosted and open-source apps](https://developers.openai.com/siwc/token-sharing-open-source). A paid or remotely hosted distribution needs separate review. Model access depends on the account, workspace, permissions and remaining usage. Eligible requests can consume your ChatGPT plan or credits. Layerwork has no API key or alternate billing path.
 
-## Explore the Assistant offline
+## Design and ask questions
 
 Press **Alt+3** in a project. Ask a question, describe an edit or attach a photo with the paperclip. Include known measurements and tolerances in the message. **Enter** and the send arrow submit immediately. **Shift+Enter** starts a new line. Check your attachments and [what goes with a message](#what-leaves-the-computer) before sending.
 
@@ -14,7 +14,7 @@ Press **Alt+3** in a project. Ask a question, describe an edit or attach a photo
 - **Work with history.** Ask to create a branch, open an existing branch, save a checkpoint or add a tag. Each proposed action shows what will happen. From a saved checkpoint you can ask questions or create branches and tags. Return to the latest draft to edit. In a History comparison, **Ask about this comparison** attaches that checkpoint to your next message only.
 - **Keep the conversation.** You can look at another plate while a reply is in progress. A suggestion keeps its original target. If you switch branches, return to the original branch to review the proposal or dismiss it. Layerwork checks the design again before showing and applying a proposal. **Clear conversation** forgets the in-memory chat. Changing projects or accounts clears it too.
 
-For an offline edit, select an editable pin and choose **Preview five pin sizes** or **Try two looser and two tighter pins**. These local suggestions work without an account.
+For an [offline edit](debug-logs.md#try-it-without-signing-in), select an editable pin and choose **Preview five pin sizes** or **Try two looser and two tighter pins**. These local suggestions work without an account.
 
 Try “Merge the taller branch into main” or “Delete the taller branch” with the name of an existing branch. The Assistant opens the [branch review](recovery.md#merge-delete-or-restore-a-branch). You choose the conflict resolutions and confirm the change. A deletion with unmerged work requires typing the name yourself.
 
@@ -59,11 +59,11 @@ The [earlier Assistant example](evidence/assistant-history.png) uses a simulated
 
 1. In **Filaments → Inventory**, mark the spools on hand as in stock. In **Models**, select an existing part.
 2. Open **Assistant**. Layerwork includes your available colors and current assignments automatically.
-3. Ask for one color, or give a direction, distance and color for each band. On the sample pencil cup, try “Make the top 22 mm Honey and the rest Cobalt.” Ask for any other edits to this part separately.
+3. Ask for one color, or give a direction, distance and color for each band. For a tall part, try “Make the top 10 mm red and the rest blue.” Use color names from your own shelf. Ask for any other edits to this part separately.
 4. Press **Enter**. The message includes available profile names, revision IDs, hex colors and the current color arrangement. Spool labels and lot fields stay local. Avoid personal information in profile names.
 5. After a reply, check the proposed colors in the 3D preview. The proposal replaces the existing colors or inlay. Use **Apply preview** to save it to the draft or **Discard** to leave the part as it was. Save a checkpoint to keep this version.
 
-A proposed edit can use only the compatible revisions and active-plate parts in the request. A spool must still be available when you apply the change. A part can have two to four bands along a printer axis. Offsets are measured from the part’s lowest coordinate along that axis. A cut through a flat ledge or a mesh with gaps can fail. Move the cut or try another axis.
+A proposed edit can use only compatible revisions and parts in the request or created in the same proposal. A spool must still be available when you apply the change. A part can have two to four bands along a printer axis. Offsets are measured from the part’s lowest coordinate along that axis. A cut through a flat ledge or a mesh with gaps can fail. Move the cut or try another axis.
 
 [Review the included project details](#what-leaves-the-computer)
 

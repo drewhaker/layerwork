@@ -7,9 +7,9 @@
 
 Layerwork is a desktop app for designing parts and preparing prints for Bambu Studio. Make a part or import one, try a different fit or color, and save the whole project as a checkpoint. You can design, compare revisions and export a multi-plate 3MF offline. A printer and a ChatGPT account are optional.
 
-[Install on Ubuntu](#install-on-ubuntu-2404) · [Try the sample](#try-the-spice-rack) · [Other platforms](#other-platforms) · [What changed](CHANGELOG.md)
+[Install on Ubuntu](#install-on-ubuntu-2404) · [Make your first part](#make-your-first-part) · [Other platforms](#other-platforms) · [What changed](CHANGELOG.md)
 
-![Five numbered spice rack pins and the dimensions of Pin 3 in Layerwork](docs/evidence/spice-rack.png)
+![A four-color pencil cup with the branch history, scale and dimensions beside the plate](docs/evidence/part-workspace.png)
 
 ## What you can do
 
@@ -18,19 +18,11 @@ Layerwork is a desktop app for designing parts and preparing prints for Bambu St
 - **Ask for an edit.** The optional Assistant can propose changes using the selected model and your project context. [See what goes with a message](docs/chatgpt.md#what-leaves-the-computer) before sending.
 - **Prepare multiple plates.** Review fit and AMS Lite slots together, then open a single editable 3MF in Bambu Studio for slicing.
 
-| Shared filament library | Assistant and design workspace |
+| Shared filament library | Two plates ready for Studio |
 | --- | --- |
-| [![Shared filament library in the desktop app](docs/evidence/shared-filament-shelf.png)](docs/evidence/shared-filament-shelf.png) | [![Assistant alongside the design](docs/evidence/assistant-direct.png)](docs/evidence/assistant-direct.png) |
+| [![A saved spool with nozzle and bed ranges](docs/evidence/saved-spool.png)](docs/evidence/saved-spool.png) | [![The cup and tray with four AMS Lite assignments](docs/evidence/review-plates.png)](docs/evidence/review-plates.png) |
 
-<details>
-<summary>Original design previews</summary>
-
-These two early design studies show the project picker and Studio review. The screenshots above show the running app.
-
-![Project creation design preview](docs/design/create-project.png)
-![Two-plate review design preview](docs/design/studio-review.png)
-
-</details>
+[Create a project](docs/evidence/blank-project.png) · [See the Assistant](docs/evidence/project-chat.png) · [Choose your printer defaults](docs/evidence/settings.png)
 
 ## Install on Ubuntu 24.04
 
@@ -78,22 +70,24 @@ These builds are for early testing. [Homebrew installation](docs/homebrew.md) re
 
 Windows and macOS support saved photos and phone transfers. Use Linux for direct webcam capture and video frame selection. [Platform details and release checks](docs/releases.md)
 
-## Try the spice rack
+## Make your first part
 
-1. Open **Projects** with **Alt+6** and choose **Spice rack sample**. Layerwork creates your own editable copy. You can try it without a printer, a ChatGPT account or Bambu Studio.
-2. On plate 1, click a pin or its thumbnail. Compare the 8.7–9.1 mm shanks. Pin 3 is the 8.9 mm control. Open **Inlay · Honey**, choose **Shoulder ring** and inspect the preview. Choose **Discard** to keep the number.
-3. Switch to **Plate 2** to see six end clips. Press **Alt+S** or choose **Open in Studio**. Check that [both plates are selected](docs/evidence/spice-review.png) and fit the A1. The example assignments use Lagoon in A1 and Honey in A3. They leave your stock and saved trays alone.
-4. Choose **Save 3MF only**. In [Export history](docs/evidence/export-history.png), you can open the editable file in Studio or reproduce it later. Expand **File details** if you need to share the file.
+This takes a few minutes. You can leave Filaments empty and try it without an account, printer or Studio.
 
-To launch Studio from Layerwork, use **Studio settings → Locate Studio** in the review and select your executable or AppImage. Choose **Remember path**. **Generate and open** makes a new project file and opens it in Studio. Check the real trays, temperatures, supports, purging and prime tower before slicing. Layerwork never starts a print. [See both plates in Studio](docs/studio.md#two-plates-from-the-spice-rack-sample)
+1. On [Create new project](docs/evidence/blank-project.png), name your project **Fit test**, keep **Blank project** selected and choose **Create project**. If you already have projects, choose **Create new** first.
+2. Under **Part → Create a part**, keep **Block** and select **Preview new part → Apply preview**. Choose **Save checkpoint** and confirm the name.
+3. Press **Alt+S** for Studio review. Check that the block fits and choose **Save 3MF only**. [Export history](docs/evidence/saved-3mf.png) shows the saved file. Expand **File details** to find it.
+4. Close Layerwork. Reopen **Fit test** by name, press **Alt+S**, open **Export history** and choose **Reproduce 3MF**. A second entry confirms that the copy passed verification.
 
-## Start a project
+**Generic PLA** lets you design and export before adding a spool. It belongs to the project. Your [shelf starts empty](docs/evidence/empty-shelf.png). Before printing, choose the actual filament and check the nozzle, bed, supports and clearances in Studio.
 
-Choose **Create new**, give the project a name and choose your printer. [Start with a blank plate, an idea, a reference, a model, a search or a checkpoint](docs/evidence/project-start.png). Layerwork creates the folder for you. Return to **Projects** to reopen your work by name.
+To open a file in Bambu Studio, choose **Studio settings → Locate Studio** in the review, select the executable or AppImage, then choose **Remember path**. **Generate and open** creates a new file. Layerwork never starts a print. [How to review multiple plates](docs/studio.md#review-a-project-in-studio)
 
-The default location is `~/Documents/Layerwork`. To change it once for future projects, edit [**Settings → Project storage → Default project location**](docs/evidence/project-settings.png) and choose **Save changes**. Existing projects stay in place. Use **Projects → Project name → Rename** to rename a managed project and its folder together. If a name is taken, the app adds a number.
+## Set up future projects
 
-**Save checkpoint** records a version you can come back to. **Projects** also lets you make an independent copy, archive old work or back up the project together with your shared filament library. [Manage projects, backups and recovered copies](docs/recovery.md)
+- **Project location.** Open [Settings](docs/evidence/settings.png), edit **Project storage → Default project location** and choose **Save changes**. Layerwork starts with `~/Documents/Layerwork`. It creates and renames project folders for you. Existing projects stay where they are.
+- **Printer defaults.** Choose **A1** or **A1 mini**, your nozzle diameter (0.2, 0.4, 0.6 or 0.8 mm) and the [build surface](docs/evidence/build-surfaces.png). Save each printer’s settings. Existing projects keep their hardware. [Supported combinations](docs/studio.md#printer-defaults)
+- **Projects.** Press **Alt+6** to [rename a project](docs/evidence/manage-project.png), copy a checkpoint or archive old work. You can [back up a project and the shared library together](docs/recovery.md).
 
 ## Work with parts and plates
 
@@ -102,21 +96,21 @@ The default location is `~/Documents/Layerwork`. To change it once for future pr
 - **Inspect the model.** Drag to orbit, middle-drag to pan and scroll to zoom. Click the view cube for a straight-on view. With the view focused, press **F** to fit the selection or **Home** to reset.
 - **Arrange parts.** Select a part and choose **Move**, **Duplicate** or **Delete**. Drag in the top view to place the part. Change **Scale** to resize it uniformly. Fold **Dimensions** to leave just the percentage visible. [Placement and scaling](docs/modeling.md#place-and-scale-a-part)
 - **Add a plate.** Choose **+** beside the plate selector. To move a part, return to its plate, select it and choose **Plate → Manage plates → Move selection to plate 2**. [Try three plates](docs/testing.md#try-three-build-plates)
-- **Branch the whole project.** Use **+** beside **Branches**. If you have a draft, Layerwork offers to save a checkpoint first. The new branch starts with every plate, part and color from that checkpoint. Select an earlier checkpoint to inspect it, then **Back to latest** to resume your work.
+- **Branch the whole project.** Use **+** beside **Branches**. If you have a draft, Layerwork [offers to save a checkpoint first](docs/evidence/branch-from-draft.png). The new branch starts with every plate, part and color from that checkpoint. Select an earlier checkpoint to inspect it, then **Back to latest** to resume your work.
 - **Bring work back to main.** Right-click a branch or open its **…** menu and choose **Merge into main**. Resolve any conflicts, check each plate, then confirm. You can [delete and restore branches](docs/recovery.md#merge-delete-or-restore-a-branch) from the same project.
 - **Export together.** In **Open in Studio**, toggle individual plates or choose **Select all**. Combine up to 36 populated plates with one printer, compatible settings and up to four filament revisions. A single material can use the external spool.
 
 ## Use your own filaments
 
-Press [**Alt+2**](docs/evidence/shared-filament-shelf.png) on the start screen or in any project. Your spools, labels, print tests and AMS Lite tray plans are shared across projects for your desktop account. Changing the project location, switching branches or opening a recovery keeps the same shelf. Saved designs keep their original colors.
+Press [**Alt+2**](docs/evidence/saved-spool.png) on the start screen or in any project. Your spools, labels, print tests and AMS Lite tray plans are shared across projects for your desktop account. Changing the project location, switching branches or opening a recovery keeps the same shelf. Saved designs keep their original colors.
 
-1. Select **Filaments → Add new**. Enter a name, color and print settings, then choose **Save reviewed profile**. To work from a packaging photo, choose **Scan** and check each suggested field before saving. [Review photos and video stills](docs/media.md)
+1. Select [**Filaments → Add new**](docs/evidence/add-filament.png). Enter the spool’s name, material and color. Set the target nozzle and bed temperatures. Check **Range** to add the printed minimum and maximum. If you know the maximum printing speed, enable it and enter the value. Choose **Save reviewed profile**. Prefer a photo? Use [**Scan**](docs/evidence/label-scanner.png) and check every suggested value before saving.
 2. Under **Inventory**, mark your spools **In stock** and choose **Save stock**. In **AMS Lite trays**, record the spools loaded for each printer. These are your local notes.
 3. In **Models**, select a part and open its material menu for a single color. For stripes, choose **Parts on plate → … → Split into colors**. Check the preview, choose **Apply preview**, then save a checkpoint.
 
 If a spool is missing from the shelf, check **Inventory** for out-of-stock and archived spools. You can also [recover missing filaments from a backup](docs/recovery.md#back-up-and-restore-in-layerwork).
 
-[See the filament shelf](docs/evidence/filament-shelf.png) · [Link two filaments for a pin](docs/modeling.md#number-a-pin-or-add-a-ring) · [Color a part](docs/modeling.md#color-a-part)
+[Check stock and archived spools](docs/recovery.md#filament-availability) · [Link two filaments for a pin](docs/modeling.md#number-a-pin-or-add-a-ring) · [Color a part](docs/modeling.md#color-a-part)
 
 ## Add photos from your phone
 
@@ -126,7 +120,7 @@ Check each thumbnail on your computer. Choose **Crop** to send just the area you
 
 ## Use the AI assistant
 
-Open **Assistant** with **Alt+3**. Choose **Connect ChatGPT**, sign in and select a model. Use the same message box for questions, photos, design changes and branch requests. For example, try “Create a new branch and make a snap-in hook on plate 2 for the panel on plate 1.” Check the proposed fit before printing.
+Open **Assistant** with **Alt+3**. Choose **Connect ChatGPT**, sign in and select a model. Use the same message box for questions, photos, design changes and branch requests. The chat stays with the project as you switch branches and plates. For example, try “Create a new branch and make a snap-in hook on plate 2 for the panel on plate 1.” Check the proposed fit before printing.
 
 **Enter and the send arrow send immediately.** Use **Shift+Enter** for another line. Each message includes recent conversation, project details across plates, materials, print settings, history, test notes and the photos or frames you attach. Skip sensitive projects.
 
@@ -136,28 +130,9 @@ Review proposed edits before applying them. Requests can use your plan or credit
 
 **ChatGPT weekly** above the prompt shows the percentage of your account’s weekly **Codex** allowance used. Choose **Check via Codex** with the [Codex CLI](https://developers.openai.com/codex/cli/) installed and signed in to ChatGPT. Click the reading to see the remaining allowance and reset time or to stop checking. Other ChatGPT limits can differ. [How weekly usage works](docs/chatgpt.md#weekly-usage)
 
-## Try the four-color pencil cup
-
-On Ubuntu, paste this into a terminal to open a sample project. It creates a temporary library with four example spools and its own A1 tray assignments. Your usual inventory stays separate.
-
-```sh
-(
-  set -e
-  demo=$(mktemp -d)
-  export XDG_DATA_HOME="$demo/data"
-  echo "Demo folder is $demo"
-  layerwork color-demo "$demo/Pencil cup" "$demo/output"
-  layerwork gui "$demo/Pencil cup"
-)
-```
-
-1. In **Models**, rotate the striped cup on plate 1. Switch to plate 2 to see the blue tray, then return to plate 1.
-2. Select **Part → Edit color bands**, then **2 → X → Equal**. Choose Cobalt and Lagoon. Select **Preview colors** to see [the cup split down the middle](docs/evidence/cup-two-colors.png). Choose **Discard** to keep the four stripes.
-3. Choose **Open in Studio → Select all**. Check the four assignments and select **Save 3MF only**. One file contains both plates. [See the result in Bambu Studio](docs/evidence/studio-color-prepare.png)
-
 ## Check your installation
 
-Open **Settings** or run `layerwork --version` and look for `0.14.0`. Try the [spice rack](#try-the-spice-rack), then close and reopen Layerwork. Select the project by name and open **Alt+S → Export history** to find the saved file.
+Open **Settings** or run `layerwork --version` and look for `0.14.0`. [Make your first part](#make-your-first-part) to check saving and export. To check the Assistant without signing in, [preview five pin sizes locally](docs/debug-logs.md#try-it-without-signing-in).
 
 Use **Alt+1** through **Alt+6** for Models, Filaments, Assistant, History, Import part and Projects. **Alt+S** opens Studio review.
 

@@ -83,13 +83,13 @@
 - Start from six project choices or [import one of six included models](docs/evidence/import-gallery.png). Review local files and catalog attribution on the destination plate.
 - Browse a [filament shelf](docs/evidence/filament-shelf.png), compare linked profiles, prepare a test pin and choose a shoulder ring or a recessed digit from 1 to 5. Inlays are separate colored solids in Studio.
 - Preview pin variants or a branch and tag locally. Keep [weekly Codex usage](docs/chatgpt.md#weekly-usage) above the Assistant prompt and in Settings. Inspect shared colors, images and context before sending a request.
-- Review all selected plates and tray assignments together. The [Spice rack sample](README.md#try-the-spice-rack) exports five numbered pins and six end clips in one editable 3MF. Reopen or reproduce it from export history.
+- Review all selected plates and tray assignments together. The [Spice rack sample](docs/evidence/spice-rack.png) exports five numbered pins and six end clips in one editable 3MF. Reopen or reproduce it from export history.
 - Checked the sample in [Bambu Studio](docs/studio.md#two-plates-from-the-spice-rack-sample). [Release checks and remaining limits](docs/acceptance.md) · [Five-minute desktop test](docs/testing.md#check-the-desktop-in-five-minutes)
 
 ## 0.6.0 · 2026-12-25
 
 - Choose colors from in-stock filament revisions. Search by label, archive a spool and record separate AMS Lite trays for the A1 and A1 mini.
-- Preview a single color or divide a part into two to four aligned bands on X, Y or Z. The 3D view, selection, undo, branches, checkpoints and editable Studio export keep the parts together. [Try the pencil cup](README.md#try-the-four-color-pencil-cup)
+- Preview a single color or divide a part into two to four aligned bands on X, Y or Z. The 3D view, selection, undo, branches, checkpoints and editable Studio export keep the parts together. [Try the pencil cup](docs/testing.md#try-inventory-and-multicolor-parts)
 - Ask the assistant to recolor a selected part or split it into bands. Review the shared palette and preview each proposal. Stock is checked again before applying changes. [Color requests](docs/chatgpt.md#ask-for-a-color-change)
 - Keep the [weekly Codex percentage](docs/chatgpt.md#weekly-usage) visible when scrolling through AI assistant. Show the amount used, amount left and reset time next to the account controls on wide screens.
 - Preserve calibrated profile history, stock and tray confirmations through [backup and recovery](docs/recovery.md). Older projects keep their original exports.

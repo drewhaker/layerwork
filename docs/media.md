@@ -11,7 +11,7 @@ Open the paperclip in **Assistant** for design references or **Filaments → Sca
 
 Each thumbnail shows what you will send. Select **Crop** and drag a rectangle over the part you need. Adjust the numbers for a precise crop. **Close** hides the editor and keeps your selection. Open it again and choose **Reset crop** to restore the full picture. Choose **Remove** to leave out a photo.
 
-**Send to ChatGPT** includes every attached still using its visible crop. For project chat, the arrow and Enter send the same way, with [project details](chatgpt.md#what-leaves-the-computer). **Filaments → Scan** sends a separate label request with its own photos. Check the printed values before saving a profile.
+In a project, **Enter** and the send arrow submit your message immediately with every visible crop and [project details](chatgpt.md#what-leaves-the-computer). In the [filament scanner](evidence/label-scanner.png), **Scan label** sends the scanner’s photos and instructions separately. Check the printed values before saving a profile. Manage the account and model in **Settings**.
 
 Layerwork prepares media locally. Opening a file, taking a webcam photo or selecting
 a frame makes no network request. **Phone camera** starts a temporary
