@@ -1,6 +1,8 @@
 (() => {
   "use strict";
   const byId = (id) => document.getElementById(id);
+  const main = document.querySelector("main");
+  const limit = Number(main.dataset.slots);
   const preview = byId("preview");
   const controls = byId("controls");
   const message = byId("message");
@@ -8,6 +10,13 @@
   const take = byId("take");
   const camera = byId("camera");
   const library = byId("library");
+  const strip = byId("photos");
+  const review = byId("review");
+  const choose = byId("choose");
+  const maxBytes = 8 * 1024 * 1024;
+  let photos = [];
+  let current = 0;
+  let retaking = false;
 
   function status(text, error = false) {
     message.classList.toggle("error", error);
@@ -15,14 +24,18 @@
   }
 
   function busy(active) {
-    for (const button of controls.querySelectorAll("button")) button.disabled = active;
+    for (const button of main.querySelectorAll("button")) button.disabled = active;
   }
 
   function finish(title, hint) {
     controls.hidden = true;
     byId("frame").hidden = true;
     byId("privacy").hidden = true;
-    preview.width = 0;
+    review.hidden = true;
+    preview.removeAttribute("src");
+    strip.replaceChildren();
+    for (const p of photos) URL.revokeObjectURL(p.url);
+    photos = [];
     status("");
     byId("title").textContent = title;
     byId("hint").textContent = hint;
@@ -33,62 +46,147 @@
   const fragment = location.hash.slice(1);
   history.replaceState(null, "", location.pathname);
   if (!/^[A-Za-z0-9_-]{43}$/.test(fragment) || !window.phoneCipher || !window.crypto?.getRandomValues) {
-    finish("Scan the code again", "Open the full QR link in your phone’s browser to send a photo.");
+    finish("Scan the code again", "Open the full QR link in your phone’s browser to send photos.");
     return;
   }
   const key = Uint8Array.from(atob(fragment.replace(/-/g, "+").replace(/_/g, "/") + "="),
     (c) => c.charCodeAt(0));
 
-  async function select(input) {
-    const file = input.files[0];
-    if (!file) return;
-    input.value = "";
-    busy(true);
-    status("Preparing your preview…");
+  function inspect(index) {
+    current = index;
+    preview.src = photos[index].url;
+    byId("position").textContent = `Photo ${index + 1} of ${photos.length}`;
+    for (const [i, button] of Array.from(strip.children).entries()) {
+      button.setAttribute("aria-pressed", String(i === index));
+    }
+    if (!strip.hidden) strip.children[index].scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  function show(blobs, index) {
+    const count = blobs.length;
+    const empty = count === 0;
+    const single = count === 1;
+    const previous = photos;
+    photos = blobs.map(blob => ({ blob, url: URL.createObjectURL(blob) }));
+    main.classList.toggle("reviewing", !empty);
+    review.hidden = preview.hidden = send.hidden = empty;
+    byId("guide").toggleAttribute("hidden", !empty);
+    take.hidden = choose.hidden = count >= limit;
+    take.classList.toggle("primary", empty);
+    byId("take-label").textContent = empty ? "Take photo" : "Take another photo";
+    byId("title").textContent = empty ? "Take a photo" : single ? "Check your photo" : "Check your photos";
+    byId("hint").textContent = empty
+      ? (limit === 1 ? "Get the whole part or label in focus. Check the photo before sending."
+        : `Take photos one at a time or choose up to ${limit} together from your library.`)
+      : count === limit ? "Ready to send. Remove a photo to add a different one."
+        : `Add up to ${limit} photos in total. You can crop them in Layerwork.`;
+    send.textContent = single ? "Send photo to Layerwork" : `Send ${count} photos to Layerwork`;
+    strip.hidden = count < 2;
+    strip.replaceChildren();
+    photos.forEach((photo, i) => {
+      const thumb = document.createElement("button");
+      const image = document.createElement("img");
+      image.src = photo.url;
+      image.alt = "";
+      thumb.setAttribute("aria-label", `View photo ${i + 1}`);
+      thumb.append(image);
+      thumb.onclick = () => inspect(i);
+      strip.append(thumb);
+    });
+    if (empty) preview.removeAttribute("src");
+    else inspect(Math.min(index, count - 1));
+    for (const p of previous) URL.revokeObjectURL(p.url);
+  }
+
+  // Render one upright photo at a time on white. Only JPEG pixels enter the
+  // preview queue. Camera metadata and the original files stay on the phone.
+  async function render(file, edge, quality) {
+    if (file.size > 64 * 1024 * 1024) throw new Error();
     const image = new Image();
     const url = URL.createObjectURL(file);
+    const canvas = document.createElement("canvas");
     try {
-      if (file.size > 64 * 1024 * 1024) throw new Error();
       image.src = url;
       await image.decode();
-      // Draw upright pixels on white. The original, file name and camera
-      // metadata never leave the browser.
-      const scale = Math.min(1, 2048 / Math.max(image.naturalWidth, image.naturalHeight));
-      preview.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      preview.height = Math.max(1, Math.round(image.naturalHeight * scale));
-      const context = preview.getContext("2d");
-      context.fillStyle = "white";
-      context.fillRect(0, 0, preview.width, preview.height);
-      context.drawImage(image, 0, 0, preview.width, preview.height);
-      byId("guide").setAttribute("hidden", "");
-      preview.hidden = false;
-      byId("title").textContent = "Check your photo";
-      byId("hint").textContent = "Check the details and the background. You can crop the photo in Layerwork.";
-      byId("take-label").textContent = "Retake photo";
-      take.classList.remove("primary");
-      send.hidden = false;
-      status("");
-    } catch {
-      status("Couldn’t open that photo. Try a smaller JPEG or take a new photo.", true);
+      const scale = Math.min(1, edge / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (jpeg?.type !== "image/jpeg") throw new Error();
+      return jpeg;
     } finally {
+      canvas.width = 0;
       URL.revokeObjectURL(url);
+    }
+  }
+
+  // Only shrink large photos when the whole upload would exceed 8 MiB.
+  // Rebuild the previews before Send so they show the exact bytes to be sent.
+  async function fit(blobs) {
+    const available = maxBytes - (blobs.length === 1 ? 0 : 4 + 4 * blobs.length);
+    const size = () => blobs.reduce((sum, blob) => sum + blob.size, 0);
+    if (size() <= available) return false;
+    for (const [edge, quality] of [[1536, 0.85], [1024, 0.8], [768, 0.75]]) {
+      for (let i = 0; i < blobs.length; i++) {
+        if (blobs[i].size > available / blobs.length) blobs[i] = await render(blobs[i], edge, quality);
+      }
+      if (size() <= available) return true;
+    }
+    throw new Error();
+  }
+
+  async function select(input, replace) {
+    const files = Array.from(input.files);
+    if (!files.length) return;
+    input.value = "";
+    if (files.length > (replace ? 1 : limit - photos.length)) {
+      status(`Choose fewer photos. This transfer can include up to ${limit}.`, true);
+      return;
+    }
+    busy(true);
+    const blobs = photos.map(p => p.blob);
+    try {
+      for (const [index, file] of files.entries()) {
+        status(`Preparing photo ${index + 1} of ${files.length}…`);
+        const jpeg = await render(file, 2048, 0.92);
+        if (replace) blobs[current] = jpeg;
+        else blobs.push(jpeg);
+      }
+      const resized = await fit(blobs);
+      show(blobs, replace ? current : blobs.length - 1);
+      status(resized ? "Resized large photos to fit. Check the details before sending." : "");
+    } catch {
+      status("Couldn’t add these photos. Try a smaller JPEG or take a new photo.", true);
+    } finally {
       busy(false);
     }
   }
 
+  function selection() {
+    if (photos.length === 1) return photos[0].blob;
+    // LP v1. The count, lengths and JPEGs share one authenticated envelope.
+    const parts = [new Uint8Array([0x4c, 0x50, 1, photos.length])];
+    for (const { blob } of photos) {
+      const length = new DataView(new ArrayBuffer(4));
+      length.setUint32(0, blob.size);
+      parts.push(length, blob);
+    }
+    return new Blob(parts);
+  }
+
   async function upload() {
     busy(true);
-    status("Sending your photo…");
+    const single = photos.length === 1;
+    status(single ? "Sending your photo…" : `Sending ${photos.length} photos…`);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 40000);
     try {
-      const jpeg = await new Promise(resolve => preview.toBlob(resolve, "image/jpeg", 0.92));
-      if (!jpeg || jpeg.type !== "image/jpeg" || jpeg.size > 8 * 1024 * 1024) {
-        status("Couldn’t prepare this image. Choose a smaller photo.", true);
-        return;
-      }
       const nonce = crypto.getRandomValues(new Uint8Array(12));
-      const bytes = new Uint8Array(await jpeg.arrayBuffer());
+      const bytes = new Uint8Array(await selection().arrayBuffer());
       const encrypted = phoneCipher.chacha20poly1305(key, nonce).encrypt(bytes);
       const response = await fetch(location.pathname, {
         method: "POST", credentials: "omit", redirect: "error", signal: controller.signal,
@@ -96,13 +194,15 @@
       });
       if (response.status === 204) {
         key.fill(0);
-        finish("Photo sent", "Review the photo in Layerwork on your computer. You can close this tab.");
+        finish(single ? "Photo sent" : `${photos.length} photos sent`,
+          "Review your selection in Layerwork on your computer. You can close this tab.");
       } else if (response.status === 422 || response.status === 413) {
-        status("Layerwork couldn’t accept this photo. Check your attachment limits or choose a smaller photo.", true);
+        status("Layerwork couldn’t accept this selection. Remove a photo or choose a smaller one.", true);
       } else if (response.status === 409) {
-        status("Another photo is arriving. Check Layerwork before trying again.", true);
+        status("Another transfer is in progress. Check Layerwork before trying again.", true);
       } else {
-        finish("Start a new transfer", "Choose Use phone camera in Layerwork and scan the new code.");
+        key.fill(0);
+        finish("Start a new transfer", "Choose Phone camera in Layerwork and scan the new code.");
       }
     } catch {
       status("Couldn’t confirm delivery. Check Layerwork and your Wi-Fi. If the code expired, scan a new one.", true);
@@ -112,10 +212,18 @@
     }
   }
 
-  take.onclick = () => camera.click();
-  byId("choose").onclick = () => library.click();
-  camera.onchange = () => select(camera);
-  library.onchange = () => select(library);
+  take.onclick = () => { retaking = false; camera.click(); };
+  byId("retake").onclick = () => { retaking = true; camera.click(); };
+  byId("remove").onclick = () => {
+    const blobs = photos.map(p => p.blob);
+    blobs.splice(current, 1);
+    show(blobs, current);
+    status("");
+  };
+  choose.onclick = () => library.click();
+  camera.onchange = () => select(camera, retaking);
+  library.onchange = () => select(library, false);
   send.onclick = upload;
+  show([], 0);
   controls.hidden = false;
 })();

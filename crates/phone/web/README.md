@@ -1,15 +1,22 @@
 # Phone capture page
 
 Layerwork embeds this page and its dependencies in the executable. Normal
-builds and transfers need neither Node nor a separate web server. Camera
-capture uses the mobile file picker. The library picker is a fallback.
+builds and transfers need neither Node nor a separate web server. The phone
+can collect multiple camera shots or select several library photos at once.
 
 The QR link carries an unpredictable path and a separate 32-byte key in its
 URL fragment. The page removes the fragment from the current history entry
 and uses the key locally. Each POST to the original path contains a fresh
 12-byte nonce followed by the ChaCha20-Poly1305 ciphertext and 16-byte tag.
-The receiver authenticates the body before handing the JPEG to the desktop
-decoder. The encryption protects against passive observation. A local HTTP
+The receiver authenticates the full selection before handing images to the
+desktop decoder. It accepts up to eight JPEGs and enforces the remaining
+desktop slots. One image uses a raw JPEG. A batch begins with the bytes
+`4c 50 01` and a one-byte count. Each JPEG is preceded by its four-byte
+big-endian length. The browser resizes large selections to keep this entire
+payload within 8 MiB. A rejected selection adds nothing to the desktop and
+can be retried before the original deadline.
+
+The encryption protects against passive observation. A local HTTP
 page cannot authenticate its own source against active modification. See
 the [trusted network requirement](../../../docs/media.md#take-a-photo-with-a-phone).
 
@@ -38,19 +45,20 @@ work=$(mktemp -d)
 )
 ```
 
-For a browser check, select **Use phone camera**, scan the QR code, and
-try both photo pickers. Check that a retake replaces the preview and that
-only **Send photo to Layerwork** uploads an image. The desktop should show
-one attached still ready to crop. The original link should stop working after success,
+For a browser check, select **Phone camera**, scan the QR code and try both
+photo pickers. Check that **Retake** replaces only the active image. Choose
+**Remove** to drop an image, then send the remaining photos. Check their
+order on the desktop. The original link should stop working after success,
 dismissal, or expiry. Keep live QR codes out of logs and screenshots.
 
 ## Automated mobile browser check
 
 From the repository root, use Node 22 and the following commands. Chromium
-runs with an isolated profile, one loopback listener and the application
-logo as a synthetic photo. The check exercises both pickers, verifies that
-neither selection uploads anything, and delivers one JPEG on Send.
-Set `LAYERWORK_PHONE_PREVIEW` to a PNG path to capture the blank mobile picker.
+runs with an isolated profile, a loopback listener and synthetic photos.
+The check exercises both pickers, rejects invalid selections and verifies one
+upload per scan after Send for batches of one, three and eight JPEGs.
+Set `LAYERWORK_PHONE_PREVIEW` and `LAYERWORK_PHONE_REVIEW` to PNG paths to
+capture the empty picker and a selection of sample images.
 
 ```sh
 (

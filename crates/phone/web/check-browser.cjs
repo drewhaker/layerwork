@@ -4,6 +4,7 @@ const { chromium } = require("playwright-core");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
+const slots = Number(process.argv[2]);
 
 let stage = "launch";
 async function test() {
@@ -27,30 +28,102 @@ async function test() {
     await page.goto(url);
     assert.equal(new URL(page.url()).hash, "");
     assert.equal(await page.locator("#camera").getAttribute("capture"), "environment");
-    if (process.env.LAYERWORK_PHONE_PREVIEW) {
+    assert.equal(await page.locator("main").getAttribute("data-slots"), String(slots));
+    if (slots === 8 && process.env.LAYERWORK_PHONE_PREVIEW) {
       // Capture only the rendered fixture before a file is selected.
       await page.screenshot({ path: process.env.LAYERWORK_PHONE_PREVIEW });
     }
     const sample = path.join(__dirname, "../../../packaging/layerwork.png");
-    const select = async (button) => {
+    const small = path.join(__dirname, "../../storage/tests/test-photo.png");
+    const select = async (button, files, count) => {
       const choice = page.waitForEvent("filechooser");
       await page.locator(button).click();
-      await (await choice).setFiles(sample);
-      await page.getByRole("heading", { name: "Check your photo" }).waitFor();
+      const picker = await choice;
+      assert.equal(picker.isMultiple(), button === "#choose");
+      await picker.setFiles(files);
       await page.locator("#send:enabled").waitFor();
+      assert.equal(await page.locator("#photos button").count(), count);
     };
     stage = "camera";
-    await select("#take");
-    stage = "photo library";
-    await select("#choose");
+    await select("#take", small, 1);
+    stage = "retake";
+    await select("#retake", sample, 1);
+    if (slots === 8) {
+      stage = "fit eight large photos in the transfer budget";
+      await page.locator("#remove").click();
+      const bytes = await page.evaluate(async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1536;
+        const ctx = canvas.getContext("2d");
+        const image = ctx.createImageData(1536, 1536);
+        let n = 31;
+        for (let i = 0; i < image.data.length; i += 4) {
+          n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+          image.data[i] = n >>> 8 & 255;
+          image.data[i + 1] = n >>> 16 & 255;
+          image.data[i + 2] = n >>> 24;
+          image.data[i + 3] = 255;
+        }
+        ctx.putImageData(image, 0, 0);
+        const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.95));
+        const list = new DataTransfer();
+        for (let i = 0; i < 8; i++) {
+          list.items.add(new File([jpeg], i + ".jpg", {type: "image/jpeg"}));
+        }
+        const library = document.getElementById("library");
+        library.files = list.files;
+        library.dispatchEvent(new Event("change"));
+        return jpeg.size * 8;
+      });
+      assert.ok(bytes > 8 * 1024 * 1024);
+      await page.locator("#send:enabled").waitFor({ timeout: 30000 });
+      assert.match(await page.locator("#message").textContent(), /Resized/);
+      assert.equal(await page.locator("#photos button").count(), 8);
+    } else if (slots === 4) {
+      stage = "reject partial selection";
+      await select("#choose", [
+        { name: "good.png", mimeType: "image/png", buffer: readFileSync(sample) },
+        { name: "bad.jpg", mimeType: "image/jpeg", buffer: Buffer.from("bad") }
+      ], 1);
+      assert.match(await page.locator("#message").textContent(), /Couldn’t add/);
+      stage = "reject oversized selection";
+      await select("#choose", [small, sample, small, sample], 1);
+      assert.match(await page.locator("#message").textContent(), /fewer photos/);
+      stage = "photo library";
+      await select("#choose", [small, sample], 3);
+      stage = "second camera shot";
+      await select("#take", small, 4);
+      assert.equal(await page.locator("#choose").isVisible(), false);
+      stage = "thumbnail inspection and removal";
+      await page.getByRole("button", { name: "View photo 2" }).click();
+      assert.equal(await page.locator("#position").textContent(), "Photo 2 of 4");
+      await page.getByRole("button", { name: "View photo 4" }).click();
+      await page.locator("#remove").click();
+      assert.equal(await page.locator("#position").textContent(), "Photo 3 of 3");
+      assert.equal(await page.locator("#choose").isVisible(), true);
+      if (process.env.LAYERWORK_PHONE_REVIEW) {
+        await page.screenshot({ path: process.env.LAYERWORK_PHONE_REVIEW, fullPage: true });
+      }
+    } else {
+      assert.equal(await page.locator("#take").isVisible(), false);
+      await page.locator("#remove").click();
+      assert.equal(await page.locator("#send").isVisible(), false);
+      await select("#choose", sample, 1);
+    }
+    for (const width of [320, 390]) {
+      await page.setViewportSize({width, height: 780});
+      assert.equal(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth), true);
+    }
     stage = "before send";
     assert.deepEqual(captures, [["GET", "127.0.0.1"]]);
     stage = "send";
     await page.locator("#send").click();
-    await page.getByRole("heading", { name: "Photo sent" }).waitFor();
+    const heading = slots === 1 ? "Photo sent" : slots === 4 ? "3 photos sent" : "8 photos sent";
+    await page.getByRole("heading", { name: heading }).waitFor();
     stage = "after send";
     assert.deepEqual(captures, [["GET", "127.0.0.1"], ["POST", "127.0.0.1"]]);
     assert.equal(await page.locator("#preview").isVisible(), false);
+    assert.equal(await page.locator("#photos button").count(), 0);
   } finally {
     await browser.close();
   }

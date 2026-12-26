@@ -314,14 +314,25 @@ fn deadline_closes_idle_sockets_without_waiting_for_another_frame() {
 
 #[test]
 #[ignore = "optional Playwright Chromium integration, see web/README.md"]
-fn browser_sends_one_jpeg_over_loopback() -> Result<()> {
+fn browser_sends_one_jpeg_over_loopback_and_multiple_from_one_code() -> Result<()> {
+    browser_check(1)?;
+    browser_check(4)?;
+    browser_check(MAX_PHOTOS)
+}
+
+fn browser_check(slots: usize) -> Result<()> {
     use std::process::{Command, Stdio};
-    let session = Session::start(&loopback(), |bytes, _| {
-        ensure!(bytes.starts_with(&[0xff, 0xd8, 0xff]) && bytes.ends_with(&[0xff, 0xd9]));
-        Ok(bytes.len())
+    let session = Session::start_batch(&loopback(), slots, |images, _| {
+        let mut sizes = Vec::new();
+        for bytes in images {
+            ensure!(bytes.starts_with(&[0xff, 0xd8, 0xff]) && bytes.ends_with(&[0xff, 0xd9]));
+            sizes.push(bytes.len());
+        }
+        Ok(sizes)
     })?;
     let mut child = Command::new("node")
         .arg("web/check-browser.cjs")
+        .arg(slots.to_string())
         .stdin(Stdio::piped())
         .spawn()?;
     child
@@ -330,6 +341,16 @@ fn browser_sends_one_jpeg_over_loopback() -> Result<()> {
         .unwrap()
         .write_all(session.pairing_url().as_bytes())?;
     ensure!(child.wait()?.success(), "Browser check failed");
-    ensure!(session.result.recv_timeout(WAIT)?? > 0);
+    let sizes = session.result.recv_timeout(WAIT)??;
+    assert!(sizes.iter().sum::<usize>() <= 8 * 1024 * 1024);
+    if slots == 4 {
+        // Two full-size logos with a 2x2 image between them, preserving the
+        // order on the phone after replacement and removal.
+        assert_eq!(sizes.len(), 3);
+        assert_eq!(sizes[0], sizes[2]);
+        assert!(sizes[0] > sizes[1]);
+    } else {
+        assert_eq!(sizes.len(), slots);
+    }
     Ok(())
 }

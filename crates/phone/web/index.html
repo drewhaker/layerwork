@@ -20,8 +20,9 @@
     .frame { justify-content: center; margin: 22px 0 18px; border-radius: 18px; overflow: hidden;
       height: clamp(144px, 32vh, 320px); background: #e3f4ee; border: 1px solid #cce4dc }
     .frame > svg { height: 85%; max-width: 97% }
-    .frame:has(canvas:not([hidden])) { background: #e9eeef; border-color: #d3d9e1 }
-    canvas { display: block; height: 100%; width: 100%; object-fit: contain }
+    main.reviewing h1 { margin-top: 18px }
+    main.reviewing .frame { margin: 14px 0 8px; height: clamp(140px, 29vh, 280px); background: #e9eeef; border-color: #d3d9e1 }
+    #preview { display: block; height: 100%; width: 100%; object-fit: contain }
     button { font: inherit; font-weight: 640; justify-content: center; gap: 10px; cursor: pointer; width: 100%;
       border: 1px solid #d3d9e1; color: #005b51; background: white; padding: 14px; border-radius: 13px;
       margin-top: 10px; min-height: 52px; touch-action: manipulation }
@@ -29,6 +30,21 @@
     button:active { transform: translateY(1px) }
     button:focus-visible { outline: 3px solid #008b78; outline-offset: 3px }
     button:disabled { cursor: wait; opacity: .62 }
+    .review-actions, #photos { display: flex; align-items: center; gap: 6px }
+    .review-actions { justify-content: flex-end; font-size: .94rem }
+    #position { margin-right: auto; color: #425350; font-variant-numeric: tabular-nums }
+    .review-actions button { margin: 0; width: auto; background: none; padding: 0 8px; border: 0; min-height: 44px }
+    #remove { color: #a5221c }
+    #photos { overflow-x: auto; padding: 4px; margin: 0 -4px; scroll-padding: 4px }
+    #photos button { flex: 0 0 54px; margin: 0; min-height: 54px; border-radius: 11px; padding: 3px; border: 2px solid #d3d9e1 }
+    #photos button[aria-pressed="true"] { border-color: #007965; background: #c2e8dc }
+    #photos img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px }
+    main.reviewing #privacy { margin-top: 14px }
+    @media (max-width: 340px) {
+      body { padding-left: 12px; padding-right: 12px }
+      button { padding-inline: 8px }
+      .review-actions { gap: 2px }
+    }
     #message { font-size: .94rem; color: #005b51; margin: 12px 0 0 }
     #message:empty { display: none }
     #message.error { color: #a5221c }
@@ -57,13 +73,21 @@
         <ellipse cx="140" cy="39" rx="28" ry="14" fill="#ffe2a7"/>
         <ellipse cx="140" cy="39" rx="13" ry="6.5" fill="#ad7024"/>
       </svg>
-      <canvas id="preview" role="img" aria-label="Photo to send" hidden></canvas>
+      <img id="preview" alt="Photo to send" hidden>
     </div>
+    <section id="review" aria-label="Review photos" hidden>
+      <div class="review-actions">
+        <span id="position" aria-live="polite"></span>
+        <button id="retake">Retake</button>
+        <button id="remove">Remove</button>
+      </div>
+      <div id="photos" role="group" aria-label="Selected photos"></div>
+    </section>
     <p id="message" role="status" aria-live="polite"></p>
     <noscript>Enable JavaScript and scan the code again to use the camera.</noscript>
     <div id="controls" hidden>
       <input id="camera" type="file" accept="image/*" capture="environment" hidden>
-      <input id="library" type="file" accept="image/*" hidden>
+      <input id="library" type="file" accept="image/*" multiple hidden>
       <button id="send" class="primary" hidden>Send photo to Layerwork</button>
       <button id="take" class="primary">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -73,7 +97,7 @@
       </button>
       <button id="choose">Choose from library</button>
     </div>
-    <footer id="privacy">One photo goes directly to your computer.<br>Use a trusted network and keep the code private.</footer>
+    <footer id="privacy">Photos go directly to your computer.<br>Use a trusted network and keep the code private.</footer>
   </main>
   <script>/*CIPHER*/</script>
   <script>/*CAPTURE*/</script>
