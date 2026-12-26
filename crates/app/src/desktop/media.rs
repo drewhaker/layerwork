@@ -15,15 +15,6 @@ pub(super) enum Change {
 }
 pub(super) type Task = Box<dyn FnOnce(&AtomicBool) -> Result<Change> + Send>;
 
-pub(super) fn load_photo(path: PathBuf) -> Task {
-    Box::new(move |cancel| {
-        Ok(Change::Photos(vec![(
-            "Photo".into(),
-            media::load_photo(&path, cancel)?,
-        )]))
-    })
-}
-
 #[derive(Default)]
 pub(super) struct Attachments {
     pub path: String,
@@ -103,6 +94,26 @@ impl Attachments {
 
     fn remaining_pixels(&self) -> u64 {
         64_000_000 - self.photos.iter().map(|s| pixels(&s.photo)).sum::<u64>()
+    }
+
+    pub(super) fn load_photos(&self, paths: Vec<String>) -> Task {
+        let slots = self.slots();
+        let mut remaining = self.remaining_pixels();
+        Box::new(move |cancel| {
+            anyhow::ensure!(
+                paths.len() <= slots,
+                "Remove another attachment to keep at most eight stills"
+            );
+            let mut data = Vec::with_capacity(paths.len());
+            for path in paths {
+                let photo = media::load_photo(Path::new(&path), cancel)?;
+                remaining = remaining
+                    .checked_sub(pixels(&photo))
+                    .context("Reduce the total resolution of these images")?;
+                data.push(("Photo".into(), photo));
+            }
+            Ok(Change::Photos(data))
+        })
     }
 
     pub(super) fn received(&mut self, change: Change) -> Result<()> {
@@ -185,7 +196,7 @@ impl Attachments {
                 *pick = Some(Pick::AiPhoto);
             }
             if ui.button("Attach photo").clicked() {
-                work = Some(load_photo(PathBuf::from(&self.path)));
+                work = Some(self.load_photos(vec![self.path.clone()]));
             }
             if cfg!(target_os = "linux") && ui.button("List cameras").clicked() {
                 work = Some(Box::new(|_| Ok(Change::Cameras(media::camera_devices()?))));
@@ -398,15 +409,29 @@ mod tests {
     }
 
     #[test]
-    fn chosen_photo_uses_a_generic_name_and_sends_only_the_decoded_still() -> Result<()> {
+    fn chosen_photos_attach_together_without_filenames() -> Result<()> {
         let mut a = Attachments::default();
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/layerwork.png");
-        let task = load_photo(path);
-        a.received(task(&AtomicBool::new(false))?)?;
+        let path = path.to_string_lossy().into_owned();
+        let cancel = AtomicBool::new(false);
+        let task = a.load_photos(vec![path.clone(), path.clone()]);
+        a.received(task(&cancel)?)?;
         let photos = a.included()?;
-        assert_eq!(photos.len(), 1);
-        assert_eq!(photos[0].0, "Photo");
+        assert_eq!(photos.len(), 2);
+        assert!(photos.iter().all(|(label, _)| label == "Photo"));
         assert_eq!(encode(&photos)?[0].mime, "image/jpeg");
+        let gone = tempfile::tempdir()?
+            .path()
+            .join("missing.jpg")
+            .to_string_lossy()
+            .into_owned();
+        assert!(a.load_photos(vec![path.clone(), gone.clone()])(&cancel).is_err());
+        assert!(a.load_photos(vec![path])(&AtomicBool::new(true)).is_err());
+        let Err(err) = a.load_photos(vec![gone; MAX_PHOTOS - 1])(&cancel) else {
+            panic!("Over-capacity selection was accepted");
+        };
+        assert!(err.to_string().contains("at most eight"));
+        assert_eq!(a.count(), 2);
         Ok(())
     }
 

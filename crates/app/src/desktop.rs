@@ -143,7 +143,7 @@ enum Pick {
     ModelFile,
     Studio,
 }
-type PickerReply = Result<(Pick, Option<String>)>;
+type PickerReply = Result<(Pick, Vec<String>)>;
 struct App {
     log: diagnostics::Log,
     logs: Option<logs::Viewer>,
@@ -307,10 +307,11 @@ impl App {
         self.picker = Some(rx);
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let result = picker::choose(kind).map(|path| (kind, path));
+            let result = picker::choose(kind).map(|paths| (kind, paths));
             match &result {
-                Ok((_, Some(_))) => trace.succeed("File selected"),
-                Ok((_, None)) => trace.cancel("No file selected"),
+                Ok((_, paths)) if paths.is_empty() => trace.cancel("No file selected"),
+                Ok((_, paths)) if paths.len() > 1 => trace.succeed("Files selected"),
+                Ok(_) => trace.succeed("File selected"),
                 Err(error) => trace.failed(error),
             }
             let _ = tx.send(result);
@@ -374,16 +375,19 @@ impl App {
         if let Some(result) = self.picker.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.picker = None;
             match result {
-                Ok((kind, Some(path))) => match kind {
-                    Pick::AiVideo => self.assistant.attachments().clip_path = path,
-                    Pick::AiPhoto => self.attach_photo(ctx, path),
-                    Pick::ModelFile => self.catalog.choose(path),
-                    Pick::Photo => self.photo = path,
-                    Pick::Label => self.filaments.labels.push(path.into()),
-                    Pick::MaterialTest => self.filaments.photo = path,
-                    Pick::Studio => self.exe = path,
-                },
-                Ok((_, None)) => {}
+                Ok((kind, paths)) => {
+                    if let Some(path) = paths.first() {
+                        match kind {
+                            Pick::AiVideo => self.assistant.attachments().clip_path = path.clone(),
+                            Pick::AiPhoto => self.attach_photos(ctx, paths),
+                            Pick::ModelFile => self.catalog.choose(path.clone()),
+                            Pick::Photo => self.photo = path.clone(),
+                            Pick::Label => self.filaments.labels.push(path.into()),
+                            Pick::MaterialTest => self.filaments.photo = path.clone(),
+                            Pick::Studio => self.exe = path.clone(),
+                        }
+                    }
+                }
                 Err(e) => {
                     self.error = true;
                     self.status = format!("{e:#}");

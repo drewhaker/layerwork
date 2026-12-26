@@ -608,11 +608,12 @@ impl Packet {
 }
 
 impl App {
-    pub(super) fn attach_photo(&mut self, ctx: &egui::Context, path: String) {
-        let task = media::load_photo(path.into());
-        self.assistant.start(ctx, "Attaching photo", move |cancel| {
-            Ok(ResultData::Media(task(cancel)?))
-        });
+    pub(super) fn attach_photos(&mut self, ctx: &egui::Context, paths: Vec<String>) {
+        let task = self.assistant.attachments().load_photos(paths);
+        self.assistant
+            .start(ctx, "Attaching photos", move |cancel| {
+                Ok(ResultData::Media(task(cancel)?))
+            });
     }
 
     fn attachment_controls(&mut self, ui: &mut egui::Ui) {
