@@ -7,6 +7,7 @@ use std::{
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -19,15 +20,20 @@ const PREVIOUS: &str = "debug.1.log";
 const ENABLED: &str = "enabled";
 const LOCK: &str = "store.lock";
 const MAX_BYTES: u64 = 1024 * 1024;
+const LOCK_WAIT: Duration = Duration::from_millis(200);
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(super) struct Store {
     root: PathBuf,
+    lock_timed_out: AtomicBool,
 }
 
 impl Store {
     pub(super) fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            lock_timed_out: AtomicBool::new(false),
+        }
     }
 
     pub(super) fn folder(&self) -> &Path {
@@ -79,11 +85,21 @@ impl Store {
 
     fn lock(&self) -> Result<Guard> {
         let file = self.writable(LOCK)?;
-        let deadline = Instant::now() + Duration::from_millis(25);
+        // Leave time for another window to finish a sync or rotation. If
+        // the holder stalls, subsequent events still try the lock once but
+        // don't make the UI wait again for each step of the same action.
+        let deadline = Instant::now() + LOCK_WAIT;
         loop {
             match file.try_lock() {
-                Ok(()) => return Ok(Guard(file)),
-                Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                Ok(()) => {
+                    self.lock_timed_out.store(false, Ordering::Relaxed);
+                    return Ok(Guard(file));
+                }
+                Err(fs::TryLockError::WouldBlock) => {
+                    if self.lock_timed_out.load(Ordering::Relaxed) || Instant::now() >= deadline {
+                        self.lock_timed_out.store(true, Ordering::Relaxed);
+                        anyhow::bail!("Debug logs are busy in another window. Try again.");
+                    }
                     std::thread::sleep(Duration::from_millis(1));
                 }
                 Err(e) => return Err(e).context("Could not lock debug logs. Try again."),
@@ -443,14 +459,34 @@ mod tests {
     }
 
     #[test]
+    fn a_brief_lock_in_another_window_does_not_drop_a_message() -> Result<()> {
+        let (_tmp, store, id) = active()?;
+        let other = Store::new(store.folder().to_owned());
+        let guard = other.lock()?;
+        let writer = std::thread::spawn(move || {
+            // A window doing a disk sync can be descheduled for several frames.
+            std::thread::sleep(Duration::from_millis(60));
+            drop(guard);
+        });
+        let line = r#"{"chat":{"role":"user","text":"How wide is this?"}}"#;
+        let result = store.append(id, line);
+        writer.join().unwrap();
+        result?;
+        assert_eq!(store.read()?, format!("{line}\n"));
+        Ok(())
+    }
+
+    #[test]
     fn held_lock_fails_without_changing_settings_or_chat() -> Result<()> {
         let (_tmp, store, id) = active()?;
         let guard = store.lock()?;
         assert!(store.append(id, "{}").is_err());
+        assert!(store.lock_timed_out.load(Ordering::Relaxed));
         assert!(store.set_enabled(false).is_err());
         assert_eq!(store.enabled()?, Some(id));
         drop(guard);
         assert_eq!(store.read()?, "");
+        assert!(!store.lock_timed_out.load(Ordering::Relaxed));
         store.append(id, "{}")?;
         assert_eq!(store.read()?, "{}\n");
         Ok(())
