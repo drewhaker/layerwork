@@ -13,6 +13,7 @@
 - Photo requests in Assistant and Filaments now use ChatGPT’s final answer separately from progress messages. You can send several views together and review one result.
 - Label scans keep readable values when ChatGPT marks other text as unknown. If a reply is incomplete or contains unsupported fields, Layerwork keeps the photos available for a manual retry.
 - ChatGPT session locks release promptly when a request ends, even if a duplicated file handle remains open.
+- Updated the libraries used for ChatGPT sign-in, project IDs, backups and export checksums. Project and backup formats are unchanged.
 
 ## 0.20.1 · 2026-12-26
 
