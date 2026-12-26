@@ -8,6 +8,7 @@ use egui::vec2;
 
 pub(super) struct Preview {
     pub(super) trace: Option<diagnostics::Trace>,
+    pub(super) previous_part: Option<String>,
     pub assisted: bool,
     review: Review,
     pub objects: Vec<Object>,
@@ -51,6 +52,7 @@ impl Preview {
             trace: None,
             affected,
             all_errors,
+            previous_part: None,
             objects,
             errors,
             review,
@@ -331,7 +333,16 @@ impl App {
                 self.assistant.invalidate();
             }
             if let Some(v) = &self.view {
-                if v.design.plate() != preview.design().plate()
+                // A removal preview cannot select the part it hides. Restore
+                // the original target so a second Delete never hits a neighbor.
+                if let Some(original) = preview
+                    .previous_part
+                    .as_ref()
+                    .and_then(|id| v.objects.iter().position(|o| &o.id == id))
+                {
+                    self.selected = original;
+                    self.camera.fit(None);
+                } else if v.design.plate() != preview.design().plate()
                     || !v.objects.get(self.selected).is_some_and(|o| {
                         preview
                             .objects

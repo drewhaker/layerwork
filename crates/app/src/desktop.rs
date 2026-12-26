@@ -593,7 +593,7 @@ impl App {
                         self.camera.fit(None);
                         self.color_edit = None;
                     }
-                    if let Some(preview) = &self.preview {
+                    if let Some(preview) = &mut self.preview {
                         self.catalog.plate = None;
                         self.panel = if preview.assisted {
                             Panel::Assistant
@@ -603,6 +603,11 @@ impl App {
                         self.model_state.past = None;
                         self.model_state.dialog = None;
                         if let Some(v) = &self.view {
+                            preview.previous_part = v
+                                .objects
+                                .get(self.selected)
+                                .filter(|old| !preview.objects.iter().any(|part| part.id == old.id))
+                                .map(|o| o.id.clone());
                             let design = preview.design();
                             if let Some(index) = preview
                                 .added()
