@@ -559,7 +559,7 @@ impl Bench {
             }
             let manifest = serde_json::to_vec(&serde_json::json!({
                 "studio":a.manifest, "printer":d.scene.printer, "printer_snapshot":printer,
-                "slot_plan":slots,
+                "slot_plan":slots, "physical_printer":d.instances.get(&d.scene.printer),
                 "plate":numbers[0], "plates":numbers, "plate_reviews":plate_reviews,
                 "warnings":warnings,"process":d.process,"links":links,
                 "app_version":env!("CARGO_PKG_VERSION"),"design_sha256":layerwork_storage::digest(&source)
@@ -599,6 +599,7 @@ impl Bench {
         // the confirmed trays with an incomplete project mapping.
         let complete = slots.len() == 1 || slots.values().all(Option::is_some);
         if d.scene.printer.brand() == layerwork_domain::Brand::BambuLab
+            && !d.instances.contains_key(&d.scene.printer)
             && remember_slots
             && complete
             && !slots.keys().any(|id| sample::slot(id).is_some())

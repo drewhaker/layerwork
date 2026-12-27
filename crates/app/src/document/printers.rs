@@ -15,6 +15,15 @@ pub enum Feed {
 }
 
 impl Feed {
+    pub fn inputs(self) -> u8 {
+        match self {
+            Self::Single => 1,
+            Self::Ams | Self::AmsLite => 4,
+            Self::Tools2 => 2,
+            Self::Tools5 | Self::Mmu3 => 5,
+        }
+    }
+
     pub fn options(model: Printer) -> &'static [Self] {
         use Feed::*;
         match model {
