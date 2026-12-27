@@ -443,19 +443,20 @@ fn studio_path_from_settings_is_checked_before_saving_and_resettable() -> Result
         "studio_path_from_settings_is_checked_before_saving_and_resettable",
         |home| {
             let mut d = Desktop::new();
-            let initial = d.app.exe.clone();
+            let initial = d.app.locations[&Slicer::BambuStudio].session.clone();
             let pref = preferences::config_dir()?.join("studio-path");
             d.click("Settings");
             d.click("Export");
             assert!(d.targets.contains_key("Browse"));
             assert!(d.targets.contains_key("Auto"));
             let missing = home.join("missing").join("studio.exe");
-            d.app.studio_location.draft = missing.to_string_lossy().into_owned();
+            d.app.locations.get_mut(&Slicer::BambuStudio).unwrap().draft =
+                missing.to_string_lossy().into_owned();
             let error = d.try_click_at(d.targets["Save changes"]).unwrap_err();
             assert!(error.to_string().contains("Studio executable"));
             assert!(d.app.error);
             d.app.error = false;
-            assert_eq!(d.app.exe, initial);
+            assert_eq!(d.app.locations[&Slicer::BambuStudio].session, initial);
             assert!(!pref.exists());
             // Simulate a successful file picker reply. The stand-in executable
             // must never run during validation or a save.
@@ -473,26 +474,35 @@ fn studio_path_from_settings_is_checked_before_saving_and_resettable() -> Result
             let value = exe.to_string_lossy().into_owned();
             let (tx, rx) = std::sync::mpsc::channel();
             d.app.picker = Some(rx);
-            tx.send(Ok((Pick::StudioDefault, vec![value.clone()])))
-                .unwrap();
+            tx.send(Ok((
+                Pick::StudioDefault(Slicer::BambuStudio),
+                vec![value.clone()],
+            )))
+            .unwrap();
             d.draw(vec![]);
-            assert_eq!(d.app.studio_location.draft, value);
-            assert_eq!(d.app.exe, initial);
+            assert_eq!(d.app.locations[&Slicer::BambuStudio].draft, value);
+            assert_eq!(d.app.locations[&Slicer::BambuStudio].session, initial);
             d.click("Save changes");
             assert!(!d.app.error, "{}", d.app.status);
             assert_eq!(std::fs::read_to_string(&pref)?, value);
-            assert_eq!(d.app.exe, value);
+            assert_eq!(d.app.locations[&Slicer::BambuStudio].session, value);
             drop(d);
 
             let mut reloaded = Desktop::new();
-            assert_eq!(reloaded.app.exe, value);
+            assert_eq!(reloaded.app.locations[&Slicer::BambuStudio].session, value);
             reloaded.click("Settings");
             reloaded.click("Export");
             reloaded.click("Auto");
-            assert_eq!(reloaded.app.exe, value);
+            assert_eq!(reloaded.app.locations[&Slicer::BambuStudio].session, value);
             reloaded.click("Save changes");
-            assert_eq!(reloaded.app.exe, initial);
-            assert_eq!(Desktop::new().app.exe, initial);
+            assert_eq!(
+                reloaded.app.locations[&Slicer::BambuStudio].session,
+                initial
+            );
+            assert_eq!(
+                Desktop::new().app.locations[&Slicer::BambuStudio].session,
+                initial
+            );
             Ok(())
         },
     )
@@ -554,7 +564,7 @@ fn upgrade_preferences() -> Result<()> {
         let mut desktop = Desktop::new();
         assert_eq!(desktop.app.defaults.printer, Printer::A1Mini);
         assert_eq!(desktop.app.defaults.extra["future"]["zoom"], 3);
-        assert_eq!(desktop.app.exe, studio);
+        assert_eq!(desktop.app.locations[&Slicer::BambuStudio].session, studio);
         desktop.click("Settings");
         desktop.replace("~/Projects", "~/New projects");
         desktop.click("Save changes");
@@ -567,9 +577,46 @@ fn upgrade_preferences() -> Result<()> {
         assert_eq!(prefs.printer, Printer::A1Mini);
         assert_eq!(prefs.extra["future"]["zoom"], 3);
         assert!(!prefs.extra.contains_key("profiles"));
-        assert_eq!(reopened.app.exe, studio);
+        assert_eq!(reopened.app.locations[&Slicer::BambuStudio].session, studio);
         Ok(())
     })
+}
+
+#[test]
+fn prusa_printer_tree_and_executable_persist_separately() -> Result<()> {
+    isolated(
+        "prusa_printer_tree_and_executable_persist_separately",
+        |_home| {
+            let mut d = Desktop::new();
+            let original = d.app.locations[&Slicer::BambuStudio].session.clone();
+            d.click("Printers");
+            d.click("Bambu Lab A1");
+            d.click("Prusa");
+            d.click("Prusa MK4S");
+            d.click("0.4 mm nozzle");
+            assert!(!d.targets.contains_key("0.2 mm nozzle"));
+            d.click("0.6 mm nozzle");
+            d.click("Save changes");
+            d.click("Settings");
+            d.click("Export");
+            d.click("Bambu Studio executable");
+            d.click("PrusaSlicer");
+            assert_eq!(d.app.settings_slicer, Slicer::PrusaSlicer);
+            let executable = std::env::current_exe()?.to_string_lossy().into_owned();
+            d.app.locations.get_mut(&Slicer::PrusaSlicer).unwrap().draft = executable.clone();
+            d.click("Save changes");
+            drop(d);
+            let d = Desktop::new();
+            assert_eq!(d.app.locations[&Slicer::PrusaSlicer].session, executable);
+            assert_eq!(d.app.locations[&Slicer::BambuStudio].session, original);
+            assert_eq!(d.app.defaults.printer, Printer::PrusaMk4S);
+            assert_eq!(
+                d.app.defaults.hardware.get(Printer::PrusaMk4S).nozzle,
+                layerwork_domain::Nozzle::Mm06
+            );
+            Ok(())
+        },
+    )
 }
 
 #[test]

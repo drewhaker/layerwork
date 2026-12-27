@@ -27,6 +27,7 @@ use crate::workbench::{data_dir, printer_name, Bench, Design, Filament};
 use anyhow::{anyhow, Context, Result};
 use eframe::egui::{self, Color32, RichText};
 use layerwork_domain::{PinRecipe, Printer, Proposal, Shape};
+use layerwork_studio::Slicer;
 use revisions::{Comparison, Preview};
 use std::{
     collections::BTreeMap,
@@ -144,9 +145,9 @@ enum Pick {
     Photo,
     Label,
     ModelFile,
-    Studio,
-    StudioDefault,
     ProjectLocation,
+    Studio(Slicer),
+    StudioDefault(Slicer),
 }
 type PickerReply = Result<(Pick, Vec<String>)>;
 pub enum Launch {
@@ -167,7 +168,8 @@ struct App {
     defaults: preferences::Defaults,
     settings: preferences::Defaults,
     settings_section: settings::Section,
-    studio_location: studio::Location,
+    locations: BTreeMap<Slicer, studio::Location>,
+    settings_slicer: Slicer,
     manage_account: bool,
     assistant: assist::Assistant,
     catalog: catalog::Search,
@@ -199,7 +201,6 @@ struct App {
     message: String,
     filaments: filaments::Editor,
     color_edit: Option<colors::Editor>,
-    exe: String,
     handoff: Option<Handoff>,
     export_gate: Option<Arc<crate::workbench::ExportGate>>,
     preview: Option<Preview>,
@@ -243,7 +244,10 @@ impl App {
             Ok(saved) => (saved, None),
             Err(error) => (preferences::Defaults::default(), Some(error)),
         };
-        let studio_location = studio::Location::load();
+        let locations = Slicer::ALL
+            .into_iter()
+            .map(|s| (s, studio::Location::load(s)))
+            .collect();
         let mut app = Self {
             recovery_notice: None,
             rail_collapsed: defaults.sidebar_collapsed,
@@ -290,8 +294,8 @@ impl App {
             message: String::new(),
             filaments: filaments::Editor::default(),
             color_edit: None,
-            exe: studio_location.executable(),
-            studio_location,
+            locations,
+            settings_slicer: Slicer::BambuStudio,
             handoff: None,
             export_gate: None,
             preview: None,
@@ -330,7 +334,7 @@ impl App {
             Pick::Photo => "Select test photo",
             Pick::Label => "Select label photo",
             Pick::ModelFile => "Select model file",
-            Pick::Studio | Pick::StudioDefault => "Locate Studio",
+            Pick::Studio(_) | Pick::StudioDefault(_) => "Locate Studio",
         });
         if self.picker.is_some() {
             trace.blocked("A file picker is already open");
@@ -430,8 +434,12 @@ impl App {
                             Pick::ModelFile => self.catalog.choose_files(paths),
                             Pick::Photo => self.photo = path.clone(),
                             Pick::Label => self.filaments.labels.push(path.into()),
-                            Pick::Studio => self.exe = path.clone(),
-                            Pick::StudioDefault => self.studio_location.draft.clone_from(path),
+                            Pick::Studio(s) => {
+                                self.locations.get_mut(&s).unwrap().session.clone_from(path)
+                            }
+                            Pick::StudioDefault(s) => {
+                                self.locations.get_mut(&s).unwrap().draft.clone_from(path)
+                            }
                         }
                     }
                 }
@@ -895,11 +903,33 @@ fn slot_label(slot: Option<u8>) -> String {
 fn printer_picker(ui: &mut egui::Ui, p: &mut Printer) {
     egui::ComboBox::from_id_salt("printer")
         .selected_text(printer_name(p))
+        .close_behavior(egui::popup::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
-            for v in Printer::ALL {
-                ui.selectable_value(p, v, printer_name(&v));
+            if let Some(printer) = printer_choices(ui, *p) {
+                *p = printer;
             }
         });
+}
+
+fn printer_choices(ui: &mut egui::Ui, current: Printer) -> Option<Printer> {
+    let mut choice = None;
+    for brand in widgets::printer_brands(current) {
+        egui::CollapsingHeader::new(brand.label())
+            .id_salt((current.brand(), brand))
+            .default_open(current.brand() == brand)
+            .show(ui, |ui| {
+                for v in Printer::ALL.into_iter().filter(|v| v.brand() == brand) {
+                    if ui
+                        .selectable_label(current == v, printer_name(&v))
+                        .clicked()
+                    {
+                        choice = Some(v);
+                        ui.memory_mut(|m| m.close_popup());
+                    }
+                }
+            });
+    }
+    choice
 }
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {

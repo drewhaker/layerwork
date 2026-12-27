@@ -4,10 +4,10 @@ use super::*;
 use roxmltree::{Document, Node};
 use std::io::Read;
 use zip::ZipArchive;
-fn children<'a, 'b>(node: Node<'a, 'b>, tag: &str) -> Vec<Node<'a, 'b>> {
+pub(super) fn children<'a, 'b>(node: Node<'a, 'b>, tag: &str) -> Vec<Node<'a, 'b>> {
     node.children().filter(|n| n.has_tag_name(tag)).collect()
 }
-fn section<'a, 'b>(n: Node<'a, 'b>, s: &str) -> Result<Node<'a, 'b>> {
+pub(super) fn section<'a, 'b>(n: Node<'a, 'b>, s: &str) -> Result<Node<'a, 'b>> {
     children(n, s)
         .into_iter()
         .next()
@@ -60,6 +60,16 @@ pub fn read_back(path: &Path, p: &plan::Project<'_>) -> Result<()> {
     );
     let objects = children(section(root, "resources")?, "object");
     let items = children(section(root, "build")?, "item");
+    if Slicer::for_printer(p.printer) == Slicer::PrusaSlicer {
+        return prusa::verify(
+            p,
+            &objects,
+            &items,
+            &tables,
+            &read("Metadata/Slic3r_PE_model.config")?,
+            &read("Metadata/Slic3r_PE.config")?,
+        );
+    }
     let config = read("Metadata/model_settings.config")?;
     let cfg = Document::parse(&config)?;
     let assignments = children(cfg.root_element(), "object");

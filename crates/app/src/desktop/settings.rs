@@ -55,13 +55,25 @@ impl App {
     fn save_settings(&mut self) -> Result<()> {
         // Ignore an unavailable old installation when changing an unrelated
         // preference. Check a new executable before writing either preference.
-        let studio = self.studio_location.pending()?;
+        let pending = self
+            .locations
+            .iter()
+            .map(|(&s, loc)| Ok((s, loc.pending()?)))
+            .collect::<Result<Vec<_>>>()?;
         self.settings.save(&self.defaults)?;
-        if let Some(value) = studio {
-            self.studio_location
-                .remember(value)
-                .context("Other settings saved. Could not save the Studio location")?;
-            self.exe = self.studio_location.executable();
+        for (s, value) in pending {
+            if let Some(path) = value {
+                self.locations
+                    .get_mut(&s)
+                    .unwrap()
+                    .remember(path)
+                    .with_context(|| {
+                        format!(
+                            "Other settings saved. Could not save the {} location",
+                            s.name()
+                        )
+                    })?;
+            }
         }
         Ok(())
     }
@@ -104,10 +116,9 @@ impl App {
                 self.defaults = saved;
             }
         }
-        if matches!(self.studio_location.pending(), Ok(None)) {
-            self.studio_location = studio::Location::load();
-            if self.handoff.is_none() {
-                self.exe = self.studio_location.executable();
+        for (&slicer, location) in &mut self.locations {
+            if matches!(location.pending(), Ok(None)) && self.handoff.is_none() {
+                *location = studio::Location::load(slicer);
             }
         }
     }
@@ -125,7 +136,9 @@ impl App {
                 }
                 if action(ui, "Cancel", "", 95., 50., false).clicked() {
                     self.settings = self.defaults.clone();
-                    self.studio_location = studio::Location::load();
+                    for (&slicer, loc) in &mut self.locations {
+                        *loc = studio::Location::load(slicer);
+                    }
                     self.refresh_preferences();
                     self.error = false;
                     self.status = "Settings changes canceled".into();
@@ -350,28 +363,60 @@ impl App {
     }
 
     fn export_preferences(&mut self, ui: &mut Ui) {
-        ui.label(strong("Bambu Studio executable", 24.));
+        let slicer = self.settings_slicer;
+        let (selector, _) = ui.allocate_exact_size(
+            vec2(ui.available_width().min(360.), 44.),
+            egui::Sense::hover(),
+        );
+        let label = format!("{} executable", slicer.name());
+        let response = hit(ui, "slicer-setting", selector, &label);
+        surface(ui, &response, false);
+        text(
+            ui,
+            selector.shrink2(vec2(12., 0.)),
+            Align::Min,
+            &label,
+            regular(19.),
+            INK,
+        );
+        paint_icon(
+            ui,
+            selector.right_center() - vec2(21., 0.),
+            "chevron-down",
+            21.,
+            INK,
+        );
+        popup(ui, &response, selector.width() - 16., |ui| {
+            for candidate in Slicer::ALL {
+                if item(ui, "", candidate.name(), slicer == candidate) {
+                    self.settings_slicer = candidate;
+                }
+            }
+        });
         ui.label(
             "Choose the application to launch after export. Leave blank for automatic detection.",
         );
-        if self.studio_location.overridden() {
-            ui.label("LAYERWORK_STUDIO overrides this preference for this session.");
+        if self.locations[&slicer].overridden() {
+            ui.label(format!(
+                "{} overrides this preference for this session.",
+                slicer.environment()
+            ));
         }
         ui.add_space(12.);
-        let hint = self.studio_location.hint().to_owned();
+        let hint = self.locations[&slicer].hint().to_owned();
         ui.add_sized(
             [ui.available_width(), 44.],
-            egui::TextEdit::singleline(&mut self.studio_location.draft)
+            egui::TextEdit::singleline(&mut self.locations.get_mut(&slicer).unwrap().draft)
                 .hint_text(hint)
                 .font(regular(19.))
                 .vertical_align(Align::Center),
         );
         ui.horizontal_wrapped(|ui| {
             if action(ui, "Browse", "", 104., 44., false).clicked() {
-                self.pick(ui.ctx(), Pick::StudioDefault);
+                self.pick(ui.ctx(), Pick::StudioDefault(slicer));
             }
             if action(ui, "Auto", "", 81., 44., false).clicked() {
-                self.studio_location.draft.clear();
+                self.locations.get_mut(&slicer).unwrap().draft.clear();
             }
         });
     }
@@ -451,7 +496,10 @@ impl App {
                 let hardware = self.settings.hardware.get_mut(printer);
                 let nozzle_label = |n: Nozzle| format!("{} mm nozzle", n.mm());
                 hardware_picker(ui, "nozzle", nozzle, &nozzle_label(hardware.nozzle), |ui| {
-                    for option in Nozzle::ALL {
+                    for option in Nozzle::ALL
+                        .into_iter()
+                        .filter(|n| printer.supports_nozzle(*n))
+                    {
                         let selected = option == hardware.nozzle;
                         if item(
                             ui,

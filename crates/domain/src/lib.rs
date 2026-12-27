@@ -15,7 +15,7 @@ pub use hardware::*;
 pub use layout::*;
 pub use material::*;
 pub use mesh::*;
-pub use printer::Printer;
+pub use printer::{Brand, Printer};
 use serde::{Deserialize, Serialize};
 pub use solid::BooleanOp;
 pub use stl::*;

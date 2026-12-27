@@ -40,6 +40,11 @@ pub struct ExportSettings {
 impl ExportSettings {
     pub(crate) fn check(&self, plate: &Plate, printer: Printer) -> Result<()> {
         ensure!(
+            printer.supports_nozzle(self.hardware.nozzle),
+            "Unsupported nozzle for {}",
+            plate.printer
+        );
+        ensure!(
             self.hardware.surface.supports(printer),
             "{} does not support {}",
             plate.printer,

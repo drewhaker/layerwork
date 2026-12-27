@@ -15,12 +15,17 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, path::PathBuf};
 
-fn preference_path() -> Result<PathBuf> {
-    Ok(preferences::config_dir()?.join("studio-path"))
+fn preference_path(slicer: Slicer) -> Result<PathBuf> {
+    Ok(preferences::config_dir()?.join(match slicer {
+        Slicer::BambuStudio => "studio-path",
+        Slicer::PrusaSlicer => "prusaslicer-path",
+    }))
 }
 /// The review can still choose a different executable for one session. A
 /// settings edit stays local to the form until the user chooses Save changes.
 pub(super) struct Location {
+    slicer: Slicer,
+    pub(super) session: String,
     saved: String,
     pub(super) draft: String,
     automatic: String,
@@ -28,20 +33,24 @@ pub(super) struct Location {
 }
 
 impl Location {
-    pub(super) fn load() -> Self {
-        let saved = preference_path()
+    pub(super) fn load(slicer: Slicer) -> Self {
+        let saved = preference_path(slicer)
             .ok()
             .and_then(|path| fs::read_to_string(path).ok())
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_default();
-        Self {
+        let mut location = Self {
+            slicer,
+            session: String::new(),
             draft: saved.clone(),
             saved,
-            automatic: layerwork_studio::default_executable().display().to_string(),
-            from_environment: std::env::var("LAYERWORK_STUDIO")
+            automatic: slicer.default_executable().display().to_string(),
+            from_environment: std::env::var(slicer.environment())
                 .ok()
                 .filter(|s| !s.trim().is_empty()),
-        }
+        };
+        location.session = location.executable();
+        location
     }
 
     pub(super) fn executable(&self) -> String {
@@ -88,14 +97,16 @@ impl Location {
 
     pub(super) fn remember(&mut self, value: String) -> Result<()> {
         // Empty is the existing on-disk representation of automatic discovery.
-        preferences::write_config(&preference_path()?, value.as_bytes())?;
+        preferences::write_config(&preference_path(self.slicer)?, value.as_bytes())?;
         self.draft.clone_from(&value);
         self.saved = value;
+        self.session = self.executable();
         Ok(())
     }
 }
 
 pub(super) struct Entry {
+    slicer: Slicer,
     id: String,
     path: PathBuf,
     state: String,
@@ -111,6 +122,7 @@ struct Selection {
 
 impl From<layerwork_storage::ExportRecord> for Entry {
     fn from(r: layerwork_storage::ExportRecord) -> Self {
+        let mut slicer = Slicer::default();
         let mut label = format!("Checkpoint {}", filaments::short(&r.revision));
         if let Ok(meta) = serde_json::from_slice::<Selection>(&r.manifest) {
             let numbers = meta.plates.unwrap_or_else(|| vec![meta.plate.unwrap_or(1)]);
@@ -127,11 +139,13 @@ impl From<layerwork_storage::ExportRecord> for Entry {
                     .join(", "),
             );
             if let Some(printer) = meta.printer {
+                slicer = Slicer::for_printer(printer);
                 label.push_str(" · ");
                 label.push_str(printer_name(&printer));
             }
         }
         Self {
+            slicer,
             id: r.id,
             path: r.path,
             state: r.state,
@@ -287,7 +301,8 @@ impl Handoff {
         }
         design.select(active)?;
         let available = design.nonempty_plates();
-        let selected = if available.len() <= 36 {
+        let selected = if available.len() <= Slicer::for_printer(design.scene.printer).max_plates()
+        {
             available.into_iter().collect()
         } else if available.contains(&active) {
             BTreeSet::from([active])
@@ -328,6 +343,10 @@ impl Handoff {
         h.restore_slots();
         Ok(h)
     }
+    fn slicer(&self) -> Slicer {
+        Slicer::for_printer(self.printer)
+    }
+
     pub(super) fn printer(&self) -> Printer {
         self.printer
     }
@@ -367,7 +386,11 @@ impl Handoff {
         self.slots = ids
             .into_iter()
             .map(|id| {
-                let slot = plan.get(&id).copied().flatten();
+                let slot = if self.slicer() == Slicer::BambuStudio {
+                    plan.get(&id).copied().flatten()
+                } else {
+                    None
+                };
                 (id, slot)
             })
             .collect();
@@ -507,7 +530,9 @@ impl App {
             self.studio_setup(ui, v);
             return;
         };
-        if let Some(launch) = h.review(ui, v, &self.exe, &self.log) {
+        let slicer = h.slicer();
+        let selected_exe = &self.locations[&slicer].session;
+        if let Some(launch) = h.review(ui, v, selected_exe, &self.log) {
             let (rev, draft, numbers, printer, slots) = (
                 h.rev.clone(),
                 h.draft.clone(),
@@ -515,7 +540,7 @@ impl App {
                 h.printer(),
                 h.slots.clone(),
             );
-            let exe = self.exe.clone();
+            let exe = selected_exe.clone();
             let gate = Arc::new(ExportGate::default());
             self.export_gate = Some(gate.clone());
             let trace = self.log.start(if launch {
@@ -553,9 +578,9 @@ impl App {
                         show_history: !launch,
                     }),
                     ..note(if launch {
-                        "3MF saved · Studio launch requested"
+                        format!("3MF saved · {} launch requested", slicer.name())
                     } else {
-                        "3MF saved to export history"
+                        "3MF saved to export history".into()
                     })
                 })
             });
@@ -631,6 +656,7 @@ mod tests {
                 r#"{"plate":3, "plates":[3,1], "printer":"A1"}"#,
                 "Plates 3, 1 · A1",
             ),
+            (r#"{"plate":2,"printer":"PrusaMk4S"}"#, "Plate 2 · MK4S"),
             (r#"{"plate":2}"#, "Plate 2"),
             (r#"{}"#, "Plate 1"),
         ] {
@@ -643,6 +669,10 @@ mod tests {
                 manifest: manifest.as_bytes().to_vec(),
             });
             assert!(entry.label.ends_with(expected), "{}", entry.label);
+            assert_eq!(
+                entry.slicer == Slicer::PrusaSlicer,
+                expected.ends_with("MK4S")
+            );
         }
     }
 

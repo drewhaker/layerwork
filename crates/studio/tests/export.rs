@@ -7,6 +7,7 @@ use std::fs;
 use std::path::Path;
 
 mod printers;
+mod prusa;
 
 fn sample(dual: bool) -> Plate {
     let material = Material {

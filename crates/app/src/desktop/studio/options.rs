@@ -58,7 +58,7 @@ impl App {
                     .max_height((screen.height() - 154.).max(116.))
                     .show(ui, |ui| match dialog {
                         Dialog::Version => self.studio_version(ui, v),
-                        Dialog::Executable => self.studio_executable(ui),
+                        Dialog::Executable => self.studio_executable(ui, v.design.scene.printer),
                         Dialog::History => self.studio_history(ui, v),
                     });
             });
@@ -86,7 +86,7 @@ impl App {
                             return;
                         }
                         ui.horizontal_wrapped(|ui| {
-                            ui.heading("Bambu Studio");
+                            ui.heading(Slicer::for_printer(v.design.scene.printer).name());
                             if skin::action(ui, "Review project", "layers", 0., 46., true).clicked()
                             {
                                 self.start_review();
@@ -102,7 +102,9 @@ impl App {
                         }
                         ui.separator();
                         ui.collapsing("Choose a version", |ui| self.studio_version(ui, v));
-                        ui.collapsing("Studio settings", |ui| self.studio_executable(ui));
+                        ui.collapsing("Studio settings", |ui| {
+                            self.studio_executable(ui, v.design.scene.printer)
+                        });
                     });
             });
     }
@@ -200,34 +202,42 @@ impl App {
         }
     }
 
-    fn studio_executable(&mut self, ui: &mut Ui) {
-        ui.label("Executable or AppImage");
-        ui.add(line(&mut self.exe, ui.available_width().min(530.) - 12.));
+    fn studio_executable(&mut self, ui: &mut Ui, default_printer: Printer) {
+        let slicer = self
+            .handoff
+            .as_ref()
+            .map_or_else(|| Slicer::for_printer(default_printer), Handoff::slicer);
+        ui.label(format!("{} executable or AppImage", slicer.name()));
+        ui.add(line(
+            &mut self.locations.get_mut(&slicer).unwrap().session,
+            ui.available_width().min(530.) - 12.,
+        ));
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Locate Studio").clicked() {
-                self.pick(ui.ctx(), Pick::Studio);
+            if ui.button(format!("Locate {}", slicer.name())).clicked() {
+                self.pick(ui.ctx(), Pick::Studio(slicer));
             }
             if ui.button("Remember path").clicked() {
                 let trace = self.log.start("Save Studio location");
-                match Location::normalize(&self.exe)
-                    .and_then(|path| self.studio_location.remember(path))
+                let location = self.locations.get_mut(&slicer).unwrap();
+                match Location::normalize(&location.session)
+                    .and_then(|path| location.remember(path))
                 {
                     Ok(()) => {
-                        self.exe = self.studio_location.executable();
                         trace.succeed("Saved the Studio path for this user");
                         self.error = false;
-                        self.status = "Saved the Studio path for this user".into();
+                        self.status = format!("Saved the {} path for this user", slicer.name());
                     }
                     Err(error) => {
                         trace.failed(&error);
                         self.error = true;
-                        self.status = format!("Could not save the Studio path. {error:#}");
+                        self.status =
+                            format!("Could not save the {} path. {error:#}", slicer.name());
                     }
                 }
             }
         });
         ui.label("Closing this panel keeps the path for this session. Remember it to reuse it next time.");
-        ui.label("Generating the file does not start a print. Confirm the physical slots, clearance and purge settings in Studio before slicing.");
+        ui.label("Generating the file does not start a print. Confirm the material mapping, clearance and purge settings in your slicer before slicing.");
     }
 
     fn studio_history(&mut self, ui: &mut Ui, v: &View) {
@@ -235,6 +245,7 @@ impl App {
             ui.label("No exports yet for this project.");
         }
         for Entry {
+            slicer,
             id,
             path,
             state,
@@ -245,14 +256,27 @@ impl App {
             ui.label(skin::strong(label, 19.));
             let status = match state.as_str() {
                 "validated" => "Saved",
-                "launch_requested" => "Studio launch requested",
+                "launch_requested" => "Launch requested",
                 "launch_failed" => "Saved · Launch failed",
                 value => value,
             };
             ui.label(format!("{status} · 3MF {}", filaments::short(id)));
             ui.horizontal_wrapped(|ui| {
-                if skin::action(ui, "Open in Studio", "arrow-up-right", 0., 44., true).clicked() {
-                    let exe = self.exe.clone();
+                if skin::action(
+                    ui,
+                    if *slicer == Slicer::PrusaSlicer {
+                        "Open in PrusaSlicer"
+                    } else {
+                        "Open in Studio"
+                    },
+                    "arrow-up-right",
+                    0.,
+                    44.,
+                    true,
+                )
+                .clicked()
+                {
+                    let exe = self.locations[slicer].session.clone();
                     let id = id.clone();
                     self.act("Launch Studio with saved 3MF", move |b| {
                         b.launch(&id, Path::new(&exe))?;
