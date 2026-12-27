@@ -4,6 +4,7 @@ mod context;
 mod label_color;
 mod modeling;
 mod parts;
+pub(crate) mod profile;
 use crate::{
     review::{Base, NewBranch, Review},
     workbench::{printer_name, Bench, Design, Filament},
@@ -483,6 +484,7 @@ struct Response {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
+    Filament(Box<profile::Proposal>),
     SelectPlate {
         plate: usize,
     },
@@ -622,6 +624,7 @@ impl Operation {
     // or any other automatically supplied project and operation fields.
     fn proposal(&self) -> &'static str {
         match self {
+            Self::Filament(_) => "Proposed a shared filament change",
             Self::SelectPlate { .. } => "Selected a plate for the proposal",
             Self::AddPlate {} => "Proposed adding a build plate",
             Self::AddSolid { .. } => "Proposed building a solid",
@@ -705,6 +708,7 @@ impl Operation {
             | Self::BranchAndTag { .. }
             | Self::Commit { .. } => Intent::History,
             Self::RecordTest { .. } => Intent::Test,
+            Self::Filament(_) => Intent::Auto,
             Self::Label(_) => Intent::Label,
             Self::PrepareExport {} => Intent::Export,
             _ => Intent::Design,
@@ -1290,7 +1294,10 @@ impl Request {
             review.warnings.push(explain);
             return Ok(Answer::Draft(Box::new(review)));
         }
-        let op = operations.into_iter().next().context("No operation")?;
+        let mut op = operations.into_iter().next().context("No operation")?;
+        if let Operation::Filament(p) = &mut op {
+            p.prepare(b, self.shared_colors())?;
+        }
         progress(op.proposal());
         let checkpoint = self.pinned.as_ref().map_or(&base.head, |p| &p.revision);
         match &op {
@@ -1357,6 +1364,7 @@ impl Request {
                     base.head
                 ));
             }
+            Operation::Filament(_) => {}
             Operation::PrepareExport {} => explain.push_str(
                 "\nOpens local handoff review. Choose the version and approve the file separately.",
             ),

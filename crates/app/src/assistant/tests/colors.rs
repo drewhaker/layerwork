@@ -425,3 +425,77 @@ fn compatible_colors_follow_the_target_printer_even_after_navigation() -> Result
     assert_eq!(b.design.scene.parts[0].material, id);
     Ok(())
 }
+
+#[test]
+fn shared_profile_approval_is_scoped_and_invalidated_by_parent_change() -> Result<()> {
+    let t = tempfile::tempdir()?;
+    let mut b = Bench::create(&t.path().join("part"), true, t.path())?;
+    let mut ids = Vec::new();
+    for (name, temp) in [("White", 220), ("Teal", 215)] {
+        let mut f = Filament {
+            name: name.into(),
+            nozzle_c: temp,
+            ..Default::default()
+        };
+        let mut props = f.properties();
+        props.claims.manufacturer = "Insignia".into();
+        props.claims.color = name.into();
+        f.settings = Some(props);
+        ids.push(b.save_profile(f)?);
+    }
+    let revision = b.project.scene("HEAD")?;
+    let propose = |b: &Bench, profile_id: &str, scope: &str, value: u16| -> Result<Box<Pending>> {
+        let request = Request::capture(b, &input(), 0, &[])?;
+        let op = json!({"tool":"filament","change":{"scope":scope,"profile_id":profile_id,"field":"Nozzle","value":value}});
+        let answer = request.interpret(b, &reply(&request, json!([op]), &[]))?;
+        let Answer::Approval(p) = answer else {
+            bail!("Shared edits must always request approval")
+        };
+        Ok(p)
+    };
+    assert!(propose(&b, "unknown", "color", 219).is_err());
+    assert!(propose(&b, &ids[1], "color", 320).is_err());
+    let before = b.lib.profile_records()?.len();
+    drop(propose(&b, &ids[1], "color", 218)?);
+    assert!(propose(&b, &ids[1], "color", 218)?.accept(&mut b).is_err());
+    assert_eq!(b.lib.profile_records()?.len(), before);
+    let mut teal = propose(&b, &ids[1], "color", 218)?;
+    if let profile::Change::Color { value, .. } = &mut teal.profile_mut().unwrap().change {
+        *value = 219.;
+    }
+    let mut other = Bench::create(&t.path().join("second"), true, t.path())?;
+    let mut parent = propose(&other, &ids[0], "parent", 225)?;
+    let plan = parent.profile_mut().unwrap().comparison()?;
+    assert_eq!(plan.affected, ["White"]);
+    assert_eq!(plan.exceptions, ["Teal (215 °C)"]);
+    assert!(parent.apply_profile(&mut other)?);
+    assert!(!teal.apply_profile(&mut b)?);
+    assert!(teal.profile_mut().unwrap().refreshed);
+    assert_eq!(b.lib.profile_records()?.len(), before + 2);
+    assert!(teal.apply_profile(&mut b)?);
+    let saved: Filament = serde_json::from_slice(&b.lib.profile_records()?[0].profile)?;
+    assert_eq!(saved.name, "Teal");
+    assert_eq!(saved.nozzle_c, 219);
+    assert_eq!(saved.properties().inheritance.unwrap().defaults.nozzle, 225);
+    assert_eq!(b.project.scene("HEAD")?, revision);
+    Ok(())
+}
+
+#[test]
+fn new_shared_filament_needs_review_and_rejects_injected_consent() -> Result<()> {
+    let t = tempfile::tempdir()?;
+    let mut b = Bench::create(&t.path().join("part"), true, t.path())?;
+    let request = Request::capture(&b, &input(), 0, &[])?;
+    let mut op = json!({"tool":"filament","change":{"scope":"create","name":"Teal","family":"PLA","hex":"#188080","nozzle_c":215,"bed_c":55}});
+    let Answer::Approval(mut p) = request.interpret(&b, &reply(&request, json!([op]), &[]))? else {
+        bail!("Expected manual approval")
+    };
+    op["approved"] = true.into();
+    assert!(request
+        .interpret(&b, &reply(&request, json!([op]), &[]))
+        .is_err());
+    assert!(p.apply_profile(&mut b)?);
+    let saved: Filament = serde_json::from_slice(&b.lib.profile_records()?[0].profile)?;
+    assert_eq!(saved.name, "Teal");
+    Ok(())
+}

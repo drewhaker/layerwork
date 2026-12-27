@@ -2,6 +2,7 @@
 //! acceptance of typed suggestions. A separate worker never owns the project.
 mod accounts;
 mod conversation;
+mod filament;
 mod history;
 mod library;
 pub(crate) mod policy;
