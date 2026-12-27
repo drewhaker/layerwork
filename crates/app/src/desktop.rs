@@ -19,6 +19,7 @@ mod projects;
 mod revisions;
 mod settings;
 mod studio;
+mod verification;
 mod widgets;
 #[cfg(test)]
 mod workflow;
@@ -174,6 +175,7 @@ struct App {
     locations: BTreeMap<Slicer, studio::Location>,
     settings_slicer: Slicer,
     integrations: integrations::Integrations,
+    verification: verification::Verification,
     manage_account: bool,
     assistant: assist::Assistant,
     catalog: catalog::Search,
@@ -302,6 +304,7 @@ impl App {
             locations,
             settings_slicer: Slicer::BambuStudio,
             integrations: Default::default(),
+            verification: Default::default(),
             handoff: None,
             export_gate: None,
             preview: None,
@@ -960,6 +963,7 @@ impl App {
         let identity = self.assistant.identity().map(str::to_owned);
         let remote = self.assistant.local_trace.is_none();
         self.collect(ctx);
+        self.poll_slice(ctx);
         self.collect_assistant(ctx);
         self.keys(ctx);
         if !self.tutorial.open {

@@ -1,0 +1,167 @@
+//! Offline slicer verification. Input must be an application-generated 3MF,
+//! never a third-party archive containing arbitrary post-processing commands.
+use std::{
+    fs,
+    io::Read,
+    path::Path,
+    process::{Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::{Duration, Instant},
+};
+
+mod gcode;
+pub use gcode::compare;
+
+pub struct Tool {
+    pub nozzle_c: [u16; 2],
+    pub bed_c: [u16; 2],
+    pub max_flow_mm3_s: f64,
+    pub filament_diameter_mm: f64,
+}
+pub struct Profile {
+    pub tools: Vec<Tool>,
+    pub outer_mm_s: f64,
+    pub inner_mm_s: f64,
+    pub first_mm_s: f64,
+}
+
+pub struct Request<'a> {
+    pub cli: &'a Path,
+    pub target: &'a str,
+    pub version: &'a str,
+    pub model: &'a str,
+    pub nozzle_mm: f64,
+    pub snapshot: &'a [u8],
+    pub profile: &'a Profile,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Report {
+    Pass {
+        moves: usize,
+        limited: usize,
+    },
+    Discrepancy {
+        line: usize,
+        tool: usize,
+        field: &'static str,
+        expected: f64,
+        observed: f64,
+    },
+    Unsupported(&'static str),
+    Unavailable(&'static str),
+}
+
+pub const PRUSA_VERSION: &str = "2.7.2";
+pub fn supported(target: &str, version: &str, model: &str, nozzle_mm: f64) -> bool {
+    cfg!(all(target_os = "linux", target_arch = "x86_64"))
+        && target == "PrusaSlicer"
+        && version == PRUSA_VERSION
+        && model == "MK4S"
+        && nozzle_mm == 0.4
+}
+
+fn run(
+    cmd: &mut Command,
+    cancel: &AtomicBool,
+    deadline: Instant,
+) -> std::result::Result<(), Report> {
+    use Report::Unavailable;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Unavailable("Canceled"));
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|_| Unavailable("Could not start slicer"))?;
+    loop {
+        let stopped = cancel.load(Ordering::Relaxed);
+        if stopped || Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Unavailable(if stopped { "Canceled" } else { "Timed out" }));
+        }
+        match child.try_wait() {
+            Ok(Some(exit)) if exit.success() => return Ok(()),
+            Ok(Some(_)) => return Err(Unavailable("Slicer failed")),
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Unavailable("Slicer interrupted"));
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+pub fn verify(req: Request<'_>, timeout: Duration, cancel: &AtomicBool) -> Report {
+    if !req.cli.is_absolute() || !req.cli.is_file() {
+        return Report::Unavailable("Missing slicer CLI");
+    }
+    if !supported(req.target, req.version, req.model, req.nozzle_mm) || req.profile.tools.len() != 1
+    {
+        return Report::Unsupported("No verified slice fixture for this pairing");
+    }
+    let deadline = Instant::now() + timeout.min(Duration::from_secs(120));
+    check(req, deadline, cancel).unwrap_or_else(|e| e)
+}
+
+fn check(
+    req: Request<'_>,
+    deadline: Instant,
+    cancel: &AtomicBool,
+) -> std::result::Result<Report, Report> {
+    use Report::{Unavailable, Unsupported};
+    let io = |_| Unavailable("Temporary file unavailable");
+    let dir = tempfile::tempdir().map_err(io)?;
+    let root = dir.path();
+    let command = || {
+        let mut cmd = Command::new(req.cli);
+        cmd.env_clear()
+            .current_dir(root)
+            .env("HOME", root)
+            .env("TMPDIR", root)
+            .env("XDG_CONFIG_HOME", root)
+            .env("XDG_DATA_HOME", root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        cmd
+    };
+    let mut version = tempfile::tempfile_in(root).map_err(io)?;
+    run(
+        command()
+            .arg("--help")
+            .stdout(version.try_clone().map_err(io)?),
+        cancel,
+        deadline,
+    )?;
+    use std::io::Seek;
+    version.rewind().map_err(io)?;
+    let mut header = String::new();
+    version.take(256).read_to_string(&mut header).map_err(io)?;
+    if header.split(['+', ' ', '\n']).next() != Some(&format!("PrusaSlicer-{}", req.version)) {
+        return Err(Unsupported("CLI version has no matching fixture"));
+    }
+    fs::write(root.join("project.3mf"), req.snapshot).map_err(io)?;
+    run(
+        command().arg("--datadir").arg(root).args([
+            "--export-gcode",
+            "--output",
+            "check.gcode",
+            "project.3mf",
+        ]),
+        cancel,
+        deadline,
+    )?;
+    let path = root.join("check.gcode");
+    let meta = path.symlink_metadata().map_err(io)?;
+    if !meta.is_file() || meta.len() > 64 * 1024 * 1024 {
+        return Err(Unsupported("Expected a text G-code file up to 64 MiB"));
+    }
+    let gcode = fs::read_to_string(path).map_err(io)?;
+    if !gcode.starts_with(&format!("; generated by PrusaSlicer {} ", req.version)) {
+        return Err(Unsupported("Missing slicer version in G-code"));
+    }
+    Ok(compare(&gcode, req.profile))
+}

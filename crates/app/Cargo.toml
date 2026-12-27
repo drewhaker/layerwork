@@ -23,6 +23,7 @@ layerwork-import = { path = "../import" }
 layerwork-domain = { path = "../domain" }
 layerwork-storage = { path = "../storage" }
 layerwork-studio = { path = "../studio" }
+layerwork-slicing = { path = "../slicing" }
 
 layerwork-chatgpt = { path = "../chatgpt" }
 layerwork-media = { path = "../media" }

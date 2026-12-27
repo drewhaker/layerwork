@@ -1847,6 +1847,7 @@ dependencies = [
  "layerwork-import",
  "layerwork-media",
  "layerwork-phone",
+ "layerwork-slicing",
  "layerwork-storage",
  "layerwork-studio",
  "percent-encoding",
@@ -1958,6 +1959,13 @@ dependencies = [
  "if-addrs",
  "ring",
  "tokio",
+]
+
+[[package]]
+name = "layerwork-slicing"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]
