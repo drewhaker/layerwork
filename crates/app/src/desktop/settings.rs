@@ -1,4 +1,5 @@
 //! Editable defaults are separate from both the open design and account state.
+mod memory;
 use super::widgets::{hit, item, popup, rect, rule, surface, text, zone};
 use super::*;
 use crate::skin::{
@@ -256,7 +257,7 @@ impl App {
                     self.manage_account = true;
                 }
             }
-            Section::Advanced => {
+            Section::AdvancedAi => {
                 self.settings.web.controls(ui);
                 ui.checkbox(
                     &mut self.settings.brainstorm,
@@ -269,6 +270,7 @@ impl App {
                 ui.label(strong("Suggested design edits", 23.));
                 ui.label("Review changes before applying them to the project.");
             }
+            Section::Advanced => memory::controls(ui, &mut self.settings.geometry_memory_bps),
             Section::Export => self.export_preferences(ui),
             Section::Knowledge => {
                 self.knowledge.show(ui, self.view.as_deref());
@@ -556,6 +558,7 @@ impl App {
 pub(super) enum Section {
     General,
     Providers,
+    AdvancedAi,
     Advanced,
     Export,
     Knowledge,
@@ -563,14 +566,15 @@ pub(super) enum Section {
     Diagnostics,
 }
 
-const SECTIONS: [(Section, &str, &str); 7] = [
+const SECTIONS: [(Section, &str, &str); 8] = [
     (Section::General, "General", "settings"),
     (Section::Providers, "AI providers", "sparkles"),
-    (Section::Advanced, "Advanced AI", "layers"),
+    (Section::AdvancedAi, "Advanced AI", "layers"),
     (Section::Export, "Export", "download"),
     (Section::Knowledge, "Local knowledge", "book-open"),
     (Section::Validation, "Validation", "shield-check"),
     (Section::Diagnostics, "Diagnostics", "activity"),
+    (Section::Advanced, "Advanced", "settings"),
 ];
 
 impl Section {

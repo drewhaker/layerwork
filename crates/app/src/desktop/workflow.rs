@@ -440,6 +440,46 @@ fn logging_during_preview() -> Result<()> {
 }
 
 #[test]
+fn geometry_memory_is_saved_canceled_and_reset_in_advanced_settings() -> Result<()> {
+    isolated(
+        "geometry_memory_is_saved_canceled_and_reset_in_advanced_settings",
+        |_| {
+            let mut d = Desktop::new();
+            d.click("Settings");
+            d.click("Advanced");
+            assert!(d.targets.contains_key("Geometry memory"));
+            let Some(total) = layerwork_fs::physical_memory_bytes() else {
+                assert!(!d.targets.contains_key("Custom"));
+                return Ok(());
+            };
+            assert!(d.app.defaults.geometry_memory_bps.is_none());
+            d.click("Custom");
+            assert!(d.app.settings.geometry_memory_bps.is_some());
+            d.app.settings.geometry_memory_bps = Some(10_000);
+            d.draw(vec![]);
+            assert!(d.app.defaults.geometry_memory_bps.is_none());
+            d.click("Save changes");
+            let mut reopened = Desktop::new();
+            reopened.click("Settings");
+            reopened.click("Advanced");
+            assert_eq!(reopened.app.defaults.geometry_memory_bps, Some(10_000));
+            assert_eq!(
+                reopened.app.defaults.solid_budget(),
+                layerwork_domain::SolidBudget::from_bytes(total)
+            );
+            reopened.click("Automatic");
+            assert!(reopened.app.settings.geometry_memory_bps.is_none());
+            reopened.click("Cancel");
+            assert_eq!(reopened.app.settings.geometry_memory_bps, Some(10_000));
+            reopened.click("Automatic");
+            reopened.click("Save changes");
+            assert!(preferences::Defaults::load()?.geometry_memory_bps.is_none());
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn studio_path_from_settings_is_checked_before_saving_and_resettable() -> Result<()> {
     isolated(
         "studio_path_from_settings_is_checked_before_saving_and_resettable",

@@ -714,7 +714,7 @@ impl Operation {
             _ => Intent::Design,
         }
     }
-    fn edit(self, d: &mut Design) -> Result<()> {
+    fn edit(self, d: &mut Design, budget: layerwork_domain::SolidBudget) -> Result<()> {
         let add = |name: String, shape, xyz: [f64; 3]| -> Result<Edit> {
             bounded(&name, 96)?;
             ensure!(!name.contains(['/', '\\']), "Part names must be plain text");
@@ -745,15 +745,22 @@ impl Operation {
                 xyz,
                 base,
                 features,
-            } => add(name, modeling::build(base.shape()?, features, 1.)?, xyz)?,
+            } => add(
+                name,
+                modeling::build(base.shape()?, features, 1., budget)?,
+                xyz,
+            )?,
             Self::ModifySolid { id, features } => {
                 ensure!(
                     !features.is_empty(),
                     "Choose at least one feature to add or cut"
                 );
                 let part = current(&id)?;
-                let shape = modeling::build(part.shape.clone(), features, part.placement.scale)?;
-                Edit::Reshape { id, shape }
+                let shape =
+                    modeling::build(part.shape.clone(), features, part.placement.scale, budget)?;
+                // build checked exactly the new steps against the chosen budget.
+                // The previous base remains an unchanged, replayable recipe.
+                return d.apply_edit(Edit::Reshape { id, shape });
             }
             Self::Scale { id, percent } => {
                 ensure!(
@@ -791,7 +798,7 @@ impl Operation {
                 id,
                 tool_id,
                 offsets_mm,
-            } => return d.union_pattern(&id, &tool_id, &offsets_mm),
+            } => return d.union_pattern(&id, &tool_id, &offsets_mm, budget),
             Self::AddBox { name, size_mm, xyz } => add(name, Shape::Box { size: size_mm }, xyz)?,
             Self::AddCylinder {
                 name,
@@ -891,7 +898,7 @@ impl Operation {
             Self::Arrange { spacing_mm } => return d.arrange(spacing_mm, d.clearance.clone()),
             _ => bail!("Only model edits can be grouped"),
         };
-        d.apply_edit(edit)
+        d.apply_edit_with_budget(edit, budget)
     }
 }
 
@@ -1251,7 +1258,7 @@ impl Request {
                         (id, axis, offsets_mm, profile_ids)
                     }
                     other => {
-                        if let Err(error) = other.edit(&mut d) {
+                        if let Err(error) = other.edit(&mut d, b.solid_budget) {
                             if error.to_string().ends_with("Degenerate triangle") {
                                 let step = index + 1 + usize::from(fork.is_some());
                                 return Err(error.context(format!(
@@ -1530,7 +1537,7 @@ mod tests {
         let mut design = Design::new(layerwork_domain::Scene::pins());
         design.scale_part("pin-3", 0.75)?;
         let edit: Operation = serde_json::from_value(pin(6.75))?;
-        edit.edit(&mut design)?;
+        edit.edit(&mut design, Default::default())?;
         let part = design.scene.parts.iter().find(|p| p.id == "pin-3").unwrap();
         let joint = crate::materials::Joint::from_part(part, None)?;
         assert_eq!(joint.pin.shank_mm, 6.75);
@@ -1545,12 +1552,12 @@ mod tests {
             xyz: [40., 30., 0.],
             rotation_deg: 0.,
         }
-        .edit(&mut design)?;
+        .edit(&mut design, Default::default())?;
         Operation::ResizeBox {
             id: "rack".into(),
             size_mm: [21., 30., 27.],
         }
-        .edit(&mut design)?;
+        .edit(&mut design, Default::default())?;
         let part = &design.scene.parts[0];
         assert_eq!(part.placement.scale, 1.5);
         assert_eq!(

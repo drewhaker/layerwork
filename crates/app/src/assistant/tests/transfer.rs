@@ -294,6 +294,22 @@ fn detailed_copies_join_a_scaled_rotated_base_without_losing_their_surfaces() ->
     b.draft(d)?;
     let before = b.design.bytes()?;
     let req = make_request(&b, Intent::Auto)?;
+    // The first placement fits the small allowance. Count the complete
+    // inputs again at position 2, even when the pair filter can skip faces.
+    b.solid_budget = layerwork_domain::SolidBudget::from_bytes(64 * 1024 * 1024);
+    let ops = json!([{"tool":"union_pattern","id":"mount","tool_id":"studs","offsets_mm":[[0,0,0],[28,0,0]]}]);
+    let Err(reason) = req.interpret(&b, &reply(&req, ops, &["mount", "studs"])) else {
+        panic!("the assistant ignored the geometry memory preference");
+    };
+    assert!(
+        reason
+            .to_string()
+            .contains("Pattern position 2 · Solid input exceeds the triangle limit."),
+        "{reason}"
+    );
+    assert!(reason.to_string().contains("Settings → Advanced"));
+    assert_eq!(b.design.bytes()?, before);
+    b.solid_budget = Default::default();
     let pattern = |second| {
         let ops = json!([{"tool":"union_pattern","id":"mount","tool_id":"studs","offsets_mm":[[0,0,0],second]}]);
         req.interpret(&b, &reply(&req, ops, &["mount", "studs"]))

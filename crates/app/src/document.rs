@@ -680,6 +680,7 @@ impl Design {
         target: &str,
         tool: &str,
         offsets_mm: &[[f64; 3]],
+        budget: layerwork_domain::SolidBudget,
     ) -> Result<()> {
         ensure!(
             self.check_single_color(target) && self.check_single_color(tool),
@@ -694,7 +695,7 @@ impl Design {
         };
         let (base, operand) = (index(target)?, index(tool)?);
         let shape = self.scene.parts[base]
-            .union_pattern(&self.scene.parts[operand], offsets_mm)
+            .union_pattern_with_budget(&self.scene.parts[operand], offsets_mm, budget)
             .map_err(anyhow::Error::msg)?;
         self.apply_edit(layerwork_domain::Edit::Reshape {
             id: target.into(),
@@ -706,6 +707,14 @@ impl Design {
     }
 
     pub fn apply_edit(&mut self, edit: layerwork_domain::Edit) -> Result<()> {
+        self.apply_edit_with_budget(edit, Default::default())
+    }
+
+    pub(crate) fn apply_edit_with_budget(
+        &mut self,
+        edit: layerwork_domain::Edit,
+        budget: layerwork_domain::SolidBudget,
+    ) -> Result<()> {
         use layerwork_domain::{Edit, Proposal};
         // A modeling split or boolean changes topology and part identity.
         // Require a deliberate choice before discarding an existing layout.
@@ -747,10 +756,11 @@ impl Design {
                 .map(|part| (id.clone(), placement.scale / part.placement.scale)),
             _ => None,
         };
-        Proposal::edit_with(
+        Proposal::edit_with_budget(
             &self.scene,
             edit,
             &self.effective_clearance(&self.clearance),
+            budget,
         )
         .map_err(anyhow::Error::msg)?
         .apply(&mut self.scene)

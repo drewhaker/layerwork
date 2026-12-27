@@ -171,7 +171,7 @@ impl Bench {
             Edit::Boolean { op, .. } => format!("{op:?} selected solids"),
         };
         let mut next = self.design.clone();
-        next.apply_edit(edit)?;
+        next.apply_edit_with_budget(edit, self.solid_budget)?;
         Review::new(self, title, next)
     }
 

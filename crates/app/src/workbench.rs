@@ -97,6 +97,8 @@ pub struct Bench {
     pub recovery: Vec<String>,
     pub reopened: Vec<String>,
     pub edits: crate::review::EditHistory,
+    /// Per-job desktop allowance. Never serialized into the design or history.
+    pub(crate) solid_budget: layerwork_domain::SolidBudget,
     pub project: Project,
     /// Project index and export receipts, local to a recovered copy.
     pub lib: Library,
@@ -223,6 +225,7 @@ impl Bench {
             reopened,
             recovery,
             edits: Default::default(),
+            solid_budget: Default::default(),
             project,
             lib,
             shared_materials: None,
