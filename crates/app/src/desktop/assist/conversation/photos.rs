@@ -10,6 +10,7 @@ impl App {
         let compact = size.x < 800.;
         let mut close = false;
         let mut send = false;
+        let mut approved = None;
         let response = egui::Modal::new(id)
             .area(egui::Modal::default_area(id).default_height(size.y - 30.))
             .frame(egui::Frame::window(&ctx.style()).inner_margin(if compact { 15 } else { 28 }))
@@ -67,7 +68,18 @@ impl App {
                 egui::ScrollArea::vertical()
                     .id_salt((id, reviewing))
                     .max_height((size.y - 184. - footer).max(90.))
-                    .show(ui, |ui| self.attachment_controls(ui));
+                    .show(ui, |ui| {
+                        self.attachment_controls(ui);
+                        let a = &mut self.assistant;
+                        if a.media.reviewing() && a.checkpoint.is_none() {
+                            let ready = a.flight.is_none()
+                                && !a.reviewing()
+                                && self.preview.is_none()
+                                && self.concept.is_none();
+                            let provider = a.provider().name().to_owned();
+                            approved = a.media.measurements_ui(ui, &provider, ready);
+                        }
+                    });
                 if !reviewing || !self.assistant.media.reviewing() {
                     return;
                 }
@@ -94,7 +106,14 @@ impl App {
                     let (row, _) = ui.allocate_exact_size(vec2(width, LOG_ROW), Sense::hover());
                     logging_note(ui, row);
                 }
-                let note = if a.checkpoint.is_some() {
+                let notice = format!(
+                    "Send shares {} photo(s), chat and project context with {}.",
+                    a.media.shared_count(),
+                    a.provider().name()
+                );
+                let note = if a.media.measuring() {
+                    notice.as_str()
+                } else if a.checkpoint.is_some() {
                     "Includes photos, your message and checkpoint context."
                 } else {
                     "Includes photos, your message and project context."
@@ -136,6 +155,14 @@ impl App {
                     });
                 }
             });
+        if let Some(dimensions) = approved {
+            self.assistant.media.clear();
+            self.assistant.dialog = None;
+            let [diameter, height, bore] = dimensions;
+            self.status=format!("Approved knob · diameter {diameter} mm · height {height} mm · shaft opening {bore} mm");
+            self.error = false;
+            return;
+        }
         if !self.busy && self.picker.is_none() && (send || close || response.should_close()) {
             self.assistant.media.back_to_review();
             self.assistant.dialog = None;

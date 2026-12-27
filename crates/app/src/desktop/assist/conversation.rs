@@ -56,9 +56,9 @@ fn send_note(ui: &Ui, bounds: Rect, historical: bool, attached: usize, compact: 
     let info = ui.interact(bounds, ui.id().with("message-scope"), Sense::hover());
     info.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label));
     info.on_hover_text(if historical {
-        "Your selected provider gets this chat, all saved plates at the selected checkpoint, material assignments, settings, available filaments, history, test notes and every attached still."
+        "Your selected provider gets this chat, all saved plates at the selected checkpoint, material assignments, settings, available filaments, history, test notes and only the photos selected for sharing."
     } else {
-        "Your selected provider gets this chat, all project plates, material assignments, settings, available filaments, history, test notes and every attached still."
+        "Your selected provider gets this chat, all project plates, material assignments, settings, available filaments, history, test notes and only the photos selected for sharing."
     });
 }
 
@@ -704,7 +704,13 @@ impl App {
             w,
             if compact { 23. } else { 26. },
         );
-        send_note(ui, note, a.checkpoint.is_some(), attached, compact);
+        send_note(
+            ui,
+            note,
+            a.checkpoint.is_some(),
+            a.media.shared_count(),
+            compact,
+        );
 
         if logging {
             logging_note(

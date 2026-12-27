@@ -6,6 +6,7 @@ use layerwork_phone::{Purpose, MAX_PHOTOS};
 use std::sync::atomic::AtomicBool;
 
 mod crop;
+mod measurements;
 mod phone;
 mod review;
 mod sources;
@@ -29,6 +30,7 @@ pub(super) struct Attachments {
     purpose: Purpose,
     source: sources::Source,
     photos: Vec<Still>,
+    sheet: Option<measurements::Sheet>,
     selected: usize,
     scroll_to_selected: bool,
     adding: bool,
@@ -43,6 +45,7 @@ pub(super) struct Attachments {
 pub(super) struct Still {
     label: String,
     photo: Photo,
+    reference: measurements::Reference,
     crop: Crop,
     editing: bool,
     drag: Option<crop::Drag>,
@@ -54,6 +57,7 @@ impl Still {
         Self {
             label,
             photo,
+            reference: Default::default(),
             crop: Crop {
                 x: 0,
                 y: 0,
@@ -223,6 +227,7 @@ impl Attachments {
         );
         self.photos
             .iter()
+            .filter(|s| self.sheet.is_none() || s.reference.shared)
             .map(|s| Ok((s.label.clone(), s.photo.crop(s.crop)?)))
             .collect()
     }

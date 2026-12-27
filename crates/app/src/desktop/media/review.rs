@@ -134,10 +134,18 @@ impl Attachments {
             still.numeric_crop(ui);
             false
         } else {
-            still.draw_preview(ui, size);
+            if self.sheet.is_some() {
+                still.mark_reference(ui, size);
+            } else {
+                still.draw_preview(ui, size);
+            }
             ui.horizontal(|ui| {
                 ui.add_space((size.x / 2. - button - 5.).max(0.));
                 if action(ui, "Crop", "crop", button, 44., false).clicked() {
+                    still.reference = Default::default();
+                    if let Some(sheet) = &mut self.sheet {
+                        sheet.invalidate();
+                    }
                     still.editing = true;
                 }
                 action(ui, "Remove", "trash-2", button, 44., false).clicked()
@@ -223,7 +231,10 @@ impl Attachments {
         }
     }
 
-    fn remove_photo(&mut self, index: usize) {
+    pub(super) fn remove_photo(&mut self, index: usize) {
+        if let Some(sheet) = &mut self.sheet {
+            sheet.invalidate();
+        }
         self.photos.remove(index);
         self.selected = if index < self.selected {
             self.selected - 1
