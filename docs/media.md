@@ -38,6 +38,17 @@ cannot hide information that remains visible in the picture.
 Choose a regular local file. Symbolic links, device files, playlists, image
 sequences and network URLs cannot be imported as media files.
 
+## Measure a replacement knob
+
+Choose **Add a reference** when creating a project, or open photos in the live Assistant and select **Measure a replacement knob locally**. The measurement sheet is local and works offline.
+
+1. Add front and side views. Select each thumbnail to mark its view and crop. **Retake this photo** removes that view and opens the picker again. Cropping clears that photo’s annotations.
+2. Choose **Green · known distance**. Click two endpoints on a ruler or a known part dimension in the same plane as the part. Enter the distance in millimeters. Calibrate each view independently.
+3. Choose **Yellow · measure**, select a dimension and click two new points. Choose **Use estimate** to copy it into the drawing. Repeat for other dimensions or type them directly. A new pair of clicks replaces the selected line.
+4. Check the diameter, height and shaft opening with calipers. The sheet asks for a missing shaft opening and keeps unconfirmed values marked uncertain. A perspective photo can distort scale. Confirm each value and choose **Approve dimensions and open CAD** for a round knob with a circular through bore. Review the CAD preview before applying it.
+
+Approval clears the request photos and uses the dimensions locally. **Back** keeps the draft. In measurement mode every image starts private. For an optional read-only question, check the sharing box on each crop you want the selected provider to see. **Send** includes only those crops, the chat and [project details](chatgpt.md#what-leaves-the-computer). The provider does not receive the drawing fields or annotation points. A successful answer clears this request, so keep a copy of measurements you need. After a model is applied, its geometry is part of project context for future requests.
+
 ## If Layerwork can’t read a photo reply
 
 A reply error means the provider responded, but Layerwork could not turn the answer into a review. The project and shelf stay unchanged. Your message and crops remain available. Layerwork never sends them again automatically.

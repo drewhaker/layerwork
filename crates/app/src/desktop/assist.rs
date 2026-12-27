@@ -734,6 +734,9 @@ impl App {
                     self.concept = Some(Default::default());
                 }
                 a.choose_intent(Intent::Auto);
+                if i == Intent::Reference {
+                    a.media.start_measurements();
+                }
                 if i == Intent::Reference || i == Intent::Label {
                     a.dialog = Some(Dialog::Attachments);
                 } else {
@@ -910,7 +913,7 @@ impl App {
             return;
         }
         let mut input = self.assistant.input.clone();
-        if self.concept.is_some() {
+        if self.concept.is_some() || self.assistant.media.measuring() {
             input.intent = Intent::Inspect;
         }
         input.conversation.clone_from(&self.assistant.turns);
