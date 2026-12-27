@@ -266,10 +266,7 @@ impl App {
             }
             Section::Export => self.export_preferences(ui),
             Section::Knowledge => {
-                ui.label(strong("Local projects", 23.));
-                ui.label("Open Projects to review your library and backups.");
-                ui.add_space(12.);
-                ui.label("Cross-chat search is unavailable in this build.");
+                self.knowledge.show(ui, self.view.as_deref());
             }
             Section::Validation => {
                 ui.label(strong("Printer fit", 23.));
