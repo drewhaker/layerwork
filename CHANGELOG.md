@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.0-rc1 · 2026-12-27
+
+- Review material inputs per physical printer, including advisory MMU and tool assignments.
+- Transfer one plate through portable 3MF to OrcaSlicer, Cura or Creality Print after reviewing conversion limits. These three targets are experimental.
+- Set task permissions and pin a provider in Advanced AI. Stale approvals cannot move into another editor.
+
 ## 0.24.0-rc1 · 2026-12-27
 
 - Review model validation, locate affected parts and see checkpoint validation results.
