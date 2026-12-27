@@ -11,6 +11,8 @@ use std::{
 
 mod lock;
 pub use lock::EditorLock;
+mod memory;
+pub use memory::physical_memory_bytes;
 mod paths;
 pub use paths::{decode_path, encode_path};
 #[cfg(windows)]
