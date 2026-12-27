@@ -1,4 +1,5 @@
 //! Local project checkpoints and the user's material and export library.
+pub mod health;
 use anyhow::{anyhow, ensure, Context, Result};
 use layerwork_fs::{is_plain_dir, open_regular, sync_directory, EditorLock};
 use serde::{Deserialize, Serialize};

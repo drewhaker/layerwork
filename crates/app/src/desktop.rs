@@ -22,6 +22,7 @@ mod repairs;
 mod revisions;
 mod settings;
 mod studio;
+mod support;
 mod verification;
 mod widgets;
 #[cfg(test)]
@@ -184,6 +185,7 @@ struct App {
     settings_slicer: Slicer,
     integrations: integrations::Integrations,
     verification: verification::Verification,
+    support: support::Support,
     manage_account: bool,
     assistant: assist::Assistant,
     catalog: catalog::Search,
@@ -320,6 +322,7 @@ impl App {
             settings_slicer: Slicer::BambuStudio,
             integrations: Default::default(),
             verification: Default::default(),
+            support: Default::default(),
             handoff: None,
             export_gate: None,
             preview: None,

@@ -284,8 +284,7 @@ impl App {
                 ui.collapsing("Advanced", |ui| self.verification_ui(ui));
             }
             Section::Diagnostics => {
-                self.verification_ui(ui);
-                self.integration_preferences(ui);
+                ui.collapsing("Slicing verification", |ui| self.verification_ui(ui));
                 ui.label(concat!("Layerwork ", env!("CARGO_PKG_VERSION")));
                 let label = if self.log.is_enabled() {
                     "Debug logging is on. New chats are recorded locally."
@@ -297,6 +296,9 @@ impl App {
                 if action(ui, "Debug logs", "", 170., 45., false).clicked() {
                     self.show_debug_logs();
                 }
+                ui.separator();
+                self.support_ui(ui);
+                ui.collapsing("Local integrations", |ui| self.integration_preferences(ui));
             }
         }
     }
