@@ -310,6 +310,7 @@ impl App {
             recipe: None,
         };
         app.assistant.log = app.log.clone();
+        app.assistant.load_provider();
         if let Some(error) = load_error {
             app.log.start("Load settings").failed(&error);
             app.error = true;
@@ -1005,7 +1006,7 @@ impl App {
             {
                 trace
                     .step("Discard preview")
-                    .cancel("The ChatGPT account changed");
+                    .cancel("The assistant provider or account changed");
             }
             self.preview = None;
             self.status = "Assistant preview cleared after account change".into();

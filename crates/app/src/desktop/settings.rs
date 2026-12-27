@@ -237,7 +237,7 @@ impl App {
                     "Not connected"
                 };
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(strong("ChatGPT", 24.));
+                    ui.label(strong(self.assistant.provider().name(), 24.));
                     ui.colored_label(
                         if self.assistant.connected() {
                             GREEN

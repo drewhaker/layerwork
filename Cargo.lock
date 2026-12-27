@@ -1838,6 +1838,7 @@ name = "layerwork"
 version = "0.23.0-rc1"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "eframe",
  "httpdate",
  "layerwork-chatgpt",

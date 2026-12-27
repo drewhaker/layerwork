@@ -56,9 +56,9 @@ fn send_note(ui: &Ui, bounds: Rect, historical: bool, attached: usize, compact: 
     let info = ui.interact(bounds, ui.id().with("message-scope"), Sense::hover());
     info.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label));
     info.on_hover_text(if historical {
-        "ChatGPT gets this chat, all saved plates at the selected checkpoint, material assignments, settings, available filaments, history, test notes and every attached still."
+        "Your selected provider gets this chat, all saved plates at the selected checkpoint, material assignments, settings, available filaments, history, test notes and every attached still."
     } else {
-        "ChatGPT gets this chat, all project plates, material assignments, settings, available filaments, history, test notes and every attached still."
+        "Your selected provider gets this chat, all project plates, material assignments, settings, available filaments, history, test notes and every attached still."
     });
 }
 
@@ -133,6 +133,9 @@ impl Assistant {
             .is_some_and(|f| f.label == "Signing out")
         {
             return None;
+        }
+        if self.provider() != Provider::ChatGPT {
+            return Some(self.provider().name());
         }
         self.current.as_ref().map(|a| a.id.as_str())
     }
@@ -238,7 +241,7 @@ impl App {
             ui,
             "account",
             rect(bounds, w - 41., 0., 41., 43.),
-            "ChatGPT account and model",
+            "Assistant provider and model",
         );
         paint_icon(
             ui,
@@ -254,7 +257,7 @@ impl App {
             },
         );
         if account
-            .on_hover_text("ChatGPT account, model and usage")
+            .on_hover_text("Assistant provider, account, model and usage")
             .clicked()
         {
             self.manage_account = true;
@@ -477,14 +480,28 @@ impl App {
             }
         }
         ui.add_space(12.);
-        if self.assistant.checking_accounts() {
+        if self.assistant.provider() != Provider::ChatGPT {
+            if action(
+                ui,
+                self.assistant.provider().name(),
+                "message-circle",
+                w,
+                48.,
+                false,
+            )
+            .clicked()
+            {
+                self.manage_account = true;
+            }
+            ui.label("Send uses the CLI’s active account and billing.");
+        } else if self.assistant.checking_accounts() {
             ui.weak("Checking saved accounts…");
         } else if !self.assistant.connected() {
-            if action(ui, "Connect ChatGPT", "message-circle", w, 48., true).clicked() {
+            if action(ui, "Choose provider", "message-circle", w, 48., true).clicked() {
                 self.manage_account = true;
             }
             ui.label(
-                RichText::new("Sending a message uses your ChatGPT plan or credits.")
+                RichText::new("Choose ChatGPT, Gemini or Claude. Your plan or credits may apply.")
                     .font(regular(16.5))
                     .color(MUTED),
             );
@@ -504,7 +521,13 @@ impl App {
             ui,
             rect(bounds, 3., 0., name_width, header),
             Align::Min,
-            if w < 320. { "Weekly" } else { "ChatGPT weekly" },
+            if self.assistant.provider() != Provider::ChatGPT {
+                "Model"
+            } else if w < 320. {
+                "Weekly"
+            } else {
+                "ChatGPT weekly"
+            },
             bold(16.),
             MUTED,
         );
@@ -634,7 +657,7 @@ impl App {
             .on_hover_text(if blocked {
                 blocked_reason
             } else {
-                "Send to ChatGPT (Enter)"
+                a.provider().send_label()
             })
             .clicked()
             || submit;
