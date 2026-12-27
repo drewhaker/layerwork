@@ -2437,3 +2437,39 @@ fn import_local_or_paste_model_link() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn collapse_keeps_workspace_state() -> Result<()> {
+    isolated("collapse_keeps_workspace_state", |_| {
+        let mut d = project_with_box();
+        d.click("Duplicate");
+        d.click("Place copy");
+        d.alt(Key::Num3);
+        d.click(crate::skin::glyph("panel-left-open"));
+        d.replace("Ask about this plate…", "Hold this draft");
+        d.app.camera.set_pan_mode(true);
+        let before = d.view().design.scene.clone();
+        let selected = d.app.selected;
+        assert!(d.targets.contains_key("Project history"));
+        d.click(crate::skin::glyph("panel-left-close"));
+        assert!(!d.targets.contains_key("Project history"));
+        assert!(d.targets.contains_key("Hold this draft"));
+        d.click(crate::skin::glyph("panel-right-close"));
+        assert!(!d.targets.contains_key("Hold this draft"));
+        d.click(crate::skin::glyph("menu"));
+        assert!(d.app.rail_collapsed);
+        assert!(!d.targets.contains_key("Models"));
+        assert!(d.targets.contains_key("Plate 1"));
+        d.click(crate::skin::glyph("menu"));
+        assert!(d.targets.contains_key("Printers"));
+        d.click(crate::skin::glyph("panel-left-open"));
+        d.click(crate::skin::glyph("panel-right-open"));
+        assert!(d.targets.contains_key("Project history"));
+        assert!(d.targets.contains_key("Hold this draft"));
+        assert_eq!(d.app.selected, selected);
+        assert_eq!(d.view().design.scene, before);
+        assert!(d.app.camera.pan_mode());
+        assert!(d.view().dirty);
+        Ok(())
+    })
+}

@@ -125,7 +125,8 @@ fn run() -> Result<()> {
     let s: Vec<_> = args.iter().map(String::as_str).collect();
     match s.as_slice() {
         [] | ["gui"] => desktop::run(None),
-        ["gui" | "open", p] => desktop::run(Some(p.into())),
+        ["gui" | "open", p] => desktop::run(Some(desktop::Launch::Path(p.into()))),
+        ["gui", "--project-id", id] => desktop::run(Some(desktop::Launch::Project((*id).into()))),
         ["--help"] | ["-h"] => {
             println!("{HELP}");
             Ok(())
