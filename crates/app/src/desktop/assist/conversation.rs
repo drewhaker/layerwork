@@ -364,6 +364,11 @@ impl App {
             return;
         }
         if let Some(p) = &a.approval {
+            if p.is_profile() {
+                bubble(ui, &self.logo, false, &p.description);
+                self.filament_approval(ui);
+                return;
+            }
             if let Some(plan) = p.history_plan() {
                 if super::history::plan(ui, &self.logo, plan, p.saves_checkpoint()) {
                     self.assistant.dialog = Some(Dialog::Approval);
