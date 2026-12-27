@@ -7,6 +7,41 @@ mod regions;
 // Topology work allocates adjacency and triangulation structures that the
 // read-only mesh, preview and export paths don't need.
 const MAX_SOLID_TRIANGLES: usize = 250_000;
+const MAX_INPUT_TRIANGLES: usize = 125_000;
+const MAX_TRIANGLE_PAIRS: usize = 64_000_000;
+const TOO_DETAILED: &str = "Solid operation exceeds the detail budget. Simplify one of the inputs.";
+
+#[derive(Clone, Copy)]
+enum Scope {
+    Whole,
+    Pattern,
+}
+
+// A pattern is baked into one mesh after every join. Previously attached
+// copies can dominate its face count even if they are far from the next
+// placement. Count every base triangle that could participate in the next
+// copy's edge/face tests OR its winding queries, in either direction.
+// The latter project onto XY, so excluding faces by Z would undercount.
+// Both meshes must be validated and in the same local coordinate system.
+fn pattern_pairs_fit(base: &Mesh, tool: &Mesh) -> bool {
+    let bounds = tool.extents();
+    let limit = MAX_TRIANGLE_PAIRS / tool.triangles.len();
+    let mut count = 0;
+    for face in &base.triangles {
+        let points = face.map(|i| base.vertices[i as usize]);
+        let outside = (0..2).any(|axis| {
+            points.iter().all(|p| p[axis] < bounds.min[axis])
+                || points.iter().all(|p| p[axis] > bounds.max[axis])
+        });
+        if !outside {
+            count += 1;
+            if count > limit {
+                return false;
+            }
+        }
+    }
+    true
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum BooleanOp {
@@ -31,7 +66,6 @@ fn signed_volume(mesh: &Mesh) -> f64 {
 }
 
 fn operand(mesh: &Mesh) -> Result<Manifold, String> {
-    mesh.validate()?;
     if signed_volume(mesh) <= 0. {
         return Err("A solid needs a closed, outward-facing surface".into());
     }
@@ -45,13 +79,16 @@ fn operand(mesh: &Mesh) -> Result<Manifold, String> {
         .map_err(|_| "A solid needs a closed mesh with consistent edges".into())
 }
 
-fn evaluate(a: &Mesh, b: &Mesh, op: OpType) -> Result<Mesh, String> {
-    if a.triangles.len() + b.triangles.len() > 125_000
-        || a.triangles.len() * b.triangles.len() > 64_000_000
+fn evaluate(a: &Mesh, b: &Mesh, op: OpType, scope: Scope) -> Result<Mesh, String> {
+    if a.triangles.len().saturating_add(b.triangles.len()) > MAX_INPUT_TRIANGLES {
+        return Err(TOO_DETAILED.into());
+    }
+    a.validate()?;
+    b.validate()?;
+    if a.triangles.len().saturating_mul(b.triangles.len()) > MAX_TRIANGLE_PAIRS
+        && !(matches!(scope, Scope::Pattern) && pattern_pairs_fit(a, b))
     {
-        return Err(
-            "Solid operation exceeds the detail budget. Simplify one of the inputs.".into(),
-        );
+        return Err(TOO_DETAILED.into());
     }
     // A rejected or pathological mesh must leave the editor and its draft usable.
     let result = std::panic::catch_unwind(|| {
@@ -80,6 +117,16 @@ fn evaluate(a: &Mesh, b: &Mesh, op: OpType) -> Result<Mesh, String> {
     Ok(mesh)
 }
 
+fn join(a: &Mesh, b: &Mesh, require_overlap: bool, scope: Scope) -> Result<Mesh, String> {
+    let result = evaluate(a, b, OpType::Add, scope)?;
+    if require_overlap
+        && signed_volume(&result) >= (signed_volume(a) + signed_volume(b)) * (1. - 1e-10)
+    {
+        return Err("The joined feature needs to overlap the part. Move it into the solid.".into());
+    }
+    Ok(result)
+}
+
 pub(crate) fn combine(
     a: &Mesh,
     b: &Mesh,
@@ -87,19 +134,9 @@ pub(crate) fn combine(
     require_overlap: bool,
 ) -> Result<Mesh, String> {
     match op {
-        BooleanOp::Union => {
-            let result = evaluate(a, b, OpType::Add)?;
-            if require_overlap
-                && signed_volume(&result) >= (signed_volume(a) + signed_volume(b)) * (1. - 1e-10)
-            {
-                return Err(
-                    "The joined feature needs to overlap the part. Move it into the solid.".into(),
-                );
-            }
-            Ok(result)
-        }
+        BooleanOp::Union => join(a, b, require_overlap, Scope::Whole),
         BooleanOp::Cut => {
-            let result = evaluate(a, b, OpType::Subtract)?;
+            let result = evaluate(a, b, OpType::Subtract, Scope::Whole)?;
             if signed_volume(&result) >= signed_volume(a) * (1. - 1e-12) {
                 return Err(
                     "The cutting tool does not remove material. Check its placement.".into(),
@@ -136,7 +173,7 @@ pub(crate) fn section(source: &Mesh, axis: Axis, offset: f64, upper: bool) -> Re
         xyz: low,
         ..Placement::default()
     })?;
-    evaluate(source, &clip, OpType::Intersect)
+    evaluate(source, &clip, OpType::Intersect, Scope::Whole)
 }
 
 impl Placement {
@@ -190,7 +227,7 @@ impl Part {
             let placed = operand
                 .clone()
                 .placed(self.placement.relative_tool(placement))?;
-            let joined = combine(&base, &placed, BooleanOp::Union, true)
+            let joined = join(&base, &placed, true, Scope::Pattern)
                 .map_err(|e| format!("Pattern position {} · {e}", i + 1))?;
             if signed_volume(&joined) <= signed_volume(&base) * (1. + 1e-12) {
                 return Err(format!("Pattern position {} adds no material", i + 1));

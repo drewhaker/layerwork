@@ -35,6 +35,7 @@ Open **Chats**. The newest exchange is at the top. Each entry shows the request 
 | **ChatGPT response received** | The request returned a response. Check the interpretation step to see whether Layerwork could use it. |
 | **Explanation only** | The Assistant returned text without a change to apply. Try specifying the part, dimensions or in-stock filament. |
 | **The proposed resize requires an editable box** | The suggested operation cannot resize the selected shape. Select an editable box, or adjust the dimensions in the original editor and [import the mesh again](import.md#bring-in-a-model). |
+| **Pattern position 3 · Solid operation exceeds the detail budget** | The third copy exceeded the geometry limit during a join. The number counts copies in the proposed order, starting at 1. Try a simpler mesh or fewer copies. The diagnostic excludes part names and coordinates. |
 | **Degenerate triangle** | A mesh face collapsed during validation. Check the last proposed operation in **Steps**. For a cut or join, check the alignment and make sure the solids overlap. The draft stays unchanged when a proposal fails. |
 | **Proposed** followed by **Preview ready** | The change is waiting for your decision. Check the preview and choose **Apply preview** or **Discard**. |
 | **Apply preview** succeeded | The draft changed. Save a checkpoint to keep that version in project history. |
