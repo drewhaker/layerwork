@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.0-rc1 · 2026-12-27
+
+- Preview small mesh and placement repairs. Revalidate the proposed copy and checkpoint before applying changes.
+- Opt in to local SQLite history and search decisions using FTS5. Notes stay local.
+- Check resolved profiles with a headless slicer. Verification is limited to the tested MK4S profile and PrusaSlicer build.
+
 ## 0.25.0-rc1 · 2026-12-27
 
 - Review material inputs per physical printer, including advisory MMU and tool assignments.
