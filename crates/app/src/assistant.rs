@@ -3,6 +3,7 @@
 mod context;
 mod label_color;
 mod modeling;
+mod parts;
 use crate::{
     review::{Base, NewBranch, Review},
     workbench::{printer_name, Bench, Design, Filament},
@@ -119,6 +120,8 @@ pub struct Request {
     // Local, orientation-corrected crops used only to check a proposed shade.
     label_previews: Vec<layerwork_media::Preview>,
     targets: BTreeSet<String>,
+    // Even a part omitted from a compact snapshot must not be shadowed.
+    reserved_aliases: BTreeSet<String>,
     branches: BTreeSet<String>,
     full_plate: bool,
     plate: usize,
@@ -280,6 +283,7 @@ impl Request {
             has_stills: true,
             label_previews: vec![],
             targets: BTreeSet::new(),
+            reserved_aliases: BTreeSet::new(),
             full_plate: false,
             plate: 0,
             others: vec![],
@@ -407,6 +411,12 @@ impl Request {
             has_stills: !media.is_empty(),
             label_previews: vec![],
             targets: snapshot.targets,
+            reserved_aliases: d
+                .plates()
+                .flat_map(|scene| &scene.parts)
+                .filter(|part| part.id.starts_with('$'))
+                .map(|part| part.id.clone())
+                .collect(),
             full_plate: snapshot.full_plate,
             plate: d.plate(),
             others: snapshot.others,
@@ -495,6 +505,24 @@ enum Operation {
     Remove {
         id: String,
     },
+    RemoveParts {
+        ids: Vec<String>,
+    },
+    CopyPart {
+        source_plate: usize,
+        id: String,
+        offset_mm: [f64; 3],
+        as_id: Option<String>,
+    },
+    Union {
+        id: String,
+        tool_id: String,
+    },
+    UnionPattern {
+        id: String,
+        tool_id: String,
+        offsets_mm: Vec<[f64; 3]>,
+    },
     AddBox {
         name: String,
         size_mm: [f64; 3],
@@ -535,11 +563,13 @@ enum Operation {
     Duplicate {
         id: String,
         offset_mm: [f64; 3],
+        as_id: Option<String>,
     },
     Split {
         id: String,
         axis: Axis,
         offset_mm: f64,
+        upper_as_id: Option<String>,
     },
     Recolor {
         id: String,
@@ -598,6 +628,10 @@ impl Operation {
             Self::ModifySolid { .. } => "Proposed changing solid features",
             Self::Scale { .. } => "Proposed scaling a part",
             Self::Remove { .. } => "Proposed removing a part",
+            Self::RemoveParts { .. } => "Proposed removing several parts",
+            Self::CopyPart { .. } => "Proposed copying a part between plates",
+            Self::Union { .. } => "Proposed joining two parts",
+            Self::UnionPattern { .. } => "Proposed joining a pattern of copies",
             Self::AddBox { .. } => "Proposed adding a box",
             Self::AddCylinder { .. } => "Proposed adding a cylinder",
             Self::AddPin { .. } => "Proposed adding a pin",
@@ -638,9 +672,14 @@ impl Operation {
         })
     }
 
-    fn target(&self) -> Option<&str> {
+    fn inputs_mut(&mut self) -> Vec<&mut String> {
         match self {
+            Self::RemoveParts { ids } => ids.iter_mut().collect(),
+            Self::Union { id, tool_id } | Self::UnionPattern { id, tool_id, .. } => {
+                vec![id, tool_id]
+            }
             Self::ResizePin { id, .. }
+            | Self::CopyPart { id, .. }
             | Self::ModifySolid { id, .. }
             | Self::Scale { id, .. }
             | Self::Remove { id }
@@ -652,8 +691,8 @@ impl Operation {
             | Self::Recolor { id, .. }
             | Self::SplitColors { id, .. }
             | Self::Variants { id }
-            | Self::RecordTest { id, .. } => Some(id),
-            _ => None,
+            | Self::RecordTest { id, .. } => vec![id],
+            _ => vec![],
         }
     }
     fn intent(&self) -> Intent {
@@ -720,6 +759,35 @@ impl Operation {
                 return d.scale_part(&id, percent / (current(&id)?.placement.scale * 100.));
             }
             Self::Remove { id } => Edit::Remove { id },
+            Self::RemoveParts { ids } => {
+                for id in ids {
+                    d.apply_edit(Edit::Remove { id })?;
+                }
+                return Ok(());
+            }
+            Self::CopyPart {
+                source_plate,
+                id,
+                offset_mm,
+                as_id,
+            } => {
+                return d.copy_part_from(
+                    source_plate,
+                    &id,
+                    as_id.unwrap_or_else(|| Uuid::new_v4().to_string()),
+                    offset_mm,
+                )
+            }
+            Self::Union { id, tool_id } => Edit::Boolean {
+                target: id,
+                tool: tool_id,
+                op: layerwork_domain::BooleanOp::Union,
+            },
+            Self::UnionPattern {
+                id,
+                tool_id,
+                offsets_mm,
+            } => return d.union_pattern(&id, &tool_id, &offsets_mm),
             Self::AddBox { name, size_mm, xyz } => add(name, Shape::Box { size: size_mm }, xyz)?,
             Self::AddCylinder {
                 name,
@@ -795,18 +863,23 @@ impl Operation {
                 id,
             },
             Self::Rotate { id, axis, degrees } => Edit::Rotate { id, axis, degrees },
-            Self::Duplicate { id, offset_mm } => Edit::Duplicate {
+            Self::Duplicate {
                 id,
-                new_id: Uuid::new_v4().to_string(),
+                offset_mm,
+                as_id,
+            } => Edit::Duplicate {
+                id,
+                new_id: as_id.unwrap_or_else(|| Uuid::new_v4().to_string()),
                 offset_mm,
             },
             Self::Split {
                 id,
                 axis,
                 offset_mm,
+                upper_as_id,
             } => Edit::Split {
                 id,
-                new_id: Uuid::new_v4().to_string(),
+                new_id: upper_as_id.unwrap_or_else(|| Uuid::new_v4().to_string()),
                 axis,
                 offset_mm,
             },
@@ -921,10 +994,12 @@ impl Request {
                 label.resolve_color(&self.label_previews);
             }
         }
-        let targets = r
-            .operations
+        let inputs = self.resolve_parts(&mut r.operations)?;
+        let targets = inputs
             .iter()
-            .filter_map(|op| op.target().map(str::to_owned))
+            .flatten()
+            .filter(|input| input.created_by.is_none())
+            .map(|input| input.id.clone())
             .collect::<BTreeSet<_>>();
         ensure!(
             r.affected_ids.len() == targets.len()
@@ -950,6 +1025,8 @@ impl Request {
         let (mut allowed, mut complete) = (&self.targets, self.full_plate);
         let empty = BTreeSet::new();
         let mut plate_count = self.others.len() + 1;
+        let mut destination = self.plate;
+        let mut destinations = Vec::new();
         for (index, op) in r.operations.iter().enumerate() {
             ensure!(
                 op.intent() == kind || (branch_and_edit && index == 0),
@@ -971,24 +1048,38 @@ impl Request {
                         index + 1 < r.operations.len(),
                         "Choose a plate before a design operation"
                     );
-                    (allowed, complete) = if *plate == self.plate {
-                        (&self.targets, self.full_plate)
-                    } else if let Some((_, other)) = self.others.iter().find(|(n, _)| n == plate) {
-                        (&other.parts, other.complete)
-                    } else {
-                        (&empty, true)
-                    };
+                    destination = *plate;
+                    (allowed, complete) = self.scope(*plate).unwrap_or((&empty, true));
                 }
                 Operation::AddPlate {} => {
                     plate_count += 1;
+                    destination = plate_count;
                     (allowed, complete) = (&empty, true);
                 }
                 _ => {}
             }
+            // Every operand must be present on the correct plate. Only a
+            // copy may read a separate source, and it cannot edit that plate.
+            let (plate, visible) = if let Operation::CopyPart { source_plate, .. } = op {
+                ensure!(
+                    (1..=plate_count).contains(source_plate) && *source_plate != destination,
+                    "Choose a different source plate for the copy"
+                );
+                (
+                    *source_plate,
+                    self.scope(*source_plate).map_or(&empty, |(parts, _)| parts),
+                )
+            } else {
+                (destination, allowed)
+            };
             ensure!(
-                op.target().is_none_or(|id| allowed.contains(id)),
+                inputs[index].iter().all(|input| match input.created_by {
+                    Some(creator) => destinations.get(creator) == Some(&plate),
+                    None => visible.contains(&input.id),
+                }),
                 "The suggested part was not included on the target plate"
             );
+            destinations.push(destination);
             if matches!(op, Operation::Variants { .. } | Operation::Arrange { .. }) {
                 ensure!(
                     complete,
@@ -998,10 +1089,10 @@ impl Request {
             if let Operation::Recolor { id, .. } | Operation::SplitColors { id, .. } = op {
                 // Review validates the final geometry. A later replacement
                 // must not erase an invalid cut or change its target first.
-                let count = r
-                    .operations
+                let count = inputs
                     .iter()
-                    .filter(|o| o.target() == Some(id.as_str()))
+                    .flatten()
+                    .filter(|input| input.id == *id)
                     .count();
                 ensure!(count == 1, "Request one change per part being colored.");
                 ensure!(
@@ -1131,6 +1222,12 @@ impl Request {
             let mut required = BTreeSet::new();
             let mut colored = BTreeSet::new();
             for op in operations {
+                if matches!(op, Operation::CopyPart { .. }) {
+                    colored.insert(d.plate());
+                }
+                if let Some(detail) = op.transfer_detail(&d) {
+                    explain.push_str(&format!("\n{detail}"));
+                }
                 let (id, axis, offsets, profiles) = match op {
                     Operation::Recolor { id, profile_id } => {
                         (id, Axis::Z, vec![], vec![profile_id])
@@ -1390,6 +1487,7 @@ mod tests {
     mod history;
     mod snapshot;
     mod solids;
+    mod transfer;
 
     fn make_request(b: &Bench, intent: Intent) -> Result<Request> {
         Request::capture(

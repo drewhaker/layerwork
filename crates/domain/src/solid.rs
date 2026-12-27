@@ -1,4 +1,4 @@
-use crate::{cuboid, Axis, Mesh, Placement, Scene, Shape, FIT_EPSILON};
+use crate::{cuboid, Axis, Mesh, Part, Placement, Scene, Shape, FIT_EPSILON};
 use golf_boolmesh::prelude::{compute_boolean, Manifold, OpType};
 use serde::{Deserialize, Serialize};
 
@@ -139,6 +139,56 @@ pub(crate) fn section(source: &Mesh, axis: Axis, offset: f64, upper: bool) -> Re
     evaluate(source, &clip, OpType::Intersect)
 }
 
+impl Placement {
+    /// Express a tool's bed placement in this part's local coordinates.
+    fn relative_tool(self, tool: Placement) -> Placement {
+        let [x, y, z]: [f64; 3] = std::array::from_fn(|k| (tool.xyz[k] - self.xyz[k]) / self.scale);
+        let (sin, cos) = self.rotation_deg.to_radians().sin_cos();
+        Placement {
+            xyz: [x * cos + y * sin, y * cos - x * sin, z],
+            rotation_deg: tool.rotation_deg - self.rotation_deg,
+            scale: tool.scale / self.scale,
+        }
+    }
+}
+
+impl Part {
+    /// Evaluate a pattern once. Storing the finished local mesh avoids a deep
+    /// Boolean tree and repeated copies of a potentially large source recipe.
+    pub fn union_pattern(&self, tool: &Part, offsets_mm: &[[f64; 3]]) -> Result<Shape, String> {
+        if self.id == tool.id {
+            return Err("Choose different parts for the base and tool".into());
+        }
+        if self.material != tool.material {
+            return Err("Assign the same material to both parts before joining them".into());
+        }
+        if !(1..=16).contains(&offsets_mm.len()) {
+            return Err("Choose 1–16 pattern positions".into());
+        }
+        let mut base = self.mesh()?;
+        let operand = tool.mesh()?;
+        for (i, offset) in offsets_mm.iter().enumerate() {
+            if offsets_mm[..i].contains(offset) {
+                return Err("Choose distinct pattern positions".into());
+            }
+            let mut placement = tool.placement;
+            for (coordinate, shift) in placement.xyz.iter_mut().zip(offset) {
+                *coordinate += shift;
+            }
+            let placed = operand
+                .clone()
+                .placed(self.placement.relative_tool(placement))?;
+            let joined = combine(&base, &placed, BooleanOp::Union, true)
+                .map_err(|e| format!("Pattern position {} · {e}", i + 1))?;
+            if signed_volume(&joined) <= signed_volume(&base) * (1. + 1e-12) {
+                return Err(format!("Pattern position {} adds no material", i + 1));
+            }
+            base = joined;
+        }
+        Ok(Shape::Mesh(base))
+    }
+}
+
 impl Scene {
     pub(crate) fn combine_parts(
         &mut self,
@@ -155,16 +205,7 @@ impl Scene {
         if op == BooleanOp::Union && target.material != tool.material {
             return Err("Assign the same material to both parts before joining them".into());
         }
-        // The combined recipe is evaluated in the target's local space.
-        let [x, y, z]: [f64; 3] = std::array::from_fn(|k| {
-            (tool.placement.xyz[k] - target.placement.xyz[k]) / target.placement.scale
-        });
-        let (sin, cos) = target.placement.rotation_deg.to_radians().sin_cos();
-        let tool_placement = Placement {
-            xyz: [x * cos + y * sin, y * cos - x * sin, z],
-            rotation_deg: tool.placement.rotation_deg - target.placement.rotation_deg,
-            scale: tool.placement.scale / target.placement.scale,
-        };
+        let tool_placement = target.placement.relative_tool(tool.placement);
         target.shape = Shape::Boolean {
             base: Box::new(target.shape.clone()),
             tool: Box::new(tool.shape),

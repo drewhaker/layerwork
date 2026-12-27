@@ -55,6 +55,14 @@ Choose **Assistant → Check via Codex** above the prompt, or **Settings → Wee
 
 The [earlier Assistant example](evidence/assistant-history.png) uses a simulated reading of 37% used. To check an installed, signed-in Codex CLI, run `cargo test --locked -p layerwork-chatgpt live_weekly_usage -- --ignored --nocapture`. This opt-in check prints neither your account nor your percentage.
 
+## Copy existing geometry between plates
+
+Name the source part, destination plate and the part you want to keep. For example, “Copy the clamp from plate 3 to plate 2 at its current scale. Keep the bottom 6.8 mm of the copy. Replace the nine separate feet on the holder with that base at the same centers, spaced 28 mm apart. Join them to the holder.” Give the first center, orientation and mounting height if the old locations are unclear.
+
+Layerwork copies the local geometry, placement, filament and source information. Splitting caps the cut. A join keeps the target and consumes the other part. Both must be closed, single-color solids with the same material and some shared volume. Touching faces alone are insufficient. Use a measured cut or split if the old feet are already part of the holder.
+
+One pattern can join up to 16 positions. The result is a single mesh. To adjust the pattern, undo the proposal or return to an earlier checkpoint. Check the split, offsets and fit in the preview before applying the change. A rejected join leaves the draft untouched.
+
 ## Ask for a color change
 
 1. In **Filaments**, check that the spools you want to use appear on your shelf. Use **Inventory → Restore spool** if needed. In **Models**, select an existing part.
