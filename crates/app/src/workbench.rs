@@ -121,12 +121,26 @@ impl Bench {
         hardware: crate::document::PrinterSetups,
         data: &Path,
     ) -> Result<Self> {
+        Self::create_with_machine(path, demo, printer, hardware, None, data)
+    }
+
+    pub(crate) fn create_with_machine(
+        path: &Path,
+        demo: bool,
+        printer: Printer,
+        hardware: crate::document::PrinterSetups,
+        machine: Option<crate::document::printers::Instance>,
+        data: &Path,
+    ) -> Result<Self> {
         hardware.validate()?;
         let mut scene = Scene::rack();
         scene.printer = printer;
         scene.parts.clear();
         let mut design = Design::new(scene);
         design.hardware = hardware;
+        if let Some(machine) = machine {
+            design.select_instance(machine)?;
+        }
         let source = include_bytes!("../../../fixtures/spice-rack.stl");
         if demo {
             let mesh = import_stl(source, 1.0).map_err(anyhow::Error::msg)?;

@@ -131,6 +131,7 @@ impl App {
             .id_salt("preferences")
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                self.physical_printers(ui);
                 let w = (ui.available_width()
                     - if ui.available_width() > 980. {
                         90.

@@ -621,6 +621,7 @@ impl App {
         let rev = form.checkpoint.value().to_owned();
         let printer = form.printer;
         let hardware = self.defaults.hardware;
+        let machine = self.defaults.machines.default_for(printer).cloned();
         if choice == Start::Copy {
             anyhow::ensure!(
                 source.is_some() || self.view.is_some(),
@@ -650,7 +651,7 @@ impl App {
                     projects::managed::duplicate(src, &directory, &name, &rev, &data)?
                 } else {
                     projects::managed::create_configured(
-                        &directory, &name, printer, hardware, false, &data,
+                        &directory, &name, printer, hardware, machine, false, &data,
                     )?
                 };
                 if choice == Start::Copy && bench.design.scene.printer != printer {

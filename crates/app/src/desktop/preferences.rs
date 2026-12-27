@@ -18,6 +18,8 @@ pub(super) struct Defaults {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub previous_locations: Vec<PathBuf>,
     pub printer: Printer,
+    #[serde(skip_serializing_if = "crate::document::printers::Library::is_empty")]
+    pub machines: crate::document::printers::Library,
     #[serde(skip_serializing_if = "PrinterSetups::is_default")]
     pub hardware: PrinterSetups,
     // An older window saving one setting must not erase newer preferences.
@@ -40,6 +42,7 @@ impl Default for Defaults {
             directory: "~/Documents/Layerwork".into(),
             previous_locations: Vec::new(),
             printer: Printer::A1,
+            machines: Default::default(),
             hardware: PrinterSetups::default(),
             extra: BTreeMap::new(),
         }
@@ -112,6 +115,7 @@ impl Defaults {
                     .hardware
                     .validate()
                     .map_err(<serde_json::Error as serde::de::Error>::custom)?;
+                settings.machines.validate()?;
                 Ok(settings)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
@@ -161,6 +165,33 @@ impl Defaults {
             }
             if edited.surface != old.surface {
                 saved.surface = edited.surface;
+            }
+        }
+        if self.machines != previous.machines {
+            ensure!(
+                next.machines == previous.machines,
+                "The printer library changed in another window. Reload before saving."
+            );
+            next.machines.clone_from(&self.machines);
+        }
+        next.machines.validate()?;
+        if let Some(machine) = next
+            .machines
+            .preferred
+            .as_ref()
+            .and_then(|id| next.machines.active(id))
+        {
+            if self.machines.preferred != previous.machines.preferred
+                || self.machines != previous.machines
+                    && previous.machines.active(&machine.id) != Some(machine)
+            {
+                next.printer = machine.model;
+                *next.hardware.get_mut(machine.model) = machine.hardware;
+            } else if next.printer != machine.model
+                || next.hardware.get(machine.model) != machine.hardware
+            {
+                // Explicitly choosing a model preset replaces the instance default.
+                next.machines.preferred = None;
             }
         }
         let current = next.directory()?;
@@ -216,6 +247,38 @@ mod tests {
         second.hardware.a1_mini.surface = BuildSurface::Engineering;
         assert!(second.save_to(&saved, &file).is_err());
         assert_eq!(Defaults::read(&file)?, saved);
+        Ok(())
+    }
+
+    #[test]
+    fn a_second_window_cannot_replace_an_updated_machine_library() -> Result<()> {
+        use crate::document::printers::Instance;
+        let home = crate::desktop::temporary_root()?;
+        let config = home.path().join("config/settings.json");
+        let old = Defaults {
+            directory: home.path().join("Projects").display().to_string(),
+            ..Defaults::default()
+        };
+        let mut a = old.clone();
+        let m = Instance::new(Printer::PrusaMk4S, Default::default());
+        a.machines.put(m.clone())?;
+        a.machines.preferred = Some(m.id.clone());
+        a.save_to(&old, &config)?;
+        assert_eq!(a.printer, m.model);
+        let mut stale = old.clone();
+        stale.machines.put(m.duplicate())?;
+        assert!(stale.save_to(&old, &config).is_err());
+        assert_eq!(Defaults::read(&config)?, a);
+        let bench = Bench::create_with_machine(
+            &a.directory()?.join("Fixture"),
+            false,
+            a.printer,
+            a.hardware,
+            a.machines.default_for(a.printer).cloned(),
+            home.path(),
+        )?;
+        assert_eq!(bench.design.instances[&m.model], m);
+        assert!(bench.project.draft()?.is_none());
         Ok(())
     }
 
