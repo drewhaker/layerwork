@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.0-rc1 · 2026-12-27
+
+- Group related assistant checkpoints and browse branch ancestry from the history pane.
+- Inspect proposed filament changes, adjust a value or reject the change. Stale proposals require renewed approval.
+- Explore three six-position layouts and confirm dimensions before modeling in Describe an idea.
+
 ## 0.27.0-rc1 · 2026-12-27
 
 - Keep approved assistant edits on review branches or choose direct checkpoints with undo. Copy and join existing meshes without losing their scale.
