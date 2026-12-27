@@ -1,9 +1,11 @@
-//! Native account controls, direct ChatGPT requests and explicit
+//! Native account controls, provider requests and explicit
 //! acceptance of typed suggestions. A separate worker never owns the project.
 mod accounts;
 mod conversation;
 mod history;
 mod library;
+mod provider;
+pub(super) use provider::Provider;
 mod send;
 use send::SendTarget;
 mod weekly;
@@ -53,6 +55,8 @@ struct Flight {
 pub(super) struct Assistant {
     pub(super) log: diagnostics::Log,
     weekly: weekly::Meter,
+    choice: provider::Choice,
+    provider_error: bool,
     dialog: Option<Dialog>,
     checkpoint: Option<(String, usize)>,
     live_input: Option<Input>,
@@ -100,15 +104,43 @@ impl Assistant {
     }
 
     pub(super) fn connected(&self) -> bool {
+        if self.provider_error {
+            return false;
+        }
+        if self.provider() != Provider::ChatGPT {
+            return self.connection().is_ok();
+        }
         self.current
             .as_ref()
             .is_some_and(|a| a.signed_in && a.plan_enabled)
     }
     pub(super) fn usage_strip(&mut self, ui: &egui::Ui, rect: egui::Rect) -> bool {
+        if self.provider() != Provider::ChatGPT {
+            use crate::desktop::widgets::{hit, text};
+            let button = hit(ui, "cli-model", rect, "Choose assistant provider and model");
+            let title = format!("{} · {}", self.provider().name(), self.choice.model);
+            text(
+                ui,
+                rect,
+                egui::Align::Center,
+                &title,
+                crate::skin::bold(16.),
+                ACTION,
+            );
+            return button.on_hover_text("Change provider or model").clicked();
+        }
         self.weekly
             .strip(ui, rect, self.current.as_ref(), &self.log)
     }
     pub(super) fn account_controls(&mut self, ui: &mut egui::Ui) {
+        self.provider_picker(
+            ui,
+            self.flight.is_none() && self.response.is_none() && !self.reviewing(),
+        );
+        if self.provider() != Provider::ChatGPT {
+            self.progress(ui);
+            return;
+        }
         self.account_ui(ui);
         ui.separator();
         self.weekly.ui(ui, self.current.as_ref(), &self.log);
@@ -137,7 +169,7 @@ impl Assistant {
         } else if let (Some(packet), Some(_)) = (&self.packet, &self.response) {
             packet
                 .trace
-                .step("Interpret ChatGPT response")
+                .step("Interpret assistant response")
                 .cancel("Layerwork closed before the response was interpreted");
         }
         if let Some(scan) = &self.scan {
@@ -197,7 +229,7 @@ impl Assistant {
     fn pending_discard(&self) -> Option<(&'static str, &Trace)> {
         self.approval.as_ref()?;
         if let Some(packet) = &self.packet {
-            Some(("Discard ChatGPT suggestion", &packet.trace))
+            Some(("Discard assistant suggestion", &packet.trace))
         } else {
             Some(("Discard local suggestion", self.local_trace.as_ref()?))
         }
@@ -224,7 +256,7 @@ impl Assistant {
         } else if let (Some(packet), Some(_)) = (&self.packet, &self.response) {
             packet
                 .trace
-                .step("Interpret ChatGPT response")
+                .step("Interpret assistant response")
                 .cancel("Request closed before review");
         }
         if self.packet.is_some() {
@@ -452,7 +484,7 @@ impl Assistant {
                 }
             }
             Ok(ResultData::Answer(text, usage)) => {
-                trace.succeed("ChatGPT response received");
+                trace.succeed("Assistant response received");
                 if let Some(r) = usage {
                     self.weekly.response(r);
                 }
@@ -625,7 +657,7 @@ impl App {
                 } else {
                     packet
                         .trace
-                        .step("Send message to ChatGPT")
+                        .step("Send assistant message")
                         .blocked("The project or inventory changed during preparation");
                     Err(anyhow!(
                         "The project or inventory changed. Press Send to use the latest details."
@@ -647,7 +679,7 @@ impl App {
                 a.approval = Some(p);
             }
             Update::Approval(p, packet) => {
-                let trace = packet.trace.step("Show ChatGPT suggestion");
+                let trace = packet.trace.step("Show assistant suggestion");
                 trace.assistant_message(p.reply_text());
                 trace.succeed("Suggestion awaits approval. Nothing applied");
                 a.remember(&p.description);
@@ -658,7 +690,7 @@ impl App {
                 a.media.clear();
             }
             Update::Answer(text, request) => {
-                let trace = request.step("Show ChatGPT reply");
+                let trace = request.step("Show assistant reply");
                 if let Some(rationale) = self.preview.as_ref().and_then(Preview::explanation) {
                     trace.assistant_message(rationale);
                     trace.succeed("Design changes await preview approval. Nothing applied");
@@ -716,7 +748,10 @@ impl App {
         let visible = matches!(self.panel, Panel::Settings | Panel::Assistant)
             || self.manage_account
             || self.assistant.scan.is_some();
-        self.assistant.restore_account(ctx, visible);
+        self.assistant.restore_account(
+            ctx,
+            visible && self.assistant.provider() == Provider::ChatGPT,
+        );
         self.assistant
             .checkpoint_changed(self.model_state.past.as_ref());
         self.assistant.receive(ctx);
@@ -738,7 +773,7 @@ impl App {
         };
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
-        let trace = packet.trace.step("Interpret ChatGPT response");
+        let trace = packet.trace.step("Interpret assistant response");
         self.act(trace.clone(), move |b| {
             let answer = packet
                 .request
@@ -790,8 +825,8 @@ impl App {
                             Intent::Label => "Review scanned label fields",
                             Intent::Export => "Review suggested Studio handoff",
                             Intent::Test => "Approve checkpoint observation",
-                            Intent::History => "Approve ChatGPT history change",
-                            _ => "Approve ChatGPT suggestion",
+                            Intent::History => "Approve assistant history change",
+                            _ => "Approve assistant suggestion",
                         }, Some(&p.trace)),
                         None => self.log.user_action("Approve local branch and tag", self.assistant.local_trace.as_ref()),
                     };

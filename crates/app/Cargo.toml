@@ -13,7 +13,9 @@ anyhow = "1"
 httpdate = "1"
 percent-encoding = "2"
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
-tokio = { version = "1", features = ["rt", "time", "macros", "net"] }
+tokio = { version = "1", features = ["rt", "time", "macros", "net", "process", "io-util"] }
+base64 = "0.22"
+tempfile = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 uuid = { version = "1", features = ["v4"] }
@@ -26,9 +28,6 @@ layerwork-chatgpt = { path = "../chatgpt" }
 layerwork-media = { path = "../media" }
 layerwork-phone = { path = "../phone" }
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
-
-[dev-dependencies]
-tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["fs"] }

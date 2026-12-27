@@ -1,4 +1,20 @@
-# ChatGPT in Layerwork
+# Assistant providers in Layerwork
+
+Open **Settings → Manage account**, or use the account icon in **Assistant**. Choose a provider and model. The saved choice applies when you reopen Layerwork. Check the provider above the prompt before sending. Switching providers clears the open conversation and project attachments. A pending request or suggestion must finish first. If you change providers while viewing a design preview, Layerwork discards that preview.
+
+| Provider | How to connect | Model choice |
+| --- | --- | --- |
+| ChatGPT | Choose **Continue with ChatGPT** and complete browser sign-in. | Load the account’s models. |
+| Gemini | Install [Google Antigravity CLI](https://antigravity.google/docs/ide/extensions/acp/) and sign in with `agy acp --login` in a terminal. Google [moved individual Gemini CLI access](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) to Antigravity. | Pro or Flash tier |
+| Claude | Install [Claude Code](https://code.claude.com/docs/en/overview), run `claude` in a terminal, and complete its sign-in. | Sonnet, Opus or Haiku alias |
+
+The optional CLI integrations require recent versions of the official applications on the desktop session’s `PATH` or in `~/.local/bin`. On Windows, use the native executables. The **Using** path identifies the program Layerwork found. Check the path in **Manage account** and verify your CLI account, available models, settings, hooks and billing before sending. Model access depends on your plan. Only ChatGPT provides a weekly usage meter here. If you change an account outside Layerwork, choose **Clear conversation** before the next request.
+
+Each send starts a new CLI process in a temporary folder. The project stays in Layerwork. The CLI gets the [request context](#what-leaves-the-computer) and inline photos through standard input. Layerwork asks for an answer with no agent tools, rejects tool requests and checks proposed edits locally. **Cancel** stops the local request. A CLI timeout, unsupported photo, missing sign-in or invalid response leaves the draft unchanged. There is no automatic fallback to another provider.
+
+The installed CLIs own authentication and may keep their own session records. Their global customizations, service policies and charges can apply. Layerwork saves the selected provider and model alias locally, never reads the CLI login tokens and does not pass API key environment variables from your terminal. Sign out using the relevant CLI. See [Google’s ACP integration](https://antigravity.google/docs/ide/extensions/acp/) and [Anthropic’s rules for Claude Code](https://code.claude.com/docs/en/legal-and-compliance). Offline tests exercise the two protocols with simulated CLI programs. Live account behavior needs verification.
+
+## ChatGPT connection
 
 **Live sign-in and inference are pending verification.** The native adapter has passed tests against a local provider and a disposable Ubuntu keyring. We have yet to verify sign-in, model availability and a completed request with a real ChatGPT account. You can keep designing, saving and exporting offline.
 
@@ -26,7 +42,7 @@ Use a graphical session with a default browser and an unlocked Secret Service ke
 sudo apt install ca-certificates libglib2.0-bin gnome-keyring
 ```
 
-1. Choose **Settings → Manage account** or **Assistant → Connect ChatGPT**, then **Continue with ChatGPT**. Check the browser is on `auth.openai.com`. Choose the account and workspace you want to register with Layerwork. Review the permissions before accepting. You can cancel or decline.
+1. Choose **Settings → Manage account** or **Assistant → Choose provider → ChatGPT**, then **Continue with ChatGPT**. Check the browser is on `auth.openai.com`. Choose the account and workspace you want to register with Layerwork. Review the permissions before accepting. You can cancel or decline.
 2. Return to Layerwork. Identity-only permission leaves plan usage disabled. To enable it later, select the same saved account and continue again. Choose a new registration for another account or workspace.
 3. Choose a model from the selected account. Use [Manage usage](https://chatgpt.com/settings/usage) to check your limits. For an optional live test, start a disposable project and ask for a simple cube. Check for sensitive information in your project, history and attachments before sending.
 4. Inspect the proposed changes. Reject the first proposal and verify that the design is unchanged. A second request may consume more usage. Apply only a result you have reviewed and compare the new draft with its starting revision.
@@ -83,9 +99,9 @@ Each project request includes your prompt, recent completed chat turns, the disp
 
 The adapter accepts up to 128 KiB of combined instructions and text and up to eight images totaling at most 16 MiB. Large projects can have shorter lists and fewer previous messages. The active selection takes priority, and suggested edits are restricted to the parts and compatible colors provided. Choose a model that accepts images. Only selected frames and visible crops are attached. Layerwork excludes source files, raw video, audio, credentials, spool labels and lot numbers. Check names and notes for private information before sending. [Provider input limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 
-The adapter lists models for the active account, checks the selection again before sending, and uses the [Responses API](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) with `store: false` and `stream: true`. It accepts text only after `response.completed`. Interruptions, incomplete output and quota failures discard partial text. Canceling stops local processing. Any usage already incurred may still count. The adapter never automatically resends an inference request.
+The ChatGPT adapter lists models for the active account, checks the selection again before sending, and uses the [Responses API](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) with `store: false` and `stream: true`. It accepts text only after `response.completed`. Interruptions, incomplete output and quota failures discard partial text. Canceling stops local processing. Any usage already incurred may still count. The adapter never automatically resends an inference request.
 
-Photo requests use [JSON mode](https://developers.openai.com/api/docs/guides/structured-outputs#json-mode) for one reply covering all the attached views. Layerwork separates [progress messages from the final answer](https://developers.openai.com/api/docs/guides/reasoning#phase-parameter). It checks the request and source identifiers, fields and permitted actions before offering a review. [Troubleshoot a photo reply](media.md#if-layerwork-cant-read-a-photo-reply)
+ChatGPT photo requests use [JSON mode](https://developers.openai.com/api/docs/guides/structured-outputs#json-mode) for one reply covering all the attached views. Layerwork separates [progress messages from the final answer](https://developers.openai.com/api/docs/guides/reasoning#phase-parameter). It checks the request and source identifiers, fields and permitted actions before offering a review. [Troubleshoot a photo reply](media.md#if-layerwork-cant-read-a-photo-reply)
 
 ## Account protection and recovery
 
@@ -102,6 +118,8 @@ With Rust and `openssl` installed and the locked dependencies cached, run this f
 
 ```sh
 cargo test --locked --offline -p layerwork-chatgpt
+cargo test --locked --offline -p layerwork desktop::assist::provider
+cargo test --locked --offline -p layerwork desktop::workflow::providers
 ```
 
 The tests use an in-memory account store, temporary signing keys and a loopback HTTP server. They cover callback validation, changes in issuer metadata, identity and scope checks, saved-account reuse, token rotation, sign-out, model visibility, attached image requests, cancellation, broken streams and quota loss. They do not open a browser or read your desktop keyring.

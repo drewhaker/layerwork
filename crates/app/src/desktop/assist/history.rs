@@ -21,7 +21,7 @@ impl Assistant {
             }
         }
         if let Some(f) = &self.flight {
-            if f.label == "Waiting for ChatGPT" {
+            if f.label == "Waiting for assistant" {
                 f.cancel.store(true, Ordering::Release);
             }
         }

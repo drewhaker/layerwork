@@ -11,6 +11,7 @@ use std::{
 
 mod branch_chat;
 mod holder;
+mod providers;
 mod tutorial;
 
 struct Desktop {

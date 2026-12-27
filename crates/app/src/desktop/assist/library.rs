@@ -54,7 +54,7 @@ impl Scan {
         let Stage::Waiting(packet) = std::mem::take(&mut self.stage) else {
             anyhow::bail!("Start a fresh label scan");
         };
-        let trace = packet.trace.step("Interpret ChatGPT label response");
+        let trace = packet.trace.step("Interpret label response");
         let reading = packet
             .request
             .read_label(text)
@@ -146,7 +146,7 @@ impl Assistant {
     }
 
     fn send_label(&mut self, ctx: &egui::Context) -> Result<()> {
-        let trace = self.log.start("Prepare ChatGPT label scan from Filaments");
+        let trace = self.log.start("Prepare label scan from Filaments");
         let blocked = |reason: &'static str| {
             trace.blocked(reason);
             anyhow!(reason)
@@ -334,14 +334,18 @@ impl App {
 
     fn scan_actions(&mut self, ui: &mut Ui, compact: bool) {
         let a = &mut self.assistant;
-        let ready = a.connected() && a.model.is_some();
+        let provider = a.provider();
+        let ready = a.connection().is_ok();
         let checking = a.checking_accounts();
         let Some(scan) = &mut a.scan else { return };
         if !scan.media.reviewing() {
             return;
         }
         ui.separator();
-        let note = "Only the cropped photos and scan instructions go to ChatGPT.";
+        let note = format!(
+            "Only the cropped photos and scan instructions go to {}.",
+            provider.name()
+        );
         if a.log.is_enabled() {
             ui.label(strong(CHAT_LOG_NOTICE, 16.));
         }
@@ -367,7 +371,8 @@ impl App {
                             .add_enabled_ui(
                                 ready && !checking && !scan.prompt.trim().is_empty(),
                                 |ui| {
-                                    action(ui, "Send to ChatGPT", "", primary, 48., true).clicked()
+                                    action(ui, provider.send_label(), "", primary, 48., true)
+                                        .clicked()
                                 },
                             )
                             .inner;
@@ -872,7 +877,7 @@ mod tests {
         assert!(a.error);
         assert!(a.status.contains("enter the fields manually"));
         let log = a.log.read()?;
-        assert!(log.contains("ChatGPT returned an unsupported label response."));
+        assert!(log.contains("The assistant returned an unsupported label response."));
         for value in [
             "private",
             "data:image",

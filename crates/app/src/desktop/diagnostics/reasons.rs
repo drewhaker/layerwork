@@ -60,11 +60,16 @@ const HEADLINES: &[&str] = &[
     "ChatGPT declined this request or returned unsupported content.",
     "ChatGPT returned an ambiguous answer.",
     "ChatGPT returned no final answer.",
-    "ChatGPT returned a truncated reply.",
-    "ChatGPT returned an unsupported label response.",
-    "ChatGPT returned unsupported reply fields.",
+    "The assistant returned a truncated reply.",
+    "The assistant returned an unsupported label response.",
+    "The assistant returned unsupported reply fields.",
     "OpenAI rejected the client registration.",
     "Assistant worker stopped.",
+    "The assistant requested a tool.",
+    "Assistant CLI timed out.",
+    "The assistant CLI returned an incomplete or unsupported response.",
+    "Antigravity CLI could not complete this request.",
+    "Claude Code could not complete the request.",
     "The Codex account does not match this ChatGPT sign-in.",
     "This ChatGPT account did not report a weekly limit.",
     "The response references a different request or design.",
@@ -195,7 +200,7 @@ fn known(message: &str) -> Option<&'static str> {
         | "The checkpoint changed" | "The project changed" | "The draft changed"
         | "The draft or checkpoint changed" | "The working draft changed" | "The scene changed" =>
             "The source or selection changed. Retry with the current state.",
-        "Layerwork could not read the ChatGPT reply" => "ChatGPT did not return one JSON object.",
+        "Layerwork could not read the assistant reply" => "The assistant did not return one JSON object.",
         "Unexpected response format" | "Unexpected response format from ChatGPT"
         | "Malformed ChatGPT event" | "Unexpected action in ChatGPT response"
         | "Missing ChatGPT event type" | "Missing response text" | "Missing ChatGPT text"
@@ -391,17 +396,20 @@ mod tests {
         let malformed = request.read_label("unparsed chat").err().unwrap();
         assert_eq!(
             explain(&malformed),
-            "ChatGPT did not return one JSON object."
+            "The assistant did not return one JSON object."
         );
         let partial = request
             .read_label(r#"{"request_id":"private""#)
             .err()
             .unwrap();
-        assert_eq!(explain(&partial), "ChatGPT returned a truncated reply.");
+        assert_eq!(
+            explain(&partial),
+            "The assistant returned a truncated reply."
+        );
         let incompatible = request.read_label(r#"{"private":"label"}"#).err().unwrap();
         assert_eq!(
             explain(&incompatible),
-            "ChatGPT returned an unsupported label response."
+            "The assistant returned an unsupported label response."
         );
         assert!(!format!("{incompatible:#}").contains("private"));
         let packet: Value = serde_json::from_str(&request.text)?;

@@ -287,8 +287,20 @@ impl App {
                     self.studio_location.draft.clear();
                 }
                 line(ui, 299., 0.);
-                title(ui, 323., "ChatGPT", "chatgpt");
-                let title_text = if tight { "Account" } else { "Personal account" };
+                let cli = self.assistant.provider() != assist::Provider::ChatGPT;
+                title(
+                    ui,
+                    323.,
+                    self.assistant.provider().name(),
+                    if cli { "message-circle" } else { "chatgpt" },
+                );
+                let title_text = if cli {
+                    "CLI"
+                } else if tight {
+                    "Account"
+                } else {
+                    "Personal account"
+                };
                 let account = if tight { 119. } else { 196. };
                 let left = if narrow {
                     if tight {
@@ -310,6 +322,8 @@ impl App {
                 let connected = self.assistant.connected();
                 let status = if self.assistant.checking_accounts() {
                     "Checking…"
+                } else if cli && connected {
+                    "Found"
                 } else if connected {
                     "Connected"
                 } else if tight {
@@ -360,7 +374,13 @@ impl App {
                     ui,
                     field(start, 451., left - start, 48.),
                     Align::Min,
-                    if tight { "Weekly" } else { "Weekly usage" },
+                    if cli {
+                        "Model"
+                    } else if tight {
+                        "Weekly"
+                    } else {
+                        "Weekly usage"
+                    },
                     regular(text_size),
                     INK,
                 );

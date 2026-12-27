@@ -886,17 +886,17 @@ impl Request {
         // A derived serde struct can also accept a positional array. Only
         // named fields are part of the protocol. Don't surface serde errors
         // directly since they can quote arbitrary model or label text.
-        const FORMAT: &str = "Layerwork could not read the ChatGPT reply. No changes made. Ask for one result at a time.";
+        const FORMAT: &str = "Layerwork could not read the assistant reply. No changes made. Ask for one result at a time.";
         ensure!(body.starts_with('{'), FORMAT);
         let mut r: Response = serde_json::from_str(body).map_err(|error| {
             if error.is_eof() {
-                anyhow!("ChatGPT returned a truncated reply. No changes made. Ask for a shorter answer.")
+                anyhow!("The assistant returned a truncated reply. No changes made. Ask for a shorter answer.")
             } else if !error.is_data() {
                 anyhow!(FORMAT)
             } else if self.intent == Intent::Label {
-                anyhow!("ChatGPT returned an unsupported label response. Nothing saved. Scan one spool at a time or enter the fields manually.")
+                anyhow!("The assistant returned an unsupported label response. Nothing saved. Scan one spool at a time or enter the fields manually.")
             } else {
-                anyhow!("ChatGPT returned unsupported reply fields. No changes made. Ask for one edit or a description only.")
+                anyhow!("The assistant returned unsupported reply fields. No changes made. Ask for one edit or a description only.")
             }
         })?;
         ensure!(
