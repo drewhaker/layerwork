@@ -12,9 +12,11 @@ use gallery::{Gallery, Model, MAX_FILES};
 
 mod gallery;
 mod handoff;
+mod public;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
+    Public,
     Site(Catalog),
     #[default]
     File,
@@ -29,6 +31,7 @@ impl Tab {
 }
 pub(super) struct Search {
     tab: Tab,
+    public: public::State,
     query: String,
     download: Option<Download>,
     handoff: Option<handoff::Recent>,
@@ -43,6 +46,7 @@ impl Default for Search {
     fn default() -> Self {
         Self {
             tab: Tab::default(),
+            public: Default::default(),
             query: String::new(),
             download: None,
             handoff: None,
@@ -59,11 +63,7 @@ impl Default for Search {
 impl Search {
     pub(super) fn new_file(search: bool) -> Self {
         Self {
-            tab: if search {
-                Tab::Site(Catalog::MakerWorld)
-            } else {
-                Tab::File
-            },
+            tab: if search { Tab::Public } else { Tab::File },
             ..Default::default()
         }
     }
@@ -80,6 +80,9 @@ impl Search {
         if paths.len() > MAX_FILES {
             self.feedback = format!("Choose up to {MAX_FILES} models to compare at a time.");
             return;
+        }
+        if self.tab == Tab::Public {
+            self.switch(Tab::File);
         }
         if self.download.take().is_some() {
             self.query.clear();
@@ -146,6 +149,7 @@ impl Search {
 
     fn tabs(&mut self, ui: &Ui, row: Rect) {
         let tabs = [
+            (Tab::Public, "Catalogs", "search"),
             (Tab::Site(Catalog::MakerWorld), "MakerWorld", "box"),
             (Tab::Site(Catalog::Thingiverse), "Thingiverse", "circle"),
             (Tab::File, "Local file", "file"),
@@ -497,7 +501,7 @@ impl App {
         let width = (size.x - 2. * pad as f32 - 20.).min(978.);
         let max_h = match (self.catalog.choices.len(), self.catalog.tab) {
             (0, Tab::File) => 515.,
-            (0, Tab::Site(_)) => 636.,
+            (0, Tab::Site(_) | Tab::Public) => 636.,
             (1..=3, _) => 610.,
             _ => 842.,
         };
@@ -598,6 +602,15 @@ impl App {
 
     fn file_import(&mut self, ui: &mut Ui, v: &View, mut review: bool) {
         let s = &mut self.catalog;
+        if s.tab == Tab::Public {
+            let plate = s.plate.unwrap_or(v.design.plate());
+            if let Some((entry, model)) = s.public.show(ui, plate) {
+                self.stage_cancellable("Review catalog model", move |b, _| {
+                    b.review_import(plate, Path::new(entry.file), 1., entry.source(), model)
+                });
+            }
+            return;
+        }
         let site = s.tab.site();
         let mut search = false;
         let mut picked = None;

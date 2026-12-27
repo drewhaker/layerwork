@@ -53,10 +53,11 @@ fn source(ui: &mut Ui, source: &crate::document::Source) {
     let site = [Catalog::MakerWorld, Catalog::Thingiverse]
         .into_iter()
         .find(|s| s.validate(source).is_ok());
-    let label = site.map(Catalog::name).unwrap_or("Local file");
+    let verified = crate::discovery::public::verified_source(&source.url);
+    let label = site.map(Catalog::name).or(verified).unwrap_or("Local file");
     for (i, name) in [label, &source.file_name].into_iter().enumerate() {
         let row = slot(ui, 36.);
-        let link = i == 0 && site.is_some();
+        let link = i == 0 && (site.is_some() || verified.is_some());
         let color = if link { ACTION } else { MUTED };
         paint_icon(
             ui,
