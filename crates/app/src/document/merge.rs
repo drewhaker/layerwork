@@ -491,6 +491,19 @@ impl Resolver<'_> {
         }
         let mut next = Design::new(scenes[0].clone());
         let sides = [base, main, branch];
+        next.concept = self
+            .choose(
+                "concept".into(),
+                "Approved concept",
+                sides.map(|d| d.concept.as_ref()),
+                |c, _| {
+                    c.map_or_else(
+                        || "None".into(),
+                        |c| format!("{} × {} mm", c.width, c.depth),
+                    )
+                },
+            )
+            .cloned();
         // A checkpoint includes setups for all printers, including the one
         // currently used only as a handoff override. Merge independent fields.
         for printer in Printer::ALL {

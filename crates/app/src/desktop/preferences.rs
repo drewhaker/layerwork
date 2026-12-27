@@ -57,6 +57,8 @@ pub(super) struct Defaults {
     pub directory: String,
     #[serde(skip_serializing_if = "enabled")]
     pub autosave: bool,
+    #[serde(skip_serializing_if = "enabled")]
+    pub brainstorm: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub restore_last_project: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -92,6 +94,7 @@ impl Default for Defaults {
             directory: "~/Documents/Layerwork".into(),
             previous_locations: Vec::new(),
             autosave: true,
+            brainstorm: true,
             restore_last_project: false,
             sidebar_collapsed: false,
             units: Units::default(),
@@ -206,6 +209,9 @@ impl Defaults {
         let old = next.directory();
         if self.directory != previous.directory {
             next.directory.clone_from(&self.directory);
+        }
+        if self.brainstorm != previous.brainstorm {
+            next.brainstorm = self.brainstorm;
         }
         if self.autosave != previous.autosave {
             next.autosave = self.autosave;

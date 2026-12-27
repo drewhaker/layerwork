@@ -8,7 +8,39 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 // Older releases must not silently discard physical printer snapshots.
-pub const SCHEMA: u32 = 9;
+pub const SCHEMA: u32 = 10;
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Concept {
+    pub brief: String,
+    pub layout: usize,
+    pub width: f32,
+    pub depth: f32,
+    pub spacing: f32,
+    pub confirmed: bool,
+}
+impl Default for Concept {
+    fn default() -> Self {
+        Self {
+            brief: String::new(),
+            layout: 1,
+            width: 150.,
+            depth: 90.,
+            spacing: 0.,
+            confirmed: false,
+        }
+    }
+}
+impl Concept {
+    pub fn valid(&self) -> bool {
+        !self.brief.trim().is_empty()
+            && self.brief.len() <= 4096
+            && self.layout < 3
+            && self.confirmed
+            && (1.0..=2000.).contains(&self.width)
+            && (1.0..=2000.).contains(&self.depth)
+            && (0.0..=2000.).contains(&self.spacing)
+    }
+}
 pub const MAX_PLATES: usize = 64;
 
 // The two original fields keep their exact wire format. New machines are
@@ -114,6 +146,8 @@ pub struct Source {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Design {
     pub schema: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concept: Option<Concept>,
     #[serde(default, skip_serializing_if = "PrinterSetups::is_default")]
     pub hardware: PrinterSetups,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -153,6 +187,7 @@ impl Design {
         }
         Self {
             schema: SCHEMA,
+            concept: None,
             hardware: PrinterSetups::default(),
             instances: BTreeMap::new(),
             scene,
@@ -268,6 +303,10 @@ impl Design {
 
     pub fn validate(&self) -> Result<()> {
         self.hardware.validate()?;
+        ensure!(
+            self.concept.as_ref().is_none_or(Concept::valid),
+            "Invalid concept dimensions or description"
+        );
         for (printer, instance) in &self.instances {
             instance.validate()?;
             ensure!(

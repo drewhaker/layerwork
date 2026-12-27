@@ -2,6 +2,7 @@
 mod assist;
 mod catalog;
 mod colors;
+mod concepts;
 mod create;
 mod diagnostics;
 mod filaments;
@@ -162,6 +163,8 @@ pub enum Launch {
 }
 
 struct App {
+    concept: Option<crate::document::Concept>,
+    exploded: bool,
     knowledge: knowledge::Browser,
     recovery_notice: Option<String>,
     rail_collapsed: bool,
@@ -261,6 +264,8 @@ impl App {
             .map(|s| (s, studio::Location::load(s)))
             .collect();
         let mut app = Self {
+            concept: None,
+            exploded: false,
             knowledge: Default::default(),
             recovery_notice: None,
             rail_collapsed: defaults.sidebar_collapsed,
@@ -512,6 +517,7 @@ impl App {
                     let switched =
                         matches!((&self.view, &v), (Some(a), Some(b)) if a.branch != b.branch);
                     if project_changed || switched {
+                        self.concept = None;
                         if project_changed {
                             self.recovery_notice = v
                                 .as_ref()
