@@ -1,0 +1,50 @@
+name: Build Layerwork test candidate
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+-rc[0-9]+']
+permissions:
+  contents: read
+jobs:
+  safety:
+    if: github.event.deleted != true
+    uses: ./.github/workflows/secrets.yml
+  candidate:
+    needs: safety
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require an annotated candidate from develop
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[1-9][0-9]*$ ]]
+          test "$(git cat-file -t "$GITHUB_REF")" = tag
+          git merge-base --is-ancestor HEAD origin/develop
+          test "$(python3 -c 'import tomllib; print(tomllib.load(open("crates/app/Cargo.toml", "rb"))["package"]["version"])')" = "$GITHUB_REF_NAME"
+      - name: Install desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libocct-data-exchange-dev pkg-config
+      - uses: ./.github/actions/rust
+      - name: Package a standalone Linux test build
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          set -euo pipefail
+          python3 packaging/build-release.py
+          mkdir -p candidate
+          cp target/release/layerwork candidate/
+          cp LICENSE NOTICE candidate/
+          git rev-parse HEAD > candidate/COMMIT
+          cd candidate
+          sha256sum layerwork > SHA256SUMS
+          tar czf "../Layerwork-$GITHUB_REF_NAME-linux-x86_64.tar.gz" layerwork LICENSE NOTICE COMMIT SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Layerwork-${{ github.ref_name }}-linux-x86_64
+          path: Layerwork-*-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
