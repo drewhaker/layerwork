@@ -153,7 +153,7 @@ fn spool_card(
             short(&row.id)
         ));
         if stored.archived {
-            ui.weak("Spool archived");
+            ui.weak("Color archived");
         } else if row.archived {
             ui.weak("No active revision");
         } else if !stored.available {
@@ -164,12 +164,12 @@ fn spool_card(
         ui.label("Unarchive a revision in Profile revisions to make this color selectable.");
     }
     ui.horizontal_wrapped(|ui| {
-        ui.label("Spool label");
+        ui.label("Color label");
         let width = ui.max_rect().width().clamp(120., 260.);
         ui.add(
             line(label, width)
                 .id(egui::Id::new(("spool-label", &row.filament_id)))
-                .hint_text("Optional · shelf or spool name")
+                .hint_text("Optional · display name")
                 .char_limit(120),
         );
     });
@@ -182,10 +182,10 @@ fn spool_card(
                 label.clone_from(&stored.spool_label);
             }
         } else {
-            if !stored.is_available() && ui.button("Restore spool").clicked() {
+            if !stored.is_available() && ui.button("Restore color").clicked() {
                 return Some(Change::Restore);
             }
-            if !stored.archived && ui.button("Archive spool").clicked() {
+            if !stored.archived && ui.button("Archive color").clicked() {
                 return Some(Change::Archive);
             }
         }
@@ -202,7 +202,7 @@ impl App {
         if stock.shelf.eligible.is_empty() {
             ui.label("Add a filament or restore a spool below to use its color.");
         } else if v.design.is_none() {
-            ui.label("Your spools are available in every project.");
+            ui.label("Your colors are available in every project.");
         } else if let Some(p) = part {
             ui.label(format!(
                 "Choose a color to assign it to {}. This replaces all color regions on the part.",
@@ -229,12 +229,12 @@ impl App {
         ui.separator();
         self.tray_editor(ui, v);
         ui.separator();
-        ui.heading("Spools");
-        ui.label("Labels and archiving apply to the whole spool. Saved designs keep their original settings.");
+        ui.heading("Color profiles");
+        ui.label("Labels and archiving apply to all revisions of a color. Saved designs keep their original settings.");
         let state = &mut self.filaments.inventory;
         ui.horizontal_wrapped(|ui| {
             ui.add(line(&mut state.filter, 235.).hint_text("Name, color or label"));
-            ui.checkbox(&mut state.include_archived, "Show archived spools");
+            ui.checkbox(&mut state.include_archived, "Show archived colors");
         });
         let visible = stock.visible_spools(state);
         if visible.is_empty() {
@@ -270,7 +270,7 @@ impl App {
                 b.lib.save_stock(&spool)?;
                 Ok(Notice {
                     saved: Some(Saved::Stock(spool.filament_id)),
-                    ..note("Spool inventory updated")
+                    ..note("Color library updated")
                 })
             });
         }

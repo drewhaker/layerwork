@@ -553,14 +553,14 @@ impl App {
                             .color(MUTED),
                     );
                     if ui.button("Import missing filaments")
-                        .on_hover_text("Add spools found only in this backup. Use Restore spool in Inventory to put them on the shelf. Existing spools and tray plans stay unchanged.")
+                        .on_hover_text("Add spools found only in this backup. Use Restore color in Colors & trays to put them on the shelf. Existing spools and tray plans stay unchanged.")
                         .clicked() {
                         self.act("Import missing spools from backup", |b| {
                             let count = b.materials().import_missing(&b.lib)?;
                             Ok(if count == 0 {
                                 note("All spools in this backup are already in your library")
                             } else {
-                                note(format!("Imported {count} missing spools. Use Restore spool in Filaments → Inventory."))
+                                note(format!("Imported {count} missing spools. Use Restore color in Filaments → Colors & trays."))
                             })
                         });
                     }

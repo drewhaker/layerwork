@@ -446,7 +446,7 @@ impl App {
             .iter()
             .any(|part| matches!(part.shape, Shape::Pin(_)));
         let reason = if !link.members.iter().all(|id| v.stock.is_available(id)) {
-            Some("Restore the spools in Inventory or choose current revisions.")
+            Some("Restore the spools in Colors & trays or choose current revisions.")
         } else if v.printer != link.printer {
             Some("Switch to the printer saved with this link.")
         } else if link
