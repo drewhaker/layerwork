@@ -268,3 +268,37 @@ fn cancellation_discards_a_request_without_poisoning_the_next() -> Result<()> {
     assert_eq!(imported.parts.len(), 1);
     Ok(())
 }
+
+#[test]
+fn maps_3mf_instances_profiles_and_core_colors_without_running_embedded_commands() -> Result<()> {
+    let settings = r#"<config>
+        <object id="1"><metadata key="extruder" value="2"/></object>
+        <plate><model_instance><metadata key="object_id" value="1"/></model_instance></plate>
+        <plate><model_instance><metadata key="object_id" value="2"/></model_instance></plate>
+    </config>"#;
+    let profile = r##"{"printer_settings_id":"Example printer","print_settings_id":"Draft","filament_settings_id":["PLA","PETG"],"filament_colour":["#112233","#e4be20"],"machine_start_gcode":"ignored"}"##;
+    let parsed = import(
+        MODEL,
+        &[
+            ("Metadata/model_settings.config", settings),
+            ("Metadata/project_settings.config", profile),
+        ],
+    )?;
+    assert_eq!(
+        parsed.metadata.assignments[0].color.as_deref(),
+        Some("#E4BE20")
+    );
+    assert_eq!(parsed.metadata.assignments[1].plate, 1);
+    assert_eq!(parsed.metadata.printer, "Example printer");
+    assert_eq!(parsed.metadata.process, "Draft");
+    assert_eq!(parsed.metadata.filament, "PLA;PETG");
+    let core=MODEL.replace("<resources>",r##"<resources><basematerials id="3"><base name="Wedge" displaycolor="#10AA30FF"/></basematerials>"##).replace("name=\"Wedge\"><mesh>",r#"name="Wedge" pid="3" pindex="0"><mesh>"#);
+    let parsed=import(&core,&[("Metadata/Slic3r_PE.config","; printer_settings_id = Target\n; print_settings_id = SLOW\n; filament_settings_id = PETG")])?;
+    assert_eq!(
+        parsed.metadata.assignments[1].color.as_deref(),
+        Some("#10AA30")
+    );
+    assert_eq!(parsed.metadata.printer, "Target");
+    assert_eq!(parsed.metadata.process, "SLOW");
+    Ok(())
+}

@@ -87,7 +87,13 @@ impl NewBranch {
     }
 }
 
+pub struct ImportMapping {
+    pub parts: BTreeSet<String>,
+    pub source: crate::document::Source,
+}
+
 pub struct Review {
+    pub import: Option<ImportMapping>,
     pub base: Base,
     pub title: String,
     pub next: Design,
@@ -102,6 +108,7 @@ impl Review {
         next.supported()?;
         next.validate()?;
         Ok(Self {
+            import: None,
             base: bench.base()?,
             title: title.into(),
             next,

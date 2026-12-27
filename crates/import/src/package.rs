@@ -49,6 +49,7 @@ pub struct Package {
     pub root: String,
     pub models: BTreeMap<String, Model>,
     pub settings: Option<String>,
+    pub profile: Option<String>,
 }
 
 impl Package {
@@ -70,6 +71,7 @@ impl Package {
         let mut names = HashSet::new();
         let mut models = BTreeMap::new();
         let mut settings = None;
+        let mut profile = None;
         let mut root = None;
         let mut content_types = false;
         let mut budget = Budget::new(layerwork_domain::MAX_TRIANGLES, bytes.len() as u64)?;
@@ -95,15 +97,37 @@ impl Package {
                 continue;
             }
             budget.include_file(size)?;
-            if !matches!(
+            let optional = matches!(
                 name.as_str(),
-                "_rels/.rels" | "[Content_Types].xml" | "Metadata/model_settings.config"
-            ) {
+                "Metadata/project_settings.config"
+                    | "Metadata/Slic3r_PE.config"
+                    | "Metadata/Slic3r_PE_model.config"
+            );
+            if optional && size > 1024 * 1024 {
+                warnings
+                    .push("Large optional slicer metadata skipped. Verify all mappings.".into());
+                continue;
+            }
+            if !optional
+                && !matches!(
+                    name.as_str(),
+                    "_rels/.rels" | "[Content_Types].xml" | "Metadata/model_settings.config"
+                )
+            {
                 ignored |= !entry.is_dir();
                 continue;
             }
             let mut data = String::new();
-            let actual = entry.take(size + 1).read_to_string(&mut data)?;
+            let actual = match entry.take(size + 1).read_to_string(&mut data) {
+                Ok(actual) => actual,
+                Err(e) if optional && e.kind() == std::io::ErrorKind::InvalidData => {
+                    warnings.push(
+                        "Unreadable optional slicer metadata skipped. Verify all mappings.".into(),
+                    );
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            };
             ensure!(actual as u64 == size, "3MF expanded size mismatch");
             match name.as_str() {
                 "_rels/.rels" => {
@@ -132,19 +156,26 @@ impl Package {
                     });
                 }
                 "Metadata/model_settings.config" => settings = Some(data),
+                "Metadata/Slic3r_PE_model.config" => {
+                    settings.get_or_insert(data);
+                }
+                "Metadata/Slic3r_PE.config" | "Metadata/project_settings.config" => {
+                    profile = Some(data)
+                }
                 _ => unreachable!("all other package entries were handled before reading text"),
             }
         }
         ensure!(content_types, "Missing 3MF model content type");
         let root = root.context("Missing 3MF start relationship")?;
         ensure!(models.contains_key(&root), "3MF start model not found");
-        if ignored || settings.is_some() {
-            warnings.push("Only geometry and part names are imported. Review assignments, modifiers and layout. Studio presets, hooks and toolpaths are discarded.".into());
+        if ignored || settings.is_some() || profile.is_some() {
+            warnings.push("Review mapped names, colors and plate layout. Slicer presets, hooks and toolpaths remain only in the original.".into());
         }
         Ok(Self {
             root,
             models,
             settings,
+            profile,
         })
     }
 }

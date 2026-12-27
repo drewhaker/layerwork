@@ -109,6 +109,14 @@ pub struct Source {
     pub url: String,
     pub retrieved: String,
     pub restrictions: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub version: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub printer: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub filament: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub process: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

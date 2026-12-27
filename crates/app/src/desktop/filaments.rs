@@ -18,7 +18,7 @@ pub(super) struct Stock {
     trays: BTreeMap<&'static str, Result<trays::Plan>>,
     profiles: BTreeMap<String, Filament>,
     revisions: Vec<ProfileRecord>,
-    processes: Vec<Process>,
+    pub(super) processes: Vec<Process>,
     links: Vec<Link>,
 }
 impl Stock {

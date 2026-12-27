@@ -23,6 +23,7 @@ struct Instance {
 struct Object {
     name: Option<String>,
     geometry: Geometry,
+    color: Option<String>,
 }
 
 enum Geometry {
@@ -164,9 +165,6 @@ fn studio_names(
     }) {
         warnings.insert("Studio modifiers and negative volumes lose their special roles. Inspect or remove these meshes before printing.");
     }
-    if root.children().filter(|n| n.has_tag_name("plate")).count() > 1 {
-        warnings.insert("Multiple Studio plates are combined in assembly coordinates. Review the destination plate for each part.");
-    }
     for obj in root.children().filter(|n| n.has_tag_name("object")) {
         if let Some(name) = obj
             .children()
@@ -202,6 +200,7 @@ fn read_metadata(model: Node<'_, '_>, metadata: &mut Metadata) {
             Some("Designer") => (&mut metadata.designer, 256),
             Some("LicenseTerms" | "License") => (&mut metadata.license, 512),
             Some("Origin" | "Source") => (&mut metadata.origin, 4096),
+            Some("Version" | "Revision") => (&mut metadata.version, 128),
             _ => continue,
         };
         if let Some(value) = node.text().map(str::trim) {
@@ -253,7 +252,7 @@ impl Assembly {
                     })
                 })
             {
-                self.warnings.insert("Material assignments, painted faces and painted supports are discarded. Assign materials in Layerwork.");
+                self.warnings.insert("Only solid object colors can be mapped. Check material assignments, painted faces and painted supports.");
             }
             let mut instance = |node| {
                 references = references
@@ -262,6 +261,23 @@ impl Assembly {
                 Instance::read(node, path, scale)
             };
             let resources = child(model, "resources")?;
+            let mut colors = BTreeMap::new();
+            for group in resources.children().filter(|n| {
+                n.is_element() && matches!(n.tag_name().name(), "basematerials" | "colorgroup")
+            }) {
+                let Some(group_id) = group.attribute("id") else {
+                    continue;
+                };
+                for (position, entry) in group.children().filter(Node::is_element).enumerate() {
+                    if let Some(rgb) = entry
+                        .attribute("displaycolor")
+                        .or_else(|| entry.attribute("color"))
+                        .and_then(crate::mappings::color)
+                    {
+                        colors.insert((group_id, position), rgb);
+                    }
+                }
+            }
             for object in resources
                 .children()
                 .filter(|n| n.has_tag_name((CORE, "object")))
@@ -300,9 +316,18 @@ impl Assembly {
                     ensure!(!components.is_empty(), "Empty 3MF component list");
                     Geometry::Assembly(components)
                 };
-                let previous = self
-                    .objects
-                    .insert((path.clone(), number), Object { name, geometry });
+                let color = object.attribute("pid").and_then(|pid| {
+                    let index = object.attribute("pindex").unwrap_or("0").parse().ok()?;
+                    colors.get(&(pid, index)).cloned()
+                });
+                let previous = self.objects.insert(
+                    (path.clone(), number),
+                    Object {
+                        name,
+                        geometry,
+                        color,
+                    },
+                );
                 ensure!(previous.is_none(), "Duplicate 3MF object ID");
             }
             if path == &files.root {
@@ -384,16 +409,26 @@ impl Assembly {
         Ok(())
     }
 
-    fn expand(&self, item: &Instance, parts: &mut Vec<ImportedPart>) -> Result<()> {
+    fn expand(
+        &self,
+        item: &Instance,
+        parts: &mut Vec<ImportedPart>,
+        assignments: &mut Vec<crate::Assignment>,
+        assigned: &crate::Assignment,
+    ) -> Result<()> {
         let object = self
             .objects
             .get(&item.key)
             .context("Missing 3MF object or component")?;
+        let mut current = assigned.clone();
+        if object.color.is_some() {
+            current.color.clone_from(&object.color);
+        }
         let start = parts.len();
         match &object.geometry {
             Geometry::Assembly(children) => {
                 for child in children {
-                    self.expand(child, parts)?;
+                    self.expand(child, parts, assignments, &current)?;
                 }
             }
             Geometry::Mesh(mesh) => {
@@ -401,6 +436,7 @@ impl Assembly {
                     .name
                     .clone()
                     .unwrap_or_else(|| format!("Object {}", item.key.1));
+                assignments.push(current);
                 parts.push(ImportedPart {
                     name,
                     mesh: mesh.clone(),
@@ -427,11 +463,35 @@ pub fn parse(
     let mut files = Package::read(bytes, warnings)?;
     let mut assembly = Assembly::default();
     assembly.load(&mut files, metadata)?;
+    let layout = crate::mappings::Layout::read(
+        files.settings.as_deref(),
+        files.profile.as_deref(),
+        metadata,
+        &mut assembly.warnings,
+    )?;
     drop(files);
     assembly.preflight()?;
     let mut parts = Vec::new();
+    let mut instances = BTreeMap::new();
+    let mut missing = false;
     for item in &assembly.items {
-        assembly.expand(item, &mut parts)?;
+        let index = instances.entry(item.key.1).or_insert(0usize);
+        let plate = layout.plate(item.key.1, *index);
+        *index += 1;
+        missing |= plate.is_none();
+        let assigned = crate::Assignment {
+            plate: plate.unwrap_or(0),
+            color: layout.colors.get(&item.key.1).cloned(),
+        };
+        assembly.expand(item, &mut parts, &mut metadata.assignments, &assigned)?;
+    }
+    if missing && layout.multiple {
+        for assignment in &mut metadata.assignments {
+            assignment.plate = 0;
+        }
+        assembly.warnings.insert(
+            "Ambiguous multi-plate layout combined on one plate. Check placements before printing.",
+        );
     }
     for part in &parts {
         part.mesh.validate().map_err(anyhow::Error::msg)?;

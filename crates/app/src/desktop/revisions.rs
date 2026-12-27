@@ -5,6 +5,7 @@ use crate::{
     skin::{self, action, regular, strong, MUTED},
 };
 use egui::vec2;
+mod import;
 
 pub(super) struct Preview {
     pub(super) trace: Option<diagnostics::Trace>,
@@ -38,7 +39,7 @@ impl Preview {
         let (objects, errors) = checked_objects(&review.next)?;
         let mut affected = Vec::new();
         let mut all_errors = Vec::new();
-        if assisted {
+        if assisted || review.import.is_some() {
             let before = &b.design;
             let after = &review.next;
             for (index, scene) in after.plates().enumerate() {
@@ -227,8 +228,13 @@ impl App {
         for warning in &preview.review.warnings {
             ui.label(warning);
         }
+        if let (Some(preview), Some(view)) = (self.preview.as_mut(), self.view.as_ref()) {
+            if let Err(error) = preview.import_ui(ui, view) {
+                ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+            }
+        }
         ui.add_space(4.);
-        changes(ui, &preview.changes);
+        changes(ui, &self.preview.as_ref().unwrap().changes);
         self.preview_actions(ui);
     }
 
@@ -307,6 +313,8 @@ impl App {
                 ));
                 ("Branch and apply", "Branch")
             }
+        } else if preview.review.import.is_some() {
+            ("Confirm import", "Confirm")
         } else {
             ("Apply preview", "Apply")
         };
@@ -328,7 +336,12 @@ impl App {
             "discard",
             rect(row, w + gap, 0., row.width() - w - gap, 52.),
         );
-        let discard = action(&mut side, "Discard", "", row.width() - w - gap, 52., false).clicked();
+        let dismiss = if preview.review.import.is_some() {
+            "Cancel"
+        } else {
+            "Discard"
+        };
+        let discard = action(&mut side, dismiss, "", row.width() - w - gap, 52., false).clicked();
         if apply.clicked() {
             let preview = self.preview.take().unwrap();
             let action = self
