@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.0-rc1 · 2026-12-27
+
+- Register individual printers and retain hardware snapshots in design history. Choose Bambu Lab or Prusa configurations and save separate slicer paths.
+- Review inherited color settings, preserve overrides and preview affected filament profiles before applying changes.
+- Check local tools and optional desktop integrations from Diagnostics.
+
 ## 0.22.0-rc1 · 2026-12-27
 
 - Resize and hide the workspace panes, open projects in separate windows and keep the selected part in view.
