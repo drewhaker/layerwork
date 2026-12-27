@@ -144,3 +144,51 @@ fn preserves_drafts_and_studio_review() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn temperature_guidance_is_local_and_preserves_work() -> Result<()> {
+    isolated(
+        "tutorial::temperature_guidance_is_local_and_preserves_work",
+        |_| {
+            let mut d = Desktop::new();
+            d.replace("Drawer organizer", "Temperature trial");
+            d.click("Create project");
+            d.click("Preview new part");
+            d.click("Apply preview");
+            assert!(d.view().dirty);
+            let scene = d.view().design.scene.clone();
+            d.alt(Key::Num2);
+            d.add_spool("Teal", "#188080");
+            d.alt(Key::Num3);
+            d.replace(
+                "Ask about this plate…",
+                "How do I adjust a filament temperature?",
+            );
+            press(&mut d, Key::Enter);
+            d.click("Show temperature controls");
+            d.click("Next");
+            assert!(d
+                .targets
+                .contains_key("Temperature guide · 1 of 4 · Nozzle"));
+            d.click("Next");
+            assert!(d.targets.contains_key("Temperature guide · 2 of 4 · Bed"));
+            d.click("Back");
+            d.click("Exit");
+            d.click("Cancel");
+            assert!(d.view().dirty);
+            assert_eq!(scene, d.view().design.scene);
+            d.alt(Key::Num3);
+            d.click("Show temperature controls");
+            d.click("Next");
+            d.click("Draft request in chat");
+            assert!(d.app.panel == Panel::Assistant);
+            assert!(d
+                .targets
+                .keys()
+                .any(|k| k.contains("Change only the Nozzle temperature for Teal")));
+            assert_eq!(scene, d.view().design.scene);
+            assert!(help::topic("Set Teal to 220 °C").is_none());
+            Ok(())
+        },
+    )
+}

@@ -9,6 +9,7 @@ use eframe::egui::{self, vec2, Align, Color32, Key, Layout, Modifiers, Rect, Ui}
 #[derive(Default)]
 pub(super) struct Tutorial {
     pub(super) open: bool,
+    pub(super) temperature: Option<usize>,
     page: usize,
     reset_scroll: bool,
 }
@@ -321,5 +322,64 @@ impl Lesson {
                 .color(MUTED)
                 .italics(),
         );
+    }
+}
+
+/// Only intercept explicit requests for guidance. Imperative edits and
+/// ambiguous questions stay in the normal typed proposal/approval path.
+pub(super) fn topic(prompt: &str) -> Option<&'static str> {
+    let q = prompt.trim().to_lowercase();
+    if ![
+        "how do i ",
+        "how can i ",
+        "how to ",
+        "where do i ",
+        "where can i ",
+        "where is ",
+        "show me how ",
+        "guide me ",
+        "walk me through ",
+    ]
+    .iter()
+    .any(|start| q.starts_with(start))
+    {
+        return None;
+    }
+    if ["temperature", "nozzle temp", "bed temp", "filament temp"]
+        .iter()
+        .any(|word| q.contains(word))
+    {
+        return Some("Filaments");
+    }
+    if !q.contains("layerwork") && !q.contains("guide") && !q.contains("tutorial") {
+        return None;
+    }
+    [
+        ("export", "Studio & export"),
+        ("checkpoint", "History"),
+        ("printer setup", "Printer setup"),
+        ("plate", "Plates"),
+        ("create a part", "Parts"),
+        ("new project", "Projects"),
+        ("filament", "Filaments"),
+    ]
+    .into_iter()
+    .find_map(|(word, lesson)| q.contains(word).then_some(lesson))
+}
+impl Tutorial {
+    pub(super) fn jump(&mut self, topic: &str) {
+        self.page = LESSONS.iter().position(|l| l.topic == topic).unwrap_or(0);
+        self.open = true;
+        self.reset_scroll = true;
+    }
+    pub(super) fn explain(topic: &str) -> String {
+        if topic == "Filaments" {
+            return "In Filaments, choose a color and open Edit color settings. For an inherited nozzle or bed temperature, choose Override. Review changes shows the affected colors before you save. I can point out the controls without changing any values.".to_owned();
+        }
+        LESSONS
+            .iter()
+            .find(|l| l.topic == topic)
+            .map(|l| l.instructions.join(" ").replace('*', ""))
+            .unwrap_or_default()
     }
 }

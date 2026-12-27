@@ -401,7 +401,14 @@ impl App {
         }
         if !a.answer.is_empty() {
             bubble(ui, &self.logo, false, &a.answer);
+            if !a.question.is_empty()
+                && help::topic(&a.question).is_some()
+                && self.guide_buttons(ui)
+            {
+                return;
+            }
         }
+        let a = &self.assistant;
         if !a.turns.is_empty() || !a.answer.is_empty() {
             if ui.link("Clear conversation")
                 .on_hover_text("Clear this conversation from memory. To delete saved debug logs, open Settings.")

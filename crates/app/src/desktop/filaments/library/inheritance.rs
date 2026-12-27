@@ -9,6 +9,7 @@ pub(super) struct Edit {
     values: Print,
     custom: BTreeSet<Field>,
     reviewing: bool,
+    guide: Option<usize>,
 }
 
 fn control(ui: &mut Ui, values: &mut Print, field: Field) {
@@ -37,11 +38,18 @@ fn control(ui: &mut Ui, values: &mut Print, field: Field) {
     }
 }
 
+const TEMPERATURES: [Field; 4] = [
+    Field::Nozzle,
+    Field::Bed,
+    Field::FirstNozzle,
+    Field::FirstBed,
+];
+
 impl Edit {
     fn fields(&mut self, ui: &mut Ui, group: &Group<'_>) {
         for field in Field::ALL {
             ui.push_id(field, |ui| {
-                ui.horizontal_wrapped(|ui| {
+                let row = ui.horizontal_wrapped(|ui| {
                     ui.add_sized(
                         [164., 35.],
                         egui::Label::new(skin::strong(field.label(), 17.)),
@@ -60,6 +68,17 @@ impl Edit {
                         }
                     }
                 });
+                if self.guide.is_some_and(|step| TEMPERATURES[step] == field) {
+                    ui.painter().rect_stroke(
+                        row.response.rect.expand(3.),
+                        4.,
+                        Stroke::new(2., skin::ACTION),
+                        egui::StrokeKind::Outside,
+                    );
+                    if !ui.clip_rect().contains_rect(row.response.rect) {
+                        row.response.scroll_to_me(Some(Align::Center));
+                    }
+                }
                 ui.separator();
             });
         }
@@ -159,6 +178,26 @@ impl App {
     pub(super) fn inheritance_controls(&mut self, ui: &mut Ui, stock: &Stock, f: &Filament) {
         let group = Group::load(f, stock.palette().map(|(f, _)| f));
         let inheritance = group.resolve(f);
+        let mut advance = false;
+        if self.tutorial.temperature.is_some() && self.filaments.browser.edit.is_none() {
+            let guide = ui.group(|ui| {
+                ui.strong("Temperature guide · Choose a color");
+                ui.label(format!("Selected · {}", f.name));
+                ui.label("Select another spool above or choose Next to inspect this color.");
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Back").clicked() {
+                        self.navigate(Panel::Assistant);
+                    }
+                    advance = ui.button("Next").clicked();
+                    if ui.button("Exit").clicked() {
+                        self.tutorial.temperature = None;
+                    }
+                });
+            });
+            if !ui.clip_rect().intersects(guide.response.rect) {
+                guide.response.scroll_to_me(Some(Align::Center));
+            }
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label(skin::strong(
                 format!(
@@ -170,7 +209,18 @@ impl App {
                 19.,
             ));
             for (parent, label) in [(false, "Edit color settings"), (true, "Edit parent")] {
-                if ui.button(label).clicked() {
+                let open = ui.button(label);
+                if !parent && self.tutorial.temperature.is_some() {
+                    ui.painter().rect_stroke(
+                        open.rect.expand(2.),
+                        4.,
+                        Stroke::new(2., skin::ACTION),
+                        egui::StrokeKind::Outside,
+                    );
+                }
+                if open.clicked() || (!parent && advance) {
+                    let guide = self.tutorial.temperature.filter(|_| !parent);
+                    self.tutorial.temperature = None;
                     self.filaments.browser.edit = Some(Edit {
                         selected: f.id.clone(),
                         expected: stock.shelf.eligible.clone(),
@@ -182,6 +232,7 @@ impl App {
                         },
                         custom: inheritance.custom.clone(),
                         reviewing: false,
+                        guide,
                     });
                 }
             }
@@ -239,10 +290,49 @@ impl App {
             } else {
                 f.name.clone()
             });
+            let changed = if edit.parent {
+                edit.values != group.defaults
+            } else {
+                edit.values != Print::from_color(f) || edit.custom != inheritance.custom
+            };
+            if let Some(step) = edit.guide {
+                let target = TEMPERATURES[step].label();
+                ui.strong(format!("Temperature guide · {} of 4 · {target}", step + 1));
+                ui.label("Override unlocks an inherited value. Exit leaves this editor open.");
+                ui.horizontal_wrapped(|ui| {
+                    let back = ui.add_enabled(step > 0 || !changed, egui::Button::new("Back"));
+                    let tip = "Review or cancel your edits before changing color";
+                    if back.on_disabled_hover_text(tip).clicked() {
+                        if step == 0 {
+                            close = true;
+                            self.tutorial.temperature = Some(0);
+                        } else {
+                            edit.guide = Some(step - 1);
+                        }
+                    }
+                    if ui
+                        .button(if step + 1 == TEMPERATURES.len() {
+                            "Finish"
+                        } else {
+                            "Next"
+                        })
+                        .clicked()
+                    {
+                        edit.guide = (step + 1 < TEMPERATURES.len()).then_some(step + 1);
+                    }
+                    if ui.button("Exit").clicked() {
+                        edit.guide = None;
+                    }
+                    if !changed && ui.button("Draft request in chat").clicked() {
+                        self.draft_temperature_request(&f.name, target);
+                        close = true;
+                    }
+                });
+            }
             ui.separator();
             let mut apply = None;
             egui::ScrollArea::vertical()
-                .max_height((size.y - 248.).max(120.))
+                .max_height((size.y - if edit.guide.is_some() { 405. } else { 248. }).max(90.))
                 .show(ui, |ui| {
                     if edit.reviewing {
                         let edits = edit.edits(&group, f);
@@ -286,15 +376,11 @@ impl App {
                         }
                     }
                 } else {
-                    let changed = if edit.parent {
-                        edit.values != group.defaults
-                    } else {
-                        edit.values != Print::from_color(f) || edit.custom != inheritance.custom
-                    };
                     if ui
                         .add_enabled(changed, egui::Button::new("Review changes"))
                         .clicked()
                     {
+                        edit.guide = None;
                         edit.reviewing = true;
                     }
                 }

@@ -3,6 +3,7 @@
 mod accounts;
 mod conversation;
 mod filament;
+mod guided;
 mod history;
 mod library;
 pub(crate) mod policy;
@@ -952,6 +953,9 @@ impl App {
                 return;
             }
         };
+        if photos.is_empty() && self.offer_help(&input, &trace) {
+            return;
+        }
         let target = match self.assistant.send_target() {
             Ok(target) => target,
             Err(e) => {
