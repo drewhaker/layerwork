@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.0-rc1 · 2026-12-27
+
+- Review source and destination mappings for 3MF imports, retain compatible plate assignments and compare an updated source on its own branch.
+- Create and edit blocks, cylinders, knobs and slotted pins using validated CadQuery templates. Save the source alongside the part.
+- Identify invalid slicer paths by application. The Ubuntu test archive now includes a separate-profile launcher.
+
 ## 0.29.0-rc1 · 2026-12-27
 
 - Compare two snapshots with synchronized 3D views and a summary of changes.
