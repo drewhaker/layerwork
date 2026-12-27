@@ -18,7 +18,9 @@ use uuid::Uuid;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
 mod discovery;
+mod native;
 mod package;
+pub use native::{write_native, NativePlate};
 mod plan;
 mod prusa;
 mod slicer;
@@ -386,12 +388,26 @@ fn publish(
             }
         }
     }
+    finish_export(dir, temp, name, sha256, manifest, before_publish)
+}
+
+fn finish_export(
+    dir: PathBuf,
+    temp: tempfile::TempDir,
+    name: String,
+    sha256: String,
+    manifest: Value,
+    before_publish: impl FnOnce(&Artifact) -> Result<()>,
+) -> Result<Artifact> {
+    let id = manifest["export_id"]
+        .as_str()
+        .context("Missing export identifier")?;
     let mut f = File::create_new(temp.path().join("manifest.json"))?;
     serde_json::to_writer_pretty(&mut f, &manifest)?;
     f.sync_all()?;
     drop(f);
     sync_directory(temp.path())?;
-    let dest = dir.join(&id);
+    let dest = dir.join(id);
     let artifact = Artifact {
         path: dest.join(&name),
         sha256,

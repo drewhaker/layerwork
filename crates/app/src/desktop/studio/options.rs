@@ -245,6 +245,7 @@ impl App {
             ui.label("No exports yet for this project.");
         }
         for Entry {
+            native,
             slicer,
             id,
             path,
@@ -262,25 +263,30 @@ impl App {
             };
             ui.label(format!("{status} · 3MF {}", filaments::short(id)));
             ui.horizontal_wrapped(|ui| {
-                if skin::action(
-                    ui,
-                    if *slicer == Slicer::PrusaSlicer {
-                        "Open in PrusaSlicer"
-                    } else {
-                        "Open in Studio"
-                    },
-                    "arrow-up-right",
-                    0.,
-                    44.,
-                    true,
-                )
-                .clicked()
+                if !native
+                    && skin::action(
+                        ui,
+                        if *slicer == Slicer::PrusaSlicer {
+                            "Open in PrusaSlicer"
+                        } else {
+                            "Open in Studio"
+                        },
+                        "arrow-up-right",
+                        0.,
+                        44.,
+                        true,
+                    )
+                    .clicked()
                 {
                     let exe = self.locations[slicer].session.clone();
+                    let target = ExportTarget::Slicer(*slicer);
                     let id = id.clone();
                     self.act("Launch Studio with saved 3MF", move |b| {
                         b.launch(&id, Path::new(&exe))?;
-                        Ok(keep_review("Launch requested"))
+                        Ok(Notice {
+                            completed_export: Some(target),
+                            ..keep_review("Launch requested")
+                        })
                     });
                 }
                 if skin::action(ui, "Reproduce 3MF", "copy", 0., 44., false).clicked() {

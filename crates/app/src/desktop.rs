@@ -35,7 +35,7 @@ use std::{
     sync::{mpsc, Arc},
     thread,
 };
-use studio::Handoff;
+use studio::{ExportTarget, Handoff};
 
 use crate::skin::{ACTION, INK};
 type Slots = BTreeMap<String, Option<u8>>;
@@ -51,6 +51,7 @@ struct Notice {
     show_studio: bool,
     preserve_handoff: bool,
     exported: Option<studio::Published>,
+    completed_export: Option<ExportTarget>,
     saved: Option<filaments::Saved>,
     copy_source: Option<projects::checkpoint::Source>,
     recent: Option<projects::Listing>,
@@ -179,6 +180,8 @@ struct App {
     return_panel: Panel,
     return_focus: ReturnFocus,
     studio_revision: String,
+    last_export: Option<ExportTarget>,
+    export_target: Option<ExportTarget>,
     panel: Panel,
     model_state: workspace::State,
     camera: Camera,
@@ -268,6 +271,8 @@ impl App {
             return_panel: Panel::Model,
             return_focus: ReturnFocus::None,
             studio_revision: "HEAD".into(),
+            last_export: ExportTarget::load(),
+            export_target: None,
             panel: Panel::Model,
             model_state: Default::default(),
             camera: Camera::default(),
@@ -584,6 +589,9 @@ impl App {
                     }
                     if let (Some(h), Some(receipt)) = (&mut self.handoff, n.exported) {
                         h.published(receipt);
+                    }
+                    if let Some(target) = n.completed_export {
+                        self.exported_to(target);
                     }
                     self.recipe = None;
                     self.preview = n.preview;
@@ -925,6 +933,13 @@ impl eframe::App for App {
 }
 impl App {
     fn frame(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|event| matches!(event, egui::Event::WindowFocused(true)))
+        }) {
+            self.last_export = ExportTarget::load();
+        }
         self.refresh_log_status(ctx);
         let identity = self.assistant.identity().map(str::to_owned);
         let remote = self.assistant.local_trace.is_none();

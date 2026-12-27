@@ -107,6 +107,9 @@ impl App {
     }
 
     pub(super) fn open_studio(&mut self) {
+        self.open_export(self.last_export);
+    }
+    pub(super) fn open_export(&mut self, target: Option<ExportTarget>) {
         if self.preview.is_some() {
             self.log
                 .start("Open Studio review")
@@ -116,6 +119,7 @@ impl App {
             return;
         }
         if self.panel != Panel::Studio && !self.busy && self.view.is_some() {
+            self.export_target = target;
             self.return_panel = self.panel;
             self.panel = Panel::Studio;
             if let Some(past) = &self.model_state.past {
@@ -387,7 +391,7 @@ impl App {
                 x += if small { 58. } else { 82. };
             }
         }
-        let studio_width = if small { 48. } else { 195. };
+        let studio_width = if small { 90. } else { 222. };
         let printer_width = if w < 975. { 47. } else { 295. };
         let end = w - if small { 8. } else { 13. };
         let printer_left = end - studio_width - printer_width - if small { 10. } else { 20. };
@@ -493,12 +497,41 @@ impl App {
             self.navigate(Panel::Settings);
         }
         let bounds = rect(bounds, end - studio_width, top, studio_width, 44.);
+        let current = printer.unwrap_or(self.defaults.printer);
         let label = if studio {
             "Close review"
-        } else if printer.is_some_and(|p| Slicer::for_printer(p) == Slicer::PrusaSlicer) {
-            "PrusaSlicer"
         } else {
-            "Open in Studio"
+            self.last_export
+                .unwrap_or_else(|| ExportTarget::Slicer(Slicer::for_printer(current)))
+                .label()
+        };
+        let bounds = if studio {
+            bounds
+        } else {
+            let split = bounds.right() - 42.;
+            let menu = hit(
+                ui,
+                "export choices",
+                bounds.with_min_x(split),
+                "Export targets",
+            )
+            .on_hover_text("Export targets");
+            ui.painter().rect_filled(
+                menu.rect,
+                8,
+                if menu.hovered() || menu.has_focus() {
+                    ACTION_HOVER
+                } else {
+                    ACTION
+                },
+            );
+            paint_icon(ui, menu.rect.center(), "chevron-down", 21., PAPER);
+            popup(ui, &menu, 395., |ui| {
+                if self.export_menu(ui, current, writable) {
+                    self.navigate(Panel::Settings);
+                }
+            });
+            bounds.with_max_x(split - 2.)
         };
         let r = hit(ui, "launch", bounds, label);
         let fill = if !writable && !studio {
@@ -521,20 +554,22 @@ impl App {
         if !small {
             text(
                 ui,
-                rect(bounds, 5., 0., 159., 44.),
+                bounds.shrink2(vec2(4., 0.)),
                 Align::Center,
                 label,
-                bold(20.),
+                bold(19.),
                 ink,
             );
         }
-        paint_icon(
-            ui,
-            bounds.right_center() - vec2(if small { 24. } else { 26. }, 0.),
-            if studio { "x" } else { "arrow-up-right" },
-            25.,
-            ink,
-        );
+        if small {
+            paint_icon(
+                ui,
+                bounds.center(),
+                if studio { "x" } else { "arrow-up-right" },
+                25.,
+                ink,
+            );
+        }
         if matches!(self.return_focus, ReturnFocus::Launcher) {
             r.request_focus();
             self.return_focus = ReturnFocus::None;
