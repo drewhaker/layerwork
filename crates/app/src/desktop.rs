@@ -1,6 +1,7 @@
 //! Native editor. One worker owns the project and serializes disk operations.
 mod assist;
 mod catalog;
+mod checkpoints;
 mod colors;
 mod create;
 mod diagnostics;
@@ -45,6 +46,7 @@ type Slots = BTreeMap<String, Option<u8>>;
 type Job = Box<dyn FnOnce(&mut Option<Bench>) -> Result<Notice> + Send>;
 #[derive(Default)]
 struct Notice {
+    saved_edit: Option<checkpoints::Saved>,
     branch_review: Option<Box<workspace::BranchReview>>,
     standalone_stock: Option<Arc<filaments::Stock>>,
     assistant: Option<assist::Update>,
@@ -160,6 +162,8 @@ pub enum Launch {
 }
 
 struct App {
+    direct_edit: bool,
+    saved_edit: Option<checkpoints::Saved>,
     recovery_notice: Option<String>,
     rail_collapsed: bool,
     panes: workspace::Panes,
@@ -257,6 +261,8 @@ impl App {
             .map(|s| (s, studio::Location::load(s)))
             .collect();
         let mut app = Self {
+            direct_edit: false,
+            saved_edit: None,
             recovery_notice: None,
             rail_collapsed: defaults.sidebar_collapsed,
             panes: Default::default(),
@@ -506,6 +512,8 @@ impl App {
                     let switched =
                         matches!((&self.view, &v), (Some(a), Some(b)) if a.branch != b.branch);
                     if project_changed || switched {
+                        self.saved_edit = None;
+                        self.direct_edit = false;
                         if project_changed {
                             self.recovery_notice = v
                                 .as_ref()
@@ -718,6 +726,9 @@ impl App {
                                 self.camera.fit_parts();
                             }
                         }
+                    }
+                    if n.saved_edit.is_some() {
+                        self.saved_edit = n.saved_edit;
                     }
                     if let Some(update) = n.assistant {
                         self.assistant_update(ctx, update, trace);
@@ -990,6 +1001,7 @@ impl App {
         self.library_scan_overlay(ctx);
         self.log_dialog(ctx);
         self.tutorial.show(ctx);
+        self.review_window(ctx);
         if let Some(message) = self.recovery_notice.clone() {
             egui::Window::new("Resume saved work").collapsible(false).resizable(false).show(ctx, |ui| {
                 ui.label(message);
