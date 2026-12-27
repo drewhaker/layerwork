@@ -390,6 +390,30 @@ mod tests {
     }
 
     #[test]
+    fn pattern_failure_records_only_the_allowlisted_position_and_headline() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let log = Log::new(home.path().join("debug-logs"));
+        log.set_enabled(true)?;
+        let error = anyhow::anyhow!(
+            "Pattern position 12 · Solid operation exceeds the detail budget. Simplify one of the inputs. Private mesh"
+        ).context("/private/model.stl");
+        log.start("Interpret assistant response").failed(&error);
+        let rows = events(&log)?;
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].status, "failed");
+        assert_eq!(
+            rows[1].reason.as_deref(),
+            Some("Pattern position 12 · Solid operation exceeds the detail budget.")
+        );
+        assert!(rows[1].chat.is_none() && rows[1].detail.is_none());
+        let text = log.read()?;
+        for omitted in ["Simplify", "Private mesh", "/private/model.stl"] {
+            assert!(!text.contains(omitted));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn actions_have_outcomes_and_only_chat_contributes_dynamic_text() -> Result<()> {
         let home = tempfile::tempdir()?;
         let log = Log::new(home.path().join("debug-logs"));

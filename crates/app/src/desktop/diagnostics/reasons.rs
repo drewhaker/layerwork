@@ -149,16 +149,46 @@ const HEADLINES: &[&str] = &[
     "The regenerated file differs from its receipt.",
 ];
 
+// Match the complete first sentence against constants, including the
+// one-based copy number. Never interpolate a prefix, position or reason
+// from a provider response, file or model into the diagnostic.
+macro_rules! pattern_failures {
+    ($($n:literal),+) => {
+        &[$(
+            concat!("Pattern position ", $n, " · Solid operation exceeds the detail budget."),
+            concat!("Pattern position ", $n, " · Solid result exceeds the detail budget or has open edges."),
+            concat!("Pattern position ", $n, " · The joined feature needs to overlap the part."),
+            concat!("Pattern position ", $n, " adds no material."),
+        )+]
+    };
+}
+const PATTERN_FAILURES: &[&str] =
+    pattern_failures!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
+
 fn known(message: &str) -> Option<&'static str> {
     // The adapter appends HTTP details after the first sentence. A handoff
     // may prepend the one-based plate number to the underlying error.
     let message = message
         .strip_prefix("Plate ")
-        .or_else(|| message.strip_prefix("Pattern position "))
         .and_then(|s| s.split_once(" · "))
         .filter(|(n, _)| n.parse::<usize>().is_ok())
         .map_or(message, |(_, detail)| detail);
     let first = message.split(". ").next()?.trim_end_matches('.');
+    let first = if let Some(position) = first.strip_prefix("Pattern position ") {
+        if let Some(reason) = PATTERN_FAILURES
+            .iter()
+            .find(|s| s.trim_end_matches('.') == first)
+        {
+            return Some(reason);
+        }
+        // Preserve the general explanation without the position for all
+        // other recognized errors, including noncanonical numeric prefixes.
+        let (number, detail) = position.split_once(" · ")?;
+        number.parse::<usize>().ok()?;
+        detail
+    } else {
+        first
+    };
     if let Some(reason) = HEADLINES.iter().find(|s| s.trim_end_matches('.') == first) {
         return Some(reason);
     }
@@ -440,6 +470,41 @@ mod tests {
         assert_eq!(
             explain(&error),
             "The selected filament revision is no longer available in Inventory."
+        );
+    }
+
+    #[test]
+    fn only_canonical_pattern_positions_keep_their_number() {
+        let budget = "Solid operation exceeds the detail budget.";
+        for n in 1..=16 {
+            let expected = format!("Pattern position {n} · {budget}");
+            let err = anyhow!("{expected} Simplify one of the inputs. /private/file")
+                .context("Private project and request");
+            assert_eq!(explain(&err), expected);
+        }
+        for n in ["0", "17", "0001", "+2", "9999"] {
+            assert_eq!(explain(&anyhow!("Pattern position {n} · {budget}")), budget);
+        }
+        for msg in [
+            "Pattern position private · Solid operation exceeds the detail budget.",
+            "Pattern position 3 · /private/model.stl",
+            "Pattern position 2 · Solid operation exceeds the detail budget /private/file",
+            "Pattern position 5 · Solid operation failed: private mesh details",
+            "Pattern position 7 · Pattern position 6 · Solid operation exceeds the detail budget.",
+        ] {
+            assert_eq!(explain(&anyhow!(msg)), UNKNOWN);
+        }
+        assert_eq!(
+            explain(&anyhow!("Plate 2 · Pattern position 16 adds no material")),
+            "Pattern position 16 adds no material."
+        );
+        let overlap = "Pattern position 1 · The joined feature needs to overlap the part.";
+        assert_eq!(explain(&anyhow!("{overlap} private context")), overlap);
+        assert_eq!(
+            explain(&anyhow!(
+                "Pattern position 4 · Solid result exceeds the detail budget or has open edges"
+            )),
+            "Pattern position 4 · Solid result exceeds the detail budget or has open edges."
         );
     }
 
