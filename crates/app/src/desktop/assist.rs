@@ -358,6 +358,9 @@ impl Assistant {
     }
 
     pub(super) fn reset_project(&mut self) {
+        self.names = Default::default();
+        self.status.clear();
+        self.error = false;
         self.scan = None;
         self.invalidate();
         self.forget_history();
@@ -844,7 +847,9 @@ impl App {
                     }
                     result.assistant =
                         Some(Update::Answer(review.title.clone(), packet.trace.clone()));
-                    result.preview = Some(Preview::from_review(b, *review, true)?);
+                    let mut preview = Preview::from_review(b, *review, true)?;
+                    preview.request_intent = packet.request.intent;
+                    result.preview = Some(preview);
                 }
                 Answer::Explanation(text) => {
                     result.assistant = Some(Update::Answer(text, packet.trace.clone()))
@@ -1140,5 +1145,19 @@ mod tests {
         assistant.invalidate();
         assert_eq!(assistant.input.prompt, "Recolor the pin");
         Ok(())
+    }
+
+    #[test]
+    fn changing_projects_clears_reference_names_and_private_status() {
+        let mut a = Assistant::default();
+        a.turns.push(("question".into(), "answer".into()));
+        a.names = ["private branch".into(), "private tag".into()];
+        a.status = "private request error".into();
+        a.error = true;
+        a.live_input = Some(Input::default());
+        a.reset_project();
+        assert!(a.names.iter().all(String::is_empty));
+        assert!(a.turns.is_empty() && a.status.is_empty() && a.live_input.is_none());
+        assert!(!a.error);
     }
 }

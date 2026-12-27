@@ -551,6 +551,7 @@ impl App {
                                     )
                                 });
                             self.research = Default::default();
+                            self.knowledge = Default::default();
                             self.assistant.reset_project();
                         } else if let Some(after) = &v {
                             self.assistant.branch_changed(after);
@@ -613,6 +614,9 @@ impl App {
                     }
                     self.error = true;
                     self.assistant.reset_project();
+                    self.knowledge = Default::default();
+                    self.saved_edit = None;
+                    self.direct_edit = false;
                     self.preview = None;
                     self.comparison = None;
                     self.handoff = None;
