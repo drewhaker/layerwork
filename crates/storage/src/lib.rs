@@ -958,7 +958,9 @@ mod backup;
 pub use backup::restore;
 
 mod branches;
+mod graph;
 pub use branches::{BranchDeletion, DeletedBranch, MergeHeads};
+pub use graph::{request_id, HistoryNode};
 
 mod evidence;
 pub use evidence::TestObservation;

@@ -284,3 +284,9 @@ In **Settings → Validation → Advanced** select **Check active plate**. **Dia
 Coverage is limited to native PrusaSlicer 2.7.2 on Linux x86-64 with one MK4S filament and a 0.4 mm nozzle. An unavailable CLI or unsupported combination cannot pass. The check compares first and subsequent nozzle and bed setpoints on extruding perimeter moves, first-layer and wall speeds, and the volumetric ceiling. The report counts reduced speeds separately. Small perimeters and cooling can reduce actual feed below configured speeds. The check does not establish full print quality or validate unrelated travel, infill or custom start commands.
 
 The [real slice excerpt](https://github.com/drewhaker/layerwork/blob/0.26.0-rc1/crates/slicing/tests/fixtures/mk4s-2.7.2.gcode) contains the first two layers and selected settings from Layerwork’s synthetic MK4S fixture, sliced with the Ubuntu 24.04 amd64 PrusaSlicer 2.7.2 package. Use it only for parser tests. Run `cargo test --locked -p layerwork-slicing` for offline coverage. The ignored native test takes `LAYERWORK_TEST_PRUSA` (absolute executable path) and `LAYERWORK_TEST_3MF` (the matching trusted local Layerwork fixture with 207/205 °C nozzle, 58/55 °C bed and 22/40/72 mm/s speeds).
+
+## Inspect a request in history
+
+Expand **Project history**. **Timeline** groups checkpoints that share an Assistant request ID. Expand a group to inspect each milestone. **Graph** shows local branch and tag tips with their actual parent connections, including merge parents. Hover a checkpoint to see the full timestamp, author, ID and recorded validation. Older commits with no validation trailer are marked **Unchecked**.
+
+Select a graph node to inspect that saved model. Check its plates and materials, try **Create branch** from the checkpoint or choose **Back to latest** to return to the working draft. Use **Compare** to inspect differences.
