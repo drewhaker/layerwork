@@ -562,18 +562,80 @@ impl Design {
         }
     }
 
+    /// Copy into the selected plate, without changing the source selection or
+    /// applying a printer-dependent transform.
+    pub fn copy_part_from(
+        &mut self,
+        source_plate: usize,
+        id: &str,
+        new_id: String,
+        offset_mm: [f64; 3],
+    ) -> Result<()> {
+        ensure!(
+            (1..=self.count()).contains(&source_plate),
+            "Choose a source plate"
+        );
+        let mut part = self
+            .plates()
+            .nth(source_plate - 1)
+            .and_then(|s| s.parts.iter().find(|p| p.id == id))
+            .context("Choose a part on the source plate")?
+            .clone();
+        part.id = new_id.clone();
+        part.name.push_str(" copy");
+        for (value, offset) in part.placement.xyz.iter_mut().zip(offset_mm) {
+            *value += offset;
+        }
+        self.apply_edit(layerwork_domain::Edit::Add(part))?;
+        self.inherit_part(id, &new_id);
+        Ok(())
+    }
+
+    fn check_single_color(&self, id: &str) -> bool {
+        !self.colors.contains_key(id) && !self.links.contains_key(id)
+    }
+
+    pub fn union_pattern(
+        &mut self,
+        target: &str,
+        tool: &str,
+        offsets_mm: &[[f64; 3]],
+    ) -> Result<()> {
+        ensure!(
+            self.check_single_color(target) && self.check_single_color(tool),
+            "Assign one color to each part before combining solids"
+        );
+        let index = |id: &str| {
+            self.scene
+                .parts
+                .iter()
+                .position(|p| p.id == id)
+                .context("Choose two parts on the active plate")
+        };
+        let (base, operand) = (index(target)?, index(tool)?);
+        let shape = self.scene.parts[base]
+            .union_pattern(&self.scene.parts[operand], offsets_mm)
+            .map_err(anyhow::Error::msg)?;
+        self.apply_edit(layerwork_domain::Edit::Reshape {
+            id: target.into(),
+            shape,
+        })?;
+        // As for a single Boolean, retain attribution for the consumed operand.
+        self.scene.parts.remove(operand);
+        Ok(())
+    }
+
     pub fn apply_edit(&mut self, edit: layerwork_domain::Edit) -> Result<()> {
         use layerwork_domain::{Edit, Proposal};
         // A modeling split or boolean changes topology and part identity.
         // Require a deliberate choice before discarding an existing layout.
-        let single = |id: &str| !self.colors.contains_key(id) && !self.links.contains_key(id);
         match &edit {
             Edit::Split { id, .. } => ensure!(
-                single(id),
+                self.check_single_color(id),
                 "Assign one color before splitting this part into separate objects"
             ),
             Edit::Boolean { target, tool, .. } => ensure!(
-                single(target) && single(tool),
+                self.check_single_color(target) && self.check_single_color(tool),
                 "Assign one color to each part before combining solids"
             ),
             _ => {}
