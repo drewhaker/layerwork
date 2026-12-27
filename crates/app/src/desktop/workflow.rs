@@ -10,6 +10,7 @@ use std::{
 };
 
 mod branch_chat;
+mod filament_chat;
 mod holder;
 mod providers;
 mod tutorial;

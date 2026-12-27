@@ -89,7 +89,9 @@ impl Location {
         if self.saved == self.draft {
             return Ok(None);
         }
-        Self::normalize(&self.draft).map(Some)
+        Self::normalize(&self.draft)
+            .with_context(|| format!("Check the {} executable", self.slicer.name()))
+            .map(Some)
     }
 
     fn normalize(value: &str) -> Result<String> {
