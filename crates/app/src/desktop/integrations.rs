@@ -250,7 +250,20 @@ fn version(tool: Tool, path: &Path, timeout: Duration) -> Result<Status> {
             cmd.env(var, value);
         }
     }
-    let mut child = cmd.spawn()?;
+    // A recently installed executable can still have a writer while another
+    // process is forking. Retry only this transient, pre-exec failure.
+    let started = Instant::now();
+    let mut child = loop {
+        match cmd.spawn() {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && started.elapsed() < timeout.min(Duration::from_millis(200)) =>
+            {
+                thread::sleep(Duration::from_millis(5));
+            }
+            result => break result?,
+        }
+    };
     let stdout = child.stdout.take().context("No version channel")?;
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
@@ -259,7 +272,6 @@ fn version(tool: Tool, path: &Path, timeout: Duration) -> Result<Status> {
             let _ = tx.send(output);
         }
     });
-    let started = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(exit)) if exit.success() => break,
@@ -495,7 +507,9 @@ mod tests {
             version(tool, &program, Duration::from_secs(2))?,
             Status::Version("2.5.3".into())
         );
+        let program = temp.path().join("slow tool");
         fs::write(&program, b"#!/bin/sh\nexec sleep 2\n")?;
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700))?;
         assert_eq!(
             version(tool, &program, Duration::from_millis(50))?,
             Status::Failed

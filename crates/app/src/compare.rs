@@ -48,9 +48,9 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
     }
     let before = index(a);
     let after = index(b);
-    for (id, (_, old)) in &before {
+    for (id, (source, old)) in &before {
         if !after.contains_key(id) {
-            changes.push(format!("Removed {} ({id})", old.name));
+            changes.push(format!("Removed {} ({id}) · Plate {source}", old.name));
         }
     }
     for (id, (destination, part)) in after {
@@ -74,11 +74,17 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
                 ));
             }
         } else {
-            changes.push(format!("Added {} ({id})", part.name));
+            changes.push(format!("Added {} ({id}) · Plate {destination}", part.name));
             if b.colors.contains_key(&part.id) {
                 changes.push(format!("{} · {}", part.name, paint(b, part)));
             }
         }
+    }
+    if a.concept != b.concept {
+        changes.push("Approved design concept changed".into());
+    }
+    if a.cad_sources != b.cad_sources {
+        changes.push("CadQuery templates changed".into());
     }
     if a.instances != b.instances {
         changes.push("Physical printer configuration changed".into());
