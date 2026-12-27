@@ -1,4 +1,4 @@
-use crate::{BooleanOp, FitOptions, Part, Placement, Proposal, Scene, Shape};
+use crate::{BooleanOp, Change, FitOptions, Part, Placement, Proposal, Scene, Shape, SolidBudget};
 use glam::{DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 
@@ -225,32 +225,46 @@ impl Proposal {
     /// Invalid geometry is rejected here. Printable area errors are available
     /// via preview().fit_with(opts), allowing the user to correct placement.
     pub fn edit_with(scene: &Scene, edit: Edit, opts: &FitOptions) -> Result<Self, String> {
+        Self::edit_with_budget(scene, edit, opts, SolidBudget::default())
+    }
+
+    pub fn edit_with_budget(
+        scene: &Scene,
+        edit: Edit,
+        opts: &FitOptions,
+        budget: SolidBudget,
+    ) -> Result<Self, String> {
         if !scene.parts.is_empty() {
             scene.check_layout(opts)?;
         }
         let mut after = scene.clone();
-        let joined = match &edit {
-            Edit::Boolean {
-                target,
-                op: BooleanOp::Union,
-                ..
-            } => Some(target.clone()),
-            _ => None,
+        let changed = match &edit {
+            Edit::Boolean { target, .. } => vec![(target.clone(), Change::Added(1))],
+            Edit::Split { id, new_id, .. } => vec![
+                (id.clone(), Change::Added(1)),
+                (new_id.clone(), Change::Added(1)),
+            ],
+            Edit::Reshape { id, .. } => {
+                let previous = &scene.parts[scene.part_index(id)?].shape;
+                vec![(id.clone(), Change::Reshaped(Some(previous)))]
+            }
+            Edit::Add(part) => vec![(part.id.clone(), Change::Reshaped(None))],
+            _ => Vec::new(),
         };
         after.run_edit(edit, opts)?;
         if !after.parts.is_empty() {
             after.check_layout(opts)?;
         }
-        for part in &after.parts {
+        for part in &mut after.parts {
             check_text("part ID", &part.id)?;
             check_text("name", &part.name)?;
             check_text("material", &part.material)?;
-            // Check overlap only for the new join. Older recipes can contain
-            // several disconnected shells and must remain readable.
-            let new_joins = usize::from(joined.as_ref() == Some(&part.id));
-            part.shape
-                .tessellate(0, new_joins)?
-                .placed(part.placement)?;
+            let mesh = if let Some((_, change)) = changed.iter().find(|(id, _)| *id == part.id) {
+                part.shape.prepare_change(*change, budget)?
+            } else {
+                part.mesh()?
+            };
+            mesh.placed(part.placement)?;
         }
         Ok(Self {
             base: scene.clone(),

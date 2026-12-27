@@ -1,6 +1,6 @@
 //! A color boundary needs the same triangles on both sides. Independent
 //! boolean sections can simplify collinear boundary vertices differently.
-use super::{cut_coordinate, signed_volume, MAX_SOLID_TRIANGLES};
+use super::{cut_coordinate, signed_volume};
 use crate::{mesh::Builder, Axis, Mesh, Part, FIT_EPSILON};
 use glam::DVec3;
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
@@ -12,6 +12,7 @@ const AMBIGUOUS: &str =
 const BUDGET: &str = "Color region exceeds the triangle budget. Simplify the source mesh.";
 type Point = [f64; 3];
 const MAX_BANDS: usize = 4;
+const MAX_REGION_TRIANGLES: usize = 250_000;
 
 impl Part {
     /// Cut in printer coordinates, offset from the placed part's minimum on
@@ -34,7 +35,7 @@ impl Part {
             return Err("Choose one to three color boundaries".into());
         }
         let mut source = self.placed_mesh()?;
-        if source.triangles.len() > MAX_SOLID_TRIANGLES {
+        if source.triangles.len() > MAX_REGION_TRIANGLES {
             return Err("Color regions support up to 250,000 triangles per part. Choose a simpler mesh or apply one color to the whole part.".into());
         }
         let bounds = source.extents();
@@ -253,7 +254,7 @@ fn check_precision(mesh: &Mesh) -> Result<(), String> {
 }
 
 fn append(mesh: &mut Mesh, triangle: [u32; 3]) -> Result<(), String> {
-    if mesh.triangles.len() >= MAX_SOLID_TRIANGLES {
+    if mesh.triangles.len() >= MAX_REGION_TRIANGLES {
         return Err(BUDGET.into());
     }
     mesh.triangles.push(triangle);

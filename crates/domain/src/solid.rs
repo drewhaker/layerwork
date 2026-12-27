@@ -2,14 +2,14 @@ use crate::{cuboid, Axis, Mesh, Part, Placement, Scene, Shape, FIT_EPSILON};
 use golf_boolmesh::prelude::{compute_boolean, Manifold, OpType};
 use serde::{Deserialize, Serialize};
 
+mod budget;
+pub use budget::SolidBudget;
+pub(crate) use budget::{Change, Features};
 mod regions;
 
-// Topology work allocates adjacency and triangulation structures that the
-// read-only mesh, preview and export paths don't need.
-const MAX_SOLID_TRIANGLES: usize = 250_000;
-const MAX_INPUT_TRIANGLES: usize = 125_000;
+// Keep the CPU work guard independent of the per-device memory allowance.
 const MAX_TRIANGLE_PAIRS: usize = 64_000_000;
-const TOO_DETAILED: &str = "Solid operation exceeds the detail budget. Simplify one of the inputs.";
+const TOO_DETAILED: &str = "Solid operation exceeds the detail budget. Too many triangle pairs need checking. Separate the copies or simplify one of the inputs.";
 
 #[derive(Clone, Copy)]
 enum Scope {
@@ -79,10 +79,14 @@ fn operand(mesh: &Mesh) -> Result<Manifold, String> {
         .map_err(|_| "A solid needs a closed mesh with consistent edges".into())
 }
 
-fn evaluate(a: &Mesh, b: &Mesh, op: OpType, scope: Scope) -> Result<Mesh, String> {
-    if a.triangles.len().saturating_add(b.triangles.len()) > MAX_INPUT_TRIANGLES {
-        return Err(TOO_DETAILED.into());
-    }
+fn evaluate(
+    a: &Mesh,
+    b: &Mesh,
+    op: OpType,
+    scope: Scope,
+    budget: SolidBudget,
+) -> Result<Mesh, String> {
+    budget.check_input(a.triangles.len().saturating_add(b.triangles.len()))?;
     a.validate()?;
     b.validate()?;
     if a.triangles.len().saturating_mul(b.triangles.len()) > MAX_TRIANGLE_PAIRS
@@ -97,8 +101,9 @@ fn evaluate(a: &Mesh, b: &Mesh, op: OpType, scope: Scope) -> Result<Mesh, String
         compute_boolean(&left, &right, op).map_err(|e| format!("Solid operation failed: {e}"))
     })
     .map_err(|_| "Solid operation failed. Check both meshes for overlapping faces.")??;
-    if result.nf > MAX_SOLID_TRIANGLES || !result.is_manifold() {
-        return Err("Solid result exceeds the detail budget or has open edges".into());
+    budget.check_output(result.nf)?;
+    if !result.is_manifold() {
+        return Err("Solid result has open edges.".into());
     }
     let mesh = Mesh {
         vertices: result.ps.iter().map(|point| point.to_array()).collect(),
@@ -117,8 +122,14 @@ fn evaluate(a: &Mesh, b: &Mesh, op: OpType, scope: Scope) -> Result<Mesh, String
     Ok(mesh)
 }
 
-fn join(a: &Mesh, b: &Mesh, require_overlap: bool, scope: Scope) -> Result<Mesh, String> {
-    let result = evaluate(a, b, OpType::Add, scope)?;
+fn join(
+    a: &Mesh,
+    b: &Mesh,
+    require_overlap: bool,
+    scope: Scope,
+    budget: SolidBudget,
+) -> Result<Mesh, String> {
+    let result = evaluate(a, b, OpType::Add, scope, budget)?;
     if require_overlap
         && signed_volume(&result) >= (signed_volume(a) + signed_volume(b)) * (1. - 1e-10)
     {
@@ -132,11 +143,12 @@ pub(crate) fn combine(
     b: &Mesh,
     op: BooleanOp,
     require_overlap: bool,
+    budget: SolidBudget,
 ) -> Result<Mesh, String> {
     match op {
-        BooleanOp::Union => join(a, b, require_overlap, Scope::Whole),
+        BooleanOp::Union => join(a, b, require_overlap, Scope::Whole, budget),
         BooleanOp::Cut => {
-            let result = evaluate(a, b, OpType::Subtract, Scope::Whole)?;
+            let result = evaluate(a, b, OpType::Subtract, Scope::Whole, budget)?;
             if signed_volume(&result) >= signed_volume(a) * (1. - 1e-12) {
                 return Err(
                     "The cutting tool does not remove material. Check its placement.".into(),
@@ -156,7 +168,13 @@ fn cut_coordinate(bounds: crate::Bounds, axis: Axis, offset: f64) -> Result<f64,
     Ok(bounds.min[index] + offset)
 }
 
-pub(crate) fn section(source: &Mesh, axis: Axis, offset: f64, upper: bool) -> Result<Mesh, String> {
+pub(crate) fn section(
+    source: &Mesh,
+    axis: Axis,
+    offset: f64,
+    upper: bool,
+    budget: SolidBudget,
+) -> Result<Mesh, String> {
     let bounds = source.extents();
     let index = axis.index();
     let cut = cut_coordinate(bounds, axis, offset)?;
@@ -173,7 +191,7 @@ pub(crate) fn section(source: &Mesh, axis: Axis, offset: f64, upper: bool) -> Re
         xyz: low,
         ..Placement::default()
     })?;
-    evaluate(source, &clip, OpType::Intersect, Scope::Whole)
+    evaluate(source, &clip, OpType::Intersect, Scope::Whole, budget)
 }
 
 impl Placement {
@@ -205,6 +223,15 @@ impl Part {
     /// Evaluate a pattern once. Storing the finished local mesh avoids a deep
     /// Boolean tree and repeated copies of a potentially large source recipe.
     pub fn union_pattern(&self, tool: &Part, offsets_mm: &[[f64; 3]]) -> Result<Shape, String> {
+        self.union_pattern_with_budget(tool, offsets_mm, SolidBudget::default())
+    }
+
+    pub fn union_pattern_with_budget(
+        &self,
+        tool: &Part,
+        offsets_mm: &[[f64; 3]],
+        budget: SolidBudget,
+    ) -> Result<Shape, String> {
         if self.id == tool.id {
             return Err("Choose different parts for the base and tool".into());
         }
@@ -227,7 +254,7 @@ impl Part {
             let placed = operand
                 .clone()
                 .placed(self.placement.relative_tool(placement))?;
-            let joined = join(&base, &placed, true, Scope::Pattern)
+            let joined = join(&base, &placed, true, Scope::Pattern, budget)
                 .map_err(|e| format!("Pattern position {} · {e}", i + 1))?;
             if signed_volume(&joined) <= signed_volume(&base) * (1. + 1e-12) {
                 return Err(format!("Pattern position {} adds no material", i + 1));
