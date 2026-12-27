@@ -837,7 +837,11 @@ impl App {
             match answer {
                 Answer::Branch(action, text) => {
                     policy::Policy::write_allowed(Intent::History)?;
-                    result = workspace::BranchReview::open(b, action, Some(packet.trace.clone()))?;
+                    result = workspace::BranchReview::open(
+                        b,
+                        action,
+                        Some((packet.trace.clone(), packet.request.intent)),
+                    )?;
                     result.destination = Some(Panel::Assistant);
                     result.assistant = Some(Update::Answer(text, packet.trace.clone()));
                 }

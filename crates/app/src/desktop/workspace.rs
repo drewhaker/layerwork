@@ -62,6 +62,8 @@ pub(super) struct State {
     pub dialog: Option<Dialog>,
     pub expanded: bool,
     branches_folded: bool,
+    merge_picker: Option<egui::Id>,
+    merge_filter: String,
     graph: bool,
     pub comparison_target: Option<String>,
     requests: std::collections::BTreeSet<String>,
@@ -267,6 +269,7 @@ impl App {
         if self.pending_preview() {
             return;
         }
+        self.model_state.merge_picker = None;
         self.model_state.dialog = Some(d);
         self.model_state.focus_name = true;
         self.model_state.branch_message.clear();

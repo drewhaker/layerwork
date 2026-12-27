@@ -11,14 +11,14 @@ mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Side {
-    Main,
+    Destination,
     Branch,
 }
 
 pub(crate) struct Conflict {
     key: String,
     pub title: String,
-    pub main: String,
+    pub destination: String,
     pub branch: String,
     pub choice: Option<Side>,
 }
@@ -49,9 +49,9 @@ impl MergeReview {
 }
 
 impl Bench {
-    pub fn preview_merge(&self, name: &str) -> Result<MergeReview> {
+    pub fn preview_merge(&self, name: &str, destination: &str) -> Result<MergeReview> {
         self.writable()?;
-        let heads = self.project.preview_merge_into_main(name)?;
+        let heads = self.project.preview_merge_into(name, destination)?;
         self.resolve_merge(MergeReview {
             heads,
             conflicts: vec![],
@@ -65,26 +65,29 @@ impl Bench {
         self.writable()?;
         ensure!(
             self.base()? == review.owner
-                && self.project.preview_merge_into_main(&review.heads.source)? == review.heads,
+                && self
+                    .project
+                    .preview_merge_into(&review.heads.source, &review.heads.destination)?
+                    == review.heads,
             "The project changed. Preview the merge again."
         );
         review.preview = None;
         let load = |id: &str| Design::read_supported(&self.project.scene(id)?);
         let base = load(&review.heads.base)?;
-        let main = load(&review.heads.main)?;
+        let destination = load(&review.heads.target)?;
         let branch = load(&review.heads.incoming)?;
         review.answers = review.choices();
         let mut resolver = Resolver {
             answers: &review.answers,
             conflicts: vec![],
         };
-        let design = resolver.combine(&base, &main, &branch)?;
+        let design = resolver.combine(&base, &destination, &branch)?;
         // Never approve a provisional choice. A resolution changes the actual
         // merged geometry, so calculate and show a fresh preview first.
         if resolver.conflicts.iter().all(|c| c.choice.is_some()) {
             design.validate()?;
             review.preview = Some(Preview {
-                changes: changes(&main, &design),
+                changes: changes(&destination, &design),
                 design,
             });
         }
@@ -93,7 +96,7 @@ impl Bench {
         Ok(review)
     }
 
-    pub fn merge_into_main(&mut self, review: MergeReview) -> Result<String> {
+    pub fn merge_into(&mut self, review: MergeReview) -> Result<String> {
         self.writable()?;
         ensure!(
             self.base()? == review.owner,
@@ -106,30 +109,28 @@ impl Bench {
         let design = review.preview.context("Missing merge preview")?.design;
         design.supported()?;
         design.validate()?;
-        let commit = self
-            .project
-            .merge_into_main(&review.heads, &design.bytes()?)?;
+        let commit = self.project.merge_into(&review.heads, &design.bytes()?)?;
         self.reload()
             .context("The merge was saved. Reopen the project to refresh it.")?;
         Ok(commit)
     }
 }
 
-fn changes(main: &Design, merged: &Design) -> Vec<String> {
-    let mut result = compare::revisions(main, merged);
-    if main.sources != merged.sources
-        || main.origin_refs != merged.origin_refs
-        || main.origins != merged.origins
+fn changes(destination: &Design, merged: &Design) -> Vec<String> {
+    let mut result = compare::revisions(destination, merged);
+    if destination.sources != merged.sources
+        || destination.origin_refs != merged.origin_refs
+        || destination.origins != merged.origins
     {
         result.push("Imported files or source information changed".into());
     }
-    for id in main
+    for id in destination
         .profiles
         .keys()
         .chain(merged.profiles.keys())
         .collect::<BTreeSet<_>>()
     {
-        match (main.profiles.get(id), merged.profiles.get(id)) {
+        match (destination.profiles.get(id), merged.profiles.get(id)) {
             (None, Some(f)) => result.push(format!("Added filament · {}", f.name)),
             (Some(f), None) => result.push(format!("Removed filament · {}", f.name)),
             (Some(old), Some(f)) if old != f => {
@@ -138,10 +139,10 @@ fn changes(main: &Design, merged: &Design) -> Vec<String> {
             _ => {}
         }
     }
-    if result.is_empty() && !main.plates().eq(merged.plates()) {
+    if result.is_empty() && !destination.plates().eq(merged.plates()) {
         result.push("Plate layout changed".into());
     }
-    if main.active != merged.active {
+    if destination.active != merged.active {
         result.push(format!("Opens on plate {}", merged.plate()));
     }
     result
@@ -290,29 +291,29 @@ impl Resolver<'_> {
         values: [T; 3],
         describe: impl Fn(T, Side) -> String,
     ) -> T {
-        let [base, main, branch] = values;
-        if main == branch || branch == base {
-            return main;
+        let [base, destination, branch] = values;
+        if destination == branch || branch == base {
+            return destination;
         }
-        if main == base {
+        if destination == base {
             return branch;
         }
         let choice = self.answers.get(&key).copied();
         self.conflicts.push(Conflict {
             key,
             title: title.into(),
-            main: describe(main, Side::Main),
+            destination: describe(destination, Side::Destination),
             branch: describe(branch, Side::Branch),
             choice,
         });
         if choice == Some(Side::Branch) {
             branch
         } else {
-            main
+            destination
         }
     }
 
-    fn whole(&mut self, main: &Design, branch: &Design, reason: String) -> Design {
+    fn whole(&mut self, destination: &Design, branch: &Design, reason: String) -> Design {
         let summary = |d: &Design| {
             format!(
                 "Complete project\nPlates {}  ·  Parts {}",
@@ -326,36 +327,36 @@ impl Resolver<'_> {
         self.conflicts.push(Conflict {
             key,
             title: reason,
-            main: summary(main),
+            destination: summary(destination),
             branch: summary(branch),
             choice,
         });
         if choice == Some(Side::Branch) {
             branch.clone()
         } else {
-            main.clone()
+            destination.clone()
         }
     }
 
     // A previous merge may have appended an entire branch plate because
-    // main took its original number. A new part has no prior destination.
+    // the destination took its original number. A new part has no prior destination.
     // Let the user decide whether additions belong with the old group or
     // on the same numbered plate. Never infer a move from a single name.
     fn plate_destinations(
         &mut self,
         base: &Design,
-        main: &Design,
+        destination: &Design,
         branch: &Design,
     ) -> BTreeMap<usize, usize> {
         let mut changed = BTreeMap::new();
-        if main.count() <= base.count() || branch.count() < base.count() {
+        if destination.count() <= base.count() || branch.count() < base.count() {
             return changed;
         }
         let old_ids: BTreeSet<_> = base
             .plates()
             .flat_map(|p| p.parts.iter().map(|v| &v.id))
             .collect();
-        let appended: Vec<_> = main
+        let appended: Vec<_> = destination
             .plates()
             .enumerate()
             .skip(base.count())
@@ -385,12 +386,12 @@ impl Resolver<'_> {
             let Some(&(target, _)) = appended.iter().find(|(_, ids)| ids == &members) else {
                 continue;
             };
-            let destination = self.choose(
+            let chosen_plate = self.choose(
                 format!("align-{i}"),
                 format!("Destination of additions or settings from plate {}", i + 1),
                 [None, Some(i), Some(target)],
                 |_, side| match side {
-                    Side::Main => format!("Keep plate number {} on main", i + 1),
+                    Side::Destination => format!("Keep plate number {} on the destination", i + 1),
                     Side::Branch => format!(
                         "Keep the group together on plate {} with {}",
                         target + 1,
@@ -398,23 +399,27 @@ impl Resolver<'_> {
                     ),
                 },
             );
-            if destination == Some(target) {
+            if chosen_plate == Some(target) {
                 changed.insert(i, target);
             }
         }
         changed
     }
 
-    fn combine(&mut self, base: &Design, main: &Design, branch: &Design) -> Result<Design> {
+    fn combine(&mut self, base: &Design, destination: &Design, branch: &Design) -> Result<Design> {
         // A combined result that exceeds a project limit may have required a
         // whole-project choice after resolving individual conflicts.
         if self.answers.contains_key("whole") {
-            return Ok(self.whole(main, branch, "Keep one complete project on main.".into()));
+            return Ok(self.whole(
+                destination,
+                branch,
+                "Choose one complete project to keep.".into(),
+            ));
         }
         // Plate numbers are positional. A simultaneous removal and change can
         // renumber the same part twice. Let the user pick the complete project
         // instead of silently assigning material or geometry to the wrong bed.
-        let removed = main.count() < base.count() || branch.count() < base.count();
+        let removed = destination.count() < base.count() || branch.count() < base.count();
         let same = |a: &Design, b: &Design| {
             a.plates().eq(b.plates())
                 && a.links == b.links
@@ -422,24 +427,25 @@ impl Resolver<'_> {
                 && a.sources == b.sources
                 && a.origins == b.origins
         };
-        if removed && !same(main, branch) && !same(main, base) && !same(branch, base) {
+        if removed && !same(destination, branch) && !same(destination, base) && !same(branch, base)
+        {
             return Ok(self.whole(
-                main, branch,
-                "A plate was removed during another layout change. Choose one complete project to keep on main.".into(),
+                destination, branch,
+                "A plate was removed during another layout change. Choose one complete project to keep.".into(),
             ));
         }
-        // Independently added plates remain separate. Keep the main numbering
+        // Independently added plates remain separate. Keep the destination numbering
         // and append the incoming additions in their original order.
-        let destinations = self.plate_destinations(base, main, branch);
-        let shift = if main.count() > base.count()
+        let destinations = self.plate_destinations(base, destination, branch);
+        let shift = if destination.count() > base.count()
             && branch.count() > base.count()
             && (!destinations.is_empty()
-                || !main
+                || !destination
                     .plates()
                     .skip(base.count())
                     .eq(branch.plates().skip(base.count())))
         {
-            main.count() - base.count()
+            destination.count() - base.count()
         } else {
             0
         };
@@ -455,7 +461,7 @@ impl Resolver<'_> {
                 .enumerate()
                 .map(|(i, s)| (renumber(i), s))
                 .collect(),
-            main.plates().enumerate().collect(),
+            destination.plates().enumerate().collect(),
             branch
                 .plates()
                 .enumerate()
@@ -463,13 +469,13 @@ impl Resolver<'_> {
                 .collect(),
         ];
         let count = if removed {
-            main.count().min(branch.count())
+            destination.count().min(branch.count())
         } else {
-            main.count().max(branch.count() + shift)
+            destination.count().max(branch.count() + shift)
         };
         if count > MAX_PLATES {
             return Ok(self.whole(
-                main, branch,
+                destination, branch,
                 format!("Together the branches exceed {MAX_PLATES} plates. Choose one complete project."),
             ));
         }
@@ -498,7 +504,7 @@ impl Resolver<'_> {
             });
         }
         let mut next = Design::new(scenes[0].clone());
-        let sides = [base, main, branch];
+        let sides = [base, destination, branch];
         next.concept = self
             .choose(
                 "concept".into(),
@@ -625,7 +631,7 @@ impl Resolver<'_> {
                 .find_map(|v| v.part.map(|(_, p)| p.name.as_str()))
                 .unwrap_or("Imported source");
             // A prior merge can have appended this plate to a different
-            // position on main. Keep that destination when the branch later
+            // position on the destination. Keep that destination when the branch later
             // changes the part itself. Deletion still conflicts with a move.
             if let [Some(old), Some(left), Some(right)] =
                 variants.map(|v| v.and_then(|item| item.part.map(|(i, _)| i)))
@@ -643,7 +649,14 @@ impl Resolver<'_> {
                 }
             }
             let value = self.choose(format!("part-{id}"), title, variants, |item, side| {
-                describe(item, if side == Side::Main { main } else { branch })
+                describe(
+                    item,
+                    if side == Side::Destination {
+                        destination
+                    } else {
+                        branch
+                    },
+                )
             });
             if let Some(item) = value {
                 attach(&mut next, id, item)?;
@@ -686,10 +699,10 @@ impl Resolver<'_> {
             }
         }
         ensure!(chosen.is_empty(), "A merged part has no destination plate");
-        next.active = if main.active == base.active {
+        next.active = if destination.active == base.active {
             renumber(branch.active)
         } else {
-            main.active
+            destination.active
         }
         .min(count - 1);
         next.scene = scenes.remove(next.active);
@@ -697,7 +710,7 @@ impl Resolver<'_> {
         if self.conflicts.iter().all(|c| c.choice.is_some()) {
             if let Err(error) = next.validate() {
                 return Ok(self.whole(
-                    main,
+                    destination,
                     branch,
                     format!(
                         "These changes cannot be combined. {error} Choose one complete project."

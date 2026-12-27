@@ -119,7 +119,24 @@ pub(super) fn surface(ui: &Ui, r: &Response, selected: bool) {
 }
 
 pub(super) fn popup(ui: &Ui, response: &Response, width: f32, contents: impl FnOnce(&mut Ui)) {
-    choice_popup(ui, response, width, None, contents);
+    choice_popup(ui, response, width, Menu::Simple, contents);
+}
+
+// A disclosure must stay inside the same bounded, keyboard-accessible popup.
+// The caller closes it when the user actually chooses an action.
+pub(super) fn expandable_popup(
+    ui: &Ui,
+    response: &Response,
+    width: f32,
+    contents: impl FnOnce(&mut Ui),
+) {
+    choice_popup(ui, response, width, Menu::Expandable, contents);
+}
+
+enum Menu {
+    Simple,
+    Expandable,
+    Printer,
 }
 
 const PRINTER_ROW: f32 = 56.;
@@ -140,7 +157,7 @@ pub(super) fn printer_popup(
     label: impl Fn(Printer) -> String,
 ) -> Option<Printer> {
     let mut choice = None;
-    choice_popup(ui, response, width, Some(current), |ui| {
+    choice_popup(ui, response, width, Menu::Printer, |ui| {
         for brand in printer_brands(current) {
             egui::CollapsingHeader::new(egui::RichText::new(brand.label()).font(bold(18.)))
                 .id_salt((response.id, current.brand(), brand))
@@ -169,7 +186,7 @@ fn choice_popup(
     ui: &Ui,
     response: &Response,
     width: f32,
-    printer: Option<Printer>,
+    menu: Menu,
     contents: impl FnOnce(&mut Ui),
 ) {
     let id = response.id.with("choices");
@@ -193,7 +210,7 @@ fn choice_popup(
         } else {
             egui::AboveOrBelow::Below
         },
-        if printer.is_some() {
+        if !matches!(menu, Menu::Simple) {
             egui::popup::PopupCloseBehavior::CloseOnClickOutside
         } else {
             egui::popup::PopupCloseBehavior::CloseOnClick
@@ -202,7 +219,15 @@ fn choice_popup(
             ui.set_width(width.min(screen.width() - 24.));
             ui.spacing_mut().item_spacing.y = MENU_GAP;
             let mut scroll = egui::ScrollArea::vertical().max_height(limit);
-            if printer.is_some() {
+            if matches!(menu, Menu::Expandable) {
+                // Allow an open popup to grow beyond its previous frame, then
+                // shrink to fit the rows when the disclosure closes again.
+                scroll = scroll.min_scrolled_height(limit);
+                if response.clicked() {
+                    scroll = scroll.vertical_scroll_offset(0.);
+                }
+            }
+            if matches!(menu, Menu::Printer) {
                 // Leave room for model dimensions while a brand is expanded.
                 let stride = PRINTER_ROW + MENU_GAP;
                 let rows =
@@ -222,6 +247,10 @@ fn choice_popup(
 }
 
 pub(super) fn item(ui: &mut Ui, icon: &str, label: &str, selected: bool) -> bool {
+    item_response(ui, icon, label, selected).clicked()
+}
+
+pub(super) fn item_response(ui: &mut Ui, icon: &str, label: &str, selected: bool) -> Response {
     let (bounds, r) = ui.allocate_exact_size(vec2(ui.available_width(), 42.), Sense::click());
     r.widget_info(|| {
         egui::WidgetInfo::selected(
@@ -252,7 +281,7 @@ pub(super) fn item(ui: &mut Ui, icon: &str, label: &str, selected: bool) -> bool
         if selected { bold(18.) } else { regular(18.) },
         INK,
     );
-    r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The accessible name stays the machine label. Keep XYZ visible even on a

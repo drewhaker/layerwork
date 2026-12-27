@@ -54,13 +54,13 @@ fn merge_preserves_each_printers_nozzle_and_surface_across_reopen() -> Result<()
     expected.a1_mini.nozzle = Nozzle::Mm02;
     b.draft(primary)?;
     let old = b.commit("Engineering and SuperTack")?;
-    let mut review = b.preview_merge("test")?;
+    let mut review = b.preview_merge("test", "main")?;
     assert_eq!(review.conflicts.len(), 2);
     assert!(!review.ready());
     for conflict in &mut review.conflicts {
         conflict.choice = Some(match conflict.title.as_str() {
             "A1 mini nozzle" => Side::Branch,
-            "A1 mini build plate" => Side::Main,
+            "A1 mini build plate" => Side::Destination,
             other => panic!("Unexpected conflict {other}"),
         });
     }
@@ -76,7 +76,7 @@ fn merge_preserves_each_printers_nozzle_and_surface_across_reopen() -> Result<()
         assert!(proposal.changes.iter().any(|change| change.contains(label)));
     }
     assert_eq!(b.project.head()?, old);
-    b.merge_into_main(review)?;
+    b.merge_into(review)?;
     drop(b);
     let b = Bench::open(&tmp.path().join("Layout"), tmp.path())?;
     assert_eq!(b.design.hardware, expected);
@@ -125,12 +125,12 @@ fn independent_plates_profiles_and_assets_merge_as_complete_parts() -> Result<()
     next.clearance.brim_mm = 0.5;
     b.draft(next)?;
     let previous = b.commit("Independent main plate")?;
-    let review = b.preview_merge("test")?;
+    let review = b.preview_merge("test", "main")?;
     assert!(review.conflicts.is_empty());
     assert!(review.ready());
     assert!(!review.preview.as_ref().unwrap().changes.is_empty());
     assert_eq!(b.project.head()?, previous);
-    let merged = b.merge_into_main(review)?;
+    let merged = b.merge_into(review)?;
     assert_eq!(b.project.resolve("main^1")?, previous);
     assert_eq!(b.project.resolve("main^2")?, incoming);
     assert_eq!(b.project.resolve("test")?, incoming);
@@ -153,7 +153,7 @@ fn independent_plates_profiles_and_assets_merge_as_complete_parts() -> Result<()
         assert!(b.design.profiles.contains_key(&id));
     }
     assert!(!b.edits.can_undo());
-    assert!(b.preview_merge("test").is_err());
+    assert!(b.preview_merge("test", "main").is_err());
     // The incoming branch knows the imported part as plate 3, but the
     // first merge appended that plate to main as plate 4.
     b.project.switch("test")?;
@@ -163,10 +163,10 @@ fn independent_plates_profiles_and_assets_merge_as_complete_parts() -> Result<()
     d.scale_part(&imported.id, 0.5)?;
     b.draft(d)?;
     b.commit("Scale imported part on original branch")?;
-    let second = b.preview_merge("test")?;
+    let second = b.preview_merge("test", "main")?;
     assert!(second.ready());
     assert_eq!(second.heads.base, incoming);
-    b.merge_into_main(second)?;
+    b.merge_into(second)?;
     let plates = b.design.plates().collect::<Vec<_>>();
     assert_eq!(plates.len(), 4);
     assert_eq!(plates[2].parts.len(), 1);
@@ -184,11 +184,11 @@ fn independent_plates_profiles_and_assets_merge_as_complete_parts() -> Result<()
     d.scene.parts.push(copy);
     b.draft(d)?;
     b.commit("Add another copy alongside the imported part")?;
-    let mut review = b.preview_merge("test")?;
+    let mut review = b.preview_merge("test", "main")?;
     assert_eq!(review.conflicts.len(), 1);
     assert_eq!(review.conflicts[0].key, "align-2");
     assert!(!review.ready());
-    review.conflicts[0].choice = Some(Side::Main);
+    review.conflicts[0].choice = Some(Side::Destination);
     let mut review = b.resolve_merge(review)?;
     assert_eq!(
         review
@@ -205,7 +205,7 @@ fn independent_plates_profiles_and_assets_merge_as_complete_parts() -> Result<()
     );
     review.conflicts[0].choice = Some(Side::Branch);
     let review = b.resolve_merge(review)?;
-    b.merge_into_main(review)?;
+    b.merge_into(review)?;
     let plates = b.design.plates().collect::<Vec<_>>();
     assert_eq!(plates[2].parts.len(), 1);
     assert_eq!(plates[3].parts.len(), 2);
@@ -233,14 +233,14 @@ fn conflicts_require_explicit_review_and_cannot_publish_after_a_new_draft() -> R
     d.wall_speed = 32.;
     b.draft(d)?;
     let main_tip = b.commit("Change both on main")?;
-    let mut review = b.preview_merge("test")?;
+    let mut review = b.preview_merge("test", "main")?;
     assert!(!review.ready());
     assert_eq!(review.conflicts.len(), 3);
     for conflict in &mut review.conflicts {
         assert!(!conflict.title.is_empty());
-        assert_ne!(conflict.main, conflict.branch);
+        assert_ne!(conflict.destination, conflict.branch);
         conflict.choice = Some(if conflict.key == "part-pin-2" {
-            Side::Main
+            Side::Destination
         } else {
             Side::Branch
         });
@@ -248,7 +248,7 @@ fn conflicts_require_explicit_review_and_cannot_publish_after_a_new_draft() -> R
     assert!(!review.ready());
     let mut review = b.resolve_merge(review)?;
     assert!(review.ready());
-    review.conflicts[0].choice = Some(Side::Main);
+    review.conflicts[0].choice = Some(Side::Destination);
     assert!(!review.ready());
     let review = b.resolve_merge(review)?;
     let design = &review.preview.as_ref().unwrap().design;
@@ -259,16 +259,16 @@ fn conflicts_require_explicit_review_and_cannot_publish_after_a_new_draft() -> R
     let mut changed = b.design.clone();
     changed.wall_speed = 49.;
     b.draft(changed)?;
-    assert!(b.merge_into_main(review).is_err());
+    assert!(b.merge_into(review).is_err());
     assert_eq!(b.project.head()?, main_tip);
     assert_eq!(b.design.wall_speed, 49.);
     b.undo()?;
-    let mut review = b.preview_merge("test")?;
+    let mut review = b.preview_merge("test", "main")?;
     for c in &mut review.conflicts {
         c.choice = Some(Side::Branch);
     }
     let review = b.resolve_merge(review)?;
-    b.merge_into_main(review)?;
+    b.merge_into(review)?;
     assert!(!b.design.scene.parts.iter().any(|p| p.id == "pin-2"));
     assert_eq!(b.design.wall_speed, 50.);
     Ok(())
@@ -305,16 +305,16 @@ fn conflicting_attribution_for_identical_bytes_is_visible_and_preserved() -> Res
     revise(&mut b, "Branch creator")?;
     main(&mut b)?;
     revise(&mut b, "Main creator")?;
-    let mut review = b.preview_merge("test")?;
+    let mut review = b.preview_merge("test", "main")?;
     assert_eq!(review.conflicts.len(), 1);
     let conflict = &mut review.conflicts[0];
-    assert!(conflict.main.contains("Main creator"));
+    assert!(conflict.destination.contains("Main creator"));
     assert!(conflict.branch.contains("Branch creator"));
     conflict.choice = Some(Side::Branch);
     let review = b.resolve_merge(review)?;
     let changes = &review.preview.as_ref().unwrap().changes;
     assert!(changes.iter().any(|s| s.contains("source information")));
-    let merged = b.merge_into_main(review)?;
+    let merged = b.merge_into(review)?;
     assert_eq!(b.design.source(&id).unwrap().author, "Branch creator");
     assert_eq!(b.project.asset(&merged, &hash)?, std::fs::read(path)?);
     Ok(())
@@ -340,13 +340,13 @@ fn concurrent_plate_moves_need_a_destination_and_preserve_other_edits() -> Resul
     d.move_part("pin-1", 3)?;
     b.draft(d)?;
     b.commit("Rename and move to third plate")?;
-    let mut review = b.preview_merge("test")?;
+    let mut review = b.preview_merge("test", "main")?;
     assert_eq!(review.conflicts.len(), 1);
-    assert_eq!(review.conflicts[0].main, "Plate 3");
+    assert_eq!(review.conflicts[0].destination, "Plate 3");
     assert_eq!(review.conflicts[0].branch, "Plate 2");
     review.conflicts[0].choice = Some(Side::Branch);
     let review = b.resolve_merge(review)?;
-    b.merge_into_main(review)?;
+    b.merge_into(review)?;
     let plates = b.design.plates().collect::<Vec<_>>();
     assert_eq!(plates[1].parts[0].id, "pin-1");
     assert_eq!(plates[1].parts[0].name, "Named on main");
@@ -369,11 +369,11 @@ fn removed_plate_and_concurrent_work_require_a_complete_layout_choice() -> Resul
     d.move_part("pin-1", 2)?;
     b.draft(d)?;
     let old = b.commit("Use second plate")?;
-    let mut review = b.preview_merge("test")?;
+    let mut review = b.preview_merge("test", "main")?;
     assert_eq!(review.conflicts[0].key, "whole");
     review.conflicts[0].choice = Some(Side::Branch);
     let review = b.resolve_merge(review)?;
-    b.merge_into_main(review)?;
+    b.merge_into(review)?;
     assert_eq!(b.design.count(), 1);
     assert_eq!(b.project.resolve("main^1")?, old);
     assert_eq!(b.project.resolve("main^2")?, incoming);

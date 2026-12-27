@@ -46,9 +46,12 @@ If an external Git command renames or deletes a branch with a pending draft or i
 
 ## Merge, delete or restore a branch
 
-1. Save a checkpoint on each branch with pending work, including imported files. Open the **…** menu next to the branch you want to bring into main, or right-click its name. Choose **Merge into main**.
-2. Layerwork compares the two branches with their last common checkpoint. It combines independent changes. If both changed the same item, choose a version for every conflict and select **Preview merge**. You can revise your choices before saving.
-3. Inspect **Changes to main**, each plate and any fit warnings. **Cancel** leaves both branches alone. **Merge into main** saves a checkpoint with two parents and opens main. The source branch stays available. Resolve any fit problems before exporting.
+1. Save pending drafts and imports on the open branch and both branches you plan to merge. In **Project history**, right-click the source branch or open its **…** menu. The same controls are available under **History tools → Manage branches**.
+2. Choose **Merge into main** for the usual destination. To choose another existing branch, use the arrow beside the button. On main, choose **Merge into…**. Long lists have a **Filter branches** field. Selecting a branch opens a review and keeps your current checkout in place.
+3. Layerwork compares the source and destination with their last common checkpoint. Independent changes combine automatically. For each conflict, pick the version to keep, then choose **Preview merge**. Changing a choice requires another preview.
+4. Check the destination name, changes, plates and fit warnings. **Cancel** leaves both branches alone. Confirming saves a two-parent checkpoint on the destination and opens it. The source stays available. If either branch changed during the review, preview it again. Resolve fit problems before exporting.
+
+For example, to try a new hinge on a test assembly, open **…** next to `hinge`, expand **Merge into main** and choose `assembly`. Confirm **Merge into assembly**. Both `main` and `hinge` keep their previous checkpoints.
 
 To remove a branch, switch away from it and select **… → Delete branch…**. If any checkpoints are missing from main, type the exact branch name. You cannot delete main, the open branch or a branch with a pending draft or import.
 

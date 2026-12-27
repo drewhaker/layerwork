@@ -311,7 +311,11 @@ fn known(message: &str) -> Option<&'static str> {
         "Could not launch Studio" => "Studio failed to launch. Check the executable in Studio settings.",
         "This branch was already restored or changed" => "Refresh the list of deleted branches.",
         "The branches have multiple common bases" => "Choose a branch with a single merge base.",
-        "The branches changed" | "Main changed" =>
+        "The branches changed" | "Main changed" | "The destination changed" =>
+            "The project changed. Review the operation again.",
+        "Could not restore the original checkout" =>
+            "Could not restore the original checkout. Reopen the project.",
+        "The original branch changed" =>
             "The project changed. Review the operation again.",
         "The merge was saved" => "The merge was saved. Reopen the project to refresh it.",
         _ if first.ends_with("' has a draft or pending imports") =>
@@ -322,6 +326,9 @@ fn known(message: &str) -> Option<&'static str> {
             "Switch away from the branch before deleting it.",
         _ if first.starts_with("All checkpoints from '") && first.ends_with("' are already part of main") =>
             "All branch checkpoints are already on main.",
+        _ if first.starts_with("All checkpoints from '") && first.contains("' are already part of '") =>
+            "The destination already includes all checkpoints from this branch.",
+        "Choose two different branches to merge" => "Choose two different branches to merge.",
         _ if first.starts_with("A local file already occupies '") =>
             "A local file blocks the merge. Move the file first.",
         _ if first.starts_with("Git: ") => "A local Git operation failed.",
@@ -344,6 +351,7 @@ mod tests {
         for msg in [
             "'private' has a draft or pending imports. Save a checkpoint on that branch first.",
             "All checkpoints from 'private' are already part of main",
+            "All checkpoints from 'private' are already part of 'private-destination'",
             "Switch to another branch before deleting 'private'",
             "A local file already occupies '/private'. Move it before merging.",
             "'private' is open in another worktree. Switch that worktree to a different branch first."
