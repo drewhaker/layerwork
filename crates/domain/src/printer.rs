@@ -1,7 +1,24 @@
-//! Nominal envelopes and exclusions from Bambu Studio BBL machine profiles.
+//! Nominal envelopes from the supported slicer profiles.
 //! See docs/printers.md for the revision and the distinction between the full
 //! plate and the smaller area reachable by a particular toolhead.
 use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Brand {
+    BambuLab,
+    Prusa,
+}
+
+impl Brand {
+    pub const ALL: [Self; 2] = [Self::BambuLab, Self::Prusa];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::BambuLab => "Bambu Lab",
+            Self::Prusa => "Prusa",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Printer {
@@ -21,10 +38,19 @@ pub enum Printer {
     H2DPro,
     H2C,
     H3C,
+    PrusaMini,
+    PrusaMk3S,
+    PrusaMk4S,
+    PrusaMk4SMmu3,
+    PrusaCoreOne,
+    PrusaCoreOneL,
+    PrusaXl,
+    PrusaXl2,
+    PrusaXl5,
 }
 
 impl Printer {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 25] = [
         Self::A1,
         Self::A1Mini,
         Self::A2L,
@@ -41,7 +67,41 @@ impl Printer {
         Self::H2DPro,
         Self::H2C,
         Self::H3C,
+        Self::PrusaMini,
+        Self::PrusaMk3S,
+        Self::PrusaMk4S,
+        Self::PrusaMk4SMmu3,
+        Self::PrusaCoreOne,
+        Self::PrusaCoreOneL,
+        Self::PrusaXl,
+        Self::PrusaXl2,
+        Self::PrusaXl5,
     ];
+
+    pub const fn brand(self) -> Brand {
+        match self {
+            Self::PrusaMini
+            | Self::PrusaMk3S
+            | Self::PrusaMk4S
+            | Self::PrusaMk4SMmu3
+            | Self::PrusaCoreOne
+            | Self::PrusaCoreOneL
+            | Self::PrusaXl
+            | Self::PrusaXl2
+            | Self::PrusaXl5 => Brand::Prusa,
+            _ => Brand::BambuLab,
+        }
+    }
+
+    pub const fn supports_nozzle(self, nozzle: crate::Nozzle) -> bool {
+        use crate::Nozzle::*;
+        match self.brand() {
+            Brand::BambuLab => true,
+            Brand::Prusa => {
+                !matches!(nozzle, Mm02) && !matches!((self, nozzle), (Self::PrusaMk4SMmu3, Mm08))
+            }
+        }
+    }
 
     /// Dense, in-memory index into arrays built in ALL order. Never persisted.
     pub const fn index(self) -> usize {
@@ -67,6 +127,15 @@ impl Printer {
             Self::H2DPro => "H2D Pro",
             Self::H2C => "H2C",
             Self::H3C => "H3C",
+            Self::PrusaMini => "MINI",
+            Self::PrusaMk3S => "MK3S",
+            Self::PrusaMk4S => "MK4S",
+            Self::PrusaMk4SMmu3 => "MK4S MMU3",
+            Self::PrusaCoreOne => "CORE One",
+            Self::PrusaCoreOneL => "CORE One L",
+            Self::PrusaXl => "XL",
+            Self::PrusaXl2 => "XL 2T",
+            Self::PrusaXl5 => "XL 5T",
         }
     }
 
@@ -79,7 +148,12 @@ impl Printer {
     pub const fn volume_mm(self) -> [f64; 3] {
         match self {
             Self::A1 | Self::P2S => [256.; 3],
-            Self::A1Mini => [180.; 3],
+            Self::A1Mini | Self::PrusaMini => [180.; 3],
+            Self::PrusaMk3S => [250., 210., 210.],
+            Self::PrusaMk4S | Self::PrusaMk4SMmu3 => [250., 210., 220.],
+            Self::PrusaCoreOne => [250., 220., 270.],
+            Self::PrusaCoreOneL => [300., 300., 330.],
+            Self::PrusaXl | Self::PrusaXl2 | Self::PrusaXl5 => [360.; 3],
             Self::P1P | Self::P1S | Self::X1 | Self::X1Carbon | Self::X1E => [256., 256., 250.],
             Self::P3C => [256., 256., 260.],
             Self::X2D => [256., 256., 261.],

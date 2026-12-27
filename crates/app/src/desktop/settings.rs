@@ -103,13 +103,25 @@ impl App {
     fn save_settings(&mut self) -> Result<()> {
         // Ignore an unavailable old installation when changing an unrelated
         // preference. Check a new executable before writing either preference.
-        let studio = self.studio_location.pending()?;
+        let pending = self
+            .locations
+            .iter()
+            .map(|(&s, loc)| Ok((s, loc.pending()?)))
+            .collect::<Result<Vec<_>>>()?;
         self.settings.save(&self.defaults)?;
-        if let Some(value) = studio {
-            self.studio_location
-                .remember(value)
-                .context("Other settings saved. Could not save the Studio location")?;
-            self.exe = self.studio_location.executable();
+        for (s, value) in pending {
+            if let Some(path) = value {
+                self.locations
+                    .get_mut(&s)
+                    .unwrap()
+                    .remember(path)
+                    .with_context(|| {
+                        format!(
+                            "Other settings saved. Could not save the {} location",
+                            s.name()
+                        )
+                    })?;
+            }
         }
         Ok(())
     }
@@ -242,31 +254,53 @@ impl App {
                         .vertical_align(Align::Center),
                 );
                 let y = box_y + 54.;
+                let selector = field(start, y, if narrow { w } else { input - start - 16. }, 42.);
+                let response = hit(ui, "slicer-setting", selector, "Slicer executable");
+                surface(ui, &response, false);
                 text(
                     ui,
-                    field(start, y, w - start, 44.),
+                    selector.shrink2(vec2(12., 0.)),
                     Align::Min,
-                    "Bambu Studio executable",
-                    regular(text_size),
+                    &format!("{} executable", self.settings_slicer.name()),
+                    regular(text_size.min(19.)),
                     INK,
                 );
+                paint_icon(
+                    ui,
+                    selector.right_center() - vec2(21., 0.),
+                    "chevron-down",
+                    21.,
+                    INK,
+                );
+                popup(ui, &response, selector.width() - 16., |ui| {
+                    for candidate in Slicer::ALL {
+                        if item(ui, "", candidate.name(), self.settings_slicer == candidate) {
+                            self.settings_slicer = candidate;
+                        }
+                    }
+                });
+                let slicer = self.settings_slicer;
+                let location = self.locations.get_mut(&slicer).unwrap();
                 let y = if narrow { y + 43. } else { y };
                 let button_space = if tight { 0. } else { 205. };
                 let box_width = (w - input - button_space).min(677.);
                 let loc = field(input + 1., y, box_width - 2., 44.);
-                let hint = self.studio_location.hint().to_owned();
+                let hint = location.hint().to_owned();
                 let mut path_ui = zone(ui, "studio path", loc.expand(1.));
                 path_ui
                     .put(
                         loc,
-                        egui::TextEdit::singleline(&mut self.studio_location.draft)
+                        egui::TextEdit::singleline(&mut location.draft)
                             .hint_text(&hint)
                             .font(regular(text_size))
                             .margin(egui::Margin::symmetric(14, 0))
                             .vertical_align(Align::Center),
                     )
-                    .on_hover_text(if self.studio_location.overridden() {
-                        "LAYERWORK_STUDIO overrides this preference for this session.".into()
+                    .on_hover_text(if location.overridden() {
+                        format!(
+                            "{} overrides this preference for this session.",
+                            slicer.environment()
+                        )
                     } else {
                         format!("Leave blank for automatic detection ({hint}).")
                     });
@@ -274,17 +308,20 @@ impl App {
                 let y = if tight { y + 53. } else { y };
                 let mut browse = zone(ui, "browse studio", field(x, y, 104., 44.));
                 if action(&mut browse, "Browse", "", 104., 44., false)
-                    .on_hover_text("Locate Bambu Studio on this computer")
+                    .on_hover_text(format!("Locate {} on this computer", slicer.name()))
                     .clicked()
                 {
-                    self.pick(ui.ctx(), Pick::StudioDefault);
+                    self.pick(ui.ctx(), Pick::StudioDefault(slicer));
                 }
                 let mut reset = zone(ui, "reset studio", field(x + 114., y, 81., 44.));
                 if action(&mut reset, "Auto", "", 81., 44., false)
-                    .on_hover_text("Clear the saved path and detect Bambu Studio automatically")
+                    .on_hover_text(format!(
+                        "Clear the saved path and detect {} automatically",
+                        slicer.name()
+                    ))
                     .clicked()
                 {
-                    self.studio_location.draft.clear();
+                    self.locations.get_mut(&slicer).unwrap().draft.clear();
                 }
                 line(ui, 299., 0.);
                 title(ui, 323., "ChatGPT", "chatgpt");
@@ -459,7 +496,10 @@ impl App {
                 let hardware = self.settings.hardware.get_mut(printer);
                 let nozzle_label = |n: Nozzle| format!("{} mm nozzle", n.mm());
                 hardware_picker(ui, "nozzle", nozzle, &nozzle_label(hardware.nozzle), |ui| {
-                    for option in Nozzle::ALL {
+                    for option in Nozzle::ALL
+                        .into_iter()
+                        .filter(|n| printer.supports_nozzle(*n))
+                    {
                         let selected = option == hardware.nozzle;
                         if item(
                             ui,

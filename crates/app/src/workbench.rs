@@ -584,7 +584,11 @@ impl Bench {
         // None is an external spool only for a single material. Never overwrite
         // the confirmed trays with an incomplete project mapping.
         let complete = slots.len() == 1 || slots.values().all(Option::is_some);
-        if remember_slots && complete && !slots.keys().any(|id| sample::slot(id).is_some()) {
+        if d.scene.printer.brand() == layerwork_domain::Brand::BambuLab
+            && remember_slots
+            && complete
+            && !slots.keys().any(|id| sample::slot(id).is_some())
+        {
             self.remember_slots(&printer, &d.profiles, slots)
                 .with_context(|| {
                     format!(
@@ -818,6 +822,26 @@ mod tests {
         for part in [&id[..], "copy", "split"] {
             assert!(reopened.design.source(part) == Some(source));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn prusa_export_and_replay_preserve_target_without_saving_ams_slots() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let project = temp.path().join("pins");
+        let mut bench = Bench::create(&project, true, temp.path())?;
+        bench.pins()?;
+        let rev = bench.commit("Export to MK4S")?;
+        let slots = BTreeMap::from([(Filament::default().id, None)]);
+        let file = bench.export(&rev, 1, Some(Printer::PrusaMk4S), &slots, temp.path())?;
+        assert!(bench.lib.slot_confirmation("MK4S")?.is_none());
+        assert_eq!(bench.design.scene.printer, Printer::A1);
+        drop(bench);
+        let bench = Bench::open(&project, temp.path())?;
+        let record = bench.lib.exports(bench.project.id())?.remove(0);
+        let manifest: serde_json::Value = serde_json::from_slice(&record.manifest)?;
+        assert_eq!(manifest["studio"]["serializer"], "layerwork-prusa-v1");
+        assert_eq!(file.digest, bench.reproduce(&file.id, temp.path())?.digest);
         Ok(())
     }
 

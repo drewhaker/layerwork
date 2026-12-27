@@ -14,18 +14,27 @@ impl Handoff {
         exe: &str,
         scale: f32,
     ) -> Result<()> {
+        let prusa = self.slicer() == Slicer::PrusaSlicer;
         let ids = self.ordered_revisions();
         let example = ids.iter().any(|id| sample::slot(id).is_some());
         let compact = ids.len() > 2;
         let title = row(ui, 65. * scale).shrink2(vec2(6. * scale, 0.));
-        caption(ui, title, "Tray plan", bold(34. * scale), INK);
+        caption(
+            ui,
+            title,
+            if prusa { "Filaments" } else { "Tray plan" },
+            bold(34. * scale),
+            INK,
+        );
         let subtitle = row(ui, 32. * scale)
             .shrink2(vec2(6. * scale, 0.))
             .translate(vec2(0., -12. * scale));
         caption(
             ui,
             subtitle,
-            if example {
+            if prusa {
+                "Extruders in project order"
+            } else if example {
                 "Manual assignment · Example"
             } else if ids.len() > 1 {
                 "Multiple filaments · Check compatibility"
@@ -43,15 +52,18 @@ impl Handoff {
             ui.label("Choose a nonempty build plate.");
             return Err(anyhow!("Choose a nonempty build plate."));
         }
-        if self.selected.len() > 36 || ids.len() > layerwork_studio::MAX_PROJECT_FILAMENTS {
-            let limit = layerwork_studio::MAX_PROJECT_FILAMENTS;
+        let beds = self.slicer().max_plates();
+        let limit = Slicer::material_limit(self.printer);
+        if self.selected.len() > beds || ids.len() > limit {
             let message = format!(
-                "Select up to 36 plates using at most {limit} filament revisions in total."
+                "Select up to {beds} plates using at most {limit} filament revision(s) in total."
             );
             ui.colored_label(ui.visuals().error_fg_color, &message);
             return Err(anyhow!(message));
         }
-        self.trays(ui, &ids, scale, compact);
+        if !prusa {
+            self.trays(ui, &ids, scale, compact);
+        }
         let gap = if compact { 14. } else { 22. } * scale;
         ui.add_space(gap);
         ui.painter().hline(
@@ -114,7 +126,9 @@ impl Handoff {
         }
         ui.add_space(22. * scale);
         let external = self.slots.len() == 1 && self.slots.values().all(Option::is_none);
-        let info = if example {
+        let info = if prusa {
+            "Check the installed machine preset, sheet, extruder order and purge settings in PrusaSlicer before slicing."
+        } else if example {
             "Check your spools in Studio. Example slots won’t replace your saved plan."
         } else if external {
             "Check the external spool and clearances in Studio before slicing."
@@ -244,7 +258,7 @@ impl Handoff {
         let slot_rect = r.with_min_x(r.right() - if tiny { 85. } else { 117. * scale });
         let field = r.with_max_x(slot_rect.left() - if tiny { 8. } else { 20. * scale });
         let details = hit(ui, field, ("revision", id), &profile.name).on_hover_text(format!(
-            "Studio filament {} · {}\n{}",
+            "Project filament {} · {}\n{}",
             index + 1,
             profile.name,
             self.material_parts(id)
@@ -273,7 +287,7 @@ impl Handoff {
             MUTED,
         );
         menu(ui, &details, |ui| {
-            ui.label(skin::strong(format!("Studio filament {}", index + 1), 19.));
+            ui.label(skin::strong(format!("Project filament {}", index + 1), 19.));
             ui.label(format!("{} · {}", profile.name, profile.color));
             if let Some(label) = stock.stock_label(id) {
                 ui.label(label);
@@ -283,6 +297,16 @@ impl Handoff {
             ui.separator();
             ui.label("Edit the model to change its filament. This review uses the saved revision.");
         });
+        if self.slicer() == Slicer::PrusaSlicer {
+            caption(
+                ui,
+                slot_rect,
+                &format!("Tool {}", index + 1),
+                regular(19. * scale),
+                INK,
+            );
+            return;
+        }
         let name = if let Some(n) = slot {
             format!("A{n}")
         } else if multi {
@@ -430,8 +454,8 @@ impl Handoff {
                     warnings.extend(&fit.warnings);
                 }
                 for message in warnings {ui.label(message);}
-                self.saved[self.index()].show(ui,stock);
-                ui.label("Studio may round settings to six significant digits. Opening a file never starts a print.");
+                if self.slicer()==Slicer::BambuStudio {self.saved[self.index()].show(ui,stock);}
+                ui.label("Review the settings in the slicer. Opening a file never starts a print.");
                 ui.label(format!("Open with {exe}"));
             });
             if button.clicked() {

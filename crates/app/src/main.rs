@@ -35,11 +35,12 @@ layerwork export-plates PROJECT REVISION OUTPUT_DIR all|1,3,...
 layerwork reproduce PROJECT EXPORT_ID OUTPUT_DIR
 layerwork backup PROJECT DEST
 layerwork restore BACKUP DEST
-layerwork launch PROJECT EXPORT_ID STUDIO_EXECUTABLE
+layerwork launch PROJECT EXPORT_ID SLICER_EXECUTABLE
 
 export leaves multiple filaments unassigned. export-plates preserves your
 plate order and uses matching saved tray assignments. A single material
-without a slot uses the external spool. Confirm the mapping in Studio.";
+without a slot uses the external spool in Bambu Studio. For PrusaSlicer,
+materials follow project order. Review the printer preset before slicing.";
 
 const TEST_HELP: &str = "Layerwork · tests and sample projects
 
@@ -92,7 +93,9 @@ fn export_selection(
     let mut slots = BTreeMap::new();
     let example = used.iter().all(|id| workbench::sample::slot(id).is_some());
     for id in &used {
-        let slot = if example {
+        let slot = if d.scene.printer.brand() == layerwork_domain::Brand::Prusa {
+            None
+        } else if example {
             workbench::sample::slot(id)
         } else {
             previous.get(id).copied().flatten()

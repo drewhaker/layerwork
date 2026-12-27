@@ -3,7 +3,7 @@ use std::fmt::Write;
 
 pub(crate) const CORE: &str = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 pub(crate) const REL: &str = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
-fn escape(s: &str) -> String {
+pub(super) fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('"', "&quot;")
         .replace('<', "&lt;")
