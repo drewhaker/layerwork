@@ -6,6 +6,7 @@ impl Bench {
         &self,
         rev: &str,
         numbers: &[usize],
+        target: Option<studio::Slicer>,
         dir: &Path,
         mode: ExportMode<'_>,
     ) -> Result<Exported> {
@@ -23,6 +24,18 @@ impl Bench {
                 seen.insert(number) && !d.scene.parts.is_empty(),
                 "Select distinct, populated plates"
             );
+            if let Some(adapter) = target {
+                let cap = adapter
+                    .capabilities(d.scene.printer)
+                    .context("Incompatible slicer")?;
+                ensure!(
+                    adapter.portable()
+                        && numbers.len() <= cap.max_plates
+                        && d.used().len() <= cap.max_materials,
+                    "Choose one nonempty plate with at most {} colors",
+                    cap.max_materials
+                );
+            }
             let mut materials = vec![];
             let mut filaments = vec![];
             for id in d.material_order(&d.scene) {
@@ -69,7 +82,7 @@ impl Bench {
                 ensure!(a.sha256 == digest, "3MF differs from its receipt");
             }
             let manifest = serde_json::to_vec(
-                &serde_json::json!({"studio":a.manifest,"native":true,"plates":numbers,"design_sha256":layerwork_storage::digest(&source)}),
+                &serde_json::json!({"studio":a.manifest,"native":true,"portable_target":target,"plates":numbers,"design_sha256":layerwork_storage::digest(&source)}),
             )?;
             let id = a.manifest["export_id"]
                 .as_str()
@@ -118,11 +131,11 @@ mod tests {
         assert!(!d.fit().errors.is_empty());
         b.draft(d)?;
         b.commit("Two plates")?;
-        let native = b.write_native("HEAD", &[2, 1], dir.path(), ExportMode::Fresh)?;
+        let native = b.write_native("HEAD", &[2, 1], None, dir.path(), ExportMode::Fresh)?;
         let replay = b.reproduce(&native.id, dir.path())?;
         assert_eq!(native.digest, replay.digest);
         assert!(b
-            .write_native("HEAD", &[1, 1], dir.path(), ExportMode::Fresh)
+            .write_native("HEAD", &[1, 1], None, dir.path(), ExportMode::Fresh)
             .is_err());
         Ok(())
     }

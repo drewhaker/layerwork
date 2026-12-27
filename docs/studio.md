@@ -172,3 +172,19 @@ The original `demo`, `five-pins` and `export PROJECT HEAD OUTPUT_DIR` commands p
 When a design pins a physical printer, review shows that instance's feed system. Assign each project filament to an input. The four AMS Lite positions, five MMU3 inputs and XL tools belong to separate plans. Choosing an occupied input swaps assignments. Only the selected plates' revisions appear. A single-spool setup has no tray controls and requires one filament revision.
 
 Confirmed mappings are local to the printer ID and feed system. The MMU3 and XL plans are advisory. PrusaSlicer receives project-order tools and no Bambu tray metadata. Check the final physical mapping in your slicer. Replaying an export does not update the plan.
+
+## Desktop handoff coverage
+
+Use **Settings → Export** to choose a separate executable for each application. Select the target from the top-right arrow. A missing executable or unsupported printer is identified before launch. After a launch failure, open **Export history** and retry with the recorded target. The saved file is checked against its receipt before opening. None of these actions request a slice or send a job to a printer.
+
+| Desktop target | Supported printer selection | Editable data and limits | Native application checks |
+| --- | --- | --- | --- |
+| Bambu Studio | Bambu Lab catalog only | Bambu project, up to 36 plates and 32 material revisions | Existing package and replay tests. No new GUI verification |
+| PrusaSlicer | Prusa catalog only | Prusa project, up to 9 beds and the printer's tool count | Linux CLI 2.9.8 as described above |
+| OrcaSlicer | Any catalog printer as geometry only | Core 3MF, one plate, up to 32 base colors | Experimental. No live version verified |
+| UltiMaker Cura | Any catalog printer as geometry only | Core 3MF, one plate, up to 32 base colors | Experimental. No live version verified |
+| Creality Print | Any catalog printer as geometry only | Core 3MF, one plate, up to 32 base colors | Experimental. No live version verified |
+
+The three experimental adapters use independent objects in millimeters. The receiving program may discard colors or rearrange parts. Select its printer preset and verify the orientation, positions, materials and process settings before slicing. Physical slot plans, printer-specific presets and material tuning are unsupported for these adapters. Their optional executable overrides are `LAYERWORK_ORCASLICER`, `LAYERWORK_CURA` and `LAYERWORK_CREALITY_PRINT`.
+
+For each adapter, check one plain object and a multicolor assembly. Compare object count and dimensions with the source, then confirm the target can move individual objects. Record the OS, version and any conversion loss. Windows and macOS GUI checks are still outstanding for all targets. The portable fixture tests run locally with `cargo test --locked -p layerwork portable_handoffs`.

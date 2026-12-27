@@ -29,6 +29,7 @@ impl ExportTarget {
             Self::Slicer(Slicer::PrusaSlicer) => "PrusaSlicer",
             Self::Project(Slicer::BambuStudio) => "Save Studio 3MF",
             Self::Project(Slicer::PrusaSlicer) => "Save Prusa 3MF",
+            Self::Slicer(slicer) | Self::Project(slicer) => slicer.name(),
         }
     }
 }
@@ -56,7 +57,7 @@ impl App {
         let mut pick = None;
         for slicer in Slicer::ALL {
             let target = ExportTarget::Slicer(slicer);
-            let reason = if slicer != Slicer::for_printer(printer) {
+            let reason = if slicer.capabilities(printer).is_none() {
                 Some(format!("No editable preset for {}", printer_name(&printer)))
             } else if layerwork_studio::validate_executable(Path::new(
                 &self.locations[&slicer].session,
@@ -76,6 +77,8 @@ impl App {
             }
             if let Some(reason) = reason {
                 ui.weak(reason);
+            } else if let Some(cap) = slicer.capabilities(printer) {
+                ui.weak(format!("{} · {} plate limit", cap.format, cap.max_plates));
             }
         }
         ui.separator();
@@ -95,33 +98,54 @@ impl App {
         ui.button("Configure export targets").clicked()
     }
 
-    pub(super) fn native_review(&mut self, ui: &mut Ui, v: &View) {
+    pub(super) fn native_review(&mut self, ui: &mut Ui, v: &View, target: Option<Slicer>) {
         let Some(h) = &mut self.handoff else {
             return;
         };
         let mut save = false;
         let height = ui.available_height();
+        let launch = target.map(|s| (s, self.locations[&s].session.clone()));
+        let mut valid = h.dialog.is_none() && !h.selected.is_empty();
         egui::ScrollArea::vertical().id_salt("portable export").show(ui,|ui|{
             ui.add_space(10.);
             ui.horizontal_wrapped(|ui|{
-                ui.label(skin::strong("Export as 3MF",28.));
+                ui.label(skin::strong(target.map_or("Export as 3MF",Slicer::name),28.));
                 if ui.button("Choose version").clicked(){h.dialog=Some(Dialog::Version);}
                 if ui.button("Export history").clicked(){h.dialog=Some(Dialog::History);}
             });
             ui.label(format!("{}  ·  {}  ·  {}",v.name, if h.draft.is_some(){"Draft based on"}else{"Checkpoint"}, h.rev));
-            ui.label("Editable objects, base colors and attribution. Selected plates share one build with reversible offsets. No slicer or printer connection is needed.");
+            let label=if let Some((slicer,exe))=&launch {
+                let capabilities=slicer.capabilities(h.printer).expect("Portable adapters accept all printer families");
+                ui.label(format!("{} · {} · {} colors",capabilities.format,printer_name(&h.printer),h.ordered_revisions().len()));
+                if h.selected.len()!=capabilities.max_plates || h.ordered_revisions().len()>capabilities.max_materials {
+                    ui.colored_label(ui.visuals().warn_fg_color,format!("Choose one plate with up to {} base colors. Use the plate menu to select the active plate.",capabilities.max_materials));
+                    valid=false;
+                }
+                if layerwork_studio::validate_executable(Path::new(exe)).is_err() {
+                    ui.colored_label(ui.visuals().warn_fg_color,format!("{} could not be found. Check its executable in Settings.",slicer.name()));
+                    valid=false;
+                }
+                ui.weak("Experimental import. The slicer may ignore colors or rearrange objects. Printer presets, process settings and material assignments must be configured again.");
+                ui.checkbox(&mut h.acknowledge_conversion,"I will verify the printer, colors, orientation and settings in the slicer.");
+                valid &= h.acknowledge_conversion;
+                format!("Save and open in {}",slicer.name())
+            } else {
+                ui.label("Editable objects, base colors and attribution. Selected plates share one build with reversible offsets. No slicer or printer connection is needed.");
+                format!("Save 3MF · {} plates",h.selected.len())
+            };
             ui.separator();
             let printer=h.printer;
             let errors=h.selected.iter().flat_map(|&n|h.fit[n-1][printer.index()].errors.iter().map(move |error|format!("Plate {n} · {error}"))).collect::<Vec<_>>();
             for error in &errors {ui.colored_label(ui.visuals().warn_fg_color,error);}
             if !errors.is_empty() {
                 ui.checkbox(&mut h.acknowledge_fit,"Export the geometry despite these fit issues. I will check the layout before slicing.");
+                valid &= h.acknowledge_fit;
             }
-            if ui.add_enabled(h.dialog.is_none()&&!h.selected.is_empty()&&(errors.is_empty()||h.acknowledge_fit),egui::Button::new(format!("Save 3MF · {} plates",h.selected.len())).min_size(vec2(175.,45.))).clicked() {save=true;}
+            save=ui.add_enabled(valid,egui::Button::new(label).min_size(vec2(175.,45.))).clicked();
             ui.separator();
             let previous=h.selected.clone();
             h.plate_list(ui,0.85,height);
-            if previous!=h.selected {h.acknowledge_fit=false;}
+            if previous!=h.selected {h.acknowledge_fit=false;h.acknowledge_conversion=false;save=false;}
         });
         if let Some(dialog) = h.dialog {
             self.studio_dialog(ui, v, dialog);
@@ -134,12 +158,24 @@ impl App {
                 let result = b.write_native(
                     &rev,
                     &numbers,
+                    target,
                     &b.data.join("exports"),
                     ExportMode::Interactive(&gate),
                 )?;
+                let action = if let Some((slicer, exe)) = launch {
+                    b.launch(&result.id, Path::new(&exe)).with_context(|| {
+                        format!(
+                            "{} launch failed. Retry the saved file from Export history.",
+                            slicer.name()
+                        )
+                    })?;
+                    ExportTarget::Slicer(slicer)
+                } else {
+                    ExportTarget::Native
+                };
                 Ok(Notice {
                     preserve_handoff: true,
-                    completed_export: Some(ExportTarget::Native),
+                    completed_export: Some(action),
                     ..note(format!("Saved 3MF · {}", result.path.display()))
                 })
             });

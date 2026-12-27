@@ -396,3 +396,48 @@ fn duplicate_plate_preserves_overrides_and_can_be_removed_undone_and_exported() 
     assert_eq!(receipt["plates"], json!([1, 2, 3, 4]));
     Ok(())
 }
+
+#[test]
+fn portable_handoffs_preserve_geometry_and_replay_original_target_on_launch_failure() -> Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let (b, _) = three_plates(dir.path())?;
+    for target in studio::Slicer::ALL.into_iter().filter(|s| s.portable()) {
+        assert!(b
+            .write_native("HEAD", &[1, 2], Some(target), dir.path(), ExportMode::Fresh)
+            .is_err());
+        for plate in [1, 2] {
+            let saved = b.write_native(
+                "HEAD",
+                &[plate],
+                Some(target),
+                dir.path(),
+                ExportMode::Fresh,
+            )?;
+            let imported = layerwork_import::read(&saved.path, 1.)?;
+            assert_eq!(imported.parts.len(), if plate == 1 { 6 } else { 1 });
+            if plate == 2 {
+                let part = &b.design.plates().nth(1).unwrap().parts[0];
+                assert_eq!(
+                    part.placed_mesh().map_err(anyhow::Error::msg)?,
+                    imported.parts[0].mesh
+                );
+            }
+            assert!(b
+                .launch(&saved.id, &dir.path().join("absent-slicer"))
+                .is_err());
+            let row = b
+                .lib
+                .exports(b.project.id())?
+                .into_iter()
+                .find(|r| r.id == saved.id)
+                .unwrap();
+            assert_eq!(row.state, "launch_failed");
+            let receipt: Value = serde_json::from_slice(&row.manifest)?;
+            assert_eq!(receipt["portable_target"], json!(target));
+            let replay = b.reproduce(&saved.id, dir.path())?;
+            assert_eq!(replay.digest, saved.digest);
+        }
+    }
+    Ok(())
+}

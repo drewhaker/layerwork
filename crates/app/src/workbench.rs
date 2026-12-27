@@ -667,6 +667,7 @@ impl Bench {
             return self.write_native(
                 &r.revision,
                 &numbers,
+                serde_json::from_value(manifest["portable_target"].clone())?,
                 dir,
                 ExportMode::Replay {
                     legacy: false,

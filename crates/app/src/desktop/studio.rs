@@ -22,6 +22,9 @@ fn preference_path(slicer: Slicer) -> Result<PathBuf> {
     Ok(preferences::config_dir()?.join(match slicer {
         Slicer::BambuStudio => "studio-path",
         Slicer::PrusaSlicer => "prusaslicer-path",
+        Slicer::OrcaSlicer => "orcaslicer-path",
+        Slicer::Cura => "cura-path",
+        Slicer::CrealityPrint => "creality-print-path",
     }))
 }
 /// The review can still choose a different executable for one session. A
@@ -129,6 +132,7 @@ pub(super) struct Entry {
 struct Selection {
     #[serde(default)]
     native: bool,
+    portable_target: Option<Slicer>,
     plate: Option<usize>,
     plates: Option<Vec<usize>>,
     printer: Option<Printer>,
@@ -136,11 +140,17 @@ struct Selection {
 
 impl From<layerwork_storage::ExportRecord> for Entry {
     fn from(r: layerwork_storage::ExportRecord) -> Self {
-        let mut native = false;
+        let mut native = true;
         let mut slicer = Slicer::default();
         let mut label = format!("Checkpoint {}", filaments::short(&r.revision));
         if let Ok(meta) = serde_json::from_slice::<Selection>(&r.manifest) {
             native = meta.native;
+            if let Some(target) = meta.portable_target.filter(|t| t.portable()) {
+                native = false;
+                slicer = target;
+                label.push_str(" · ");
+                label.push_str(target.name());
+            }
             if native {
                 label.push_str(" · Native 3MF");
             }
@@ -253,6 +263,7 @@ impl Recalled {
 pub(super) struct Handoff {
     // Repaint often, but report validation only when a control changed.
     acknowledge_fit: bool,
+    acknowledge_conversion: bool,
     check_action: Option<&'static str>,
     rev: String,
     draft: Option<crate::review::Base>,
@@ -352,6 +363,7 @@ impl Handoff {
             };
         let mut h = Self {
             acknowledge_fit: false,
+            acknowledge_conversion: false,
             check_action: Some("Check export settings"),
             selected,
             previews,
@@ -396,6 +408,7 @@ impl Handoff {
             }
             self.printer = printer;
             self.acknowledge_fit = false;
+            self.acknowledge_conversion = false;
             self.restore_slots();
             self.check_action = Some("Change export printer");
         }
@@ -560,13 +573,17 @@ impl App {
             return;
         };
         if self.export_target == Some(ExportTarget::Native) {
-            self.native_review(ui, v);
+            self.native_review(ui, v, None);
             return;
         }
         let slicer = h.slicer();
         if let Some(ExportTarget::Slicer(requested) | ExportTarget::Project(requested)) =
             self.export_target
         {
+            if requested.portable() {
+                self.native_review(ui, v, Some(requested));
+                return;
+            }
             if requested != slicer {
                 ui.heading(format!(
                     "{} cannot open this printer profile",
