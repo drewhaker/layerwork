@@ -113,7 +113,16 @@ impl Design {
                 .printer,
         );
         let slicer = studio::Slicer::for_printer(printer);
-        let limit = studio::Slicer::material_limit(printer);
+        let mut limit = studio::Slicer::material_limit(printer);
+        if let Some(m) = self.instances.get(&printer) {
+            limit = limit.min(usize::from(m.feed.inputs()));
+            if m.feed.inputs() == 1 {
+                ensure!(
+                    slots.values().all(Option::is_none),
+                    "Clear tray assignments on a single spool printer."
+                );
+            }
+        }
         ensure!(
             numbers.len() <= slicer.max_plates(),
             "{} supports up to {} plates",

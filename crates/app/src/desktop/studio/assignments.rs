@@ -15,6 +15,7 @@ impl Handoff {
         scale: f32,
     ) -> Result<()> {
         let prusa = self.slicer() == Slicer::PrusaSlicer;
+        let single = self.input_count() == 1;
         let ids = self.ordered_revisions();
         let example = ids.iter().any(|id| sample::slot(id).is_some());
         let compact = ids.len() > 2;
@@ -22,7 +23,15 @@ impl Handoff {
         caption(
             ui,
             title,
-            if prusa { "Filaments" } else { "Tray plan" },
+            if single {
+                "Filament"
+            } else if prusa && self.instance().is_some() {
+                "Input plan"
+            } else if prusa {
+                "Filaments"
+            } else {
+                "Tray plan"
+            },
             bold(34. * scale),
             INK,
         );
@@ -32,7 +41,9 @@ impl Handoff {
         caption(
             ui,
             subtitle,
-            if prusa {
+            if let Some(m) = self.instance() {
+                m.feed.label()
+            } else if prusa {
                 "Extruders in project order"
             } else if example {
                 "Manual assignment · Example"
@@ -53,7 +64,17 @@ impl Handoff {
             return Err(anyhow!("Choose a nonempty build plate."));
         }
         let beds = self.slicer().max_plates();
-        let limit = Slicer::material_limit(self.printer);
+        let mut limit = Slicer::material_limit(self.printer);
+        if let Some(machine) = self.instance() {
+            limit = limit.min(usize::from(machine.feed.inputs()));
+            ui.label(format!(
+                "{} · {} mm nozzle · {}",
+                machine.name,
+                machine.hardware.nozzle.mm(),
+                machine.hardware.surface.label()
+            ));
+            ui.add_space(6.);
+        }
         if self.selected.len() > beds || ids.len() > limit {
             let message = format!(
                 "Select up to {beds} plates using at most {limit} filament revision(s) in total."
@@ -61,7 +82,10 @@ impl Handoff {
             ui.colored_label(ui.visuals().error_fg_color, &message);
             return Err(anyhow!(message));
         }
-        if !prusa {
+        if !single && (!prusa || self.instance().is_some()) {
+            if prusa {
+                ui.weak("Advisory only. The file keeps project tool order. Confirm the physical mapping in PrusaSlicer.");
+            }
             self.trays(ui, &ids, scale, compact);
         }
         let gap = if compact { 14. } else { 22. } * scale;
@@ -97,9 +121,10 @@ impl Handoff {
             ui.label("Only known trays were recalled from an older plan. Check each assignment.");
         }
         let numbers = self.numbers();
-        let resolved = self
-            .design
-            .resolve_plates(&numbers, Some(self.printer), &self.slots);
+        let resolved = self.check_plan().and_then(|()| {
+            self.design
+                .resolve_plates(&numbers, Some(self.printer), &self.slots)
+        });
         let fits = self
             .selected
             .iter()
@@ -162,11 +187,13 @@ impl Handoff {
     }
 
     fn trays(&mut self, ui: &mut Ui, ids: &[String], scale: f32, compact: bool) {
-        let width = ui.available_width() / 4.;
+        let inputs = self.input_count();
+        let plan = self.physical_plan();
+        let width = ui.available_width() / f32::from(inputs);
         let height = ((if compact { 105. } else { 144. }) * scale).min(width * 1.08);
         ui.add_space(if compact { 2. } else { 8. } * scale);
         let rack = row(ui, height + 40. * scale);
-        for n in 1..=4 {
+        for n in 1..=inputs {
             let slot = Some(n);
             let x = rack.left() + width * (f32::from(n) - 0.5);
             let rect = Rect::from_min_size(
@@ -177,8 +204,8 @@ impl Handoff {
                 pos2(x, rack.top() + height / 2.),
                 vec2(height * 0.73, height),
             );
-            let id = ids.iter().find(|id| self.slots.get(*id) == Some(&slot));
-            let caption = format!("A{n}");
+            let id = ids.iter().find(|id| plan.get(*id) == Some(&slot));
+            let caption = self.input_name(n);
             let name = id
                 .and_then(|id| self.design.profiles.get(id))
                 .map_or("Choose a filament", |p| p.name.as_str());
@@ -226,7 +253,7 @@ impl Handoff {
                     }
                 }
                 if let Some(key) = active {
-                    let clear = if ids.len() == 1 {
+                    let clear = if ids.len() == 1 && self.instance().is_none() {
                         "Use external spool"
                     } else {
                         "Clear slot"
@@ -249,14 +276,20 @@ impl Handoff {
         compact: bool,
     ) {
         let profile = &self.design.profiles[id];
-        let Some(&slot) = self.slots.get(id) else {
+        let plan = self.physical_plan();
+        let Some(&slot) = plan.get(id) else {
             return;
         };
         let multi = self.slots.len() > 1;
         let r = row(ui, ((if compact { 47. } else { 54. }) * scale).max(44.));
         let tiny = r.width() < 390.;
         let slot_rect = r.with_min_x(r.right() - if tiny { 85. } else { 117. * scale });
-        let field = r.with_max_x(slot_rect.left() - if tiny { 8. } else { 20. * scale });
+        let single = self.input_count() == 1;
+        let field = if single {
+            r
+        } else {
+            r.with_max_x(slot_rect.left() - if tiny { 8. } else { 20. * scale })
+        };
         let details = hit(ui, field, ("revision", id), &profile.name).on_hover_text(format!(
             "Project filament {} · {}\n{}",
             index + 1,
@@ -297,7 +330,10 @@ impl Handoff {
             ui.separator();
             ui.label("Edit the model to change its filament. This review uses the saved revision.");
         });
-        if self.slicer() == Slicer::PrusaSlicer {
+        if single {
+            return;
+        }
+        if self.slicer() == Slicer::PrusaSlicer && self.instance().is_none() {
             caption(
                 ui,
                 slot_rect,
@@ -308,7 +344,9 @@ impl Handoff {
             return;
         }
         let name = if let Some(n) = slot {
-            format!("A{n}")
+            self.input_name(n)
+        } else if self.instance().is_some() {
+            "Choose".into()
         } else if multi {
             "In Studio".into()
         } else {
@@ -320,14 +358,12 @@ impl Handoff {
             ("slot", id),
             &format!("Slot for {} · {name}", profile.name),
         )
-        .on_hover_text(
-            "Assign a tray here or in Studio. Choosing an occupied tray swaps the assignments.",
-        );
+        .on_hover_text("Choose an input. Selecting an occupied input swaps the assignments.");
         outline(
             ui,
             &response,
             PAPER,
-            if multi && slot.is_none() {
+            if (multi || self.instance().is_some()) && slot.is_none() {
                 ui.visuals().warn_fg_color
             } else {
                 BORDER
@@ -354,13 +390,15 @@ impl Handoff {
             MUTED,
         );
         menu(ui, &response, |ui| {
-            for value in [None, Some(1), Some(2), Some(3), Some(4)] {
-                let mut label = if value.is_none() && multi {
+            for value in std::iter::once(None).chain((1..=self.input_count()).map(Some)) {
+                let mut label = if self.instance().is_some() {
+                    value.map_or_else(|| "Clear input".into(), |n| self.input_name(n))
+                } else if value.is_none() && multi {
                     "Assign in Studio".to_owned()
                 } else {
                     slot_label(value)
                 };
-                if value.is_some() && value != slot && self.slots.values().any(|v| *v == value) {
+                if value.is_some() && value != slot && plan.values().any(|v| *v == value) {
                     label.push_str(" · Swap");
                 }
                 if ui.selectable_label(value == slot, label).clicked() {
@@ -454,7 +492,7 @@ impl Handoff {
                     warnings.extend(&fit.warnings);
                 }
                 for message in warnings {ui.label(message);}
-                if self.slicer()==Slicer::BambuStudio {self.saved[self.index()].show(ui,stock);}
+                if self.slicer()==Slicer::BambuStudio && self.instance().is_none() {self.saved[self.index()].show(ui,stock);}
                 ui.label("Review the settings in the slicer. Opening a file never starts a print.");
                 ui.label(format!("Open with {exe}"));
             });

@@ -5,6 +5,7 @@ mod interactions;
 mod options;
 mod targets;
 pub(super) use targets::ExportTarget;
+mod physical;
 mod plates;
 mod review;
 use super::*;
@@ -304,7 +305,10 @@ impl Handoff {
     fn new(b: &Bench, rev: String, mut design: Design, cancel: &AtomicBool) -> Result<Self> {
         let saved = Printer::ALL
             .into_iter()
-            .map(|p| Recalled::read(b, p))
+            .map(|p| match design.instances.get(&p) {
+                Some(machine) => Recalled::for_instance(b, machine),
+                None => Recalled::read(b, p),
+            })
             .collect::<Result<Vec<_>>>()?;
         let mut fit = Vec::new();
         let mut previews = Vec::new();
@@ -333,18 +337,19 @@ impl Handoff {
             .plates()
             .flat_map(|scene| design.material_order(scene))
             .collect();
-        let plans = if used.iter().all(|id| sample::slot(id).is_some()) {
-            let example: Slots = used
-                .into_iter()
-                .map(|id| {
-                    let slot = sample::slot(&id);
-                    (id, slot)
-                })
-                .collect();
-            vec![example; Printer::ALL.len()]
-        } else {
-            saved.iter().map(|s| s.slots.clone()).collect()
-        };
+        let plans =
+            if design.instances.is_empty() && used.iter().all(|id| sample::slot(id).is_some()) {
+                let example: Slots = used
+                    .into_iter()
+                    .map(|id| {
+                        let slot = sample::slot(&id);
+                        (id, slot)
+                    })
+                    .collect();
+                vec![example; Printer::ALL.len()]
+            } else {
+                saved.iter().map(|s| s.slots.clone()).collect()
+            };
         let mut h = Self {
             acknowledge_fit: false,
             check_action: Some("Check export settings"),
@@ -386,7 +391,9 @@ impl Handoff {
     pub(super) fn set_printer(&mut self, printer: Printer) {
         if self.printer != printer {
             let previous = self.index();
-            self.plans[previous].extend(self.slots.clone());
+            if self.slicer() == Slicer::BambuStudio {
+                self.plans[previous].extend(self.slots.clone());
+            }
             self.printer = printer;
             self.acknowledge_fit = false;
             self.restore_slots();
@@ -408,7 +415,7 @@ impl Handoff {
         self.slots = ids
             .into_iter()
             .map(|id| {
-                let slot = if self.slicer() == Slicer::BambuStudio {
+                let slot = if self.slicer() == Slicer::BambuStudio && self.input_count() > 1 {
                     plan.get(&id).copied().flatten()
                 } else {
                     None
@@ -429,7 +436,7 @@ impl Handoff {
     // A slot can hold one revision, even if a plate using that revision is
     // temporarily hidden. Swaps affect this review's printer plan only.
     fn assign_slot(&mut self, id: &str, slot: Option<u8>) {
-        let Some(previous) = self.slots.get(id).copied() else {
+        let Some(previous) = self.physical_plan().get(id).copied() else {
             return;
         };
         let index = self.index();
@@ -578,6 +585,8 @@ impl App {
                 h.printer(),
                 h.slots.clone(),
             );
+            let machine = h.instance().cloned();
+            let physical_slots = h.physical_plan();
             let exe = selected_exe.clone();
             let gate = Arc::new(ExportGate::default());
             self.export_gate = Some(gate.clone());
@@ -603,6 +612,10 @@ impl App {
                     ExportMode::Interactive(&gate),
                 )?;
                 progress.progress("3MF saved to export history");
+                if let Some(m) = &machine {
+                    physical::remember(b, m, &physical_slots)
+                        .context("3MF saved. The printer plan could not be remembered.")?;
+                }
                 if launch {
                     progress.progress("Requesting Studio launch");
                     b.launch(&e.id, Path::new(&exe))?;
@@ -616,8 +629,11 @@ impl App {
                     }),
                     exported: Some(Published {
                         printer,
-                        recalled: Recalled::read(b, printer)
-                            .context("3MF saved. Reopen Studio review to refresh the tray plan.")?,
+                        recalled: match &machine {
+                            Some(m) => Recalled::for_instance(b, m),
+                            None => Recalled::read(b, printer),
+                        }
+                        .context("3MF saved. Reopen Studio review to refresh the tray plan.")?,
                         show_history: !launch,
                     }),
                     ..note(if launch {

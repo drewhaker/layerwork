@@ -166,3 +166,9 @@ The multipart writer marks overrides in `different_settings_to_system` in proces
 ## Spice rack walkthrough
 
 The original `demo`, `five-pins` and `export PROJECT HEAD OUTPUT_DIR` commands produced a fresh spice-rack plate from a new local library. The same Studio build opened it in Prepare and showed five teal objects on the A1 plate. The Studio re-export measured 114 × 18 × 16 mm and contained 756 triangles per pin. It retained all five names (including the control), placement, example PLA profile, 210 °C nozzle, 55 °C bed, 0.4 mm nozzle and 40 mm/s outer-wall speed. [Five-pin plate in Studio](evidence/studio-five-pins.png)
+
+## Physical printer review
+
+When a design pins a physical printer, review shows that instance's feed system. Assign each project filament to an input. The four AMS Lite positions, five MMU3 inputs and XL tools belong to separate plans. Choosing an occupied input swaps assignments. Only the selected plates' revisions appear. A single-spool setup has no tray controls and requires one filament revision.
+
+Confirmed mappings are local to the printer ID and feed system. The MMU3 and XL plans are advisory. PrusaSlicer receives project-order tools and no Bambu tray metadata. Check the final physical mapping in your slicer. Replaying an export does not update the plan.
