@@ -46,6 +46,9 @@ impl Editor {
         editor.source = editor.render();
         editor
     }
+    pub(super) fn block(values: [f64; 3]) -> Self {
+        Self::new(Kind::Block, values)
+    }
     pub(super) fn knob(values: [f64; 3]) -> Self {
         Self::new(Kind::Knob, values)
     }

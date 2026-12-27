@@ -754,9 +754,7 @@ impl App {
                 a.show_local(trace, format!("{label}."), reply);
             }
             Update::Intent(i) => {
-                if i == Intent::Design && self.defaults.brainstorm {
-                    self.concept = Some(Default::default());
-                }
+                self.concept = self.defaults.new_concept(i);
                 a.choose_intent(Intent::Auto);
                 if i == Intent::Reference {
                     a.media.start_measurements();
