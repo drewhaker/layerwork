@@ -1,6 +1,10 @@
 # Slicer compatibility
 
-The [printer you choose](printers.md) determines which slicer opens the 3MF. Layerwork remembers a separate executable for each slicer. You can review a different printer for one export and keep the original checkpoint. Export history uses the printer recorded when each file was created.
+Use the arrow beside the top-right export action to choose a target or **Configure export targets**. The main button and **Alt+S** reopen the last successful action across projects. Cancelling a review or a failed launch leaves that choice unchanged. The menu explains missing executables and incompatible printers. Each slicer has its own executable preference.
+
+**Export as 3MF** works offline without a slicer. Select the plates and check the revision. Acknowledge any printer fit warnings before saving. Layerwork checks the package and records it in export history. Open **File details** to copy the path or **Reproduce 3MF** to verify a fresh copy.
+
+The portable file stores separate editable 3MF Core objects with base materials. It places multiple plates side by side on one build and records the original plate numbers, offsets, part IDs, material revisions and source attribution in `Metadata/layerwork.json`. Other applications may ignore that metadata. No printer settings or physical tray assignments are required.
 
 ## Review a project in PrusaSlicer
 

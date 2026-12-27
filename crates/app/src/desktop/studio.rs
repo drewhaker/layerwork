@@ -3,6 +3,8 @@ mod assignments;
 #[cfg(test)]
 mod interactions;
 mod options;
+mod targets;
+pub(super) use targets::ExportTarget;
 mod plates;
 mod review;
 use super::*;
@@ -114,6 +116,7 @@ impl Location {
 }
 
 pub(super) struct Entry {
+    native: bool,
     slicer: Slicer,
     id: String,
     path: PathBuf,
@@ -123,6 +126,8 @@ pub(super) struct Entry {
 
 #[derive(serde::Deserialize)]
 struct Selection {
+    #[serde(default)]
+    native: bool,
     plate: Option<usize>,
     plates: Option<Vec<usize>>,
     printer: Option<Printer>,
@@ -130,9 +135,14 @@ struct Selection {
 
 impl From<layerwork_storage::ExportRecord> for Entry {
     fn from(r: layerwork_storage::ExportRecord) -> Self {
+        let mut native = false;
         let mut slicer = Slicer::default();
         let mut label = format!("Checkpoint {}", filaments::short(&r.revision));
         if let Ok(meta) = serde_json::from_slice::<Selection>(&r.manifest) {
+            native = meta.native;
+            if native {
+                label.push_str(" · Native 3MF");
+            }
             let numbers = meta.plates.unwrap_or_else(|| vec![meta.plate.unwrap_or(1)]);
             label.push_str(if numbers.len() == 1 {
                 " · Plate "
@@ -154,6 +164,7 @@ impl From<layerwork_storage::ExportRecord> for Entry {
         }
         Self {
             slicer,
+            native,
             id: r.id,
             path: r.path,
             state: r.state,
@@ -240,6 +251,7 @@ impl Recalled {
 
 pub(super) struct Handoff {
     // Repaint often, but report validation only when a control changed.
+    acknowledge_fit: bool,
     check_action: Option<&'static str>,
     rev: String,
     draft: Option<crate::review::Base>,
@@ -334,6 +346,7 @@ impl Handoff {
             saved.iter().map(|s| s.slots.clone()).collect()
         };
         let mut h = Self {
+            acknowledge_fit: false,
             check_action: Some("Check export settings"),
             selected,
             previews,
@@ -375,6 +388,7 @@ impl Handoff {
             let previous = self.index();
             self.plans[previous].extend(self.slots.clone());
             self.printer = printer;
+            self.acknowledge_fit = false;
             self.restore_slots();
             self.check_action = Some("Change export printer");
         }
@@ -538,7 +552,23 @@ impl App {
             self.studio_setup(ui, v);
             return;
         };
+        if self.export_target == Some(ExportTarget::Native) {
+            self.native_review(ui, v);
+            return;
+        }
         let slicer = h.slicer();
+        if let Some(ExportTarget::Slicer(requested) | ExportTarget::Project(requested)) =
+            self.export_target
+        {
+            if requested != slicer {
+                ui.heading(format!(
+                    "{} cannot open this printer profile",
+                    requested.name()
+                ));
+                ui.label("Select a compatible printer in the header or close this review and choose another export target.");
+                return;
+            }
+        }
         let selected_exe = &self.locations[&slicer].session;
         if let Some(launch) = h.review(ui, v, selected_exe, &self.log) {
             let (rev, draft, numbers, printer, slots) = (
@@ -579,6 +609,11 @@ impl App {
                 }
                 Ok(Notice {
                     preserve_handoff: true,
+                    completed_export: Some(if launch {
+                        ExportTarget::Slicer(slicer)
+                    } else {
+                        ExportTarget::Project(slicer)
+                    }),
                     exported: Some(Published {
                         printer,
                         recalled: Recalled::read(b, printer)

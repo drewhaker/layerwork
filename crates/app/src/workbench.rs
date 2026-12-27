@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 #[cfg(test)]
 pub(crate) mod gallery;
+mod native;
 pub(crate) mod sample;
 mod slots;
 
@@ -661,6 +662,17 @@ impl Bench {
             Some(numbers) => serde_json::from_value(numbers.clone())?,
             None => vec![manifest["plate"].as_u64().unwrap_or(1) as usize],
         };
+        if manifest["native"] == true {
+            return self.write_native(
+                &r.revision,
+                &numbers,
+                dir,
+                ExportMode::Replay {
+                    legacy: false,
+                    digest: &r.digest,
+                },
+            );
+        }
         self.write_export(
             &r.revision,
             &numbers,

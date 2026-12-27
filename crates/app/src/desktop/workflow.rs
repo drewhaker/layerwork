@@ -2624,3 +2624,29 @@ fn collapse_keeps_workspace_state() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn native_target_only_changes_after_a_successful_export() -> Result<()> {
+    isolated(
+        "native_target_only_changes_after_a_successful_export",
+        |_| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num6);
+            d.open_legacy_project()?;
+            assert_eq!(ExportTarget::load(), None);
+            d.app.open_export(Some(ExportTarget::Native));
+            d.draw(vec![]);
+            d.click("Close review");
+            assert_eq!(ExportTarget::load(), None);
+            d.app.open_export(Some(ExportTarget::Native));
+            d.draw(vec![]);
+            d.click("Save 3MF · 2 plates");
+            assert_eq!(ExportTarget::load(), Some(ExportTarget::Native));
+            assert!(d.targets.contains_key("Export history"));
+            drop(d);
+            let d = Desktop::new();
+            assert_eq!(d.app.last_export, Some(ExportTarget::Native));
+            Ok(())
+        },
+    )
+}
