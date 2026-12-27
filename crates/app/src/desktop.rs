@@ -1,5 +1,6 @@
 //! Native editor. One worker owns the project and serializes disk operations.
 mod assist;
+mod cad;
 mod catalog;
 mod checkpoints;
 mod colors;
@@ -169,6 +170,7 @@ pub enum Launch {
 }
 
 struct App {
+    cad: Option<cad::Editor>,
     concept: Option<crate::document::Concept>,
     exploded: bool,
     knowledge: knowledge::Browser,
@@ -274,6 +276,7 @@ impl App {
             .map(|s| (s, studio::Location::load(s)))
             .collect();
         let mut app = Self {
+            cad: None,
             concept: None,
             exploded: false,
             knowledge: Default::default(),
@@ -533,6 +536,7 @@ impl App {
                     if project_changed || switched {
                         self.saved_edit = None;
                         self.direct_edit = false;
+                        self.cad = None;
                         self.concept = None;
                         if project_changed {
                             self.recovery_notice = v
@@ -1024,6 +1028,7 @@ impl App {
         self.log_dialog(ctx);
         self.tutorial.show(ctx);
         self.review_window(ctx);
+        self.cad_window(ctx);
         if let Some(message) = self.recovery_notice.clone() {
             egui::Window::new("Resume saved work").collapsible(false).resizable(false).show(ctx, |ui| {
                 ui.label(message);

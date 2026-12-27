@@ -19,7 +19,7 @@ pub(super) struct Tools {
     clearance: FitOptions,
 }
 
-fn starting_position(
+pub(super) fn starting_position(
     design: &Design,
     right_edge: f64,
     bounds: layerwork_domain::Bounds,

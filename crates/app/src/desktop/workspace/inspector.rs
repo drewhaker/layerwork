@@ -501,6 +501,7 @@ impl App {
         );
         self.inspector_menu(ui, &menu, v);
         menu.on_hover_text("Part tools, colors, history and undo");
+        self.cad_ui(ui, v);
         ui.add_space(11.);
         let import = slot(ui, 52.);
         let r = hit(ui, "import", import, "Import part");
