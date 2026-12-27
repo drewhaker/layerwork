@@ -1,13 +1,14 @@
 //! A revision owns every plate, its part assignments and their immutable profiles.
 pub(crate) mod merge;
+pub(crate) mod printers;
 use crate::workbench::Filament;
 use anyhow::{ensure, Context, Result};
 use layerwork_domain::{Hardware, Printer, Scene};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-// Older releases must not export a configured printer as 0.4 mm Textured PEI.
-pub const SCHEMA: u32 = 8;
+// Older releases must not silently discard physical printer snapshots.
+pub const SCHEMA: u32 = 9;
 pub const MAX_PLATES: usize = 64;
 
 // The two original fields keep their exact wire format. New machines are
@@ -115,6 +116,8 @@ pub struct Design {
     pub schema: u32,
     #[serde(default, skip_serializing_if = "PrinterSetups::is_default")]
     pub hardware: PrinterSetups,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub instances: BTreeMap<Printer, printers::Instance>,
     // Keep the 0.1 scene as the active plate. Others are stored in plate order.
     pub scene: Scene,
     #[serde(default)]
@@ -151,6 +154,7 @@ impl Design {
         Self {
             schema: SCHEMA,
             hardware: PrinterSetups::default(),
+            instances: BTreeMap::new(),
             scene,
             other_plates: vec![],
             active: 0,
@@ -199,6 +203,10 @@ impl Design {
         ensure!(
             design.schema >= 8 || design.hardware.is_default(),
             "Printer defaults require design schema 8"
+        );
+        ensure!(
+            design.schema >= 9 || design.instances.is_empty(),
+            "Printer instances require design schema 9"
         );
         design.schema = design.schema.max(SCHEMA);
         design.validate()?;
@@ -260,6 +268,13 @@ impl Design {
 
     pub fn validate(&self) -> Result<()> {
         self.hardware.validate()?;
+        for (printer, instance) in &self.instances {
+            instance.validate()?;
+            ensure!(
+                instance.model == *printer && instance.hardware == self.hardware.get(*printer),
+                "Printer snapshot disagrees with the configured hardware"
+            );
+        }
         ensure!(
             self.origin_refs
                 .iter()

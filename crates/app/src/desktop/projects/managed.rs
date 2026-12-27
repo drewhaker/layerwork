@@ -137,7 +137,7 @@ pub(in crate::desktop) fn create(
     demo: bool,
     data: &Path,
 ) -> Result<Bench> {
-    create_configured(base, name, printer, Default::default(), demo, data)
+    create_configured(base, name, printer, Default::default(), None, demo, data)
 }
 
 pub(in crate::desktop) fn create_configured(
@@ -145,6 +145,7 @@ pub(in crate::desktop) fn create_configured(
     name: &str,
     printer: Printer,
     hardware: crate::document::PrinterSetups,
+    machine: Option<crate::document::printers::Instance>,
     demo: bool,
     data: &Path,
 ) -> Result<Bench> {
@@ -153,7 +154,7 @@ pub(in crate::desktop) fn create_configured(
     // Reserve this directory ourselves. If another process won a race, it
     // must not be initialized, even if that folder still appears empty.
     fs::create_dir(&to.path)?;
-    let mut b = Bench::create_configured(&to.path, demo, printer, hardware, data)?;
+    let mut b = Bench::create_with_machine(&to.path, demo, printer, hardware, machine, data)?;
     mark(&b.project)?;
     if b.project.name() != to.name {
         b.project.rename(&to.name)?;

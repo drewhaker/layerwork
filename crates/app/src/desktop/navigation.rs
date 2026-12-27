@@ -533,7 +533,18 @@ impl App {
                 hardware.get(p).nozzle.mm()
             )
         };
-        let label = printer_label(printer.unwrap_or(self.defaults.printer));
+        let label = if !studio {
+            self.model_state
+                .past
+                .as_ref()
+                .map(|p| &p.design)
+                .or_else(|| view.as_ref().map(|v| &v.design))
+                .and_then(|d| d.instances.get(&d.scene.printer))
+                .map(|m| format!("{} · {} mm", m.name, m.hardware.nozzle.mm()))
+        } else {
+            None
+        }
+        .unwrap_or_else(|| printer_label(printer.unwrap_or(self.defaults.printer)));
         let r = header_button(
             ui,
             rect(bounds, printer_left, top, printer_width, 44.),

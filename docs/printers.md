@@ -62,3 +62,9 @@ All 16 Bambu Lab presets offer **Textured PEI** and **Cool Plate SuperTack**. Th
 ## Your tray plan
 
 For Bambu Lab, open **Filaments → Inventory → Filament trays** and choose a printer. Record up to four trays for that machine. Your saved plan is shared across projects on this computer. Layerwork does not read the printer. If you need more trays or prefer to assign materials later, choose **Assign in Studio** during [export review](studio.md#review-a-project-in-studio).
+
+## Physical printers
+
+In **Printers**, choose **Add printer**, search the manufacturer tree and give the machine a distinct name. Select its nozzle, surface and material system. **Advanced** shows the supported rectangular build area, height, excluded corner, compatible slicer and printer ID. Those dimensions come from the model profile. Choose the MMU3 or multi-tool model variant when applicable.
+
+**Duplicate** gives a second machine its own ID. **Make default** applies to new projects using that model. **Use on all plates** changes the open draft's printer without moving parts. Save a checkpoint to retain that specific hardware setup. Updating or retiring a library entry leaves previous project snapshots intact. Use **Reload library** to pick up changes from another window before editing.

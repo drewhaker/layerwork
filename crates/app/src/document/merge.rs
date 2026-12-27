@@ -495,6 +495,27 @@ impl Resolver<'_> {
         // currently used only as a handoff override. Merge independent fields.
         for printer in Printer::ALL {
             let name = crate::workbench::printer_name(&printer);
+            // A physical machine and its hardware must merge as a unit.
+            if sides.iter().any(|d| d.instances.contains_key(&printer)) {
+                let (instance, hardware) = self.choose(
+                    format!("printer-instance-{name}"),
+                    format!("{name} printer"),
+                    sides.map(|d| (d.instances.get(&printer), d.hardware.get(printer))),
+                    |(m, h), _| {
+                        format!(
+                            "{} · {} mm · {}",
+                            m.map_or("Model defaults", |i| &i.name),
+                            h.nozzle.mm(),
+                            h.surface.label()
+                        )
+                    },
+                );
+                if let Some(m) = instance {
+                    next.instances.insert(printer, m.clone());
+                }
+                *next.hardware.get_mut(printer) = hardware;
+                continue;
+            }
             let setups = sides.map(|d| d.hardware.get(printer));
             let target = next.hardware.get_mut(printer);
             target.nozzle = self.choose(

@@ -13,6 +13,7 @@ mod modeling;
 mod navigation;
 mod picker;
 mod preferences;
+mod printers;
 use navigation::{line, ReturnFocus};
 mod projects;
 mod revisions;
@@ -169,6 +170,7 @@ struct App {
     defaults: preferences::Defaults,
     settings: preferences::Defaults,
     settings_section: settings::Section,
+    printer_editor: printers::Editor,
     locations: BTreeMap<Slicer, studio::Location>,
     settings_slicer: Slicer,
     integrations: integrations::Integrations,
@@ -264,6 +266,7 @@ impl App {
             setup: create::Setup::new(defaults.printer),
             settings: defaults.clone(),
             settings_section: settings::Section::General,
+            printer_editor: Default::default(),
             manage_account: false,
             defaults,
             assistant: Default::default(),

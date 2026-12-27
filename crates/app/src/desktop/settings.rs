@@ -540,6 +540,7 @@ impl App {
                     },
                 );
                 self.preference_actions(ui);
+                self.physical_printers(ui);
             });
     }
 }
