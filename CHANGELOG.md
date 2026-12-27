@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.0-rc1 · 2026-12-27
+
+- Keep approved assistant edits on review branches or choose direct checkpoints with undo. Copy and join existing meshes without losing their scale.
+- Look up a public article and inspect source links locally.
+- Preview a sanitized diagnostic bundle and view local troubleshooting guidance.
+
 ## 0.26.0-rc1 · 2026-12-27
 
 - Preview small mesh and placement repairs. Revalidate the proposed copy and checkpoint before applying changes.
