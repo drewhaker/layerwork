@@ -282,6 +282,7 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 10.;
                 ui.add_space(4.);
                 self.thread_ui(ui, v);
+                self.research_ui(ui);
                 if self.model_state.past.is_some() {
                     // Keep the entire tools card above the sticky usage meter
                     // when there is room. The feed still scrolls on short screens.

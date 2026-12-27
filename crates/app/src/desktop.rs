@@ -19,6 +19,7 @@ mod printers;
 use navigation::{line, ReturnFocus};
 mod projects;
 mod repairs;
+mod research;
 mod revisions;
 mod settings;
 mod studio;
@@ -175,6 +176,7 @@ struct App {
     logs: Option<logs::Viewer>,
     log_check: std::time::Instant,
     active_job: diagnostics::Trace,
+    research: research::Research,
     tutorial: help::Tutorial,
     setup: create::Setup,
     defaults: preferences::Defaults,
@@ -279,6 +281,7 @@ impl App {
             active_job: Default::default(),
             logs: None,
             log_check: std::time::Instant::now(),
+            research: Default::default(),
             tutorial: Default::default(),
             setup: create::Setup::new(defaults.printer),
             settings: defaults.clone(),
@@ -535,6 +538,7 @@ impl App {
                                         view.reopened.join("\n")
                                     )
                                 });
+                            self.research = Default::default();
                             self.assistant.reset_project();
                         } else if let Some(after) = &v {
                             self.assistant.branch_changed(after);

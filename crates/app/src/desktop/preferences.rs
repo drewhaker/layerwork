@@ -55,6 +55,8 @@ fn enabled(value: &bool) -> bool {
 #[serde(default)]
 pub(super) struct Defaults {
     pub directory: String,
+    #[serde(skip_serializing_if = "research::Rules::is_default")]
+    pub web: research::Rules,
     #[serde(skip_serializing_if = "enabled")]
     pub autosave: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -90,6 +92,7 @@ impl Default for Defaults {
     fn default() -> Self {
         Self {
             directory: "~/Documents/Layerwork".into(),
+            web: Default::default(),
             previous_locations: Vec::new(),
             autosave: true,
             restore_last_project: false,
@@ -216,6 +219,9 @@ impl Defaults {
         if self.sidebar_collapsed != previous.sidebar_collapsed {
             next.sidebar_collapsed = self.sidebar_collapsed;
         }
+        if self.web != previous.web {
+            next.web.clone_from(&self.web);
+        }
         if self.units != previous.units {
             next.units = self.units;
         }
@@ -277,6 +283,7 @@ impl Defaults {
         Ok(())
     }
     fn write(&self, file: &Path) -> Result<()> {
+        self.web.validate()?;
         self.hardware.validate()?;
         projects::managed::check_location(&self.directory()?)?;
         write_config(file, &serde_json::to_vec_pretty(self)?)
