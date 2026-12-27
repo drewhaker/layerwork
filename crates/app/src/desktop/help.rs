@@ -88,7 +88,7 @@ const LESSONS: &[Lesson] = &[
         title: "Check the fit",
         instructions: [
             "One plate is enough. Choose *View all plates* in Models to check the fit. Open a plate or press *Esc* to return.",
-            "Need more room? Choose *+* beside the plate selector. Back on plate 1, select a part. In the *Plate* menu, choose *Manage plates*, then *Move selection to plate 2*.",
+            "Need more room? Choose *+* beside the plate selector. Back on plate 1, select a part. Choose *View all plates*, open *Advanced settings*, then choose *Move selection to plate 2*.",
         ],
         tip: "A checkpoint saves the whole project, including parts and colors across all plates.",
     },

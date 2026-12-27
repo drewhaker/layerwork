@@ -1,5 +1,5 @@
-//! A project-wide view of the exact version on the canvas. Only navigation
-//! changes the selected plate. Building thumbnails never touches the bench.
+//! A project-wide view of the exact version on the canvas. Building thumbnails
+//! never touches the bench. Only the current draft offers editing actions.
 use super::*;
 use crate::skin::{HOVER, INSET};
 use layerwork_domain::Scene;
@@ -15,7 +15,16 @@ struct Rendered {
 
 type Render = Result<Rendered, String>;
 
+enum Choice {
+    Open(usize),
+    Add,
+    Duplicate,
+    Remove,
+    Move(String, usize),
+}
+
 pub(super) struct Overview {
+    confirming_removal: bool,
     base: crate::review::Base,
     past: Option<String>,
     proposal: bool,
@@ -72,6 +81,7 @@ impl Overview {
             });
         }
         Self {
+            confirming_removal: false,
             base: v.base.clone(),
             past: past.map(|p| p.rev.clone()),
             proposal,
@@ -88,14 +98,17 @@ impl Overview {
         v: &View,
         sheet: &Sheet<'_>,
         busy: bool,
-    ) -> Option<usize> {
+        selected: usize,
+    ) -> Option<Choice> {
         for (index, rendered) in self.inbox.try_iter() {
             self.renders[index] = Some(rendered);
         }
         let design = sheet.design;
         let active = design.plate();
         let size = ctx.screen_rect().size();
-        let grid = Grid::new(size, design.count());
+        let editable = self.past.is_none() && !self.proposal && !v.readonly;
+        let footer = if editable { 106. } else { 0. };
+        let grid = Grid::new(size - vec2(0., footer), design.count());
         let reveal = self.last_size.replace(size) != Some(size);
         let mut picked = None;
         let dialog = egui::Modal::new(egui::Id::new("all build plates"))
@@ -106,7 +119,8 @@ impl Overview {
                     .corner_radius(18),
             )
             .show(ctx, |ui| {
-                let body = ui.allocate_space(vec2(grid.width, grid.height)).1;
+                let full = ui.allocate_space(vec2(grid.width, grid.height + footer)).1;
+                let body = full.with_max_y(full.bottom() - footer);
                 let header = body.with_max_y(body.top() + grid.heading);
                 let subtitle = if let Some(rev) = &self.past {
                     format!("Read only  ·  Checkpoint {}", &rev[..8])
@@ -116,12 +130,12 @@ impl Overview {
                     format!("{}  /  {}", v.name, v.branch)
                 };
                 if header_row(ui, header, design, &subtitle) {
-                    picked = Some(active);
+                    picked = Some(Choice::Open(active));
                 }
                 let area = body.with_min_y(header.bottom() + grid.gap);
                 let mut pane = zone(ui, "plate grid", area);
                 pane.spacing_mut().scroll.floating_allocated_width = 12.;
-                if busy {
+                if busy || self.confirming_removal {
                     pane.disable();
                 }
                 let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
@@ -159,7 +173,7 @@ impl Overview {
                             r.scroll_to_me(None);
                         }
                         if r.clicked() && !matches!(self.renders[i], Some(Err(_))) {
-                            picked = Some(n);
+                            picked = Some(Choice::Open(n));
                         }
                         if !ui.is_rect_visible(area) {
                             continue;
@@ -184,12 +198,103 @@ impl Overview {
                         card.draw(ui, r, design, scene);
                     }
                 });
+                if editable {
+                    let mut controls =
+                        zone(ui, "plate actions", full.with_min_y(body.bottom() + 10.));
+                    if busy {
+                        controls.disable();
+                    }
+                    if let Some(choice) = self.actions(&mut controls, design, selected) {
+                        picked = Some(choice);
+                    }
+                }
             });
         if dialog.should_close() {
-            Some(active)
+            Some(Choice::Open(active))
         } else {
             picked
         }
+    }
+    fn actions(&mut self, ui: &mut Ui, design: &Design, selected: usize) -> Option<Choice> {
+        let mut choice = None;
+        let active = design.plate();
+        let count = design.count();
+        if self.confirming_removal {
+            let parts = design.scene.parts.len();
+            let label = if parts == 1 { "part" } else { "parts" };
+            ui.strong(format!("Remove Plate {active} and its {parts} {label}?"));
+            ui.horizontal(|ui| {
+                if action(ui, "Cancel", "", 0., 40., false).clicked() {
+                    self.confirming_removal = false;
+                }
+                if action(ui, "Remove plate", "trash-2", 0., 40., true).clicked() {
+                    choice = Some(Choice::Remove);
+                }
+            });
+            return choice;
+        }
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - 2. * ui.spacing().item_spacing.x) / 3.;
+            for (label, icon, enabled, edit) in [
+                (
+                    "Add plate",
+                    "plus",
+                    count < crate::document::MAX_PLATES,
+                    Choice::Add,
+                ),
+                (
+                    "Duplicate",
+                    "copy",
+                    count < crate::document::MAX_PLATES,
+                    Choice::Duplicate,
+                ),
+                ("Remove", "trash-2", count > 1, Choice::Remove),
+            ] {
+                let button = ui
+                    .add_enabled_ui(enabled, |ui| {
+                        action(
+                            ui,
+                            label,
+                            if width >= 136. { icon } else { "" },
+                            width,
+                            42.,
+                            false,
+                        )
+                    })
+                    .inner;
+                if button.clicked() {
+                    if matches!(edit, Choice::Remove) && !design.scene.parts.is_empty() {
+                        self.confirming_removal = true;
+                    } else {
+                        choice = Some(edit);
+                    }
+                }
+            }
+        });
+        ui.separator();
+        ui.menu_button("Advanced settings", |ui| {
+            let Some(part) = design.scene.parts.get(selected) else {
+                ui.weak("Select a part to move between plates.");
+                return;
+            };
+            if count == 1 {
+                ui.weak("Add another plate to move the selection.");
+                return;
+            }
+            egui::ScrollArea::vertical()
+                .max_height(216.)
+                .show(ui, |ui| {
+                    for n in 1..=count {
+                        if n != active
+                            && ui.button(format!("Move selection to plate {n}")).clicked()
+                        {
+                            choice = Some(Choice::Move(part.id.clone(), n));
+                            ui.close_menu();
+                        }
+                    }
+                });
+        });
+        choice
     }
 }
 
@@ -210,10 +315,46 @@ impl App {
             return;
         }
         let sheet = displayed(v, self.preview.as_ref(), past);
-        if let Some(n) = overview.show(ctx, v, &sheet, self.busy) {
-            self.model_state.overview = None;
-            self.select_plate(n);
-        }
+        let Some(choice) = overview.show(ctx, v, &sheet, self.busy, self.selected) else {
+            return;
+        };
+        self.model_state.overview = None;
+        let label = match choice {
+            Choice::Open(n) => return self.select_plate(n),
+            Choice::Add => "Add build plate",
+            Choice::Duplicate => "Duplicate build plate",
+            Choice::Remove => "Remove build plate",
+            Choice::Move(..) => "Move part between plates",
+        };
+        let base = v.base.clone();
+        self.act(label, move |b| {
+            anyhow::ensure!(
+                b.base()? == base,
+                "The draft changed. Review the plates again."
+            );
+            let mut d = b.design.clone();
+            let message = match choice {
+                Choice::Add => {
+                    d.add_plate()?;
+                    "Added plate"
+                }
+                Choice::Duplicate => {
+                    d.duplicate_plate()?;
+                    "Duplicated plate"
+                }
+                Choice::Remove => {
+                    d.remove_plate()?;
+                    "Removed plate"
+                }
+                Choice::Move(id, n) => {
+                    d.move_part(&id, n)?;
+                    "Moved selection"
+                }
+                Choice::Open(_) => unreachable!(),
+            };
+            b.draft(d)?;
+            Ok(note(message))
+        });
     }
 }
 

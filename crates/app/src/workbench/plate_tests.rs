@@ -352,3 +352,47 @@ fn linked_and_unlinked_uses_of_one_revision_cannot_export_two_different_temperat
     assert_eq!(sample.plate(), 2);
     Ok(())
 }
+
+#[test]
+fn duplicate_plate_preserves_overrides_and_can_be_removed_undone_and_exported() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut bench, plan) = three_plates(dir.path())?;
+    let mut d = bench.design.clone();
+    d.select(1)?;
+    d.scene.spacing_mm = 1.;
+    let original = d.scene.clone();
+    d.duplicate_plate()?;
+    assert_eq!(d.plate(), 4);
+    assert_eq!(d.scene.spacing_mm, 1.);
+    assert_eq!(d.scene.parts.len(), original.parts.len());
+    for (part, source) in d.scene.parts.iter().zip(&original.parts) {
+        assert_ne!(part.id, source.id);
+        let mut copy = part.clone();
+        copy.id.clone_from(&source.id);
+        assert_eq!(serde_json::to_value(copy)?, serde_json::to_value(source)?);
+        assert_eq!(
+            serde_json::to_value(d.links.get(&part.id))?,
+            serde_json::to_value(d.links.get(&source.id))?
+        );
+    }
+    d.scene.spacing_mm = 2.;
+    d.scene.parts[0].name = "Edited copy".into();
+    bench.draft(d)?;
+    let before = bench.design.bytes()?;
+    let mut d = bench.design.clone();
+    d.remove_plate()?;
+    assert_eq!(d.plate(), 3);
+    bench.draft(d)?;
+    bench.undo()?;
+    assert_eq!(bench.design.bytes()?, before);
+    assert_eq!(
+        serde_json::to_value(bench.design.plates().next())?,
+        serde_json::to_value(original)?
+    );
+    bench.commit("Duplicate the first plate")?;
+    bench.export_plates("HEAD", &[1, 2, 3, 4], None, &plan, dir.path())?;
+    let row = bench.lib.exports(bench.project.id())?.remove(0);
+    let receipt: Value = serde_json::from_slice(&row.manifest)?;
+    assert_eq!(receipt["plates"], json!([1, 2, 3, 4]));
+    Ok(())
+}

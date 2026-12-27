@@ -318,7 +318,7 @@ impl App {
             floor.height(),
             pin,
         );
-        let can_edit = past.is_none() && self.preview.is_none();
+        let can_edit = past.is_none() && self.preview.is_none() && !v.readonly;
         let mut create = false;
         if cards > 0. {
             let row = rect(bounds, 0., bounds.height() - cards, w, cards);
@@ -377,7 +377,6 @@ impl App {
             INK,
         );
         let mut switch = None;
-        let mut manage = false;
         let can_switch = self.preview.as_ref().is_none_or(|p| p.assisted);
         let mut overview = false;
         if can_switch {
@@ -389,12 +388,6 @@ impl App {
                         && n != design.plate()
                     {
                         switch = Some(n);
-                    }
-                }
-                if can_edit {
-                    ui.separator();
-                    if item(ui, "settings-2", "Manage plates", false) {
-                        manage = true;
                     }
                 }
             });
@@ -418,7 +411,7 @@ impl App {
         // Reserve the view cube and enough space for the camera toolbar
         // before choosing between a full label and the compact grid button.
         let right = if compact { w - 80. } else { w - 297. };
-        if design.count() > 1 && can_switch {
+        if can_switch && (can_edit || design.count() > 1) {
             let start = at - 8.;
             let width = if right - start >= 298. { 169. } else { 40. };
             let button = rect(floor, start, y, width, 40.);
@@ -633,7 +626,7 @@ impl App {
                 Ok(note("Added plate"))
             });
         }
-        if create || manage {
+        if create {
             self.open_editor(Dialog::Tools);
         }
     }

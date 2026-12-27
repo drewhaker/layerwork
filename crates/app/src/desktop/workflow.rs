@@ -2437,3 +2437,36 @@ fn import_local_or_paste_model_link() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn plate_overview_confirms_populated_removal_and_moves_the_selection() -> Result<()> {
+    isolated(
+        "plate_overview_confirms_populated_removal_and_moves_the_selection",
+        |_| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num6);
+            d.open_legacy_project()?;
+            d.click("View all plates");
+            d.click("Duplicate");
+            assert_eq!(d.view().design.plate(), 3);
+            let before = d.view().design.bytes()?;
+            d.click("View all plates");
+            d.click("Remove");
+            d.click("Cancel");
+            assert_eq!(d.view().design.bytes()?, before);
+            d.click("Remove");
+            d.click("Remove plate");
+            assert_eq!(d.view().design.plate(), 2);
+            d.app.undo_edit();
+            d.draw(vec![]);
+            assert_eq!(d.view().design.bytes()?, before);
+            let id = d.view().design.scene.parts[d.app.selected].id.clone();
+            d.click("View all plates");
+            d.click("Advanced settings");
+            d.click("Move selection to plate 1");
+            assert_eq!(d.view().design.plate(), 1);
+            assert!(d.view().design.scene.parts.iter().any(|p| p.id == id));
+            Ok(())
+        },
+    )
+}
