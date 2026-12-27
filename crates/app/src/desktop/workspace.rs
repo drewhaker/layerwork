@@ -63,6 +63,7 @@ pub(super) struct State {
     pub expanded: bool,
     branches_folded: bool,
     graph: bool,
+    pub comparison_target: Option<String>,
     requests: std::collections::BTreeSet<String>,
     focus_name: bool,
     branch_message: String,
