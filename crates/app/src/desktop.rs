@@ -16,6 +16,7 @@ mod preferences;
 mod printers;
 use navigation::{line, ReturnFocus};
 mod projects;
+mod repairs;
 mod revisions;
 mod settings;
 mod studio;
