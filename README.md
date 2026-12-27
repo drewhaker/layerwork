@@ -30,6 +30,7 @@ New to Layerwork? Choose [**Help**](docs/evidence/kiln-help.png) just above **Se
 
 - **Project location.** Open [Settings](docs/evidence/kiln-settings.png), edit **Locations → Default project location** and choose **Save changes**. Layerwork starts with `~/Documents/Layerwork`. It creates and renames project folders for you. Existing projects stay where they are.
 - **Slicer locations.** In **Settings → Export**, choose Bambu Studio or PrusaSlicer and use **Browse** to choose the executable, or enter its path. Choose **Auto** to return to automatic detection. **Save changes** applies the location to future launches.
+- **Geometry memory.** In **Settings → Advanced**, drag the [memory gauge](docs/modeling.md#geometry-memory) to adjust the triangle limits for solid edits on this computer. Choose **Automatic** to use a share of physical RAM.
 - **Printer defaults.** Choose from [16 Bambu Lab and nine Prusa configurations](docs/printers.md), your nozzle diameter (0.2, 0.4, 0.6 or 0.8 mm) and the [build surface](docs/evidence/build-surfaces.png). Save each printer’s settings. Existing projects keep their hardware. [Plate sizes and surfaces](docs/printers.md#plate-sizes)
 - **Projects.** Press **Alt+6** to [rename a project](docs/evidence/manage-project.png), copy a checkpoint or archive old work. You can [back up a project and the shared library together](docs/recovery.md).
 

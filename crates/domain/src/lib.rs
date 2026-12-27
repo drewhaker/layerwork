@@ -17,7 +17,8 @@ pub use material::*;
 pub use mesh::*;
 pub use printer::{Brand, Printer};
 use serde::{Deserialize, Serialize};
-pub use solid::BooleanOp;
+use solid::Change;
+pub use solid::{BooleanOp, SolidBudget};
 pub use stl::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -110,13 +111,38 @@ impl Shape {
     /// Preview only. Newly requested joins must overlap an existing solid.
     /// Previously saved recipes may legitimately contain multiple shells.
     pub fn check_new_joins(&self, features: usize) -> Result<(), String> {
-        self.tessellate(0, features).map(|_| ())
+        self.tessellate(0, Change::Added(features), &mut Default::default())
+            .map(|_| ())
     }
 
-    fn tessellate(&self, depth: usize, new_features: usize) -> Result<Mesh, String> {
+    /// Evaluate new features and keep their exact result if the recipe would
+    /// be too large to reopen with the standard replay limits.
+    pub fn prepare_features(&mut self, count: usize, budget: SolidBudget) -> Result<Mesh, String> {
+        self.prepare_change(Change::Added(count), budget)
+    }
+
+    fn prepare_change(&mut self, change: Change<'_>, budget: SolidBudget) -> Result<Mesh, String> {
+        let mut edit = solid::Features {
+            budget,
+            bake: false,
+        };
+        let mesh = self.tessellate(0, change, &mut edit)?;
+        if edit.bake {
+            *self = Self::Mesh(mesh.clone());
+        }
+        Ok(mesh)
+    }
+
+    fn tessellate(
+        &self,
+        depth: usize,
+        change: Change<'_>,
+        edit: &mut solid::Features,
+    ) -> Result<Mesh, String> {
         if depth > 10 {
             return Err("A part can have at most ten nested solid features".into());
         }
+        let change = change.for_shape(self);
         let mesh = match self {
             Shape::Mesh(m) => {
                 m.validate()?;
@@ -136,7 +162,7 @@ impl Shape {
                 if !rotation.is_finite() || (rotation.length_squared() - 1.).abs() > 1e-10 {
                     return Err("Part orientation must be a unit quaternion".into());
                 }
-                let mut mesh = source.tessellate(depth + 1, 0)?;
+                let mut mesh = source.tessellate(depth + 1, change.source(), edit)?;
                 for vertex in &mut mesh.vertices {
                     *vertex = (rotation * glam::DVec3::from_array(*vertex)).to_array();
                 }
@@ -149,9 +175,23 @@ impl Shape {
                 tool_placement,
                 op,
             } => {
-                let base = base.tessellate(depth + 1, new_features.saturating_sub(1))?;
-                let tool = tool.tessellate(depth + 1, 0)?.placed(*tool_placement)?;
-                solid::combine(&base, &tool, *op, new_features > 0)?
+                let (left, right) = change.operands();
+                let base = base.tessellate(depth + 1, left, edit)?;
+                let tool = tool
+                    .tessellate(depth + 1, right, edit)?
+                    .placed(*tool_placement)?;
+                let result = solid::combine(
+                    &base,
+                    &tool,
+                    *op,
+                    matches!(change, Change::Added(_)),
+                    edit.budget_for(change),
+                )?;
+                edit.record(
+                    base.triangles.len() + tool.triangles.len(),
+                    result.triangles.len(),
+                );
+                result
             }
             Shape::Section {
                 source,
@@ -160,11 +200,17 @@ impl Shape {
                 offset_mm,
                 upper,
             } => {
-                let mesh = source.tessellate(depth + 1, 0)?.placed(Placement {
-                    rotation_deg: *rotation_deg,
-                    ..Placement::default()
-                })?;
-                solid::section(&mesh, *axis, *offset_mm, *upper)?
+                let mesh = source
+                    .tessellate(depth + 1, change.source(), edit)?
+                    .placed(Placement {
+                        rotation_deg: *rotation_deg,
+                        ..Placement::default()
+                    })?;
+                let result =
+                    solid::section(&mesh, *axis, *offset_mm, *upper, edit.budget_for(change))?;
+                // The clipping half-box contributes twelve triangles.
+                edit.record(mesh.triangles.len() + 12, result.triangles.len());
+                result
             }
         };
         Ok(mesh)
@@ -187,7 +233,8 @@ impl Part {
     }
 
     pub fn mesh(&self) -> Result<Mesh, String> {
-        self.shape.tessellate(0, 0)
+        self.shape
+            .tessellate(0, Change::Replay, &mut Default::default())
     }
     pub fn placed_mesh(&self) -> Result<Mesh, String> {
         self.mesh()?.placed(self.placement)

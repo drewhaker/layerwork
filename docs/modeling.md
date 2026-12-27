@@ -68,6 +68,28 @@ Packing tries the largest XY bounding rectangles first and preserves each part�
 
 The mesh editor uses single-outline extrusion and a double-precision triangle kernel. Original import bytes remain project assets. A Boolean stores both operand recipes. A section stores the source, axis, offset and orientation when the cut was made. This preserves a repeatable recipe for imported and generated shapes alike. [Earcutr triangulation](https://docs.rs/earcutr/0.5.0/earcutr/) · [Mesh Boolean kernel](https://github.com/tom-ainc/boolmesh)
 
-Use closed, outward-facing surfaces for cuts, unions and splits. A split intersects the input with two half-boxes so holes in the cutting plane are capped with the correct contours. The editor limits each operation to 125,000 combined input triangles, 64 million candidate triangle pairs and ten nested features. When adding an exact pattern copy, Layerwork skips base faces whose XY bounds lie entirely outside the next tool’s footprint when counting pairs. It still joins the complete meshes, including every earlier copy. A dense overlapping pair can still exceed the limit. Solid results and color regions have a 250,000-triangle limit. Simplify dense imported surfaces before combining them or dividing them into colors. You can assign one color to a whole part, preview it and export it at full detail within the [project limit of one million triangles across all plates](import.md).
+Use closed, outward-facing surfaces for cuts, unions and splits. A split intersects the input with two half-boxes so holes in the cutting plane are capped with the correct contours.
+
+## Geometry memory
+
+A triangle is one flat face of a model’s surface. Rounded parts often have thousands of small faces. Joining two surfaces takes extra memory for edges, intersections and new faces. Choose **Settings → Advanced → Geometry memory** to adjust the working estimate for new solid edits. Each step counts both inputs, including any copies already joined to a part.
+
+- **Automatic** uses one sixteenth of this computer’s physical RAM, between 64 MiB and 4 GiB on supported desktops. For example, a 16 GiB computer starts at 1 GiB.
+- **Custom** lets you drag the gauge, use the arrow keys or edit the percentage. Its right endpoint is all physical RAM reported by the operating system, excluding swap. The value saved is a percentage, so it follows the machine. Amber starts at half of RAM and red at three quarters. Leave room for the operating system, your slicer and other apps.
+- Choose **Save changes** to use the new allowance on the next edit. **Cancel** restores the saved value. If the system cannot report physical RAM, Layerwork shows that the gauge is unavailable and uses a 512 MiB estimate.
+
+The estimate sets triangle limits for joins, cuts, splits and patterns, including assistant proposals. It neither reserves RAM nor enforces a total process memory cap. Actual usage varies with the geometry. The command line uses the 512 MiB reference limits.
+
+| Estimated memory per step | Combined input triangles | Result triangles |
+| --- | ---: | ---: |
+| 256 MiB | 62,500 | 125,000 |
+| 512 MiB | 125,000 | 250,000 |
+| 1 GiB | 250,000 | 500,000 |
+| 2 GiB | 500,000 | 1,000,000 |
+| 4 GiB and above | 1,000,000 | 1,000,000 |
+
+Saved parts retain their detail after you lower the setting. If a new operation exceeds the 512 MiB reference limits, Layerwork stores its exact finished mesh so another computer can reopen it. The original tool dimensions and split offsets are no longer editable on that mesh. Save a checkpoint first to preserve the recipe.
+
+**Other limits still apply.** Layerwork checks at most 64 million candidate triangle pairs and ten nested features. For a repeated join, the pair count skips base faces entirely outside the next tool’s local XY bounds. The full meshes still participate in the operation. If too many candidate pairs remain, separate the copies or simplify the inputs. Color regions have a separate 250,000-triangle limit. One color, previews and exports still respect the [project limit of one million triangles across all plates](import.md).
 
 Run `cargo test -p layerwork-domain --locked` from the source tree. The suite checks closed edges and volumes for a bored part split across a hole, an imported rack packed onto two mini plates, coordinate transforms, pin variants, error handling and stale previews.

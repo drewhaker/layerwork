@@ -350,3 +350,98 @@ fn inlay_and_body_are_closed_and_fill_the_original_volume() {
         assert!((full - occupied).abs() < 1e-7);
     }
 }
+
+#[test]
+fn small_allowance_checks_new_operations_but_preserves_saved_recipes() {
+    let scene = block_pair();
+    let tiny = SolidBudget::from_bytes(64 * 1024);
+    let opts = FitOptions::default();
+    for edit in [
+        combine(BooleanOp::Union),
+        combine(BooleanOp::Cut),
+        Edit::Split {
+            id: "rack".into(),
+            new_id: "upper".into(),
+            axis: Axis::Z,
+            offset_mm: 5.,
+        },
+    ] {
+        let Err(reason) = Proposal::edit_with_budget(&scene, edit.clone(), &opts, tiny) else {
+            panic!("new edit ignored the memory allowance")
+        };
+        assert!(
+            reason.contains("Solid input exceeds the triangle limit."),
+            "{reason}"
+        );
+        let mut stored = scene.clone();
+        Proposal::edit(&scene, edit)
+            .unwrap()
+            .apply(&mut stored)
+            .unwrap();
+        let reshape = |shape| Edit::Reshape {
+            id: "rack".into(),
+            shape,
+        };
+        let mut shape = stored.parts[0].shape.clone();
+        Proposal::edit_with_budget(&stored, reshape(shape.clone()), &opts, tiny).unwrap();
+        match &mut shape {
+            Shape::Boolean { tool_placement, .. } => tool_placement.xyz[0] += 0.25,
+            Shape::Section { offset_mm, .. } => *offset_mm += 0.25,
+            _ => panic!("expected a saved recipe"),
+        }
+        let Err(reason) = Proposal::edit_with_budget(&stored, reshape(shape), &opts, tiny) else {
+            panic!("changed dimensions ignored the memory allowance")
+        };
+        assert!(reason.contains("triangle limit"), "{reason}");
+        // A later move must replay the checked recipe even on a smaller machine.
+        let mut placement = stored.parts[0].placement;
+        placement.xyz[1] += 2.;
+        let movement = Edit::Transform {
+            id: "rack".into(),
+            placement,
+        };
+        Proposal::edit_with_budget(&stored, movement, &opts, tiny).unwrap();
+        assert_eq!(scene, block_pair());
+    }
+}
+
+#[test]
+fn a_larger_allowance_enables_detailed_joins_that_reopen_as_exact_meshes() {
+    let mut scene = block_pair();
+    let base = &mut scene.parts[0];
+    base.shape = Shape::Sphere { diameter_mm: 6. };
+    let ball = base.mesh().unwrap();
+    let mut many = ball.clone();
+    // Multiple shells, with the tool intersecting just the first.
+    for i in 1..33 {
+        let start = many.vertices.len() as u32;
+        many.vertices.extend(
+            ball.vertices
+                .iter()
+                .map(|&[x, y, z]| [x + 7. * i as f64, y, z]),
+        );
+        many.triangles
+            .extend(ball.triangles.iter().map(|t| t.map(|v| v + start)));
+    }
+    assert!(many.triangles.len() > SolidBudget::default().input_triangles());
+    base.shape = Shape::Mesh(many);
+    scene.parts[1].shape = Shape::Box { size: [3., 8., 8.] };
+    scene.parts[1].placement.xyz = [10.75, 6., -1.];
+    assert!(Proposal::edit(&scene, combine(BooleanOp::Union)).is_err());
+    let edit = Proposal::edit_with_budget(
+        &scene,
+        combine(BooleanOp::Union),
+        &FitOptions::default(),
+        SolidBudget::from_bytes(1024 * 1024 * 1024),
+    )
+    .unwrap();
+    let Shape::Mesh(joined) = &edit.preview().parts[0].shape else {
+        panic!("a recipe larger than the standard replay limits was saved")
+    };
+    let reopened: Scene =
+        serde_json::from_slice(&serde_json::to_vec(edit.preview()).unwrap()).unwrap();
+    let mesh = reopened.parts[0].mesh().unwrap();
+    assert_eq!(mesh.triangles, joined.triangles);
+    assert!(mesh.triangles.len() > 125_000);
+    assert!(mesh.surface_issues().unwrap().is_empty());
+}

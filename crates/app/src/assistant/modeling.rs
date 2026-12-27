@@ -72,10 +72,14 @@ pub(super) struct Feature {
     shape: Primitive,
 }
 
-pub(super) fn build(mut base: Shape, features: Vec<Feature>, scale: f64) -> Result<Shape> {
+pub(super) fn build(
+    mut base: Shape,
+    features: Vec<Feature>,
+    scale: f64,
+    budget: layerwork_domain::SolidBudget,
+) -> Result<Shape> {
     ensure!(features.len() <= 8, "Use at most eight features in a solid");
     let count = features.len();
-    let has_join = features.iter().any(|f| matches!(f.operation, Method::Join));
     for feature in features {
         base = Shape::Boolean {
             base: Box::new(base),
@@ -93,8 +97,9 @@ pub(super) fn build(mut base: Shape, features: Vec<Feature>, scale: f64) -> Resu
             },
         };
     }
-    if has_join {
-        base.check_new_joins(count).map_err(anyhow::Error::msg)?;
+    if count > 0 {
+        base.prepare_features(count, budget)
+            .map_err(anyhow::Error::msg)?;
     }
     Ok(base)
 }

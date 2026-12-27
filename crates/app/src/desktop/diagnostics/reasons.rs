@@ -89,6 +89,9 @@ const HEADLINES: &[&str] = &[
     "The joined feature needs to overlap the part.",
     "The cutting tool does not remove material.",
     "Solid operation exceeds the detail budget.",
+    "Solid input exceeds the triangle limit.",
+    "Solid result exceeds the triangle limit.",
+    "Solid result has open edges.",
     "A solid needs a closed mesh with consistent edges.",
     "A solid needs a closed, outward-facing surface.",
     "Solid operation left no printable volume.",
@@ -156,6 +159,9 @@ macro_rules! pattern_failures {
     ($($n:literal),+) => {
         &[$(
             concat!("Pattern position ", $n, " · Solid operation exceeds the detail budget."),
+            concat!("Pattern position ", $n, " · Solid input exceeds the triangle limit."),
+            concat!("Pattern position ", $n, " · Solid result exceeds the triangle limit."),
+            concat!("Pattern position ", $n, " · Solid result has open edges."),
             concat!("Pattern position ", $n, " · Solid result exceeds the detail budget or has open edges."),
             concat!("Pattern position ", $n, " · The joined feature needs to overlap the part."),
             concat!("Pattern position ", $n, " adds no material."),
@@ -497,6 +503,17 @@ mod tests {
         assert_eq!(
             explain(&anyhow!("Plate 2 · Pattern position 16 adds no material")),
             "Pattern position 16 adds no material."
+        );
+        let input = "Pattern position 2 · Solid input exceeds the triangle limit.";
+        assert_eq!(
+            explain(&anyhow!("{input} private count and allowance")),
+            input
+        );
+        assert_eq!(
+            explain(&anyhow!(
+                "Solid result exceeds the triangle limit. private count"
+            )),
+            "Solid result exceeds the triangle limit."
         );
         let overlap = "Pattern position 1 · The joined feature needs to overlap the part.";
         assert_eq!(explain(&anyhow!("{overlap} private context")), overlap);

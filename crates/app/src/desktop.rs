@@ -414,9 +414,16 @@ impl App {
         action: impl Into<diagnostics::Action>,
         op: impl FnOnce(&mut Bench) -> Result<Notice> + Send + 'static,
     ) {
+        // Snapshot the saved value before queueing a job. All steps of an
+        // assistant proposal use one allowance, including repeated joins.
+        let budget = self.defaults.solid_budget();
         self.submit(
             action,
-            Box::new(move |b| op(b.as_mut().context("Open a project")?)),
+            Box::new(move |b| {
+                let bench = b.as_mut().context("Open a project")?;
+                bench.solid_budget = budget;
+                op(bench)
+            }),
         )
     }
     fn open(&mut self, path: Launch) {

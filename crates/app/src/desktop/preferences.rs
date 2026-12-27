@@ -61,6 +61,10 @@ pub(super) struct Defaults {
     pub autosave: bool,
     #[serde(skip_serializing_if = "enabled")]
     pub brainstorm: bool,
+    /// Fraction of this computer's physical RAM, in hundredths of a percent.
+    /// None uses the per-device automatic allowance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub geometry_memory_bps: Option<u16>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub restore_last_project: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -98,6 +102,7 @@ impl Default for Defaults {
             previous_locations: Vec::new(),
             autosave: true,
             brainstorm: true,
+            geometry_memory_bps: None,
             restore_last_project: false,
             sidebar_collapsed: false,
             units: Units::default(),
@@ -215,6 +220,9 @@ impl Defaults {
         }
         if self.brainstorm != previous.brainstorm {
             next.brainstorm = self.brainstorm;
+        }
+        if self.geometry_memory_bps != previous.geometry_memory_bps {
+            next.geometry_memory_bps = self.geometry_memory_bps;
         }
         if self.autosave != previous.autosave {
             next.autosave = self.autosave;
@@ -449,6 +457,33 @@ mod tests {
         };
         assert!(invalid.write(&config).is_err());
         assert_eq!(defaults, Defaults::read(&config)?);
+        Ok(())
+    }
+
+    #[test]
+    fn memory_preference_merges_across_windows_and_returns_to_automatic() -> Result<()> {
+        let dir = crate::desktop::temporary_root()?;
+        let file = dir.path().join("settings.json");
+        let old = Defaults {
+            directory: dir.path().join("Projects").display().to_string(),
+            ..Default::default()
+        };
+        old.write(&file)?;
+        assert!(!fs::read_to_string(&file)?.contains("geometry_memory"));
+        assert!(Defaults::read(&file)?.geometry_memory_bps.is_none());
+        let mut custom = old.clone();
+        custom.geometry_memory_bps = Some(10_000);
+        custom.save_to(&old, &file)?;
+        let mut other = old.clone();
+        other.autosave = false;
+        other.save_to(&old, &file)?;
+        assert_eq!(Defaults::read(&file)?.geometry_memory_bps, Some(10_000));
+        let mut reset = custom.clone();
+        reset.geometry_memory_bps = None;
+        reset.save_to(&custom, &file)?;
+        let saved = Defaults::read(&file)?;
+        assert_eq!(saved.geometry_memory_bps, None);
+        assert!(!saved.autosave);
         Ok(())
     }
 

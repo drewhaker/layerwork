@@ -36,6 +36,23 @@ impl Preview {
                 repair = true;
             }
         }
+        // A very detailed edit or repeated join can replace an editable
+        // recipe with its final mesh. Warn before the user accepts the edit.
+        let recipes: std::collections::HashSet<_> = b
+            .design
+            .plates()
+            .flat_map(|s| &s.parts)
+            .filter(|p| !matches!(p.shape, Shape::Mesh(_)))
+            .map(|p| p.id.as_str())
+            .collect();
+        if review
+            .next
+            .plates()
+            .flat_map(|s| &s.parts)
+            .any(|p| matches!(p.shape, Shape::Mesh(_)) && recipes.contains(p.id.as_str()))
+        {
+            review.warnings.push("This edit turns a part into a finished mesh. Save a checkpoint first to keep its original editable dimensions.".into());
+        }
         let changes = compare::revisions(&b.design, &review.next);
         let (objects, errors) = checked_objects(&review.next)?;
         let mut affected = Vec::new();
