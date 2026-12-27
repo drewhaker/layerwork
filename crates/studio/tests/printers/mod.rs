@@ -43,7 +43,13 @@ fn check_catalog(output: &Path) {
         ("H2C", "H2C", [330, 320, 325]),
         ("H3C", "H3C", [330, 320, 325]),
     ];
-    assert_eq!(machines.len(), Printer::ALL.len());
+    assert_eq!(
+        machines.len(),
+        Printer::ALL
+            .iter()
+            .filter(|p| p.brand() == layerwork_domain::Brand::BambuLab)
+            .count()
+    );
     let mut plate = sample(true);
     for part in &mut plate.parts {
         for point in &mut part.vertices {

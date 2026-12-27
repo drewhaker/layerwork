@@ -106,6 +106,27 @@ impl Design {
     ) -> Result<Vec<Handoff>> {
         let used = self.selected_materials(numbers)?;
         validate_slots(&used, slots)?;
+        let printer = override_printer.unwrap_or(
+            self.plates()
+                .nth(numbers[0] - 1)
+                .context("Missing plate")?
+                .printer,
+        );
+        let slicer = studio::Slicer::for_printer(printer);
+        let limit = studio::Slicer::material_limit(printer);
+        ensure!(
+            numbers.len() <= slicer.max_plates(),
+            "{} supports up to {} plates",
+            slicer.name(),
+            slicer.max_plates()
+        );
+        ensure!(used.len()<=limit,"{} supports up to {limit} filament(s). Choose a compatible printer or fewer filaments.", printer.studio_name());
+        if slicer == studio::Slicer::PrusaSlicer {
+            ensure!(
+                slots.values().all(Option::is_none),
+                "Clear AMS assignments before exporting to PrusaSlicer"
+            );
+        }
         let mut machine = None;
         let mut by_revision = BTreeMap::new();
         let mut plans = self.visit_plates(numbers, override_printer, |d, n| {
@@ -142,6 +163,14 @@ impl Design {
 
         // Two single-material plates can still need a project-wide warning.
         let different_beds = by_revision.values().copied().collect::<BTreeSet<_>>().len() > 1;
+        if slicer == studio::Slicer::PrusaSlicer {
+            if different_beds {
+                plans[0].warnings.push(
+                    "Check the differing bed temperatures in PrusaSlicer before slicing.".into(),
+                );
+            }
+            return Ok(plans);
+        }
         for message in material_warnings(slots, different_beds) {
             if !plans.iter().any(|plan| plan.warnings.contains(&message)) {
                 plans[0].warnings.push(message);
@@ -252,7 +281,11 @@ impl Design {
             materials.push(material);
             filaments.push(tuning);
         }
-        warnings.extend(material_warnings(slots, temperatures.len() > 1));
+        if studio::Slicer::for_printer(self.scene.printer) == studio::Slicer::BambuStudio {
+            warnings.extend(material_warnings(slots, temperatures.len() > 1));
+        } else {
+            warnings.push("Select your installed Prusa printer preset and check the sheet before slicing. The project omits manufacturer start and end G-code.".into());
+        }
         if process.settings.prime_tower || process.settings.support {
             warnings.push("Check actual support and purge footprints after slicing. Reserve clearance on this plate before handoff.".into());
         }

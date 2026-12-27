@@ -144,6 +144,10 @@ impl State {
             printer_picker(ui, printer);
         });
         let printer = *printer;
+        if Slicer::for_printer(printer) == Slicer::PrusaSlicer {
+            ui.label("PrusaSlicer uses extruder numbers in project order. Review the filament list when exporting.");
+            return None;
+        }
         let name = printer_name(&printer);
         let plan = match &stock.trays[name] {
             Ok(plan) => plan,

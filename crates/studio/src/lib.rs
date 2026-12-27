@@ -1,4 +1,4 @@
-//! Generate editable build plates and request a local Studio launch.
+//! Generate editable build plates and request a local slicer launch.
 use anyhow::{bail, ensure, Context, Result};
 use layerwork_domain::{Printer, FIT_EPSILON};
 use layerwork_fs::{command_path, is_plain_file, open_regular, rename_noreplace, sync_directory};
@@ -20,6 +20,9 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 mod discovery;
 mod package;
 mod plan;
+mod prusa;
+mod slicer;
+pub use slicer::Slicer;
 mod settings;
 mod verify;
 pub use discovery::{default_executable, validate_executable};
@@ -263,7 +266,8 @@ fn publish(
     let name = format!("plate-{id}.3mf");
     let staging = temp.path().join(&name);
     let mut zip = ZipWriter::new(File::create_new(&staging)?);
-    for (name, data) in package::files(&project)? {
+    let slicer = Slicer::for_printer(project.printer);
+    for (name, data) in slicer.files(&project)? {
         zip.start_file(
             name,
             // The original exporter wrote Unix metadata on every host.
@@ -292,11 +296,13 @@ fn publish(
     let mut assignments = Vec::new();
     let multi = project.beds.len() > 1;
     for object in &project.objects {
-        for &index in &object.members {
+        for (volume, &index) in object.members.iter().enumerate() {
             let p = &project.parts[index];
             let mut entry =
                 json!({"part":p.part.id,"object_id":object.id,"material_index":p.material+1});
-            if project.settings.is_some() {
+            if slicer == Slicer::PrusaSlicer {
+                entry["volume_index"] = json!(volume);
+            } else if project.settings.is_some() {
                 entry["mesh_id"] = json!(index + 1);
             }
             if multi {
@@ -305,7 +311,9 @@ fn publish(
             assignments.push(entry);
         }
     }
-    let serializer = if multi {
+    let serializer = if slicer == Slicer::PrusaSlicer {
+        "layerwork-prusa-v1"
+    } else if multi {
         "layerwork-multiplate-v3"
     } else if project.settings.is_some() {
         "layerwork-multipart-v2"
@@ -319,6 +327,10 @@ fn publish(
         "materials":project.materials, "outer_wall_mm_s":project.outer_wall_mm_s,
         "assignments":assignments, "advisory":"Confirm physical slot assignments and slicer-dependent clearances in Studio."
     });
+    if slicer == Slicer::PrusaSlicer {
+        manifest["slicer"] = json!(slicer.name());
+        manifest["advisory"] = json!("Review the printer preset, sheet, extruder order and clearances in PrusaSlicer before slicing.");
+    }
     if project.printer.dual_nozzle() {
         manifest["advisory"] = json!("Confirm nozzle reach, physical slot assignments and slicer-dependent clearances in Studio.");
     }
@@ -343,7 +355,7 @@ fn publish(
     if let Some(s) = &project.settings {
         manifest["settings"] = serde_json::to_value(s)?;
     }
-    if project.materials.len() > 1 {
+    if slicer == Slicer::BambuStudio && project.materials.len() > 1 {
         // Review information belongs in the receipt. Studio extruder numbers
         // are project indices and must never imply physical tray assignments.
         let unassigned: Vec<_> = project

@@ -1,10 +1,15 @@
-//! Local Studio discovery. The desktop applies the user's explicit preference
-//! and LAYERWORK_STUDIO before consulting these conventional installations.
+//! Discover local slicers. The desktop checks each environment override and
+//! saved path before falling back to these conventional installations.
+use super::Slicer;
 use std::path::{Path, PathBuf};
 
 /// Return a usable program name or a conventional installation path. Avoid
 /// shell commands, registry writes and launching a process just to probe.
 pub fn default_executable() -> PathBuf {
+    detect(Slicer::BambuStudio)
+}
+
+pub(super) fn detect(slicer: Slicer) -> PathBuf {
     #[cfg(windows)]
     {
         let known = |key| {
@@ -20,12 +25,34 @@ pub fn default_executable() -> PathBuf {
             .iter()
             .map(|p| p.join("Programs"))
             .chain(local.clone());
+        if slicer == Slicer::PrusaSlicer {
+            return system
+                .chain(per_user)
+                .map(|dir| {
+                    dir.join("Prusa3D")
+                        .join("PrusaSlicer")
+                        .join("prusa-slicer.exe")
+                })
+                .find(|p| layerwork_fs::is_plain_file(p))
+                .unwrap_or_else(|| {
+                    PathBuf::from(r"C:\Program Files\Prusa3D\PrusaSlicer\prusa-slicer.exe")
+                });
+        }
         windows_installation(system.chain(per_user))
     }
     #[cfg(target_os = "macos")]
     {
         let user = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications"));
-        mac_installation(std::iter::once(PathBuf::from("/Applications")).chain(user))
+        let roots = std::iter::once(PathBuf::from("/Applications")).chain(user);
+        if slicer == Slicer::PrusaSlicer {
+            return roots
+                .filter(|p| p.is_absolute())
+                .find_map(|r| bundle_binary(&r.join("PrusaSlicer.app")))
+                .unwrap_or_else(|| {
+                    PathBuf::from("/Applications/PrusaSlicer.app/Contents/MacOS/PrusaSlicer")
+                });
+        }
+        mac_installation(roots)
     }
     #[cfg(target_os = "linux")]
     {
@@ -35,11 +62,14 @@ pub fn default_executable() -> PathBuf {
             .filter(|p| p.is_absolute())
             .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")));
         let roots = data.into_iter().chain([PathBuf::from("/var/lib")]);
-        linux_installation(std::env::split_paths(&path), roots)
+        linux_installation(std::env::split_paths(&path), roots, slicer)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
-        PathBuf::from("bambu-studio")
+        PathBuf::from(match slicer {
+            Slicer::BambuStudio => "bambu-studio",
+            Slicer::PrusaSlicer => "prusa-slicer",
+        })
     }
 }
 
@@ -47,19 +77,24 @@ pub fn default_executable() -> PathBuf {
 fn linux_installation(
     search: impl IntoIterator<Item = PathBuf>,
     data_roots: impl IntoIterator<Item = PathBuf>,
+    slicer: Slicer,
 ) -> PathBuf {
+    let (command, flatpak) = match slicer {
+        Slicer::BambuStudio => ("bambu-studio", "com.bambulab.BambuStudio"),
+        Slicer::PrusaSlicer => ("prusa-slicer", "com.prusa3d.PrusaSlicer"),
+    };
     search
         .into_iter()
         .filter(|p| p.is_absolute())
-        .map(|p| p.join("bambu-studio"))
+        .map(|p| p.join(command))
         .chain(
             data_roots
                 .into_iter()
                 .filter(|p| p.is_absolute())
-                .map(|dir| dir.join("flatpak/exports/bin/com.bambulab.BambuStudio")),
+                .map(|dir| dir.join("flatpak/exports/bin").join(flatpak)),
         )
         .find(|p| runnable(p))
-        .unwrap_or_else(|| PathBuf::from("bambu-studio"))
+        .unwrap_or_else(|| PathBuf::from(command))
 }
 
 #[cfg(any(windows, test))]
@@ -109,10 +144,16 @@ fn bundle_binary(bundle: &Path) -> Option<PathBuf> {
     {
         return None;
     }
-    ["BambuStudio", "bambu-studio", "Bambu Studio"]
-        .into_iter()
-        .map(|name| bin.join(name))
-        .find(|p| layerwork_fs::is_plain_file(p) && runnable(p))
+    [
+        "BambuStudio",
+        "bambu-studio",
+        "Bambu Studio",
+        "PrusaSlicer",
+        "prusa-slicer",
+    ]
+    .into_iter()
+    .map(|name| bin.join(name))
+    .find(|p| layerwork_fs::is_plain_file(p) && runnable(p))
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -134,7 +175,7 @@ pub fn validate_executable(value: &Path) -> anyhow::Result<()> {
     if path.is_absolute() {
         anyhow::ensure!(
             runnable(&path),
-            "Choose an existing Bambu Studio executable with permission to run"
+            "Choose an existing Bambu Studio executable or PrusaSlicer executable with permission to run"
         );
         return Ok(());
     }
@@ -148,7 +189,7 @@ pub fn validate_executable(value: &Path) -> anyhow::Result<()> {
             return Ok(());
         }
     }
-    anyhow::bail!("Choose the full path to Bambu Studio or use automatic detection")
+    anyhow::bail!("Choose the full path to the slicer or use automatic detection")
 }
 
 // A previous installation may have saved the historical Linux default.
@@ -163,7 +204,7 @@ pub(super) fn launch_path(executable: &Path) -> anyhow::Result<PathBuf> {
         .is_some_and(|s| s.eq_ignore_ascii_case("app"))
     {
         return bundle_binary(executable).ok_or_else(|| {
-            anyhow::anyhow!("Choose Bambu Studio.app or the Studio executable inside the app")
+            anyhow::anyhow!("Choose a supported slicer app or the executable inside the app")
         });
     }
     #[cfg(windows)]
@@ -171,7 +212,7 @@ pub(super) fn launch_path(executable: &Path) -> anyhow::Result<PathBuf> {
         executable
             .extension()
             .is_none_or(|s| s.eq_ignore_ascii_case("exe")),
-        "Choose the Studio .exe file"
+        "Choose the slicer .exe file"
     );
     Ok(layerwork_fs::command_path(executable).into_owned())
 }
@@ -192,6 +233,34 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn prusa_bundle_uses_its_own_binary() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let bundle = tmp.path().join("PrusaSlicer.app");
+        let binary = bundle.join("Contents/MacOS/PrusaSlicer");
+        install(&binary)?;
+        assert_eq!(bundle_binary(&bundle), Some(binary));
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn prusa_discovery_ignores_bambu_and_prefers_path_over_flatpak() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let bin = tmp.path().join("bin");
+        let data = tmp.path().join("User share");
+        let search = || linux_installation([bin.clone()], [data.clone()], Slicer::PrusaSlicer);
+        install(&bin.join("bambu-studio"))?;
+        assert_eq!(search(), Path::new("prusa-slicer"));
+        let flatpak = data.join("flatpak/exports/bin/com.prusa3d.PrusaSlicer");
+        install(&flatpak)?;
+        assert_eq!(search(), flatpak);
+        let path = bin.join("prusa-slicer");
+        install(&path)?;
+        assert_eq!(search(), path);
+        Ok(())
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn linux_prefers_the_command_on_path_then_an_executable_flatpak_export() -> io::Result<()> {
@@ -200,7 +269,7 @@ mod tests {
         let data = tmp.path().join("User share");
         let command = bin.join("bambu-studio");
         let flatpak = data.join("flatpak/exports/bin/com.bambulab.BambuStudio");
-        let search = || linux_installation([bin.clone()], [data.clone()]);
+        let search = || linux_installation([bin.clone()], [data.clone()], Slicer::BambuStudio);
         assert_eq!(search(), Path::new("bambu-studio"));
         fs::create_dir_all(flatpak.parent().unwrap())?;
         fs::write(&flatpak, b"no executable bit")?;

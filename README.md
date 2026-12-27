@@ -18,7 +18,7 @@ New to Layerwork? Choose [**Help**](docs/evidence/kiln-help.png) just above **Se
 - **Try a different design.** Branch a checkpoint to experiment with every part and plate while keeping the original.
 - **Plan colors from your shelf.** Use the same inventory across projects. Assign a spool to a part, split it into color bands or add an inlay.
 - **Ask for an edit.** The optional Assistant can propose changes using the selected model and your project context. [See what goes with a message](docs/chatgpt.md#what-leaves-the-computer) before sending.
-- **Prepare multiple plates.** Check the fit, parts and colors on all your plates together. Choose which plates to include in one editable 3MF for Bambu Studio.
+- **Prepare multiple plates.** Check the fit, parts and colors on all your plates together. Choose which plates to include in one editable 3MF for [Bambu Studio or PrusaSlicer](docs/studio.md).
 
 | Shared filament library | View all plates |
 | --- | --- |
@@ -29,8 +29,8 @@ New to Layerwork? Choose [**Help**](docs/evidence/kiln-help.png) just above **Se
 ## Set up future projects
 
 - **Project location.** Open [Settings](docs/evidence/kiln-settings.png), edit **Locations → Default project location** and choose **Save changes**. Layerwork starts with `~/Documents/Layerwork`. It creates and renames project folders for you. Existing projects stay where they are.
-- **Bambu Studio.** In [**Settings → Export**](docs/evidence/kiln-settings.png), use **Browse** to choose the executable, or enter its path. Choose **Auto** to return to automatic detection. **Save changes** applies the location to future launches.
-- **Printer defaults.** Choose from [16 Bambu Lab printers](docs/printers.md), your nozzle diameter (0.2, 0.4, 0.6 or 0.8 mm) and the [build surface](docs/evidence/build-surfaces.png). Save each printer’s settings. Existing projects keep their hardware. [Plate sizes and surfaces](docs/printers.md#plate-sizes)
+- **Slicer locations.** In **Settings → Export**, choose Bambu Studio or PrusaSlicer and use **Browse** to choose the executable, or enter its path. Choose **Auto** to return to automatic detection. **Save changes** applies the location to future launches.
+- **Printer defaults.** Choose from [16 Bambu Lab and nine Prusa configurations](docs/printers.md), your nozzle diameter (0.2, 0.4, 0.6 or 0.8 mm) and the [build surface](docs/evidence/build-surfaces.png). Save each printer’s settings. Existing projects keep their hardware. [Plate sizes and surfaces](docs/printers.md#plate-sizes)
 - **Projects.** Press **Alt+6** to [rename a project](docs/evidence/manage-project.png), copy a checkpoint or archive old work. You can [back up a project and the shared library together](docs/recovery.md).
 
 ## Work with parts and plates
@@ -104,4 +104,4 @@ Layerwork was designed and developed with help from [OpenAI Codex](https://opena
 
 ## License
 
-Layerwork is independent of Bambu Lab and OpenAI. The Layerwork software uses the [Apache License, Version 2.0](LICENSE). See the [notices](NOTICE) and [third-party licenses](docs/licenses/README.md).
+Layerwork is independent of Bambu Lab, Prusa Research and OpenAI. The Layerwork software uses the [Apache License, Version 2.0](LICENSE). See the [notices](NOTICE) and [third-party licenses](docs/licenses/README.md).

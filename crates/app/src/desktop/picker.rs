@@ -40,8 +40,8 @@ pub(super) fn choose(kind: Pick) -> Result<Vec<String>> {
             cmd.arg(format!("--title={}", photo_title(kind)))
                 .arg("--file-filter=Photos | *.jpg *.jpeg *.png *.webp *.JPG *.JPEG *.PNG *.WEBP");
         }
-        Pick::Studio | Pick::StudioDefault => {
-            cmd.arg("--title=Locate Bambu Studio");
+        Pick::Studio(s) | Pick::StudioDefault(s) => {
+            cmd.arg(format!("--title=Locate {}", s.name()));
         }
     }
     let output = cmd.output().context("Install zenity to choose files")?;
@@ -78,7 +78,7 @@ pub(super) fn choose(kind: Pick) -> Result<Vec<String>> {
         Pick::AiPhoto | Pick::Photo | Pick::Label => file
             .set_title(photo_title(kind))
             .add_filter("Photos", &["jpg", "jpeg", "png", "webp"]),
-        Pick::Studio | Pick::StudioDefault => file.set_title("Locate Bambu Studio"),
+        Pick::Studio(s) | Pick::StudioDefault(s) => file.set_title(format!("Locate {}", s.name())),
     };
     let paths = if matches!(kind, Pick::ProjectLocation) {
         file.pick_folder().into_iter().collect()
