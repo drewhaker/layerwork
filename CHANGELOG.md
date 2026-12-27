@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.0-rc1 · 2026-12-27
+
+- Expand **Merge into main** in a branch menu or History tools to choose any other existing local branch. Filter long lists, resolve conflicts against the chosen destination and preview before switching.
+- Recheck both branches and assistant permissions at confirmation. Keep the original checkout safe if the destination moves during preparation.
+- Show the failed assistant join step and any measurable gap or touching bounds in bed coordinates. Keep placement details out of diagnostic logs.
+
 ## 0.33.0-rc1 · 2026-12-27
 
 - Adjust geometry memory in Settings → Advanced. The gauge covers this computer’s full physical RAM and shows estimated input and result triangle limits. Automatic adapts to the device.

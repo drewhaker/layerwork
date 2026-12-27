@@ -1,6 +1,6 @@
 # Layerwork candidate testing
 
-The tags are cumulative snapshots of `develop`. Start with **0.33.0-rc1** for the combined app. Use an earlier tag to isolate a regression. Keep a backup and work on sample projects. Newer project formats may open read-only in older builds.
+The tags are cumulative snapshots of `develop`. Start with **0.34.0-rc1** for the combined app. Use an earlier tag to isolate a regression. Keep a backup and work on sample projects. Newer project formats may open read-only in older builds.
 
 ## Start without installing
 
@@ -14,6 +14,14 @@ bash ./try-candidate.sh 0.29.0-rc1
 The first command picks the newest package. The second selects a particular build. The launcher checks the SHA-256, extracts into a temporary directory and uses a separate home, settings and project library for each version. Running the same candidate again reopens its test profile under `~/.local/state/layerwork-candidates` or your XDG state directory. The launcher disables the session bus to avoid using the regular keyring. It does not isolate the network or prevent opening normal files. Use new projects and avoid signing in for these checks. Git and the [desktop libraries](integrations.md) must already be installed.
 
 A second copy of each build is available from a successful [candidate workflow](https://github.com/drewhaker/layerwork/actions/workflows/candidate.yml) for 14 days. Download and extract the archive. Use the checksum packaged with that build. Starting with 0.30, the archive includes the launcher. Older builds work with the same script.
+
+## New in 0.34 · Branch destinations
+
+1. Try the [three-branch test](testing.md) in a disposable project with a change on `taller` and a second branch named `assembly`.
+2. Open **…** next to `taller` and select the arrow beside **Merge into main**. Pick `assembly`. Check **Keep assembly** and **Use taller** if there is a conflict. Choose **Preview merge**, inspect the plates and cancel. The open branch and all three checkpoints should stay unchanged.
+3. Repeat from **History tools → Manage branches**. Confirm **Merge into assembly**. Check that `assembly` opens, with both parents in the graph. The source and main should still point to their original checkpoints.
+4. Open **…** on main to try **Merge into…** in the other direction. Only other branches are offered. With more than eight branches, filter by part of a name.
+5. For [assistant joins](modeling.md#when-two-pieces-will-not-join), check the step and placement hint on a rejected proposal. A flush join still requires real overlap.
 
 ## First pass
 
@@ -42,6 +50,7 @@ Each row lists the work that joined at that tag. A plus sign separates workstrea
 | 0.31.0-rc1 | #39 + #42 | Check the rack reuse prompt and measure a knob from [reference photos](media.md). Confirm the bore before opening parameters. |
 | 0.32.0-rc1 | Pattern follow-up | Join two separated copies of a detailed feature into the same base. Reopen the 3MF. Check the reported position for a rejected copy. |
 | 0.33.0-rc1 | Memory follow-up | Confirm the memory gauge follows local RAM. Check the limits for new joins, cuts, splits and patterns. Lower the allowance and reopen an existing design. |
+| 0.34.0-rc1 | Branch destinations + join guidance | Preview a merge between two test branches. Check cancel, conflict choices, the selected destination and unchanged main. Check the local explanation of a rejected join. |
 
 ## Scope to verify before promotion
 

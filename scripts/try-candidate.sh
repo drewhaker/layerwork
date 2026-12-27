@@ -15,7 +15,7 @@ if [[ -z "$version" ]]; then
     done
 fi
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[1-9][0-9]*$ ]] || {
-    echo 'Usage: try-candidate.sh [0.33.0-rc1]' >&2
+    echo 'Usage: try-candidate.sh [0.34.0-rc1]' >&2
     exit 2
 }
 pkg="layerwork_${version}_amd64.deb"
