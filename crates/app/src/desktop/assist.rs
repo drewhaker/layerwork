@@ -730,6 +730,9 @@ impl App {
                 a.show_local(trace, format!("{label}."), reply);
             }
             Update::Intent(i) => {
+                if i == Intent::Design && self.defaults.brainstorm {
+                    self.concept = Some(Default::default());
+                }
                 a.choose_intent(Intent::Auto);
                 if i == Intent::Reference || i == Intent::Label {
                     a.dialog = Some(Dialog::Attachments);
@@ -907,6 +910,9 @@ impl App {
             return;
         }
         let mut input = self.assistant.input.clone();
+        if self.concept.is_some() {
+            input.intent = Intent::Inspect;
+        }
         input.conversation.clone_from(&self.assistant.turns);
         if input.prompt.trim().is_empty() {
             trace.blocked("The message is empty");

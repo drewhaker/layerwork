@@ -3,6 +3,7 @@ mod assist;
 mod catalog;
 mod checkpoints;
 mod colors;
+mod concepts;
 mod create;
 mod diagnostics;
 mod filaments;
@@ -168,6 +169,8 @@ pub enum Launch {
 }
 
 struct App {
+    concept: Option<crate::document::Concept>,
+    exploded: bool,
     knowledge: knowledge::Browser,
     direct_edit: bool,
     saved_edit: Option<checkpoints::Saved>,
@@ -271,6 +274,8 @@ impl App {
             .map(|s| (s, studio::Location::load(s)))
             .collect();
         let mut app = Self {
+            concept: None,
+            exploded: false,
             knowledge: Default::default(),
             direct_edit: false,
             saved_edit: None,
@@ -528,6 +533,7 @@ impl App {
                     if project_changed || switched {
                         self.saved_edit = None;
                         self.direct_edit = false;
+                        self.concept = None;
                         if project_changed {
                             self.recovery_notice = v
                                 .as_ref()

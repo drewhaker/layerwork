@@ -314,6 +314,7 @@ impl App {
                 },
             );
         });
+        self.concept_ui(ui, v);
         let a = &mut self.assistant;
         let assisted = self.preview.as_ref().is_some_and(|p| p.assisted);
         for (i, (question, answer)) in a.prior_turns(assisted).iter().enumerate() {

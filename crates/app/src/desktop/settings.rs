@@ -258,6 +258,10 @@ impl App {
             }
             Section::Advanced => {
                 self.settings.web.controls(ui);
+                ui.checkbox(
+                    &mut self.settings.brainstorm,
+                    "Brainstorm first when describing a new idea",
+                );
                 self.assistant.policy_ui(ui);
                 ui.label(strong("Message context", 23.));
                 ui.label("Sending includes your project, chat and selected attachments.");
