@@ -16,6 +16,12 @@ pub struct Concept {
     pub width: f32,
     pub depth: f32,
     pub spacing: f32,
+    // Existing rack briefs only documented the footprint. Never infer
+    // an approved thickness when loading one of those checkpoints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bore: Option<f32>,
     pub confirmed: bool,
 }
 impl Default for Concept {
@@ -26,15 +32,30 @@ impl Default for Concept {
             width: 150.,
             depth: 90.,
             spacing: 0.,
+            height: Some(6.),
+            bore: None,
             confirmed: false,
         }
     }
 }
 impl Concept {
+    pub const PLATE: usize = 3;
+    pub const ENCLOSURE: usize = 4;
+    pub const KNOB: usize = 5;
     pub fn valid(&self) -> bool {
         !self.brief.trim().is_empty()
             && self.brief.len() <= 4096
-            && self.layout < 3
+            && self.layout <= Self::KNOB
+            && self.height.is_none_or(|h| (0.1..=1500.).contains(&h))
+            && (self.layout < Self::PLATE || self.height.is_some())
+            && (self.layout != Self::PLATE || (self.spacing > 0. && self.spacing < self.width))
+            && if self.layout == Self::KNOB {
+                self.spacing == 0.
+                    && self.depth == self.width
+                    && self.bore.is_some_and(|b| b >= 0.1 && b < self.width - 0.1)
+            } else {
+                self.bore.is_none()
+            }
             && self.confirmed
             && (1.0..=2000.).contains(&self.width)
             && (1.0..=2000.).contains(&self.depth)

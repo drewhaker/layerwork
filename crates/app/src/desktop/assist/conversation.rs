@@ -447,7 +447,9 @@ impl App {
             }
             return;
         }
-        self.suggestions(ui, v);
+        if self.concept.is_none() {
+            self.suggestions(ui, v);
+        }
     }
 
     fn suggestions(&mut self, ui: &mut Ui, v: &View) {
