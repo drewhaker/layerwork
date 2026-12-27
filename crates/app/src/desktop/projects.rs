@@ -243,6 +243,27 @@ fn label(p: &Path) -> String {
 }
 
 impl App {
+    pub(super) fn open_window(&mut self, id: &str) {
+        let result = std::env::current_exe().and_then(|exe| {
+            std::process::Command::new(exe)
+                .args(["gui", "--project-id", id])
+                .spawn()
+        });
+        match result {
+            Ok(mut child) => {
+                thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                self.status = "Opening project in another window".into();
+                self.error = false;
+            }
+            Err(error) => {
+                self.error = true;
+                self.status = format!("Could not open a new window. {error}");
+            }
+        }
+    }
+
     pub(super) fn project_library(&mut self, ui: &mut Ui, current: Option<&View>) {
         let width = ui.available_width().min(1220.);
         let wide = width >= 980. && current.is_some_and(|v| !v.readonly);
@@ -377,6 +398,7 @@ impl App {
         }
         let query = self.projects.search.trim().to_lowercase();
         let mut chosen = None;
+        let mut new_window = None;
         let mut archive = None;
         let mut count = 0;
         ui.add_space(5.);
@@ -393,10 +415,11 @@ impl App {
             }
             let small = width < 480.;
             let end = if small { 62. } else { 161. };
+            let window_width = if active { 0. } else { 48. };
             let open = hit(
                 ui,
                 ("open project", &row.root),
-                rect(bounds, 0., 0., width - end, 76.),
+                rect(bounds, 0., 0., width - end - window_width, 76.),
                 &row.name,
             );
             let focus = open.has_focus() || open.hovered();
@@ -415,7 +438,7 @@ impl App {
                 26.,
                 ACTION,
             );
-            let w = width - end - left - 32.;
+            let w = width - end - window_width - left - 32.;
             text(
                 ui,
                 rect(bounds, left, 10., w, 31.),
@@ -450,6 +473,19 @@ impl App {
                     self.panel = Panel::Model;
                 } else {
                     chosen = Some(row.clone());
+                }
+            }
+            if !active {
+                let window = hit(
+                    ui,
+                    ("new window", &row.root),
+                    rect(bounds, width - end - window_width, 15., 44., 46.),
+                    "Open in new window",
+                );
+                surface(ui, &window, false);
+                paint_icon(ui, window.rect.center(), "external-link", 22., ACTION);
+                if window.on_hover_text("Open in new window").clicked() {
+                    new_window = Some(row.id.clone());
                 }
             }
             let label = if row.archived { "Unarchive" } else { "Archive" };
@@ -508,6 +544,9 @@ impl App {
         }
         if let Some(row) = chosen {
             self.open_listed(row, false);
+        }
+        if let Some(id) = new_window {
+            self.open_window(&id);
         }
         if let Some(row) = archive {
             self.submit(

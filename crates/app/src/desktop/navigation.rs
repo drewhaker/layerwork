@@ -163,9 +163,15 @@ impl App {
                 Panel::History => "History",
                 Panel::Assistant => "Assistant",
                 Panel::Settings => "Settings",
+                Panel::Printers => "Printers",
                 Panel::Catalog => "Import part",
                 Panel::Studio => "Studio review",
             });
+        }
+        match panel {
+            Panel::Assistant | Panel::Model => self.panes.inspector_hidden = false,
+            Panel::History => self.panes.show_history(true),
+            _ => {}
         }
         self.panel = panel;
         if panel == Panel::Materials {
@@ -213,6 +219,7 @@ impl App {
                     Panel::Model if self.preview.is_none() => self.color_edit = None,
                     Panel::Projects
                     | Panel::Settings
+                    | Panel::Printers
                     | Panel::Create
                     | Panel::Catalog
                     | Panel::History => self.navigate(Panel::Model),
@@ -267,6 +274,8 @@ impl App {
         if let Some((row, active)) = chosen {
             if active {
                 self.navigate(Panel::Model);
+            } else if self.view.is_some() {
+                self.open_window(&row.id);
             } else {
                 self.open_listed(row, false);
             }
@@ -311,6 +320,7 @@ impl App {
         ui.separator();
         if item(ui, "history", "Project history", false) {
             if self.panel == Panel::Assistant && ui.ctx().screen_rect().width() >= 1191. {
+                self.panes.show_history(true);
                 self.model_state.expanded = true;
             } else {
                 self.navigate(Panel::History);
@@ -325,6 +335,8 @@ impl App {
         ui.painter().rect_filled(bounds, 0., TOP);
         let view = self.view.clone();
         let writable = view.as_ref().is_some_and(|v| !v.readonly);
+        let editor =
+            writable && matches!(self.panel, Panel::Model | Panel::Assistant | Panel::History);
         let mut x = if w < 700. {
             let menu = header_button(
                 ui,
@@ -340,6 +352,19 @@ impl App {
                     {
                         self.navigate(panel);
                     }
+                }
+                if editor {
+                    let label = if self.panes.inspector_hidden {
+                        "Show Part / Assistant"
+                    } else {
+                        "Hide Part / Assistant"
+                    };
+                    if item(ui, "panel-right", label, false) {
+                        self.panes.inspector_hidden = !self.panes.inspector_hidden;
+                    }
+                }
+                if item(ui, "printer", "Printers", false) {
+                    self.navigate(Panel::Printers);
                 }
                 if item(ui, "circle-plus", "Create new", false) {
                     self.navigate(Panel::Create);
@@ -358,6 +383,17 @@ impl App {
         } else {
             0.
         };
+        if w >= 980. {
+            let label = if self.rail_collapsed {
+                "Expand navigation"
+            } else {
+                "Collapse navigation"
+            };
+            if header_button(ui, rect(bounds, 9., top, 44., 44.), "menu", label, false).clicked() {
+                self.rail_collapsed = !self.rail_collapsed;
+            }
+            x += 48.;
+        }
         if !small || w > 555. {
             let logo = rect(
                 bounds,
@@ -367,7 +403,7 @@ impl App {
                 42.,
             );
             egui::Image::new(&self.logo).paint_at(ui, logo.expand(3.));
-            if w >= 1120. || view.is_none() && w > 780. {
+            if w >= 1280. || view.is_none() && w > 780. {
                 text(
                     ui,
                     rect(bounds, x + 81., top, 180., 44.),
@@ -386,6 +422,39 @@ impl App {
             } else {
                 x += if small { 58. } else { 82. };
             }
+        }
+        if editor && w >= 700. {
+            let expanded = self.panel == Panel::History
+                || self.model_state.expanded
+                || self.model_state.past.is_some();
+            let wide =
+                workspace::Panes::can_show_history(self.body_rect(ui.max_rect(), bounds.height()));
+            let history = wide
+                && self
+                    .panes
+                    .history_visible(self.panel == Panel::Assistant, expanded);
+            let (icon, label) = if history {
+                ("panel-left-close", "Hide history")
+            } else {
+                ("panel-left-open", "Show history")
+            };
+            if header_button(ui, rect(bounds, x, top, 44., 44.), icon, label, false).clicked() {
+                if wide {
+                    self.panes.show_history(!history);
+                } else {
+                    self.open_editor(workspace::Dialog::History);
+                }
+            }
+            x += 46.;
+            let (icon, label) = if self.panes.inspector_hidden {
+                ("panel-right-open", "Show Part / Assistant")
+            } else {
+                ("panel-right-close", "Hide Part / Assistant")
+            };
+            if header_button(ui, rect(bounds, x, top, 44., 44.), icon, label, false).clicked() {
+                self.panes.inspector_hidden = !self.panes.inspector_hidden;
+            }
+            x += 48.;
         }
         let studio_width = if small { 48. } else { 195. };
         let printer_width = if w < 975. { 47. } else { 295. };
@@ -554,7 +623,7 @@ impl App {
     fn rail(&mut self, ui: &mut Ui, bounds: Rect) {
         let roomy = bounds.width() >= 140.;
         let studio = self.panel == Panel::Studio;
-        let compact = bounds.height() < if studio { 645. } else { 580. };
+        let compact = bounds.height() < if studio { 885. } else { 670. };
         let horizontal = roomy && (self.panel == Panel::Assistant || compact);
         let margin = if horizontal {
             7.
@@ -568,13 +637,16 @@ impl App {
         } else {
             (Panel::Projects, "Projects")
         };
-        let mut rows = vec![first, (Panel::Materials, "Filaments")];
+        let mut rows = vec![
+            first,
+            (Panel::Materials, "Filaments"),
+            (Panel::Printers, "Printers"),
+            (Panel::Create, "Create new"),
+        ];
         if studio {
             rows.extend([(Panel::History, "History"), (Panel::Catalog, "Import")]);
-        } else {
-            rows.push((Panel::Create, "Create new"));
         }
-        // Keep Help and Settings together at the bottom. Allow for all six
+        // Keep Help and Settings together at the bottom. Allow for all eight
         // Studio buttons even in a window at the minimum height.
         let (padding, step, h) = if horizontal || compact {
             let stride = ((bounds.height() - 30.) / (rows.len() + 2) as f32).min(56.);
@@ -668,25 +740,34 @@ impl App {
         rule(ui, bounds.right_top(), bounds.right_bottom());
     }
 
-    pub(super) fn workspace(&mut self, ui: &mut Ui) {
-        let bounds = ui.max_rect();
-        let top = if bounds.width() < 700. { 58. } else { 67. };
-        self.header(ui, rect(bounds, 0., 0., bounds.width(), top));
+    fn body_rect(&self, bounds: Rect, top: f32) -> Rect {
         let width = match (bounds.width(), self.panel) {
             (w, _) if w < 700. => 0.,
-            (w, _) if w < 980. => 74.,
+            (w, _) if w < 980. || self.rail_collapsed => 74.,
             (_, Panel::Assistant) if self.model_state.expanded => 120.,
             (_, Panel::Assistant | Panel::Create | Panel::Settings | Panel::Projects) => 150.,
             (_, Panel::Materials | Panel::Studio) => 126.,
             _ if self.view.is_none() => 150.,
             _ => 118.,
         };
+        Rect::from_min_max(bounds.min + vec2(width + 1., top), bounds.max)
+    }
+
+    pub(super) fn workspace(&mut self, ui: &mut Ui) {
+        let bounds = ui.max_rect();
+        let top = if bounds.width() < 700. { 58. } else { 67. };
+        self.header(ui, rect(bounds, 0., 0., bounds.width(), top));
+        let body = self.body_rect(bounds, top);
+        let width = body.left() - bounds.left() - 1.;
         if width > 0. {
             self.rail(ui, rect(bounds, 0., top, width, bounds.height() - top));
         }
-        let body = Rect::from_min_max(bounds.min + vec2(width + 1., top), bounds.max);
         let v = self.view.clone();
         let mut page = zone(ui, ("page", self.panel), body);
+        if self.panel == Panel::Printers {
+            self.settings_ui(&mut page);
+            return;
+        }
         if self.panel == Panel::Settings {
             self.settings_ui(&mut page);
             return;
@@ -898,6 +979,7 @@ fn nav_icon(p: Panel) -> &'static str {
         Panel::Catalog => "download",
         Panel::Assistant => "sparkles",
         Panel::Projects => "folders",
+        Panel::Printers => "printer",
         Panel::Settings => "settings",
         Panel::Studio => "printer",
         Panel::Create => "circle-plus",

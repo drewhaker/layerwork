@@ -131,6 +131,7 @@ enum Panel {
     Projects,
     Create,
     Settings,
+    Printers,
     Model,
     Materials,
     History,
@@ -147,8 +148,15 @@ enum Pick {
     StudioDefault,
 }
 type PickerReply = Result<(Pick, Vec<String>)>;
+pub enum Launch {
+    Path(PathBuf),
+    Project(String),
+}
+
 struct App {
     recovery_notice: Option<String>,
+    rail_collapsed: bool,
+    panes: workspace::Panes,
     log: diagnostics::Log,
     logs: Option<logs::Viewer>,
     log_check: std::time::Instant,
@@ -198,7 +206,7 @@ struct App {
     recipe: Option<(String, PinRecipe)>,
 }
 impl App {
-    fn new(ctx: &egui::Context, path: Option<PathBuf>) -> Self {
+    fn new(ctx: &egui::Context, path: Option<Launch>) -> Self {
         crate::skin::install(ctx);
         let (tx, jobs) = mpsc::sync_channel::<Job>(1);
         let (out, rx) = mpsc::channel();
@@ -236,6 +244,8 @@ impl App {
         let studio_location = studio::Location::load();
         let mut app = Self {
             recovery_notice: None,
+            rail_collapsed: false,
+            panes: Default::default(),
             log: data_dir()
                 .map(|root| diagnostics::Log::new(root.join("debug-logs")))
                 .unwrap_or_default(),
@@ -350,12 +360,25 @@ impl App {
             Box::new(move |b| op(b.as_mut().context("Open a project")?)),
         )
     }
-    fn open(&mut self, path: PathBuf) {
+    fn open(&mut self, path: Launch) {
         self.submit(
             "Open project",
             Box::new(move |b| {
                 let data = data_dir()?;
-                *b = Some(projects::with_inventory(Bench::open(&path, &data)?, &data)?);
+                let bench = match path {
+                    Launch::Path(path) => Bench::open(&path, &data)?,
+                    Launch::Project(id) => {
+                        // Resolve this window's selection again under the editor lock.
+                        // A stale library row cannot silently open a replacement folder.
+                        let row = layerwork_storage::Library::open(&data.join("library.sqlite3"))?
+                            .recent_projects()?
+                            .into_iter()
+                            .find(|row| row.id == id)
+                            .context("Project no longer listed. Refresh Projects.")?;
+                        Bench::from_project(layerwork_storage::Project::open_listed(&row)?, &data)?
+                    }
+                };
+                *b = Some(projects::with_inventory(bench, &data)?);
                 projects::recent("")
             }),
         );
@@ -932,7 +955,7 @@ impl App {
         }
     }
 }
-pub fn run(path: Option<PathBuf>) -> Result<()> {
+pub fn run(path: Option<Launch>) -> Result<()> {
     let icon =
         eframe::icon_data::from_png_bytes(include_bytes!("../../../packaging/layerwork.png"))?;
     let options = eframe::NativeOptions {

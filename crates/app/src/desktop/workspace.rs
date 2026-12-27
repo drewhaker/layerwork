@@ -12,6 +12,8 @@ pub(super) use branches::BranchReview;
 mod canvas;
 mod dimensions;
 mod inspector;
+mod panes;
+pub(super) use panes::Panes;
 mod placement;
 mod plates;
 mod timeline;
@@ -116,22 +118,18 @@ impl App {
         let expanded = self.panel == Panel::History
             || self.model_state.expanded
             || self.model_state.past.is_some();
-        let history = (!assistant || expanded) && body.width() >= 1070. && body.height() > 480.;
-        let left = if history {
-            let ideal = if expanded { 336. } else { 264. };
-            (body.width() - 819.).clamp(220., ideal)
-        } else {
-            0.
-        };
-        let side = if assistant { 424. } else { 389. };
-        let right = (body.width() - left - 412.).clamp(316., side);
+        let (left, right) = self.panes.widths(body, assistant, expanded);
+        let history = left > 0.;
         if history {
             let pane = rect(body, 0., 0., left, body.height());
             let mut tree = zone(ui, "project tree", pane);
             self.timeline(&mut tree, v, expanded);
             rule(ui, pane.right_top(), pane.right_bottom());
         }
-        if body.width() >= 750. && body.height() >= 425. {
+        if self.panes.inspector_hidden {
+            let canvas = rect(body, left, 0., body.width() - left, body.height());
+            self.canvas(&mut zone(ui, "plate", canvas), v);
+        } else if body.width() >= 750. && body.height() >= 425. {
             let canvas = rect(body, left, 0., body.width() - left - right, body.height());
             let inspector = rect(body, body.width() - right, 0., right, body.height());
             self.canvas(&mut zone(ui, "plate", canvas), v);
@@ -163,7 +161,11 @@ impl App {
                     self.side(&mut zone(ui, "inspector", side), v);
                 });
         }
-        if self.panel == Panel::History && !history && self.model_state.dialog.is_none() {
+        self.panes.dividers(ui, left, right);
+        if self.panel == Panel::History
+            && !Panes::can_show_history(body)
+            && self.model_state.dialog.is_none()
+        {
             self.model_state.dialog = Some(Dialog::History);
             self.panel = Panel::Model;
         }
