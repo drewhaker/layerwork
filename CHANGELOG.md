@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.0-rc1 · 2026-12-27
+
+- Resize and hide the workspace panes, open projects in separate windows and keep the selected part in view.
+- Duplicate complete plates with new IDs. Confirm removal and undo it from the workspace.
+- Save global preferences and see the branch, save time and interrupted requests when a project reopens.
+
 ## 0.21.0 · 2026-12-26
 
 - Choose **Help** above **Settings** or press **F1** for an illustrated tutorial. Learn how to make a part, save a checkpoint and export a 3MF. Close the tutorial to try a step and reopen it where you left off during the same session.
