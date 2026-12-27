@@ -1,8 +1,10 @@
 //! Editable defaults are separate from both the open design and account state.
 use super::widgets::{hit, item, popup, rect, rule, surface, text, zone};
 use super::*;
-use crate::skin::{action, bold, paint_icon, regular, GREEN, MUTED, SELECTED};
-use egui::{vec2, Align, Align2, Rect, Ui};
+use crate::skin::{
+    action, bold, paint_icon, regular, strong, BORDER, GREEN, LINE, MUTED, SELECTED,
+};
+use egui::{vec2, Align, Rect, Ui};
 use layerwork_domain::{BuildSurface, Nozzle};
 
 fn hardware_picker(ui: &Ui, id: &str, bounds: Rect, label: &str, menu: impl FnOnce(&mut Ui)) {
@@ -24,56 +26,6 @@ fn hardware_picker(ui: &Ui, id: &str, bounds: Rect, label: &str, menu: impl FnOn
         INK,
     );
     popup(ui, &response, (bounds.width() - 16.).max(322.), menu);
-}
-
-fn heading(ui: &Ui, bounds: Rect, label: &str, symbol: &str, narrow: bool) {
-    let w = if narrow { 44. } else { 62. };
-    let tile = Align2::LEFT_CENTER.align_size_within_rect(vec2(w, w * 0.9), bounds);
-    ui.painter().rect_filled(tile, 13, SELECTED);
-    if symbol == "chatgpt" {
-        let id = egui::Id::new("chatgpt-mark");
-        let handle = ui
-            .ctx()
-            .data(|d| d.get_temp::<egui::TextureHandle>(id))
-            .unwrap_or_else(|| {
-                let icon =
-                    eframe::icon_data::from_png_bytes(include_bytes!("../../assets/chatgpt.png"))
-                        .expect("ChatGPT mark");
-                // The supplied mark has an opaque tile. Use its dark strokes as
-                // a mask so all three headings share the same background.
-                let mask = egui::ColorImage {
-                    size: [icon.width as usize, icon.height as usize],
-                    pixels: icon
-                        .rgba
-                        .chunks_exact(4)
-                        .map(|px| {
-                            let coverage = 236_u8.saturating_sub(px[1]) as f32 / 226.;
-                            Color32::from_white_alpha((coverage * 255.) as u8)
-                        })
-                        .collect(),
-                };
-                let h = ui.ctx().load_texture("ChatGPT", mask, Default::default());
-                ui.ctx().data_mut(|d| d.insert_temp(id, h.clone()));
-                h
-            });
-        ui.painter().image(
-            handle.id(),
-            tile,
-            Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-            INK,
-        );
-    } else {
-        paint_icon(ui, tile.center(), symbol, w * 0.54, INK);
-    }
-    let x = w + if narrow { 12. } else { 18. };
-    text(
-        ui,
-        rect(bounds, x, 0., bounds.width() - x, bounds.height()),
-        Align::Min,
-        label,
-        bold(if narrow { 24. } else { 31. }),
-        INK,
-    );
 }
 
 impl App {
@@ -114,309 +66,349 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn settings_ui(&mut self, ui: &mut Ui) {
-        egui::ScrollArea::vertical()
-            .id_salt("preferences")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                let w = (ui.available_width()
-                    - if ui.available_width() > 980. {
-                        90.
-                    } else {
-                        36.
-                    })
-                .clamp(240., 1288.);
-                let narrow = w < 825.;
-                let tight = w < 535.;
-                let one_row = w >= 985.;
-                let extra = if tight {
-                    105.
-                } else if narrow {
-                    51.
-                } else {
-                    0.
-                };
-                let divider_y = if one_row {
-                    826.
-                } else if tight {
-                    940.
-                } else {
-                    880.
-                };
-                let (outer, _) = ui.allocate_exact_size(
-                    vec2(ui.available_width(), divider_y + 95. + extra),
-                    egui::Sense::hover(),
-                );
-                let panel =
-                    Align2::CENTER_TOP.align_size_within_rect(vec2(w, outer.height()), outer);
-                let field = |x, y, width, h| {
-                    rect(panel, x, if y >= 299. { y + extra } else { y }, width, h)
-                };
-                let start = if narrow { 0. } else { 80. };
-                let input = if narrow { 0. } else { 390. };
-                let text_size = if narrow { 18. } else { 22. };
-                let title = |ui: &Ui, top, label, symbol| {
-                    heading(ui, field(0., top, w, 56.), label, symbol, narrow)
-                };
-                let line = |ui: &Ui, y, x| {
-                    let r = field(x, y, w - x, 0.);
-                    rule(ui, r.min, r.max);
-                };
-                text(
-                    ui,
-                    field(0., if narrow { 12. } else { 27. }, w, 62.),
-                    Align::Min,
-                    "Settings",
-                    bold(if narrow { 36. } else { 45. }),
-                    INK,
-                );
-                let logging = self.log.is_enabled();
-                text(
-                    ui,
-                    field(0., if narrow { 63. } else { 86. }, w, 23.),
-                    Align::Min,
-                    concat!("Layerwork ", env!("CARGO_PKG_VERSION")),
-                    regular(16.),
-                    MUTED,
-                );
-                let width = if w < 348. {
-                    94.
-                } else if tight {
-                    156.
-                } else {
-                    220.
-                };
-                let log_button = field(w - width, if narrow { 19. } else { 34. }, width, 46.);
-                let r = hit(ui, "debug logs", log_button, "Debug logs");
-                surface(ui, &r, logging);
-                let left = if tight { 16. } else { 42. };
-                if !tight {
-                    paint_icon(
-                        ui,
-                        log_button.left_center() + vec2(23., 0.),
-                        "scroll-text",
-                        23.,
-                        ACTION,
+    fn commit_preferences(&mut self) {
+        let trace = self.log.start("Save settings");
+        match self.save_settings() {
+            Ok(()) => {
+                trace.succeed("Preferences saved");
+                let changed = self.defaults.directory != self.settings.directory
+                    || self.defaults.previous_locations != self.settings.previous_locations;
+                self.defaults = self.settings.clone();
+                self.setup.printer = self.defaults.printer;
+                self.error = false;
+                self.status = "Settings saved".into();
+                if changed {
+                    self.submit(
+                        "Refresh project list after settings change",
+                        Box::new(|_| projects::recent("Settings saved")),
                     );
                 }
-                text(
-                    ui,
-                    rect(log_button, left, 0., width - left - 8., 46.),
-                    Align::Min,
-                    if w < 348. { "Logs" } else { "Debug logs" },
-                    regular(if tight { 17. } else { 21. }),
-                    INK,
-                );
-                text(
-                    ui,
-                    rect(log_button, width - 47., 0., 35., 46.),
-                    Align::Max,
-                    if logging { "On" } else { "Off" },
-                    bold(16.),
-                    if logging { ACTION } else { MUTED },
-                );
-                if r.on_hover_text("Review local events and chat logging")
-                    .clicked()
-                {
-                    self.show_debug_logs();
+            }
+            Err(e) => {
+                trace.failed(&e);
+                self.error = true;
+                self.status = format!("Could not save settings. {e:#}");
+            }
+        }
+    }
+
+    // A second window may change global defaults while this one is in the
+    // background. An unfinished form keeps its own base for the merge on save.
+    pub(super) fn refresh_preferences(&mut self) {
+        if self.settings == self.defaults {
+            if let Ok(saved) = preferences::Defaults::load() {
+                if self.setup.printer == self.defaults.printer {
+                    self.setup.printer = saved.printer;
                 }
-                title(ui, if narrow { 87. } else { 123. }, "Locations", "folder");
-                let y = if narrow { 145. } else { 191. };
-                text(
-                    ui,
-                    field(start, y, w - start, 44.),
-                    Align::Min,
-                    "Default project location",
-                    regular(text_size),
-                    INK,
-                );
-                let box_y = if narrow { 190. } else { 192. };
-                let width = (w - input).min(677.);
-                let loc = field(input + 1., box_y, width - 2., 44.);
-                let mut input_ui = zone(ui, "storage", loc.expand(1.));
-                input_ui.put(
-                    loc,
-                    egui::TextEdit::singleline(&mut self.settings.directory)
-                        .font(regular(text_size))
-                        .margin(egui::Margin::symmetric(18, 0))
-                        .vertical_align(Align::Center),
-                );
-                let y = box_y + 54.;
-                text(
-                    ui,
-                    field(start, y, w - start, 44.),
-                    Align::Min,
-                    "Bambu Studio executable",
-                    regular(text_size),
-                    INK,
-                );
-                let y = if narrow { y + 43. } else { y };
-                let button_space = if tight { 0. } else { 205. };
-                let box_width = (w - input - button_space).min(677.);
-                let loc = field(input + 1., y, box_width - 2., 44.);
-                let hint = self.studio_location.hint().to_owned();
-                let mut path_ui = zone(ui, "studio path", loc.expand(1.));
-                path_ui
-                    .put(
-                        loc,
-                        egui::TextEdit::singleline(&mut self.studio_location.draft)
-                            .hint_text(&hint)
-                            .font(regular(text_size))
-                            .margin(egui::Margin::symmetric(14, 0))
-                            .vertical_align(Align::Center),
-                    )
-                    .on_hover_text(if self.studio_location.overridden() {
-                        "LAYERWORK_STUDIO overrides this preference for this session.".into()
-                    } else {
-                        format!("Leave blank for automatic detection ({hint}).")
-                    });
-                let x = if tight { 0. } else { input + box_width + 10. };
-                let y = if tight { y + 53. } else { y };
-                let mut browse = zone(ui, "browse studio", field(x, y, 104., 44.));
-                if action(&mut browse, "Browse", "", 104., 44., false)
-                    .on_hover_text("Locate Bambu Studio on this computer")
-                    .clicked()
-                {
-                    self.pick(ui.ctx(), Pick::StudioDefault);
+                self.settings = saved.clone();
+                self.defaults = saved;
+            }
+        }
+        if matches!(self.studio_location.pending(), Ok(None)) {
+            self.studio_location = studio::Location::load();
+            if self.handoff.is_none() {
+                self.exe = self.studio_location.executable();
+            }
+        }
+    }
+
+    fn preference_actions(&mut self, ui: &mut Ui) {
+        ui.add_space(17.);
+        ui.separator();
+        ui.add_space(12.);
+        ui.with_layout(
+            egui::Layout::right_to_left(Align::Center).with_main_wrap(true),
+            |ui| {
+                let w = (ui.available_width() - 107.).clamp(135., 226.);
+                if action(ui, "Save changes", "", w, 50., true).clicked() {
+                    self.commit_preferences();
                 }
-                let mut reset = zone(ui, "reset studio", field(x + 114., y, 81., 44.));
-                if action(&mut reset, "Auto", "", 81., 44., false)
-                    .on_hover_text("Clear the saved path and detect Bambu Studio automatically")
-                    .clicked()
-                {
-                    self.studio_location.draft.clear();
+                if action(ui, "Cancel", "", 95., 50., false).clicked() {
+                    self.settings = self.defaults.clone();
+                    self.studio_location = studio::Location::load();
+                    self.refresh_preferences();
+                    self.error = false;
+                    self.status = "Settings changes canceled".into();
                 }
-                line(ui, 299., 0.);
-                title(ui, 323., "ChatGPT", "chatgpt");
-                let title_text = if tight { "Account" } else { "Personal account" };
-                let account = if tight { 119. } else { 196. };
-                let left = if narrow {
-                    if tight {
-                        93.
-                    } else {
-                        198.
+            },
+        );
+    }
+
+    pub(super) fn settings_ui(&mut self, ui: &mut Ui) {
+        let body = ui.available_rect_before_wrap();
+        let mut content = if body.width() >= 850. {
+            let width = (body.width() * 0.212).clamp(211., 302.);
+            let nav = rect(body, 0., 0., width, body.height());
+            let mut rail = zone(ui, "settings rail", nav.shrink2(vec2(14., 10.)));
+            egui::ScrollArea::vertical().show(&mut rail, |ui| {
+                ui.add_space(12.);
+                ui.label(strong("Settings", 34.));
+                ui.add_space(18.);
+                for (section, label, icon) in SECTIONS {
+                    let (bounds, _) = ui
+                        .allocate_exact_size(vec2(ui.available_width(), 54.), egui::Sense::hover());
+                    let r = hit(ui, section, bounds, label);
+                    if r.clicked() {
+                        self.settings_section = section;
                     }
-                } else {
-                    input
-                };
-                text(
-                    ui,
-                    field(start, 387., left - start, 44.),
-                    Align::Min,
-                    title_text,
-                    regular(text_size),
-                    INK,
-                );
-                let connected = self.assistant.connected();
+                    let active = self.settings_section == section;
+                    if active || r.has_focus() || r.hovered() {
+                        ui.painter().rect_filled(
+                            bounds,
+                            9,
+                            if active { SELECTED } else { crate::skin::HOVER },
+                        );
+                    }
+                    paint_icon(ui, bounds.left_center() + vec2(25., 0.), icon, 24., INK);
+                    text(
+                        ui,
+                        rect(bounds, 50., 0., bounds.width() - 52., 54.),
+                        Align::Min,
+                        label,
+                        if active { bold(21.) } else { regular(21.) },
+                        INK,
+                    );
+                }
+            });
+            rule(ui, nav.right_top(), nav.right_bottom());
+            let pad = (body.width() * 0.026).min(45.);
+            zone(
+                ui,
+                "settings page",
+                body.with_min_x(nav.right()).shrink2(vec2(pad, 20.)),
+            )
+        } else {
+            let mut page = zone(ui, "settings compact", body.shrink2(vec2(12., 10.)));
+            page.horizontal_wrapped(|ui| {
+                ui.label(strong("Settings", 25.));
+                egui::ComboBox::from_id_salt("section")
+                    .selected_text(self.settings_section.title())
+                    .width(162.)
+                    .show_ui(ui, |ui| {
+                        for (section, label, _) in SECTIONS {
+                            ui.selectable_value(&mut self.settings_section, section, label);
+                        }
+                    });
+            });
+            page.separator();
+            page
+        };
+        egui::ScrollArea::vertical()
+            .id_salt(("settings", self.settings_section))
+            .auto_shrink([false, false])
+            .show(&mut content, |ui| {
+                ui.add_space(6.);
+                ui.label(strong(
+                    self.settings_section.title(),
+                    if ui.available_width() > 510. {
+                        40.
+                    } else {
+                        29.
+                    },
+                ));
+                ui.add_space(5.);
+                self.section_contents(ui);
+                self.preference_actions(ui);
+            });
+    }
+
+    fn section_contents(&mut self, ui: &mut Ui) {
+        match self.settings_section {
+            Section::General => self.general_preferences(ui),
+            Section::Providers => {
                 let status = if self.assistant.checking_accounts() {
                     "Checking…"
-                } else if connected {
+                } else if self.assistant.connected() {
                     "Connected"
-                } else if tight {
-                    "Offline"
                 } else {
                     "Not connected"
                 };
-                let pin = field(left, 387., w - left - account - 8., 44.);
-                ui.painter().circle_filled(
-                    pin.left_center() + vec2(9., 0.),
-                    if tight { 6. } else { 8. },
-                    if connected {
-                        GREEN
-                    } else {
-                        Color32::from_gray(155)
-                    },
-                );
-                text(
-                    ui,
-                    rect(
-                        pin,
-                        if tight { 21. } else { 29. },
-                        0.,
-                        pin.width() - 23.,
-                        44.,
-                    ),
-                    Align::Min,
-                    status,
-                    regular(if tight { 16. } else { 21. }),
-                    INK,
-                );
-                let manage = field(w - account, 386., account, 45.);
-                let r = hit(ui, "account settings", manage, "Manage account");
-                surface(ui, &r, false);
-                text(
-                    ui,
-                    manage,
-                    Align::Center,
-                    if tight { "Manage" } else { "Manage account" },
-                    regular(if tight { 17. } else { 21. }),
-                    INK,
-                );
-                if r.clicked() {
-                    self.manage_account = true;
-                }
-                line(ui, 445., start);
-                text(
-                    ui,
-                    field(start, 451., left - start, 48.),
-                    Align::Min,
-                    if tight { "Weekly" } else { "Weekly usage" },
-                    regular(text_size),
-                    INK,
-                );
-                if self
-                    .assistant
-                    .usage_strip(ui, field(left, 451., w - left, 48.))
-                {
-                    self.manage_account = true;
-                }
-                line(ui, 510., start);
-                for (y, label, value) in [
-                    (
-                        512.,
-                        if tight { "On send" } else { "Message context" },
-                        if tight {
-                            "Project + chat"
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(strong("ChatGPT", 24.));
+                    ui.colored_label(
+                        if self.assistant.connected() {
+                            GREEN
                         } else {
-                            "Project, chat and attachments"
+                            MUTED
                         },
-                    ),
-                    (
-                        572.,
-                        if tight {
-                            "Design edits"
-                        } else {
-                            "Suggested design edits"
-                        },
-                        if tight {
-                            "Preview first"
-                        } else {
-                            "Preview before applying"
-                        },
-                    ),
-                ] {
-                    text(
-                        ui,
-                        field(start, y, w - start, 55.),
-                        Align::Min,
-                        label,
-                        regular(text_size),
-                        INK,
+                        status,
                     );
-                    text(
-                        ui,
-                        field(start, y, w - start, 55.),
-                        Align::Max,
-                        value,
-                        regular(if tight { 15. } else { 19. }),
-                        MUTED,
-                    );
-                    if y == 512. {
-                        line(ui, 570., start);
+                    if action(ui, "Manage account", "", 190., 45., false).clicked() {
+                        self.manage_account = true;
                     }
+                });
+                let (row, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 48.), egui::Sense::hover());
+                if self.assistant.usage_strip(ui, row) {
+                    self.manage_account = true;
                 }
-                line(ui, 650., 0.);
-                title(ui, 676., "Printer defaults", "printer");
+            }
+            Section::Advanced => {
+                ui.label(strong("Message context", 23.));
+                ui.label("Sending includes your project, chat and selected attachments.");
+                ui.add_space(16.);
+                ui.label(strong("Suggested design edits", 23.));
+                ui.label("Review changes before applying them to the project.");
+            }
+            Section::Export => self.export_preferences(ui),
+            Section::Knowledge => {
+                ui.label(strong("Local projects", 23.));
+                ui.label("Open Projects to review your library and backups.");
+                ui.add_space(12.);
+                ui.label("Cross-chat search is unavailable in this build.");
+            }
+            Section::Validation => {
+                ui.label(strong("Printer fit", 23.));
+                if let Some(v) = &self.view {
+                    if v.fit.is_empty() {
+                        ui.label("No fit warnings for the active plate.");
+                    }
+                    for warning in &v.fit {
+                        ui.label(warning);
+                    }
+                } else {
+                    ui.label("Open a project to check the active plate.");
+                }
+                ui.label("Review all selected plates before export.");
+            }
+            Section::Diagnostics => {
+                ui.label(concat!("Layerwork ", env!("CARGO_PKG_VERSION")));
+                let label = if self.log.is_enabled() {
+                    "Debug logging is on. New chats are recorded locally."
+                } else {
+                    "Debug logging is off."
+                };
+                ui.label(label);
+                ui.add_space(14.);
+                if action(ui, "Debug logs", "", 170., 45., false).clicked() {
+                    self.show_debug_logs();
+                }
+            }
+        }
+    }
+
+    fn general_preferences(&mut self, ui: &mut Ui) {
+        ui.label("Project storage, draft saving, units and startup behavior for all windows.");
+        ui.add_space(23.);
+        card(
+            ui,
+            "folder",
+            "Project location",
+            "Default folder for new projects. Existing projects stay where they are.",
+            425.,
+            |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let width = (ui.available_width() - 112.).max(135.);
+                    ui.add_sized(
+                        [width, 44.],
+                        egui::TextEdit::singleline(&mut self.settings.directory)
+                            .font(regular(19.))
+                            .vertical_align(Align::Center),
+                    );
+                    if action(ui, "Change", "", 97., 44., false).clicked() {
+                        self.pick(ui.ctx(), Pick::ProjectLocation);
+                    }
+                });
+            },
+        );
+        switch(
+            ui,
+            "save",
+            "Save assistant recovery markers",
+            "Applied edits always save to the branch draft.",
+            &mut self.settings.autosave,
+        );
+        switch(
+            ui,
+            "rotate-ccw",
+            "Restore last project",
+            "Reopen the most recent project at startup when available.",
+            &mut self.settings.restore_last_project,
+        );
+        let detail = "Dimensions and measurements. Printer settings use millimeters.";
+        card(ui, "ruler", "Default units", detail, 186., |ui| {
+            use preferences::Units;
+            let units = &mut self.settings.units;
+            egui::ComboBox::from_id_salt("model units")
+                .width(172.)
+                .selected_text(match units {
+                    Units::Millimeters => "Millimeters",
+                    Units::Inches => "Inches",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(units, Units::Millimeters, "Millimeters");
+                    ui.selectable_value(units, Units::Inches, "Inches");
+                });
+        });
+        switch(
+            ui,
+            "panel-left",
+            "Sidebar collapsed",
+            "Start new windows with an icon-only sidebar.",
+            &mut self.settings.sidebar_collapsed,
+        );
+    }
+
+    fn export_preferences(&mut self, ui: &mut Ui) {
+        ui.label(strong("Bambu Studio executable", 24.));
+        ui.label(
+            "Choose the application to launch after export. Leave blank for automatic detection.",
+        );
+        if self.studio_location.overridden() {
+            ui.label("LAYERWORK_STUDIO overrides this preference for this session.");
+        }
+        ui.add_space(12.);
+        let hint = self.studio_location.hint().to_owned();
+        ui.add_sized(
+            [ui.available_width(), 44.],
+            egui::TextEdit::singleline(&mut self.studio_location.draft)
+                .hint_text(hint)
+                .font(regular(19.))
+                .vertical_align(Align::Center),
+        );
+        ui.horizontal_wrapped(|ui| {
+            if action(ui, "Browse", "", 104., 44., false).clicked() {
+                self.pick(ui.ctx(), Pick::StudioDefault);
+            }
+            if action(ui, "Auto", "", 81., 44., false).clicked() {
+                self.studio_location.draft.clear();
+            }
+        });
+    }
+
+    pub(super) fn printers_ui(&mut self, ui: &mut Ui) {
+        egui::ScrollArea::vertical()
+            .id_salt("printer defaults")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let w = (ui.available_width() - 24.).clamp(220., 1288.);
+                let tight = w < 535.;
+                let one_row = w >= 985.;
+                let (outer, _) = ui.allocate_exact_size(
+                    vec2(
+                        ui.available_width(),
+                        if one_row {
+                            146.
+                        } else if tight {
+                            266.
+                        } else {
+                            206.
+                        },
+                    ),
+                    egui::Sense::hover(),
+                );
+                let panel =
+                    egui::Align2::CENTER_TOP.align_size_within_rect(vec2(w, outer.height()), outer);
+                let start = 0.;
+                let field = |x, y, width, h| rect(panel, x, y, width, h);
+                text(
+                    ui,
+                    field(0., 10., w, 56.),
+                    Align::Min,
+                    "Printers",
+                    bold(34.),
+                    INK,
+                );
                 let available = w - start;
                 let printer_w = if tight {
                     w
@@ -425,7 +417,7 @@ impl App {
                 };
                 super::create::printer_control(
                     ui,
-                    field(start, 745., printer_w, 44.),
+                    field(start, 79., printer_w, 44.),
                     &mut self.settings.printer,
                     false,
                 );
@@ -435,20 +427,20 @@ impl App {
                     available - printer_w - 18.
                 };
                 let nozzle = if tight {
-                    field(0., 805., w, 44.)
+                    field(0., 139., w, 44.)
                 } else {
-                    field(start + printer_w + 18., 745., nozzle_w, 44.)
+                    field(start + printer_w + 18., 79., nozzle_w, 44.)
                 };
                 let build_plate = if one_row {
                     let x = start + printer_w + nozzle_w + 36.;
-                    field(x, 745., w - x, 44.)
+                    field(x, 79., w - x, 44.)
                 } else {
-                    field(start, if tight { 865. } else { 805. }, available, 44.)
+                    field(start, if tight { 199. } else { 139. }, available, 44.)
                 };
                 if w >= 760. {
                     text(
                         ui,
-                        field(345., 676., w - 345., 56.),
+                        field(345., 10., w - 345., 56.),
                         Align::Max,
                         "Saved per printer for new projects",
                         regular(18.),
@@ -498,40 +490,108 @@ impl App {
                         }
                     },
                 );
-                let y = divider_y;
-                line(ui, y, 0.);
-                let width = if tight { w } else { 226. };
-                let mut controls = zone(
-                    ui,
-                    "save preferences",
-                    field(w - width, y + 22., width, 58.),
-                );
-                if action(&mut controls, "Save changes", "", width, 55., true).clicked() {
-                    let trace = self.log.start("Save settings");
-                    match self.save_settings() {
-                        Ok(()) => {
-                            trace.succeed("Preferences saved");
-                            let changed = self.defaults.directory != self.settings.directory
-                                || self.defaults.previous_locations
-                                    != self.settings.previous_locations;
-                            self.defaults = self.settings.clone();
-                            self.setup.printer = self.defaults.printer;
-                            self.error = false;
-                            self.status = "Settings saved".into();
-                            if changed {
-                                self.submit(
-                                    "Refresh project list after settings change",
-                                    Box::new(|_| projects::recent("Settings saved")),
-                                );
-                            }
-                        }
-                        Err(e) => {
-                            trace.failed(&e);
-                            self.error = true;
-                            self.status = format!("Could not save settings. {e:#}");
-                        }
-                    }
-                }
+                self.preference_actions(ui);
             });
     }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Hash)]
+pub(super) enum Section {
+    General,
+    Providers,
+    Advanced,
+    Export,
+    Knowledge,
+    Validation,
+    Diagnostics,
+}
+
+const SECTIONS: [(Section, &str, &str); 7] = [
+    (Section::General, "General", "settings"),
+    (Section::Providers, "AI providers", "sparkles"),
+    (Section::Advanced, "Advanced AI", "layers"),
+    (Section::Export, "Export", "download"),
+    (Section::Knowledge, "Local knowledge", "book-open"),
+    (Section::Validation, "Validation", "shield-check"),
+    (Section::Diagnostics, "Diagnostics", "activity"),
+];
+
+impl Section {
+    fn title(self) -> &'static str {
+        SECTIONS.iter().find(|s| s.0 == self).unwrap().1
+    }
+}
+
+fn switch(ui: &mut Ui, icon: &str, title: &str, detail: &str, value: &mut bool) {
+    card(ui, icon, title, detail, 65., |ui| {
+        let (bounds, _) = ui.allocate_exact_size(vec2(62., 33.), egui::Sense::hover());
+        let mut response = hit(ui, title, bounds, title);
+        if response.clicked() {
+            *value = !*value;
+            response.mark_changed();
+        }
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *value, title)
+        });
+        ui.painter()
+            .rect_filled(bounds, 17, if *value { ACTION } else { BORDER });
+        ui.painter().circle_filled(
+            bounds.center() + vec2(if *value { 14.5 } else { -14.5 }, 0.),
+            14.,
+            Color32::WHITE,
+        );
+        if response.has_focus() || response.hovered() {
+            ui.painter().rect_stroke(
+                bounds.expand(2.),
+                18,
+                egui::Stroke::new(1., INK),
+                egui::StrokeKind::Outside,
+            );
+        }
+    });
+}
+
+fn card(
+    ui: &mut Ui,
+    icon: &str,
+    title: &str,
+    detail: &str,
+    width: f32,
+    mut controls: impl FnMut(&mut Ui),
+) {
+    let wide = ui.available_width() > width + 420.;
+    let pad = if wide { 19 } else { 12 };
+    egui::Frame::NONE
+        .inner_margin(pad)
+        .corner_radius(12)
+        .stroke(egui::Stroke::new(1., LINE))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let description = |ui: &mut Ui| {
+                ui.label(strong(title, if wide { 24. } else { 20. }));
+                ui.label(RichText::new(detail).font(regular(17.)).color(MUTED));
+            };
+            if wide {
+                ui.horizontal(|ui| {
+                    let (tile, _) = ui.allocate_exact_size(vec2(52., 56.), egui::Sense::hover());
+                    paint_icon(ui, tile.center(), icon, 32., INK);
+                    let space = ui.available_width() - width - ui.spacing().item_spacing.x;
+                    ui.allocate_ui_with_layout(
+                        vec2(space, 56.),
+                        egui::Layout::top_down(Align::Min),
+                        description,
+                    );
+                    ui.allocate_ui_with_layout(
+                        vec2(width, 56.),
+                        egui::Layout::left_to_right(Align::Center),
+                        &mut controls,
+                    );
+                });
+            } else {
+                description(ui);
+                ui.add_space(5.);
+                controls(ui);
+            }
+        });
+    ui.add_space(13.);
 }

@@ -146,6 +146,7 @@ enum Pick {
     ModelFile,
     Studio,
     StudioDefault,
+    ProjectLocation,
 }
 type PickerReply = Result<(Pick, Vec<String>)>;
 pub enum Launch {
@@ -165,6 +166,7 @@ struct App {
     setup: create::Setup,
     defaults: preferences::Defaults,
     settings: preferences::Defaults,
+    settings_section: settings::Section,
     studio_location: studio::Location,
     manage_account: bool,
     assistant: assist::Assistant,
@@ -244,7 +246,7 @@ impl App {
         let studio_location = studio::Location::load();
         let mut app = Self {
             recovery_notice: None,
-            rail_collapsed: false,
+            rail_collapsed: defaults.sidebar_collapsed,
             panes: Default::default(),
             log: data_dir()
                 .map(|root| diagnostics::Log::new(root.join("debug-logs")))
@@ -255,6 +257,7 @@ impl App {
             tutorial: Default::default(),
             setup: create::Setup::new(defaults.printer),
             settings: defaults.clone(),
+            settings_section: settings::Section::General,
             manage_account: false,
             defaults,
             assistant: Default::default(),
@@ -305,12 +308,23 @@ impl App {
         if let Some(path) = path {
             app.open(path);
         } else {
-            app.submit("Load project library", Box::new(|_| projects::landing("")));
+            let restore = app.defaults.restore_last_project;
+            app.submit(
+                "Load project library",
+                Box::new(move |bench| {
+                    if restore {
+                        projects::startup(bench)
+                    } else {
+                        projects::landing("")
+                    }
+                }),
+            );
         }
         app
     }
     fn pick(&mut self, ctx: &egui::Context, kind: Pick) {
         let trace = self.log.start(match kind {
+            Pick::ProjectLocation => "Choose project location",
             Pick::AiPhoto => "Select assistant photo",
             Pick::AiVideo => "Select assistant video",
             Pick::Photo => "Select test photo",
@@ -410,6 +424,7 @@ impl App {
                 Ok((kind, paths)) => {
                     if let Some(path) = paths.first() {
                         match kind {
+                            Pick::ProjectLocation => self.settings.directory.clone_from(path),
                             Pick::AiVideo => self.inspect_clip(ctx, path.into()),
                             Pick::AiPhoto => self.attach_photos(ctx, paths),
                             Pick::ModelFile => self.catalog.choose_files(paths),
@@ -897,6 +912,13 @@ impl eframe::App for App {
 }
 impl App {
     fn frame(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::WindowFocused(true)))
+        }) {
+            self.refresh_preferences();
+        }
         self.refresh_log_status(ctx);
         let identity = self.assistant.identity().map(str::to_owned);
         let remote = self.assistant.local_trace.is_none();

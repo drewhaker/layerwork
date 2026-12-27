@@ -765,7 +765,7 @@ impl App {
         let v = self.view.clone();
         let mut page = zone(ui, ("page", self.panel), body);
         if self.panel == Panel::Printers {
-            self.settings_ui(&mut page);
+            self.printers_ui(&mut page);
             return;
         }
         if self.panel == Panel::Settings {

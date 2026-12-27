@@ -28,7 +28,7 @@ const LESSONS: &[Lesson] = &[
         title: "Your first 3MF",
         instructions: [
             "Make a small block and save a file for Bambu Studio. You can follow along offline without a printer or account.",
-            "Have a printer? Open *Printer defaults* in *Settings*. Pick the printer, nozzle and build surface, then choose *Save changes* before creating a project.",
+            "Have a printer? Open *Printers*. Pick the printer, nozzle and build surface, then choose *Save changes* before creating a project.",
         ],
         tip: "Close this guide to try a step. Help or F1 brings you back here.",
     },

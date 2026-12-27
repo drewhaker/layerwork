@@ -26,7 +26,7 @@ Use a graphical session with a default browser and an unlocked Secret Service ke
 sudo apt install ca-certificates libglib2.0-bin gnome-keyring
 ```
 
-1. Choose **Settings → Manage account** or **Assistant → Connect ChatGPT**, then **Continue with ChatGPT**. Check the browser is on `auth.openai.com`. Choose the account and workspace you want to register with Layerwork. Review the permissions before accepting. You can cancel or decline.
+1. Choose **Settings → AI providers → Manage account** or **Assistant → Connect ChatGPT**, then **Continue with ChatGPT**. Check the browser is on `auth.openai.com`. Choose the account and workspace you want to register with Layerwork. Review the permissions before accepting. You can cancel or decline.
 2. Return to Layerwork. Identity-only permission leaves plan usage disabled. To enable it later, select the same saved account and continue again. Choose a new registration for another account or workspace.
 3. Choose a model from the selected account. Use [Manage usage](https://chatgpt.com/settings/usage) to check your limits. For an optional live test, start a disposable project and ask for a simple cube. Check for sensitive information in your project, history and attachments before sending.
 4. Inspect the proposed changes. Reject the first proposal and verify that the design is unchanged. A second request may consume more usage. Apply only a result you have reviewed and compare the new draft with its starting revision.
@@ -34,13 +34,13 @@ sudo apt install ca-certificates libglib2.0-bin gnome-keyring
 
 ### Reconnect after a keyring error
 
-If 0.7.1 displayed “The Layerwork keyring record is unreadable”, close that version and install 0.7.2 or later. Choose **Settings → Manage account → Continue with ChatGPT** and complete sign-in once. Repeat for any other affected accounts. Leave the old entry in place.
+If 0.7.1 displayed “The Layerwork keyring record is unreadable”, close that version and install 0.7.2 or later. Choose **Settings → AI providers → Manage account → Continue with ChatGPT** and complete sign-in once. Repeat for any other affected accounts. Leave the old entry in place.
 
 Ubuntu’s previous command-line writer could truncate a long record at 8,192 bytes. Layerwork now saves directly through Secret Service and verifies the full record. Intact registrations keep their existing entry. If the original is damaged, the new login uses **Layerwork ChatGPT accounts (reconnected)**. The missing parts cannot be restored. Never paste a keyring entry or browser callback into a support message.
 
 ## After an upgrade
 
-The first time you open **Settings**, **Assistant** or the label scanner, Layerwork checks your local keyring for the last selected account. A single registration from an older release resumes automatically if its session is still usable. For multiple older registrations, open **Settings → Manage account** and choose **Use** beside the account you want. If the keyring was locked, unlock it and choose **Saved accounts** to retry.
+The first time you open **Settings**, **Assistant** or the label scanner, Layerwork checks your local keyring for the last selected account. A single registration from an older release resumes automatically if its session is still usable. For multiple older registrations, open **Settings → AI providers → Manage account** and choose **Use** beside the account you want. If the keyring was locked, unlock it and choose **Saved accounts** to retry.
 
 Choose **Load models** to pick or change the model for this account. Layerwork remembers each account’s choice and checks availability before sending a request. Restoring a session works locally. Press Send or Enter when you are ready to share a message. If the model is unavailable, choose another one. If the session has expired and cannot refresh, use **Sign in again**. Signing out leaves the registration available and keeps the app signed out on restart.
 
@@ -71,7 +71,7 @@ A proposed edit can use only compatible revisions and parts in the request or cr
 
 By default, conversation text lasts only for the open Assistant session. Before closing the app or changing projects, select the relevant text in the chat bubbles and copy it. On Ubuntu use **Ctrl+C**. The project library, saved checkpoints and backups do not contain a transcript.
 
-To diagnose a new exchange, open [**Settings → Debug logs**](debug-logs.md) before sending. While logging is on, Layerwork stores new messages and replies in plain text on this computer. Turn logging off after reproducing the issue. In **Chats**, open **Steps** to follow the submission, response, interpretation, proposed changes and review outcome. **Copy this chat** copies just that exchange and its steps. Review private details before sharing any text. **Clear conversation** and **Clear logs** are separate actions.
+To diagnose a new exchange, open [**Settings → Diagnostics → Debug logs**](debug-logs.md) before sending. While logging is on, Layerwork stores new messages and replies in plain text on this computer. Turn logging off after reproducing the issue. In **Chats**, open **Steps** to follow the submission, response, interpretation, proposed changes and review outcome. **Copy this chat** copies just that exchange and its steps. Review private details before sharing any text. **Clear conversation** and **Clear logs** are separate actions.
 
 **Send** submits a request immediately. A reply can be an explanation, a question or a proposed edit. In the last case, check the preview before choosing **Apply preview**. For a suggestion with **Review changes**, open it and check the action before accepting. Save a checkpoint to keep an applied edit in the project history.
 

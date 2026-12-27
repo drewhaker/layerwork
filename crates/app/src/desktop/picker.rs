@@ -1,4 +1,4 @@
-//! File dialogs are only for imported assets and the optional Studio path.
+//! Choose imported assets, a project library root or the Studio path.
 //! Projects themselves always use the managed project library.
 use super::*;
 
@@ -21,6 +21,9 @@ pub(super) fn choose(kind: Pick) -> Result<Vec<String>> {
         cmd.args(["--multiple", "--separator=/"]);
     }
     match kind {
+        Pick::ProjectLocation => {
+            cmd.args(["--directory", "--title=Choose project location"]);
+        }
         Pick::ModelFile => {
             cmd.args([
                 "--file-filter=Models | *.stl *.STL *.3mf *.3MF *.step *.STEP *.stp *.STP",
@@ -65,6 +68,7 @@ fn selection(output: &str, multiple: bool) -> Result<Vec<String>> {
 pub(super) fn choose(kind: Pick) -> Result<Vec<String>> {
     let file = rfd::FileDialog::new();
     let file = match kind {
+        Pick::ProjectLocation => file.set_title("Choose project location"),
         Pick::ModelFile => file
             .set_title("Choose models to preview")
             .add_filter("Models", &["stl", "3mf", "step", "stp"]),
@@ -76,7 +80,9 @@ pub(super) fn choose(kind: Pick) -> Result<Vec<String>> {
             .add_filter("Photos", &["jpg", "jpeg", "png", "webp"]),
         Pick::Studio | Pick::StudioDefault => file.set_title("Locate Bambu Studio"),
     };
-    let paths = if matches!(kind, Pick::AiPhoto | Pick::ModelFile) {
+    let paths = if matches!(kind, Pick::ProjectLocation) {
+        file.pick_folder().into_iter().collect()
+    } else if matches!(kind, Pick::AiPhoto | Pick::ModelFile) {
         file.pick_files().unwrap_or_default()
     } else {
         file.pick_file().into_iter().collect()

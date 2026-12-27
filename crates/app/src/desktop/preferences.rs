@@ -9,10 +9,60 @@ use serde::{Deserialize, Serialize};
 use std::os::unix::fs::OpenOptionsExt;
 use std::{fs, io::Write};
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub(super) enum Units {
+    #[default]
+    Millimeters,
+    Inches,
+}
+
+impl Units {
+    fn metric(&self) -> bool {
+        *self == Self::Millimeters
+    }
+
+    pub(super) fn scale(self) -> f64 {
+        match self {
+            Self::Millimeters => 1.,
+            Self::Inches => 25.4,
+        }
+    }
+
+    pub(super) fn input(self, mm: &mut f64) -> egui::DragValue<'_> {
+        egui::DragValue::from_get_set(move |edit| {
+            if let Some(value) = edit {
+                *mm = value * self.scale();
+            }
+            *mm / self.scale()
+        })
+        .speed(0.1 / self.scale())
+        .suffix(format!(" {}", self.symbol()))
+    }
+
+    pub(super) fn symbol(self) -> &'static str {
+        match self {
+            Self::Millimeters => "mm",
+            Self::Inches => "in",
+        }
+    }
+}
+
+fn enabled(value: &bool) -> bool {
+    *value
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Defaults {
     pub directory: String,
+    #[serde(skip_serializing_if = "enabled")]
+    pub autosave: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub restore_last_project: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sidebar_collapsed: bool,
+    #[serde(skip_serializing_if = "Units::metric")]
+    pub units: Units,
     // Recovered copies have independent export histories. Keep former
     // roots for discovery when the default project directory changes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -39,6 +89,10 @@ impl Default for Defaults {
         Self {
             directory: "~/Documents/Layerwork".into(),
             previous_locations: Vec::new(),
+            autosave: true,
+            restore_last_project: false,
+            sidebar_collapsed: false,
+            units: Units::default(),
             printer: Printer::A1,
             hardware: PrinterSetups::default(),
             extra: BTreeMap::new(),
@@ -148,6 +202,18 @@ impl Defaults {
         let old = next.directory();
         if self.directory != previous.directory {
             next.directory.clone_from(&self.directory);
+        }
+        if self.autosave != previous.autosave {
+            next.autosave = self.autosave;
+        }
+        if self.restore_last_project != previous.restore_last_project {
+            next.restore_last_project = self.restore_last_project;
+        }
+        if self.sidebar_collapsed != previous.sidebar_collapsed {
+            next.sidebar_collapsed = self.sidebar_collapsed;
+        }
+        if self.units != previous.units {
+            next.units = self.units;
         }
         if self.printer != previous.printer {
             next.printer = self.printer;

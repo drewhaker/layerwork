@@ -24,6 +24,12 @@ start_layerwork_demo
 
 From a source checkout, `cargo test --locked -p layerwork desktop::workflow::managed_workspace` exercises the desktop widgets with a private home. The [project guide](recovery.md#manage-projects-by-name) explains location changes and which names follow folder changes.
 
+## Check global preferences
+
+Open **Settings → General** in two windows. Change the project location and choose **Cancel**. The old location should return. Repeat and save. Change the default units in the other window and save. Both preferences should survive a restart. Select an older project and inspect a dimension. Changing units should leave the model and export scale unchanged.
+
+Enable **Restore last project**, close both windows and launch Layerwork. If another window already holds the most recent project lock, the new window should show the project library. **Sidebar collapsed** applies to new windows. Applied edits always save to the active branch draft.
+
 ## Check the tutorial
 
 1. Enter a project name, choose [**Help**](evidence/kiln-help.png) above **Settings** and select **Parts**. Press **Esc**. The project name should still be there.
@@ -46,7 +52,7 @@ For an optional phone check, follow [Take a photo with a phone](media.md#take-a-
 
 ## Check a printer change
 
-1. In **Settings → Printer defaults**, choose H2D Pro, a 0.4 mm nozzle and Smooth PEI. Save changes and restart. Check that the same three values appear. Choose H2C and verify that Smooth PEI is unavailable. Switch back to H2D Pro.
+1. In **Printers**, choose H2D Pro, a 0.4 mm nozzle and Smooth PEI. Save changes and restart. Check that the same three values appear. Choose H2C and verify that Smooth PEI is unavailable. Switch back to H2D Pro.
 2. Create a blank project and check the [350 × 320 mm bed](evidence/printer-rectangular.png). Switch to P1S. Create a default block. Its preview should start next to the [yellow exclusion](evidence/printer-exclusion.png) and report **Fits P1S**.
 3. Apply the preview and open Studio review. Switch between P1S and H2D Pro and verify the tray plans stay separate. Select P1S and choose **Save 3MF only**. Open it as a project in Studio. Check the P1S printer, 0.4 mm nozzle and position of the block.
 4. From a checkout, run `cargo test --locked -p layerwork-domain --test layout` and `cargo test --locked -p layerwork-studio --test export printers::` to check the catalog and exported presets. [Compare the dimensions](printers.md#plate-sizes).
@@ -95,7 +101,7 @@ For an optional live check, start a disposable project and add a slotted part to
 
 ## Check debug logging
 
-1. In the isolated desktop above, choose **Settings → Debug logs**. Confirm logging starts off. Choose **Start logging**, then **Done**.
+1. In the isolated desktop above, choose **Settings → Diagnostics → Debug logs**. Confirm logging starts off. Choose **Start logging**, then **Done**.
 2. Open **Create new**, leave the name empty and press **Create project**. Open **Debug logs** with **Ctrl+Shift+L**. Under **Problems**, the failed creation should say **Enter a project name**. Enter a name, create the project and check **All activity** for a separate successful action.
 3. [Try the local pin preview](debug-logs.md#try-it-without-signing-in). Leave the preview open and restart the isolated app. Under **Chats**, check both messages and the reason the preview was canceled. Choose **Stop logging**, perform a new action, then check that the log has stayed unchanged. Choose **Clear logs → Delete logs**.
 4. From a source checkout, run `cargo test --locked -p layerwork desktop::workflow::send_chat_once` to test Enter and the send arrow with offline replies. It checks the chat text, action IDs, proposal, discard and exclusion of automatic project context. It also clears the conversation and verifies that saved messages stay in the log and out of both a backup and its restored copy.
@@ -107,7 +113,7 @@ Run `cargo test --locked -p layerwork-chatgpt response::tests` for ordered image
 
 ## Check the shared filament library
 
-1. In a fresh temporary home, press **Alt+2** before opening a project and verify the shelf and inventory are empty. Under **Settings → Printer defaults**, save A1 with a 0.2 mm nozzle and Cool Plate SuperTack. Give A1 mini a 0.6 mm nozzle and Textured PEI Plate. Switch back to A1 and check that its settings survived. Choose [**Filaments → Add new**](evidence/kiln-method.png), then **Enter manually → Enter details**. Enter a name and color. Enable both temperature ranges, enter the minimum and maximum for each range and set **Print settings → Maximum printing speed**. Choose **Review filament → Save filament**. The spool should appear on the shelf immediately. Confirm that the shelf has Details and Linked profiles and no Print tests option.
+1. In a fresh temporary home, press **Alt+2** before opening a project and verify the shelf and inventory are empty. Under **Printers**, save A1 with a 0.2 mm nozzle and Cool Plate SuperTack. Give A1 mini a 0.6 mm nozzle and Textured PEI Plate. Switch back to A1 and check that its settings survived. Choose [**Filaments → Add new**](evidence/kiln-method.png), then **Enter manually → Enter details**. Enter a name and color. Enable both temperature ranges, enter the minimum and maximum for each range and set **Print settings → Maximum printing speed**. Choose **Review filament → Save filament**. The spool should appear on the shelf immediately. Confirm that the shelf has Details and Linked profiles and no Print tests option.
 2. Close the app and run `start_layerwork_demo` again in the same terminal. Find the saved profile under **Filaments → Inventory**. Add a spool label and choose **Save label**. Choose **Archive spool**. Confirm the shelf is empty, then use **Show archived spools → Restore spool**. Check the [temperatures and speed on the shelf](evidence/kiln-shelf.png).
 3. Create a project and choose **Projects → Back up project and library**. Change and save the label in Inventory, then archive the spool. Restore the older backup. Inventory should show the newer label and availability. A color already assigned to a part stays on that part.
 4. Add another spool from the recovered copy. Reopen the original, then a different project. Both should show the new spool. Change your project location in Settings and check again.
