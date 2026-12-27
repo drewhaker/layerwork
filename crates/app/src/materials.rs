@@ -1,5 +1,6 @@
 //! Immutable material settings travel with the design. The library owns identity,
 //! ancestry and evidence. A confirmed link only overrides shared print settings.
+pub(crate) mod inheritance;
 mod recovery;
 use crate::{
     review::Review,
@@ -42,6 +43,8 @@ pub struct Claims {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Properties {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inheritance: Option<Box<inheritance::Inheritance>>,
     pub claims: Claims,
     pub labels: Vec<String>,
     pub printer: Option<Printer>,
@@ -54,6 +57,7 @@ pub struct Properties {
 impl Default for Properties {
     fn default() -> Self {
         Self {
+            inheritance: None,
             claims: Claims::default(),
             labels: vec![],
             printer: None,

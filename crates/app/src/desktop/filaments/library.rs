@@ -1,4 +1,5 @@
 //! The shelf contains current spools. History keeps older revisions accessible.
+pub(super) mod inheritance;
 mod links;
 mod shelf;
 use super::*;
@@ -16,6 +17,7 @@ enum Sort {
 #[derive(Default)]
 pub(super) struct Browser {
     selected: String,
+    edit: Option<inheritance::Edit>,
     query: String,
     order: Sort,
     linked: bool,
@@ -154,7 +156,7 @@ impl App {
                             }
                             let heading = match tab {
                                 Tab::Revisions => "Profile revisions",
-                                Tab::Inventory => "Inventory",
+                                Tab::Inventory => "Colors & trays",
                                 Tab::Process => "Processes",
                                 Tab::Pair => "Linked profiles",
                                 Tab::Library | Tab::Profile => unreachable!(),
@@ -178,7 +180,7 @@ impl App {
     fn tools_menu(&mut self, ui: &mut Ui, v: &LibraryView<'_>) {
         ui.menu_button(skin::icon("ellipsis", 24.), |ui| {
             for (tab, title) in [
-                (Tab::Inventory, "Inventory & trays"),
+                (Tab::Inventory, "Colors & trays"),
                 (Tab::Revisions, "Profile revisions"),
                 (Tab::Process, "Processes"),
                 (Tab::Pair, "Linked profiles"),
@@ -212,10 +214,6 @@ impl App {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 self.tools_menu(ui, v);
-                if width > 375. && skin::action(ui, "Inventory", "boxes", 0., 44., false).clicked()
-                {
-                    self.filaments.tab = Tab::Inventory;
-                }
                 if width > 1160. && skin::action(ui, "Scan", "camera", 0., 44., false).clicked() {
                     self.start_library_scan();
                 }
@@ -288,23 +286,36 @@ impl App {
                     b.query.clear();
                 }
             } else {
-                ui.label("Add a filament, scan a label, or restore a spool from Inventory. Your library is shared across projects.");
+                ui.label("Add a filament, scan a label, or restore a color from Colors & trays. Your library is shared across projects.");
                 ui.horizontal_wrapped(|ui| {
                     if skin::action(ui, "Scan box photo", "camera", 0., 46., true).clicked() {
                         self.start_library_scan();
                     }
-                    if skin::action(ui, "Open inventory", "boxes", 0., 46., false).clicked() {
+                    if skin::action(ui, "Colors & trays", "boxes", 0., 46., false).clicked() {
                         self.filaments.tab = Tab::Inventory;
                     }
                 });
             }
             return;
         };
+        let identity = v
+            .stock
+            .revisions
+            .iter()
+            .find(|row| row.id == f.id)
+            .map(|row| &row.filament_id);
+        let revisions: std::collections::BTreeSet<_> = v
+            .stock
+            .revisions
+            .iter()
+            .filter(|row| Some(&row.filament_id) == identity)
+            .map(|row| &row.id)
+            .collect();
         let links: Vec<_> = v
             .stock
             .links
             .iter()
-            .filter(|l| l.members.contains(&f.id))
+            .filter(|l| l.members.iter().any(|id| revisions.contains(id)))
             .collect();
         tabs(ui, &mut b.linked, links.len());
         if b.linked {
@@ -346,6 +357,8 @@ impl App {
                 self.filaments.edit(f.clone(), Some(f.id.clone()));
             }
         });
+        self.inheritance_controls(ui, v.stock, f);
+        let flow = format!("{} mm³/s", x.tuning.max_volumetric_mm3_s);
         let diameter = format!("{} mm", x.diameter_mm);
         let material = if x.claims.material.trim().is_empty() {
             &f.family
@@ -384,6 +397,7 @@ impl App {
             ("Bed", &bed),
             ("Max speed", &speed),
             ("Outer wall", &wall),
+            ("Max flow", &flow),
         ];
         let paint = |ui: &mut Ui| {
             let w = ui.available_width();

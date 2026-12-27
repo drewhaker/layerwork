@@ -452,7 +452,7 @@ impl App {
                 Step::Method if editor.wizard.method == Method::Scan => self.start_library_scan(),
                 Step::Method => editor.wizard.go(Step::Details),
                 Step::Details => editor.wizard.go(Step::Review),
-                Step::Review => self.save_reviewed_filament(),
+                Step::Review => self.save_reviewed_filament(v.stock),
             },
             Intent::ChoosePhoto => self.pick(ctx, Pick::Label),
             Intent::None => {
@@ -463,10 +463,11 @@ impl App {
         }
     }
 
-    fn save_reviewed_filament(&mut self) {
+    fn save_reviewed_filament(&mut self, stock: &Stock) {
         let e = &self.filaments;
         let range_error = e.temperature_range_error();
         let mut profile = e.reviewed_filament();
+        library::inheritance::prepare_color(stock, &mut profile);
         let parent = e.parent.clone();
         let labels = e.labels.clone();
         let scans = e.scans.clone();

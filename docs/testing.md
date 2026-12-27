@@ -113,9 +113,14 @@ Run `cargo test --locked -p layerwork-chatgpt response::tests` for ordered image
 
 ## Check the shared filament library
 
+**Color inheritance.** Give a filament a brand, material and product line. Use **Add color** on its details to create related colors. **Edit color settings** lets you override any individual setting or reset it to the parent. **Edit parent → Review changes** shows each color and any protected overrides. Try White, Black and Teal with the same brand and line. Give Teal a custom nozzle temperature, change the parent temperature and check that only White and Black follow it. Open a saved project and confirm its original temperatures remain pinned.
+
+The first edit of existing profiles uses the oldest active color as a starting point. Different values become overrides. Profiles without a brand remain independent. Imported and archived colors keep their saved revisions. Linked profiles continue to use the exact revisions selected when they were created.
+
+
 1. In a fresh temporary home, press **Alt+2** before opening a project and verify the shelf and inventory are empty. Under **Printers**, save A1 with a 0.2 mm nozzle and Cool Plate SuperTack. Give A1 mini a 0.6 mm nozzle and Textured PEI Plate. Switch back to A1 and check that its settings survived. Choose [**Filaments → Add new**](evidence/kiln-method.png), then **Enter manually → Enter details**. Enter a name and color. Enable both temperature ranges, enter the minimum and maximum for each range and set **Print settings → Maximum printing speed**. Choose **Review filament → Save filament**. The spool should appear on the shelf immediately. Confirm that the shelf has Details and Linked profiles and no Print tests option.
-2. Close the app and run `start_layerwork_demo` again in the same terminal. Find the saved profile under **Filaments → Inventory**. Add a spool label and choose **Save label**. Choose **Archive spool**. Confirm the shelf is empty, then use **Show archived spools → Restore spool**. Check the [temperatures and speed on the shelf](evidence/kiln-shelf.png).
-3. Create a project and choose **Projects → Back up project and library**. Change and save the label in Inventory, then archive the spool. Restore the older backup. Inventory should show the newer label and availability. A color already assigned to a part stays on that part.
+2. Close the app and run `start_layerwork_demo` again in the same terminal. Find the saved profile under **Filaments → … → Colors & trays**. Add a spool label and choose **Save label**. Choose **Archive color**. Confirm the shelf is empty, then use **Show archived colors → Restore color**. Check the [temperatures and speed on the shelf](evidence/kiln-shelf.png).
+3. Create a project and choose **Projects → Back up project and library**. Change and save the label in Colors & trays, then archive the color. Restore the older backup. Colors & trays should show the newer label and availability. A color already assigned to a part stays on that part.
 4. Add another spool from the recovered copy. Reopen the original, then a different project. Both should show the new spool. Change your project location in Settings and check again.
 5. Create another blank project, add a block and press **Alt+S**. Check the printer and surface in the review. Change the defaults in Settings, then reopen the first block. It should retain its original setup. Choose **Filaments → Scan** and check the photo buttons. Dismiss the scanner without sending anything.
 
@@ -222,10 +227,10 @@ Use a temporary home for this optional test. The command sets up four colored sp
 )
 ```
 
-1. Open **Filaments → Inventory → Filament trays**. The A1 plan should show Cobalt, Lagoon, Honey and Coral. Give the A1 mini a single Honey spool in tray 1 and select **Confirm trays**. Switch back to the A1 and verify its four entries. Return to A1 mini and choose **Empty all trays → Clear saved plan**.
+1. Open **Filaments → … → Colors & trays → Filament trays**. The A1 plan should show Cobalt, Lagoon, Honey and Coral. Give the A1 mini a single Honey spool in tray 1 and select **Confirm trays**. Switch back to the A1 and verify its four entries. Return to A1 mini and choose **Empty all trays → Clear saved plan**.
 2. In **Models**, select the cup, use **Edit color bands → 1** to preview a single color and discard its preview. The cup should still have four stripes. In **Edit color bands**, try a two-color X split at 40 mm. Apply it and undo it. The [blue tray and four stripes](evidence/studio-color-prepare.png) should still be on their original plates.
 3. In **Assistant**, draft a message asking for a Honey rim 22 mm high with a Cobalt base. Check the note below the message box. Send only if you intend to use your ChatGPT plan. Check the preview before applying changes.
-4. Select **Archive spool** for Coral in **Inventory**. It should disappear from new choices. The old checkpoint should still show a Coral rim. Under **Open in Studio → Export history**, reproduce the original export.
+4. Select **Archive color** for Coral in **Colors & trays**. It should disappear from new choices. The old checkpoint should still show a Coral rim. Under **Open in Studio → Export history**, reproduce the original export.
 
 In a source checkout, `./scripts/check-colors.sh` checks each mesh, common boundaries, the open center of the cup, material positions and both plates. It changes stock, restores a backup and compares the new 3MF byte for byte. Pass the path to an installed binary to test it, for example `./scripts/check-colors.sh /usr/bin/layerwork`.
 

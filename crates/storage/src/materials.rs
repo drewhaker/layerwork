@@ -45,6 +45,46 @@ pub(super) fn insert_members(db: &Connection, id: &str, members: &[String]) -> R
 }
 
 impl Library {
+    /// Apply a reviewed group of color revisions as a unit. Recheck the full
+    /// set of active heads while holding the writer lock so a new sibling or
+    /// an intervening archive also invalidates the preview.
+    pub fn revise_colors(
+        &self,
+        expected: &std::collections::BTreeSet<String>,
+        revisions: &[(String, String, Vec<u8>)],
+    ) -> Result<()> {
+        ensure!(!revisions.is_empty(), "No color revisions to save");
+        let tx = Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
+        let mut current = {
+            let mut query = tx.prepare(
+                "SELECT r.revision_id FROM profile_revision r JOIN filament f USING(filament_id)
+                 WHERE f.available AND NOT f.archived AND NOT r.archived AND r.rowid IN
+                 (SELECT MAX(rowid) FROM profile_revision WHERE NOT archived GROUP BY filament_id)",
+            )?;
+            let ids = query.query_map([], |row| row.get::<_, String>(0))?;
+            ids.collect::<rusqlite::Result<std::collections::BTreeSet<_>>>()?
+        };
+        ensure!(
+            &current == expected,
+            "The color library changed. Reload before reviewing again."
+        );
+        for (parent, id, bytes) in revisions {
+            ensure!(
+                current.remove(parent) && !id.trim().is_empty(),
+                "Select a current color revision"
+            );
+            let profile = canonical(bytes)?;
+            let inserted = tx.execute(
+                "INSERT INTO profile_revision(revision_id,filament_id,parent_id,profile)
+                 SELECT ?,filament_id,revision_id,? FROM profile_revision WHERE revision_id=?",
+                params![id, profile, parent],
+            )?;
+            ensure!(inserted == 1, "The color revision changed");
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn save_profile_revision(
         &self,
         id: &str,

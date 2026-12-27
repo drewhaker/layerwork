@@ -98,7 +98,7 @@ impl Stock {
             .show_ui(ui, |ui| {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 if self.palette().next().is_none() {
-                    ui.label("Add a filament or restore a spool in Inventory first.");
+                    ui.label("Add a filament or restore a color in Colors & trays first.");
                 }
                 for (f, spool) in self.palette() {
                     ui.horizontal(|ui| {
@@ -472,7 +472,7 @@ impl App {
                 design.plate()
             ));
         }
-        ui.label("Manage spool labels and archives in Inventory. Assign colors from the latest active revisions.");
+        ui.label("Manage color labels and archives in Colors & trays. Assign colors from the latest active revisions.");
         for row in &stock.revisions {
             if row.archived && !self.filaments.archived {
                 continue;

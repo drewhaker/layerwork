@@ -85,7 +85,7 @@ impl Handoff {
             self.assignment_row(ui, id, i, &v.stock, scale, compact);
             if !v.stock.is_available(id) && sample::slot(id).is_none() {
                 ui.add_space(5.);
-                ui.colored_label(ui.visuals().warn_fg_color,"This revision is outside your current inventory. Check the spool before slicing.");
+                ui.colored_label(ui.visuals().warn_fg_color,"This color uses an earlier or archived revision. Check the spool before slicing.");
             }
         }
         if repeated {

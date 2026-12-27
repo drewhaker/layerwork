@@ -211,7 +211,7 @@ impl App {
                     self.stage("Preview part color", move |b| b.color_preview(&id, &plan));
                 }
             }
-            if ui.button("Inventory").clicked() {
+            if ui.button("Colors & trays").clicked() {
                 self.open_inventory();
             }
         });
@@ -234,7 +234,7 @@ impl App {
             {
                 self.color_edit = Some(Editor::new(v, part, &v.objects[self.selected]));
             }
-            if choices(v).next().is_none() && ui.button("Inventory").clicked() {
+            if choices(v).next().is_none() && ui.button("Colors & trays").clicked() {
                 self.open_inventory();
             }
         });
@@ -265,7 +265,7 @@ impl App {
         ui.strong(&part.name);
         if palette.len() < 2 {
             ui.label("To split a part, add or restore two compatible spools in Filaments. Check the printer and wall speed.");
-            if ui.button("Manage inventory").clicked() {
+            if ui.button("Colors & trays").clicked() {
                 self.open_inventory();
                 return true;
             }
@@ -417,7 +417,7 @@ impl App {
         let mut inventory = false;
         ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(can_preview, |ui| preview = primary(ui, "Preview colors"));
-            inventory = ui.button("Inventory").clicked();
+            inventory = ui.button("Colors & trays").clicked();
         });
         if preview {
             let id = part.id.clone();

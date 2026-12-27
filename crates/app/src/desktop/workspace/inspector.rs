@@ -412,14 +412,16 @@ impl App {
                     count += 1;
                 }
                 if count == 0 {
-                    ui.label("Add a compatible spool in Filaments or restore one in Inventory.");
+                    ui.label(
+                        "Add a compatible spool in Filaments or restore one in Colors & trays.",
+                    );
                 }
                 if item(ui, "palette", "Split into colors", false) {
                     self.color_edit = Some(colors::Editor::new(v, part, &v.objects[selected]));
                 }
             }
             ui.separator();
-            if item(ui, "spool", "Inventory", false) {
+            if item(ui, "spool", "Colors & trays", false) {
                 self.open_inventory();
             }
         });

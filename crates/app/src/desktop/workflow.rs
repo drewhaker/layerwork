@@ -984,20 +984,20 @@ fn inventory_restores_old_spools_without_losing_labels_or_revisions() -> Result<
             let latest = library.profile_records()?.remove(0);
             assert_eq!(latest.parent.as_ref(), Some(&row.id));
             assert_eq!(library.stock(&row.filament_id)?, unavailable);
-            d.click("Open inventory");
+            d.click("Colors & trays");
             assert!(!d.targets.contains_key("In stock"));
             assert!(d.targets.contains_key("Filament trays"));
             d.replace("Dry box", "Cabinet");
             d.click("Save label");
             assert!(!library.stock(&row.filament_id)?.is_available());
-            d.click("Restore spool");
+            d.click("Restore color");
             let available = library.stock(&row.filament_id)?;
             assert!(available.is_available());
             assert_eq!(available.spool_label, "Cabinet");
-            d.click("Archive spool");
+            d.click("Archive color");
             assert!(library.stock(&row.filament_id)?.archived);
-            d.click("Show archived spools");
-            d.click("Restore spool");
+            d.click("Show archived colors");
+            d.click("Restore color");
             assert_eq!(library.stock(&row.filament_id)?, available);
             let shelf = d.app.standalone_stock.as_ref().unwrap();
             assert!(shelf.is_available(&latest.id));
@@ -2556,6 +2556,33 @@ fn plate_overview_confirms_populated_removal_and_moves_the_selection() -> Result
             d.click("Move selection to plate 1");
             assert_eq!(d.view().design.plate(), 1);
             assert!(d.view().design.scene.parts.iter().any(|p| p.id == id));
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn filament_parent_review_is_explicit_and_can_be_cancelled() -> Result<()> {
+    isolated(
+        "filament_parent_review_is_explicit_and_can_be_cancelled",
+        |_| {
+            let mut d = Desktop::new();
+            d.alt(Key::Num2);
+            d.add_spool("Slate", "#647787");
+            d.click("Edit parent");
+            d.replace("210 °C", "225");
+            d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
+            d.click("Review changes");
+            let library = crate::materials::open_library(&data_dir()?)?;
+            assert_eq!(library.profile_records()?.len(), 1);
+            d.click("Cancel");
+            assert_eq!(library.profile_records()?.len(), 1);
+            d.click("Edit parent");
+            d.replace("210 °C", "225");
+            d.draw(key(Key::Enter, Modifiers::NONE).to_vec());
+            d.click("Review changes");
+            d.click("Apply to 1 color");
+            assert_eq!(library.profile_records()?.len(), 2);
             Ok(())
         },
     )

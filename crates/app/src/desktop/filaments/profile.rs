@@ -373,7 +373,7 @@ impl Editor {
                     .is_some_and(|s| !s.is_available())
             })
         {
-            ui.weak("This spool stays off the shelf until you restore it in Inventory.");
+            ui.weak("This spool stays off the shelf until you restore it in Colors & trays.");
         }
         let original = p.printer;
         ui.collapsing("Print settings", |ui| {
