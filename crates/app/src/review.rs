@@ -192,6 +192,23 @@ impl Bench {
             generation: self.edits.generation,
         })
     }
+    pub fn accept_repair(&mut self, mut review: Review) -> Result<()> {
+        ensure!(
+            self.base()? == review.base && review.branch.is_none(),
+            "Review a fresh repair for this draft."
+        );
+        review.next.validate()?;
+        ensure!(
+            review.next.fit().errors.is_empty(),
+            "The proposed repair still has validation errors"
+        );
+        if self.project.draft()?.is_some() {
+            self.commit("Before geometry repair")?;
+            review.base = self.base()?;
+        }
+        self.accept(review)
+    }
+
     pub fn accept(&mut self, review: Review) -> Result<()> {
         ensure!(
             self.base()? == review.base,

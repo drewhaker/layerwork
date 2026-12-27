@@ -10,6 +10,7 @@ pub(super) struct Preview {
     pub(super) trace: Option<diagnostics::Trace>,
     pub(super) previous_part: Option<String>,
     pub assisted: bool,
+    pub(super) repair: bool,
     review: Review,
     pub objects: Vec<Object>,
     pub errors: Vec<String>,
@@ -18,7 +19,21 @@ pub(super) struct Preview {
     changes: Vec<String>,
 }
 impl Preview {
-    pub(super) fn from_review(b: &Bench, review: Review, assisted: bool) -> Result<Self> {
+    pub(super) fn from_review(b: &Bench, mut review: Review, assisted: bool) -> Result<Self> {
+        let mut repair = false;
+        if assisted
+            && review.branch.is_none()
+            && !review.next.fit().errors.is_empty()
+            && b.design.fit().errors.is_empty()
+        {
+            // Only retry the assistant's new finding. A failed retry leaves
+            // the original proposal available with the outstanding errors.
+            if let Ok(candidate) = super::repairs::propose(&review.next) {
+                review.next = candidate;
+                review.warnings.push("Placement or surface repaired in this preview. Applying protects the previous draft first.".into());
+                repair = true;
+            }
+        }
         let changes = compare::revisions(&b.design, &review.next);
         let (objects, errors) = checked_objects(&review.next)?;
         let mut affected = Vec::new();
@@ -57,6 +72,7 @@ impl Preview {
             review,
             changes,
             assisted,
+            repair,
         })
     }
     pub(super) fn added(&self) -> Option<&str> {
@@ -313,7 +329,11 @@ impl App {
             self.act(action, move |b| {
                 let added = preview.added().map(str::to_owned);
                 let branch = preview.review.branch.as_ref().map(|plan| plan.name.clone());
-                b.accept(preview.review)?;
+                if preview.repair {
+                    b.accept_repair(preview.review)?;
+                } else {
+                    b.accept(preview.review)?;
+                }
                 Ok(if added.is_some() {
                     Notice {
                         added,
