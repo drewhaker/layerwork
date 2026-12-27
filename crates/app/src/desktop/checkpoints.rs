@@ -9,14 +9,22 @@ pub(super) struct Saved {
     before: String,
     source: Option<String>,
     tip: String,
+    request_intent: Intent,
 }
 
 impl Saved {
-    pub(super) fn stage(b: &mut Bench, mut review: Review, direct: bool) -> Result<Self> {
+    pub(super) fn stage(
+        b: &mut Bench,
+        mut review: Review,
+        direct: bool,
+        request_intent: Intent,
+    ) -> Result<Self> {
         ensure!(
-            b.base()? == review.base && review.branch.is_none(),
+            review.branch.is_none(),
             "Request a new preview for this draft."
         );
+        b.check_review(&review)?;
+        Policy::write_allowed(request_intent)?;
         Policy::write_allowed(Intent::History)?;
         Policy::write_allowed(Intent::Design)?;
         ensure!(
@@ -24,6 +32,10 @@ impl Saved {
             "Enable Execute for Model edits in Advanced AI."
         );
         review.next.validate()?;
+        ensure!(
+            b.design.bytes()? != review.next.bytes()?,
+            "These values are already applied"
+        );
         for scene in review.next.plates().filter(|s| !s.parts.is_empty()) {
             if let Some(error) = review.next.check_plate(scene).errors.first() {
                 anyhow::bail!("Review required · {error}");
@@ -62,12 +74,13 @@ impl Saved {
             before,
             source,
             tip: result?,
+            request_intent,
         })
     }
 
     fn finish(self, b: &mut Bench, action: Action) -> Result<Notice> {
         ensure!(
-            b.base()? == self.base,
+            self.base.matches_view(&b.base()?, &b.design)?,
             "The project changed. Open the review from history."
         );
         Policy::write_allowed(Intent::History)?;
@@ -76,6 +89,7 @@ impl Saved {
             ensure!(current.tip == self.tip, "Review the latest changes first.");
             match action {
                 Action::Merge => {
+                    Policy::write_allowed(self.request_intent)?;
                     Policy::write_allowed(Intent::Design)?;
                     b.project
                         .merge_assistant_review(&branch, &self.before, &self.tip)?;
@@ -166,12 +180,34 @@ mod tests {
         bench.draft(d.clone())?;
         d.wall_speed = 42.;
         let r = Review::new(&bench, "Adjust speed", d)?;
-        let saved = Saved::stage(&mut bench, r, false)?;
+        let saved = Saved::stage(&mut bench, r, false, Intent::Auto)?;
         assert_eq!(bench.design.wall_speed, 33.);
         let replay = saved.clone();
         saved.finish(&mut bench, Action::Merge)?;
         assert_eq!(bench.design.wall_speed, 42.);
         assert!(replay.finish(&mut bench, Action::Merge).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_proposals_leave_the_manual_draft_and_branches_untouched() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut b = Bench::create(&temp.path().join("review"), false, temp.path())?;
+        let mut d = b.design.clone();
+        d.wall_speed = 33.;
+        b.draft(d.clone())?;
+        let before = b.base()?;
+        let bytes = b.project.draft()?;
+        let branches = b.project.branches()?;
+        let identical = Review::new(&b, "No change", d.clone())?;
+        assert!(Saved::stage(&mut b, identical, false, Intent::Auto).is_err());
+        d.wall_speed = 42.;
+        let mut stale = Review::new(&b, "Unavailable color", d)?;
+        stale.require_stock(["removed".to_owned()]);
+        assert!(Saved::stage(&mut b, stale, false, Intent::Auto).is_err());
+        assert!(before == b.base()?);
+        assert_eq!(bytes, b.project.draft()?);
+        assert_eq!(branches, b.project.branches()?);
         Ok(())
     }
 }

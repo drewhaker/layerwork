@@ -214,12 +214,18 @@ impl Bench {
         self.accept(review)
     }
 
-    pub fn accept(&mut self, review: Review) -> Result<()> {
+    /// Validate before creating a checkpoint or a review branch. Also run
+    /// this at acceptance so stale inventory cannot slip through staging.
+    pub(crate) fn check_review(&self, review: &Review) -> Result<()> {
         ensure!(
             self.base()? == review.base,
             "The draft or checkpoint changed. Review a fresh preview."
         );
-        self.check_stock(&review.next.profiles, &review.required_stock)?;
+        self.check_stock(&review.next.profiles, &review.required_stock)
+    }
+
+    pub fn accept(&mut self, review: Review) -> Result<()> {
+        self.check_review(&review)?;
         if let Some(branch) = review.branch {
             ensure!(
                 self.design.bytes()? != review.next.bytes()?,

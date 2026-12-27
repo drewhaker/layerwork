@@ -10,6 +10,7 @@ pub(super) struct Preview {
     pub(super) trace: Option<diagnostics::Trace>,
     pub(super) previous_part: Option<String>,
     pub assisted: bool,
+    pub(super) request_intent: crate::assistant::Intent,
     pub(super) repair: bool,
     review: Review,
     pub objects: Vec<Object>,
@@ -72,6 +73,7 @@ impl Preview {
             review,
             changes,
             assisted,
+            request_intent: crate::assistant::Intent::Design,
             repair,
         })
     }
@@ -342,14 +344,20 @@ impl App {
             self.act(action, move |b| {
                 let added = preview.added().map(str::to_owned);
                 let branch = preview.review.branch.as_ref().map(|plan| plan.name.clone());
-                if preview.assisted {
+                if preview.assisted && !checkpoint {
+                    assist::policy::Policy::write_allowed(preview.request_intent)?;
                     assist::policy::Policy::write_allowed(crate::assistant::Intent::Design)?;
                     if branch.is_some() {
                         assist::policy::Policy::write_allowed(crate::assistant::Intent::History)?;
                     }
                 }
                 if checkpoint {
-                    let saved = super::checkpoints::Saved::stage(b, preview.review, direct)?;
+                    let saved = super::checkpoints::Saved::stage(
+                        b,
+                        preview.review,
+                        direct,
+                        preview.request_intent,
+                    )?;
                     return Ok(Notice {
                         saved_edit: Some(saved),
                         ..note("Assistant checkpoint saved")

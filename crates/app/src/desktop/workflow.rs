@@ -2651,3 +2651,50 @@ fn native_target_only_changes_after_a_successful_export() -> Result<()> {
         },
     )
 }
+
+#[test]
+fn direct_checkpoint_honors_the_original_permission_and_undo_preserves_manual_work() -> Result<()> {
+    isolated(
+        "direct_checkpoint_honors_the_original_permission_and_undo_preserves_manual_work",
+        |_| {
+            use crate::assistant::Intent;
+            let mut d = Desktop::new();
+            d.replace("Drawer organizer", "Review draft");
+            d.click("Create project");
+            let config = crate::platform::config_dir()?;
+            std::fs::create_dir_all(&config)?;
+            let path = config.join("assistant-permissions.json");
+            d.app.act("Stage direct proposal", move |b| {
+                let mut design = b.design.clone();
+                design.wall_speed = 33.;
+                b.draft(design.clone())?;
+                let before = b.base()?;
+                design.wall_speed = 42.;
+                let r = Review::new(b, "Adjust speed", design.clone())?;
+                let mut policy = serde_json::json!({"tasks":{
+                    "Model edits":{"access":"Execute","route":null},
+                    "Conversation":{"access":"Read","route":null}
+                }});
+                std::fs::write(&path, serde_json::to_vec(&policy)?)?;
+                assert!(checkpoints::Saved::stage(b, r, true, Intent::Auto).is_err());
+                assert!(before == b.base()?);
+                policy["tasks"]["Conversation"]["access"] = "Ask".into();
+                std::fs::write(&path, serde_json::to_vec(&policy)?)?;
+                let r = Review::new(b, "Adjust speed", design)?;
+                let saved = checkpoints::Saved::stage(b, r, true, Intent::Auto)?;
+                Ok(Notice {
+                    saved_edit: Some(saved),
+                    ..Default::default()
+                })
+            });
+            d.draw(vec![]);
+            assert_eq!(d.view().design.wall_speed, 42.);
+            let applied = d.view().head.clone();
+            d.click("Undo direct edit");
+            assert_eq!(d.view().design.wall_speed, 33.);
+            assert_ne!(applied, d.view().head);
+            assert_eq!(d.view().branches, ["main"]);
+            Ok(())
+        },
+    )
+}
