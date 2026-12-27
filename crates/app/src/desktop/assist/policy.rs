@@ -52,7 +52,7 @@ impl Policy {
     fn rule(&self, intent: Intent) -> Rule {
         self.tasks.get(task(intent)).cloned().unwrap_or_default()
     }
-    fn require(&self, intent: Intent, write: bool) -> Result<()> {
+    pub(super) fn require(&self, intent: Intent, write: bool) -> Result<()> {
         match self.rule(intent).access {
             Access::Deny => anyhow::bail!("{} is disabled in Advanced AI.", task(intent)),
             Access::Read if write => anyhow::bail!("{} is read only in Advanced AI.", task(intent)),

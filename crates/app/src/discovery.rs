@@ -9,6 +9,7 @@ use std::{
 
 mod download;
 pub mod files;
+pub mod public;
 pub use download::Download;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -139,9 +139,12 @@ impl App {
         self.return_focus = ReturnFocus::Launcher;
     }
 
-    fn navigate(&mut self, panel: Panel) {
+    pub(super) fn navigate(&mut self, panel: Panel) {
         if !matches!(panel, Panel::Model | Panel::Assistant) && self.pending_preview() {
             return;
+        }
+        if panel != Panel::Materials {
+            self.tutorial.temperature = None;
         }
         if self.panel == Panel::Studio {
             self.handoff = None;

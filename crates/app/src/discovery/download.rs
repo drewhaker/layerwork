@@ -107,7 +107,7 @@ impl Download {
     }
 }
 
-async fn receive(mut response: Response, limit: usize) -> Result<Vec<u8>> {
+pub(super) async fn receive(mut response: Response, limit: usize) -> Result<Vec<u8>> {
     ensure!(response.status() == StatusCode::OK, USE_BROWSER);
     if let Some(kind) = response
         .headers()

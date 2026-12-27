@@ -132,10 +132,11 @@ pub(super) struct Comparison {
     changes: Vec<String>,
     overlay: Vec<Object>,
     before: usize,
-    camera: Camera,
-    selected: usize,
-    show_before: bool,
-    show_current: bool,
+    target: Option<String>,
+    reverse: Vec<String>,
+    camera: crate::viewport::ComparisonCamera,
+    printers: [Printer; 2],
+    plate: usize,
     replace: bool,
 }
 
@@ -411,14 +412,34 @@ impl App {
     }
 
     pub(super) fn compare_ui(&mut self, ui: &mut egui::Ui, view: &View) {
+        let target = &mut self.model_state.comparison_target;
+        let previous = target.clone();
+        egui::ComboBox::from_id_salt("compare against")
+            .selected_text(target.as_ref().map_or("Working plate", |id| &id[..8]))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(target, None, "Working plate");
+                for node in &view.graph {
+                    ui.selectable_value(
+                        target,
+                        Some(node.id.clone()),
+                        format!("{} · {}", &node.id[..8], node.title),
+                    );
+                }
+            });
+        if previous != *target {
+            self.comparison = None;
+        }
+        let against = target.clone();
         let w = ui.available_width();
         let stacked = w < 525.;
         let restore = if stacked { w } else { 212. };
         let compare = if stacked { w } else { w - restore - 10. };
-        let mut actions = |ui: &mut egui::Ui| {
+        let actions = |ui: &mut egui::Ui| {
             if action(
                 ui,
-                if compare < 316. {
+                if against.is_some() {
+                    "Compare checkpoints"
+                } else if compare < 316. {
                     "Compare with plate"
                 } else {
                     "Compare with working plate"
@@ -434,19 +455,41 @@ impl App {
                 self.act("Compare revisions", move |b| {
                     let rev = b.project.resolve(&revision)?;
                     let mut old = Design::read_supported(&b.project.scene(&rev)?)?;
-                    old.select(b.design.plate().min(old.count()))?;
-                    let mut overlay = objects(&old)?;
+                    let mut other = against
+                        .as_ref()
+                        .map(|id| Design::read_supported(&b.project.scene(id)?))
+                        .transpose()?;
+                    let plate = b.design.plate();
+                    if plate <= old.count() {
+                        old.select(plate)?;
+                    }
+                    if let Some(d) = &mut other {
+                        if plate <= d.count() {
+                            d.select(plate)?;
+                        }
+                    }
+                    let new = other.as_ref().unwrap_or(&b.design);
+                    // A missing plate renders empty. Never juxtapose different plate numbers.
+                    let mut overlay = if plate <= old.count() {
+                        objects(&old)?
+                    } else {
+                        Vec::new()
+                    };
                     let before = overlay.len();
-                    overlay.extend(objects(&b.design)?);
+                    if plate <= new.count() {
+                        overlay.extend(objects(new)?);
+                    }
+
                     let comparison = Comparison {
                         rev,
-                        changes: compare::revisions(&old, &b.design),
+                        changes: compare::revisions(&old, new),
+                        reverse: compare::revisions(new, &old),
+                        printers: [old.scene.printer, new.scene.printer],
+                        plate,
+                        target: against,
                         overlay,
                         before,
-                        camera: Camera::default(),
-                        selected: 0,
-                        show_before: true,
-                        show_current: true,
+                        camera: Default::default(),
                         replace: false,
                     };
                     Ok(Notice {
@@ -468,51 +511,60 @@ impl App {
             ui.horizontal(actions);
         }
         if let Some(c) = &mut self.comparison {
-            ui.heading(format!(
-                "{} {} {}",
-                &c.rev[..8],
-                skin::glyph("arrow-right"),
+            c.camera.controls(ui);
+            let target = c.target.as_ref().map_or(
                 if view.dirty {
                     "current draft"
                 } else {
                     "working plate"
-                }
-            ));
-            ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut c.show_before, "Earlier · blue wireframe");
-                ui.checkbox(&mut c.show_current, "Current · solid");
-                if ui.button("Reset view").clicked() {
-                    c.camera.fit(None);
-                }
-            });
-            if self.model_state.past.is_none()
-                && !self.assistant.reviewing()
-                && ui.button("Ask about this comparison").clicked()
-            {
-                self.assistant.compare_next(&c.rev);
-                self.model_state.dialog = None;
-                self.panel = Panel::Assistant;
-            }
-            for (i, o) in c.overlay.iter_mut().enumerate() {
-                o.wire = i < c.before;
-                o.visible = if o.wire {
-                    c.show_before
-                } else {
-                    c.show_current
-                };
-            }
-            c.camera.draw(
-                ui,
-                &c.overlay,
-                &mut c.selected,
-                view.design.scene.printer,
-                260.,
+                },
+                |id| &id[..8],
             );
-            if c.changes.is_empty() {
-                ui.label("The scenes match.");
+            let (from, to, changes) = if c.camera.swapped {
+                (target, &c.rev[..8], &c.reverse)
+            } else {
+                (&c.rev[..8], target, &c.changes)
+            };
+            ui.heading(format!(
+                "{from} {} {to} · Plate {}",
+                skin::glyph("arrow-right"),
+                c.plate
+            ));
+            if self.model_state.past.is_none() && !self.assistant.reviewing() {
+                ui.horizontal_wrapped(|ui| {
+                    if c.target.is_none()
+                        && !c.camera.swapped
+                        && ui.button("Ask about this comparison").clicked()
+                    {
+                        self.assistant.compare_next(&c.rev);
+                        self.model_state.dialog = None;
+                        self.panel = Panel::Assistant;
+                    }
+                    if ui
+                        .add_enabled(
+                            self.assistant.can_draft_summary(),
+                            egui::Button::new("Draft summary"),
+                        )
+                        .on_hover_text(
+                            "Prepare a prompt from computed changes. Review before sending.",
+                        )
+                        .clicked()
+                    {
+                        self.assistant.draft_summary(from, to, changes);
+                        self.model_state.dialog = None;
+                        self.panel = Panel::Assistant;
+                    }
+                });
             }
-            for change in &c.changes {
+            c.camera.draw(ui, &c.overlay, c.before, c.printers);
+            if changes.is_empty() {
+                ui.label("No tracked differences detected.");
+            }
+            for change in changes {
                 ui.label(change.replace('→', skin::glyph("arrow-right")));
+            }
+            if c.target.is_some() || c.camera.swapped {
+                return;
             }
             let mut action = None;
             ui.checkbox(&mut c.replace, "Replace a matching part ID after review");

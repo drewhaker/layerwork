@@ -246,7 +246,14 @@ impl App {
             });
     }
 
+    pub(in crate::desktop) fn can_guide_filament(&self) -> bool {
+        self.filaments.tab == Tab::Library && self.filaments.browser.edit.is_none()
+    }
+
     fn library_ui(&mut self, ui: &mut Ui, v: &LibraryView<'_>) {
+        if self.tutorial.temperature.is_some() {
+            self.filaments.browser.linked = false;
+        }
         self.library_header(ui, v);
         let b = &mut self.filaments.browser;
         let rows = b.visible(v.stock);
@@ -273,6 +280,12 @@ impl App {
         }
         let Some(f) = rows.into_iter().find(|f| f.id == b.selected) else {
             let searching = !b.query.trim().is_empty();
+            if self.tutorial.temperature.is_some() {
+                ui.label("Temperature controls need a visible color. Clear search, restore an existing color under Colors & trays, or choose Add new and Enter manually.");
+                if ui.button("Exit").clicked() {
+                    self.tutorial.temperature = None;
+                }
+            }
             ui.label(skin::strong(
                 if searching {
                     "No matching filaments"
