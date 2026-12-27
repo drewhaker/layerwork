@@ -313,6 +313,12 @@ impl App {
             self.act(action, move |b| {
                 let added = preview.added().map(str::to_owned);
                 let branch = preview.review.branch.as_ref().map(|plan| plan.name.clone());
+                if preview.assisted {
+                    assist::policy::Policy::write_allowed(crate::assistant::Intent::Design)?;
+                    if branch.is_some() {
+                        assist::policy::Policy::write_allowed(crate::assistant::Intent::History)?;
+                    }
+                }
                 b.accept(preview.review)?;
                 Ok(if added.is_some() {
                     Notice {
