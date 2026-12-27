@@ -269,7 +269,13 @@ impl Bench {
     pub fn commit(&mut self, message: &str) -> Result<String> {
         ensure!(!message.trim().is_empty(), "Enter a checkpoint message");
         self.writable()?;
-        let rev = self.project.commit(&self.design.bytes()?, message.trim())?;
+        self.design.validate()?;
+        let message = format!(
+            "{}\n\nLayerwork-Validation: {}",
+            message.trim(),
+            self.design.validation_summary()
+        );
+        let rev = self.project.commit(&self.design.bytes()?, &message)?;
         self.edits.reset();
         self.refresh_index()
             .context("Checkpoint was committed. Reopen to refresh the project list.")?;

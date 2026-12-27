@@ -525,8 +525,29 @@ impl App {
             if fit {
                 ui.label("All parts are within the nominal build volume.");
             }
-            for error in sheet.errors {
-                ui.colored_label(ui.visuals().error_fg_color, error);
+            if !fit {
+                ui.separator();
+                ui.label(strong("Validation results", 19.));
+                ui.weak(format!("Plate {} · {}", design.plate(), sheet.errors.len()));
+                egui::ScrollArea::vertical()
+                    .max_height(220.)
+                    .show(ui, |ui| {
+                        for error in sheet.errors {
+                            ui.colored_label(ui.visuals().error_fg_color, error);
+                        }
+                        for (index, object) in
+                            sheet.objects.iter().enumerate().filter(|(_, o)| o.invalid)
+                        {
+                            if ui
+                                .button(format!("Locate {}", design.scene.parts[index].name))
+                                .clicked()
+                            {
+                                self.selected = index;
+                                self.camera.fit(Some(object));
+                                ui.close_menu();
+                            }
+                        }
+                    });
             }
         });
         let toolbar = if compact {
