@@ -253,6 +253,7 @@ fn local_debug_logs() -> Result<()> {
         let path = home.join("data/layerwork/debug-logs");
         let mut d = Desktop::new();
         d.click("Settings");
+        d.click("Diagnostics");
         d.click("Debug logs");
         assert!(d.targets.contains_key("Start logging"));
         assert!(!path.exists());
@@ -274,6 +275,7 @@ fn local_debug_logs() -> Result<()> {
         let mut d = Desktop::new();
         assert!(d.app.log.is_enabled());
         d.click("Settings");
+        d.click("Diagnostics");
         d.click("Debug logs");
         d.click("Stop logging");
         let retained = d.app.log.read()?;
@@ -444,6 +446,7 @@ fn studio_path_from_settings_is_checked_before_saving_and_resettable() -> Result
             let initial = d.app.exe.clone();
             let pref = preferences::config_dir()?.join("studio-path");
             d.click("Settings");
+            d.click("Export");
             assert!(d.targets.contains_key("Browse"));
             assert!(d.targets.contains_key("Auto"));
             let missing = home.join("missing").join("studio.exe");
@@ -484,6 +487,7 @@ fn studio_path_from_settings_is_checked_before_saving_and_resettable() -> Result
             let mut reloaded = Desktop::new();
             assert_eq!(reloaded.app.exe, value);
             reloaded.click("Settings");
+            reloaded.click("Export");
             reloaded.click("Auto");
             assert_eq!(reloaded.app.exe, value);
             reloaded.click("Save changes");
@@ -492,6 +496,44 @@ fn studio_path_from_settings_is_checked_before_saving_and_resettable() -> Result
             Ok(())
         },
     )
+}
+
+#[test]
+fn general_preferences_across_windows() -> Result<()> {
+    isolated("general_preferences_across_windows", |home| {
+        let mut a = Desktop::new();
+        a.click("Create new");
+        a.replace("Drawer organizer", "Saved design");
+        a.click("Create project");
+        let id = a.view().project_id.clone();
+        let mut b = Desktop::new();
+        a.click("Settings");
+        a.replace("~/Documents/Layerwork", "~/Other");
+        a.click("Cancel");
+        assert_eq!(a.app.settings, a.app.defaults);
+        a.replace("~/Documents/Layerwork", "~/New");
+        a.click("Millimeters");
+        a.click("Inches");
+        a.app.settings.restore_last_project = true;
+        a.click("Save changes");
+        b.click("Settings");
+        b.app.settings.autosave = false;
+        b.click("Save changes");
+        assert_eq!(b.app.defaults.directory()?, home.join("New"));
+        assert_eq!(b.app.defaults.units, preferences::Units::Inches);
+        assert!(b.app.defaults.restore_last_project);
+        assert!(!b.app.defaults.autosave);
+        assert_eq!(b.app.projects.recent[0].id, id);
+        drop(b);
+        drop(a);
+        let restored = Desktop::new();
+        assert_eq!(restored.view().project_id, id);
+        assert!(restored
+            .view()
+            .root
+            .starts_with(home.join("Documents/Layerwork")));
+        Ok(())
+    })
 }
 
 #[test]
@@ -537,7 +579,7 @@ fn printer_defaults_are_per_model_and_only_apply_to_new_projects() -> Result<()>
         "printer_defaults_are_per_model_and_only_apply_to_new_projects",
         |_home| {
             let mut d = Desktop::new();
-            d.click("Settings");
+            d.click("Printers");
             d.click("0.4 mm nozzle");
             for size in [
                 "0.2 mm nozzle",
@@ -569,7 +611,7 @@ fn printer_defaults_are_per_model_and_only_apply_to_new_projects() -> Result<()>
             assert_eq!(saved.a1.surface, BuildSurface::Engineering);
             assert_eq!(saved.a1_mini.nozzle, Nozzle::Mm02);
             assert_eq!(saved.a1_mini.surface, BuildSurface::SuperTack);
-            d.click("Settings");
+            d.click("Printers");
             d.click("0.2 mm nozzle");
             d.click("0.8 mm nozzle");
             d.click("Save changes");
@@ -1631,6 +1673,7 @@ fn chat_steps(_home: PathBuf) -> Result<()> {
     use serde_json::{json, Value};
     let mut d = Desktop::new();
     d.click("Settings");
+    d.click("Diagnostics");
     d.click("Debug logs");
     d.click("Start logging");
     d.click("Done");

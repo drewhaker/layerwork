@@ -1,6 +1,6 @@
 # Debug logs
 
-Use **Settings → Debug logs** when an action fails or the Assistant answers without making the change you expected. On Ubuntu and Windows, **Ctrl+Shift+L** opens the same window. On macOS use **Command+Shift+L**. You can open the log over a preview without discarding it.
+Use **Settings → Diagnostics → Debug logs** when an action fails or the Assistant answers without making the change you expected. On Ubuntu and Windows, **Ctrl+Shift+L** opens the same window. On macOS use **Command+Shift+L**. You can open the log over a preview without discarding it.
 
 > [!IMPORTANT]
 > Logging is off by default. Turning it on saves **new messages you send and the Assistant’s replies in plain text**, including private details you type or the Assistant mentions. It applies to this desktop profile across projects and restarts. Stop logging when you finish investigating.

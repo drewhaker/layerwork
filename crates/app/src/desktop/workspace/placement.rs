@@ -84,7 +84,7 @@ fn plate(v: &View) -> Plate {
 }
 
 impl Placement {
-    fn controls(&mut self, ui: &mut Ui, v: &View, selected: usize) {
+    fn controls(&mut self, ui: &mut Ui, v: &View, selected: usize, units: preferences::Units) {
         let object = &v.objects[selected];
         let plate = plate(v);
         let bed = plate.printer.bed_mm();
@@ -122,16 +122,15 @@ impl Placement {
             }
             for (i, axis) in ["X", "Y"].iter().enumerate() {
                 ui.add(
-                    egui::DragValue::new(&mut self.offset[i])
+                    units
+                        .input(&mut self.offset[i])
                         .prefix(if compact {
                             format!("Δ{axis} ")
                         } else {
                             format!("{axis}  ")
                         })
-                        .speed(0.1)
                         .max_decimals(3)
-                        .range(-100_000.0..=100_000.0)
-                        .suffix(" mm"),
+                        .range(-100_000.0 / units.scale()..=100_000.0 / units.scale()),
                 );
             }
             if ui.button("Center on plate").clicked() {
@@ -142,6 +141,9 @@ impl Placement {
             }
         });
         let [x, y] = std::array::from_fn(|i| bed[i] / 2. - centered[i] + self.offset[i]);
+        let x = x / units.scale();
+        let y = y / units.scale();
+        let unit = units.symbol();
         if !within_edges(object.bounds, self.offset, &plate) {
             ui.colored_label(
                 ui.visuals().warn_fg_color,
@@ -165,12 +167,12 @@ impl Placement {
             );
         } else if compact {
             ui.weak(format!(
-                "Center {x:.1}, {y:.1} · {} × {} mm",
+                "Center {x:.2}, {y:.2} {unit} · {} × {} mm",
                 bed[0], bed[1]
             ));
         } else {
             ui.weak(format!(
-                "Part center   X {x:.2} mm    Y {y:.2} mm      ·      {} × {} mm plate",
+                "Part center   X {x:.3} {unit}    Y {y:.3} {unit}      ·      {} × {} mm plate",
                 bed[0], bed[1]
             ));
         }
@@ -232,9 +234,11 @@ impl App {
                     egui::ScrollArea::vertical()
                         .max_height((screen.y - 128.).max(120.))
                         .auto_shrink([false, true])
-                        .show(ui, |ui| draft.controls(ui, v, self.selected));
+                        .show(ui, |ui| {
+                            draft.controls(ui, v, self.selected, self.defaults.units)
+                        });
                 } else {
-                    draft.controls(ui, v, self.selected);
+                    draft.controls(ui, v, self.selected, self.defaults.units);
                 }
                 ui.separator();
                 ui.horizontal(|ui| {

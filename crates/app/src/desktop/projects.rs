@@ -164,6 +164,33 @@ pub(super) fn landing(status: &str) -> Result<Notice> {
     Ok(notice)
 }
 
+/// Only reopen a project the user actually opened. Merely discovering
+/// a nearby folder must never select it automatically.
+pub(super) fn startup(bench: &mut Option<Bench>) -> Result<Notice> {
+    let mut notice = landing("")?;
+    let Some(row) = notice
+        .recent
+        .as_ref()
+        .and_then(|l| l.rows.first())
+        .filter(|r| !r.archived && !r.last_opened.is_empty())
+    else {
+        return Ok(notice);
+    };
+    let data = data_dir()?;
+    let open = || {
+        let project = layerwork_storage::Project::open_listed(row)?;
+        with_inventory(Bench::from_project(project, &data)?, &data)
+    };
+    match open() {
+        Ok(project) => {
+            *bench = Some(project);
+            notice.destination = Some(Panel::Model);
+        }
+        Err(err) => notice.text = format!("Could not reopen the last project. {err}"),
+    }
+    Ok(notice)
+}
+
 fn recent_in(status: &str, data: &Path, defaults: Result<preferences::Defaults>) -> Result<Notice> {
     let lib = Library::open(&data.join("library.sqlite3"))?;
     let mut reply = note(status);

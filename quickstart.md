@@ -34,6 +34,6 @@ Close Layerwork, reopen **Fit test** by name and press **Alt+S**. Click the hist
 
 - [Try a different size](docs/modeling.md#place-and-scale-a-part) or [make a branch](docs/testing.md#try-a-merge-and-recover-a-branch) to compare variations.
 - [Add a spool](README.md#use-your-own-filaments) and [set up future projects](README.md#set-up-future-projects).
-- To open the file in Bambu Studio, open **Settings → Locations → Bambu Studio executable**. Select the program with **Browse**, then choose **Save changes**. In Studio review, choose **Generate and open**. Layerwork creates a new file and never starts a print. [Review multiple plates](docs/studio.md#review-a-project-in-studio)
+- To open the file in Bambu Studio, open **Settings → Export → Bambu Studio executable**. Select the program with **Browse**, then choose **Save changes**. In Studio review, choose **Generate and open**. Layerwork creates a new file and never starts a print. [Review multiple plates](docs/studio.md#review-a-project-in-studio)
 
 Before printing, choose the actual filament and check the nozzle, bed, supports and clearances in Studio.

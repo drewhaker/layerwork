@@ -121,6 +121,8 @@ fn mm(value: f64) -> String {
 
 fn stepper(ui: &mut Ui, row: Rect, label: &str, value: &mut f64, editable: bool, unit: &str) {
     let percent = unit == "%";
+    let inch = unit == "in";
+    let minimum = if inch { 0.01 / 25.4 } else { 0.01 };
     let offset = (row.width() * 0.392).min(137.);
     text(
         ui,
@@ -156,8 +158,22 @@ fn stepper(ui: &mut Ui, row: Rect, label: &str, value: &mut f64, editable: bool,
     slider.visuals_mut().button_frame = false;
     let r = slider.add(
         egui::DragValue::new(value)
-            .speed(if percent { 0.5 } else { 0.05 })
-            .range(0.01..=if percent { 1_000_000. } else { 9999. })
+            .speed(if percent {
+                0.5
+            } else if inch {
+                0.002
+            } else {
+                0.05
+            })
+            .range(
+                minimum..=if percent {
+                    1_000_000.
+                } else if inch {
+                    9999. / 25.4
+                } else {
+                    9999.
+                },
+            )
             .clamp_existing_to_range(false)
             .suffix(format!(" {unit}"))
             .custom_formatter(|v, _| mm(v)),
@@ -171,7 +187,13 @@ fn stepper(ui: &mut Ui, row: Rect, label: &str, value: &mut f64, editable: bool,
     } else {
         "Type a size or drag left and right"
     });
-    let step = if percent { 1. } else { 0.1 };
+    let step = if percent {
+        1.
+    } else if inch {
+        0.005
+    } else {
+        0.1
+    };
     for (i, (icon, delta)) in [("chevron-up", step), ("chevron-down", -step)]
         .into_iter()
         .enumerate()
@@ -195,7 +217,7 @@ fn stepper(ui: &mut Ui, row: Rect, label: &str, value: &mut f64, editable: bool,
             INK,
         );
         if r.clicked() {
-            *value = (((*value + delta) * 1000.).round() / 1000.).max(0.01);
+            *value = (((*value + delta) * 1000.).round() / 1000.).max(minimum);
         }
     }
     ui.painter().rect_stroke(
@@ -276,7 +298,8 @@ impl App {
                 let (row, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
                 // Keep independent dimension edits at the current scale. A
                 // percentage change updates all visible rows in this frame.
-                let mut shown = form.values[i] * factor;
+                let units = self.defaults.units;
+                let mut shown = form.values[i] * factor / units.scale();
                 let before = shown;
                 stepper(
                     ui,
@@ -284,10 +307,10 @@ impl App {
                     label,
                     &mut shown,
                     layout.editable && !v.readonly,
-                    "mm",
+                    units.symbol(),
                 );
                 if shown != before {
-                    form.values[i] = shown / factor;
+                    form.values[i] = shown * units.scale() / factor;
                 }
                 if i + 1 < layout.labels.len() {
                     ui.add_space(if small { 6. } else { 8. });

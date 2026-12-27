@@ -2,7 +2,7 @@
 
 ## Set the Bambu Studio location
 
-Open [**Settings → Locations**](evidence/kiln-settings.png) before or after creating a project. Under **Bambu Studio executable**, choose **Browse**, or paste the program path without quotes or arguments. Select **Save changes**. This checks the location without launching Studio. Choose **Auto → Save changes** to use automatic detection again.
+Open [**Settings → Export**](evidence/kiln-settings.png) before or after creating a project. Under **Bambu Studio executable**, choose **Browse**, or paste the program path without quotes or arguments. Select **Save changes**. This checks the location without launching Studio. Choose **Auto → Save changes** to use automatic detection again.
 
 - **Ubuntu** accepts an executable AppImage, an installed program such as `bambu-studio` on your search path, or a Flatpak launcher. If you use an AppImage, make sure it has permission to run.
 - **macOS** accepts the Bambu Studio app bundle or its executable.
@@ -19,7 +19,7 @@ An existing **Remember path** setting carries over. A nonempty `LAYERWORK_STUDIO
 
 ## Printer defaults
 
-In **Settings → Printer defaults**, select a printer, choose the nozzle diameter and build surface, and save. Set up each printer you use. A new project remembers these settings. Existing projects keep the hardware saved with their checkpoints. A printer with no saved setup starts with a 0.4 mm nozzle and Textured PEI Plate.
+In **Printers**, select a printer, choose the nozzle diameter and build surface, and save. Set up each printer you use. A new project remembers these settings. Existing projects keep the hardware saved with their checkpoints. A printer with no saved setup starts with a 0.4 mm nozzle and Textured PEI Plate.
 
 [Compare all 16 printers, plate sizes, exclusions and supported surfaces.](printers.md) The menu shows unavailable surfaces in gray. Check the physical nozzle and plate before slicing. When linking filaments, use a saved process with the same hardware.
 

@@ -1,6 +1,6 @@
 # Choose a Bambu Lab printer
 
-Open **Settings → Printer defaults**. Choose your printer, nozzle and build surface, then select **Save changes**. Repeat for any other machines you use. The last printer you save is selected for new projects.
+Open **Printers**. Choose your printer, nozzle and build surface, then select **Save changes**. Repeat for any other machines you use. The last printer you save is selected for new projects.
 
 ![The printer menu shows each model’s printable dimensions and opens on the current printer](evidence/printer-catalog.png)
 

@@ -1,5 +1,6 @@
 use super::*;
 use layerwork_domain::{Anchor, Axis, Edit, FitOptions, Part, Placement};
+use preferences::Units;
 use uuid::Uuid;
 
 pub(super) struct Tools {
@@ -64,16 +65,16 @@ impl Default for Tools {
     }
 }
 
-fn distance(ui: &mut egui::Ui, label: &str, value: &mut f64) {
+fn distance(ui: &mut egui::Ui, units: Units, label: &str, value: &mut f64) {
     ui.horizontal(|ui| {
         ui.label(label);
-        ui.add(egui::DragValue::new(value).speed(0.1).suffix(" mm"));
+        ui.add(units.input(value));
     });
 }
 
-fn xyz(ui: &mut egui::Ui, values: &mut [f64; 3]) {
+fn xyz(ui: &mut egui::Ui, units: Units, values: &mut [f64; 3]) {
     for (label, v) in ["X", "Y", "Z"].into_iter().zip(values) {
-        distance(ui, label, v);
+        distance(ui, units, label, v);
     }
 }
 
@@ -88,35 +89,35 @@ fn name(shape: &Shape) -> &'static str {
         _ => "Mesh",
     }
 }
-fn dimensions(ui: &mut egui::Ui, shape: &mut Shape) {
+fn dimensions(ui: &mut egui::Ui, units: Units, shape: &mut Shape) {
     match shape {
-        Shape::Box { size } => xyz(ui, size),
+        Shape::Box { size } => xyz(ui, units, size),
         Shape::Cylinder {
             diameter_mm,
             height_mm,
         } => {
-            distance(ui, "Diameter", diameter_mm);
-            distance(ui, "Height", height_mm);
+            distance(ui, units, "Diameter", diameter_mm);
+            distance(ui, units, "Height", height_mm);
         }
-        Shape::Sphere { diameter_mm } => distance(ui, "Diameter", diameter_mm),
+        Shape::Sphere { diameter_mm } => distance(ui, units, "Diameter", diameter_mm),
         Shape::Pin(pin) => {
-            distance(ui, "Shank Ø", &mut pin.shank_mm);
-            distance(ui, "Head Ø", &mut pin.head_mm);
-            distance(ui, "Lip", &mut pin.lip_mm);
-            distance(ui, "Slot", &mut pin.slot_mm);
+            distance(ui, units, "Shank Ø", &mut pin.shank_mm);
+            distance(ui, units, "Head Ø", &mut pin.head_mm);
+            distance(ui, units, "Lip", &mut pin.lip_mm);
+            distance(ui, units, "Slot", &mut pin.slot_mm);
         }
         Shape::Clip { tongue_mm, peg_mm } => {
-            distance(ui, "Tongue", tongue_mm);
-            distance(ui, "Peg Ø", peg_mm);
+            distance(ui, units, "Tongue", tongue_mm);
+            distance(ui, units, "Peg Ø", peg_mm);
         }
         Shape::Extrude { outline, height_mm } => {
-            ui.label("Closed outline · X and Y in mm");
+            ui.label("Closed outline · X and Y");
             let mut remove = None;
             let can_remove = outline.len() > 3;
             for (i, point) in outline.iter_mut().enumerate() {
                 ui.horizontal_wrapped(|ui| {
                     for value in point.iter_mut() {
-                        ui.add(egui::DragValue::new(value).speed(0.25));
+                        ui.add(units.input(value));
                     }
                     if can_remove && ui.button("−").clicked() {
                         remove = Some(i);
@@ -131,27 +132,27 @@ fn dimensions(ui: &mut egui::Ui, shape: &mut Shape) {
                 let b = outline[outline.len() - 1];
                 outline.push([(b[0] + a[0]) / 2., (b[1] + a[1]) / 2.]);
             }
-            distance(ui, "Extrude", height_mm);
+            distance(ui, units, "Extrude", height_mm);
         }
-        Shape::Oriented { source, .. } => dimensions(ui, source),
+        Shape::Oriented { source, .. } => dimensions(ui, units, source),
         Shape::Boolean {
             base,
             tool,
             tool_placement,
             ..
         } => {
-            ui.collapsing("Base dimensions", |ui| dimensions(ui, base));
+            ui.collapsing("Base dimensions", |ui| dimensions(ui, units, base));
             ui.collapsing("Tool dimensions", |ui| {
-                dimensions(ui, tool);
+                dimensions(ui, units, tool);
                 ui.label("Tool position relative to base");
-                xyz(ui, &mut tool_placement.xyz);
+                xyz(ui, units, &mut tool_placement.xyz);
             });
         }
         Shape::Section {
             source, offset_mm, ..
         } => {
-            distance(ui, "Section offset", offset_mm);
-            ui.collapsing("Original dimensions", |ui| dimensions(ui, source));
+            distance(ui, units, "Section offset", offset_mm);
+            ui.collapsing("Original dimensions", |ui| dimensions(ui, units, source));
         }
         Shape::Mesh(_) => {
             ui.label("Imported mesh · original dimensions retained");
@@ -173,7 +174,7 @@ impl Tools {
         self.spacing = design.scene.spacing_mm;
         self.clearance = design.clearance.clone();
     }
-    fn create(&mut self, ui: &mut egui::Ui, view: &View) -> Option<Edit> {
+    fn create(&mut self, units: Units, ui: &mut egui::Ui, view: &View) -> Option<Edit> {
         let mut edit = None;
         egui::CollapsingHeader::new("Create part")
             .default_open(view.objects.is_empty())
@@ -211,7 +212,7 @@ impl Tools {
                         }
                     });
                 field(ui, "Part name (optional)", &mut self.name);
-                dimensions(ui, &mut self.new_shape);
+                dimensions(ui, units, &mut self.new_shape);
                 if primary(ui, "Preview new part") {
                     let part_name = if self.name.trim().is_empty() {
                         format!("{} {}", name(&self.new_shape), view.objects.len() + 1)
@@ -239,7 +240,13 @@ impl Tools {
         edit
     }
 
-    fn selected(&mut self, ui: &mut egui::Ui, view: &View, index: usize) -> Option<Edit> {
+    fn selected(
+        &mut self,
+        units: Units,
+        ui: &mut egui::Ui,
+        view: &View,
+        index: usize,
+    ) -> Option<Edit> {
         let part = view.design.scene.parts.get(index)?;
         let id = &part.id;
         if self.editing.as_ref() != Some(id) {
@@ -271,7 +278,7 @@ impl Tools {
                         part.placement.scale * 100.
                     ));
                 }
-                dimensions(ui, shape);
+                dimensions(ui, units, shape);
                 if ui.button("Preview dimensions").clicked() {
                     edit = Some(Edit::Reshape {
                         id: id.clone(),
@@ -282,7 +289,7 @@ impl Tools {
         }
         ui.collapsing("Position and copies", |ui| {
             ui.label("Position in plate coordinates");
-            xyz(ui, &mut self.transform.xyz);
+            xyz(ui, units, &mut self.transform.xyz);
             ui.add(
                 egui::DragValue::new(&mut self.transform.rotation_deg)
                     .speed(1.)
@@ -305,7 +312,7 @@ impl Tools {
             }
             ui.separator();
             ui.label("Offset for copy");
-            xyz(ui, &mut self.offset);
+            xyz(ui, units, &mut self.offset);
             if ui.button("Preview duplicate").clicked() {
                 edit = Some(Edit::Duplicate {
                     id: id.clone(),
@@ -328,7 +335,7 @@ impl Tools {
                 });
             }
             ui.label("Cut from the low end of the selected axis");
-            distance(ui, "Offset", &mut self.split);
+            distance(ui, units, "Offset", &mut self.split);
             if ui.button("Preview split").clicked() {
                 edit = Some(Edit::Split {
                     id: id.clone(),
@@ -361,9 +368,10 @@ impl Tools {
                             - reference.bounds[1][i])
                             * 0.5
                     });
-                    let [x, y, z] = delta;
-                    ui.label(format!("Center distance {:.2} mm", x.hypot(y).hypot(z)));
-                    ui.label(format!("ΔXYZ · {x:.2}, {y:.2}, {z:.2} mm"));
+                    let [x, y, z] = delta.map(|d| d / units.scale());
+                    let unit = units.symbol();
+                    ui.label(format!("Center distance {:.3} {unit}", x.hypot(y).hypot(z)));
+                    ui.label(format!("ΔXYZ · {x:.3}, {y:.3}, {z:.3} {unit}"));
                 }
                 ui.horizontal_wrapped(|ui| {
                     for (op, label) in [
@@ -401,8 +409,9 @@ impl Tools {
 
 impl App {
     pub(super) fn operations(&mut self, ui: &mut egui::Ui, view: &View) {
-        let add = self.tools.create(ui, view);
-        let selected = self.tools.selected(ui, view, self.selected);
+        let units = self.defaults.units;
+        let add = self.tools.create(units, ui, view);
+        let selected = self.tools.selected(units, ui, view, self.selected);
         if let Some(edit) = add.or(selected) {
             let action = match &edit {
                 Edit::Add(_) => "Preview new part",
@@ -420,15 +429,15 @@ impl App {
             self.stage(action, move |b| b.edit_preview(edit));
         }
         ui.collapsing("Arrange and clearances", |ui| {
-            distance(ui, "Spacing", &mut self.tools.spacing);
-            distance(ui, "Brim", &mut self.tools.clearance.brim_mm);
+            distance(ui, units, "Spacing", &mut self.tools.spacing);
+            distance(ui, units, "Brim", &mut self.tools.clearance.brim_mm);
             let mut remove = None;
             for (idx, (low, high)) in self.tools.clearance.reserved.iter_mut().enumerate() {
                 ui.label(format!("Reserved area {} · min/max XY", idx + 1));
                 for point in [low, high] {
                     ui.horizontal_wrapped(|ui| {
                         for coord in point {
-                            ui.add(egui::DragValue::new(coord).speed(0.5));
+                            ui.add(units.input(coord));
                         }
                     });
                 }
