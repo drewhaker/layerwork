@@ -300,6 +300,7 @@ impl App {
         let mut footer = zone(ui, "composer", rect(bounds, 0., h - footer, w, footer));
         self.composer(&mut footer, compact, logging);
         self.conversation_dialog(ui.ctx());
+        self.reuse_window(ui.ctx(), v);
     }
 
     fn thread_ui(&mut self, ui: &mut Ui, v: &View) {

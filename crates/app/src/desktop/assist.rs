@@ -9,6 +9,7 @@ mod library;
 pub(crate) mod policy;
 mod provider;
 pub(super) use provider::Provider;
+mod reuse;
 mod send;
 use send::SendTarget;
 mod weekly;
@@ -57,6 +58,7 @@ struct Flight {
 }
 #[derive(Default)]
 pub(super) struct Assistant {
+    reuse: Option<reuse::Offer>,
     pub(super) log: diagnostics::Log,
     weekly: weekly::Meter,
     choice: provider::Choice,
@@ -914,6 +916,9 @@ impl App {
         self.assistant.focus_prompt = true;
     }
     fn submit_request(&mut self) {
+        self.submit_design(true);
+    }
+    fn submit_design(&mut self, suggest: bool) {
         let trace = self.assistant.send_trace();
         if self.busy {
             trace.blocked("A project operation is running");
@@ -953,6 +958,10 @@ impl App {
                 return;
             }
         };
+        if suggest && photos.is_empty() && self.offer_reuse(&input) {
+            trace.succeed("Local model match offered");
+            return;
+        }
         if photos.is_empty() && self.offer_help(&input, &trace) {
             return;
         }
