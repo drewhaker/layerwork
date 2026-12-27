@@ -226,7 +226,13 @@ impl Editor {
             part.placement.xyz = super::modeling::starting_position(&b.design, right, bounds);
             Edit::Add(part)
         };
+        let part_id = match &edit {
+            Edit::Add(part) => part.id.clone(),
+            Edit::Reshape { id, .. } => id.clone(),
+            _ => unreachable!(),
+        };
         let mut review = b.edit_preview(edit)?;
+        review.next.cad_sources.insert(part_id, self.source.clone());
         review.title = "Preview CadQuery parameters".into();
         Ok(review)
     }
@@ -386,6 +392,7 @@ mod tests {
         bench.reload()?;
         let part = &bench.design.scene.parts[0];
         let id = part.id.clone();
+        assert_eq!(bench.design.cad_sources[&id], editor.source);
         let mut again = Editor::from_part(part).unwrap();
         assert_eq!(again.source, editor.source);
         again.values[0] = 21.;
@@ -393,6 +400,12 @@ mod tests {
         let review = again.review(&bench)?;
         bench.accept(review)?;
         assert_eq!(bench.design.scene.parts[0].id, id);
+        assert_eq!(bench.design.cad_sources[&id], again.source);
+        bench.design.duplicate_plate()?;
+        assert_eq!(bench.design.cad_sources.len(), 2);
+        bench.design.remove_plate()?;
+        assert_eq!(bench.design.cad_sources.len(), 1);
+        assert_eq!(bench.design.cad_sources[&id], again.source);
         Ok(())
     }
 }

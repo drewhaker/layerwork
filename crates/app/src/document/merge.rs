@@ -150,6 +150,7 @@ fn changes(main: &Design, merged: &Design) -> Vec<String> {
 #[derive(Clone, Copy, PartialEq)]
 struct Item<'a> {
     part: Option<(usize, &'a Part)>,
+    cad: Option<&'a String>,
     hash: Option<&'a String>,
     key: Option<&'a String>,
     source: Option<&'a Source>,
@@ -163,6 +164,7 @@ fn items<'a>(design: &'a Design, plates: &Plates<'a>) -> BTreeMap<&'a str, Item<
     let mut result = BTreeMap::new();
     let item = |id: &str, part| Item {
         part,
+        cad: design.cad_sources.get(id),
         hash: design.sources.get(id),
         key: design.origin_refs.get(id),
         source: design.source(id),
@@ -202,6 +204,9 @@ fn describe(item: Option<Item<'_>>, d: &Design) -> String {
         if let Some(scale) = src.scale_mm {
             source.push_str(&format!("\n{scale} mm per unit"));
         }
+    }
+    if item.cad.is_some() {
+        source.push_str("\nCadQuery template");
     }
     if let Some(hash) = item.hash {
         source.push_str(&format!("\nSource {}", hash.get(..8).unwrap_or(hash)));
@@ -248,6 +253,9 @@ fn describe(item: Option<Item<'_>>, d: &Design) -> String {
 }
 
 fn attach(next: &mut Design, id: &str, item: Item<'_>) -> Result<()> {
+    if let Some(source) = item.cad {
+        next.cad_sources.insert(id.to_owned(), source.clone());
+    }
     if let Some(hash) = item.hash {
         next.sources.insert(id.to_owned(), hash.clone());
     }

@@ -162,6 +162,9 @@ pub struct Design {
     // Source bytes are content-addressed. The same bytes can arrive twice
     // with different licenses, attribution, retrieval dates or STL scales.
     pub sources: BTreeMap<String, String>,
+    // Archival text only. Geometry is always evaluated from the typed recipe.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cad_sources: BTreeMap<String, String>,
     #[serde(default)]
     origins: BTreeMap<String, Source>,
     // One immutable attribution record per import, referenced by each part
@@ -195,6 +198,7 @@ impl Design {
             active: 0,
             profiles: BTreeMap::from([(filament.id.clone(), filament)]),
             sources: BTreeMap::new(),
+            cad_sources: BTreeMap::new(),
             origins: BTreeMap::new(),
             origin_refs: BTreeMap::new(),
             process: None,
@@ -303,6 +307,11 @@ impl Design {
 
     pub fn validate(&self) -> Result<()> {
         self.hardware.validate()?;
+        ensure!(
+            self.cad_sources.len() <= 512 * MAX_PLATES
+                && self.cad_sources.values().all(|s| s.len() <= 2048),
+            "CadQuery source exceeds project limits"
+        );
         ensure!(
             self.concept.as_ref().is_none_or(Concept::valid),
             "Invalid concept dimensions or description"
@@ -593,6 +602,9 @@ impl Design {
 
     fn inherit_part(&mut self, original: &str, copy: &str) {
         self.copy_source(original, copy);
+        if let Some(source) = self.cad_sources.get(original).cloned() {
+            self.cad_sources.insert(copy.into(), source);
+        }
         if let Some(plan) = self.colors.get(original).cloned() {
             self.colors.insert(copy.into(), plan);
         }
@@ -685,6 +697,13 @@ impl Design {
             }
             _ => None,
         };
+        let obsolete = match &edit {
+            Edit::Reshape { id, .. } | Edit::Remove { id } | Edit::Split { id, .. } => {
+                vec![id.clone()]
+            }
+            Edit::Boolean { target, tool, .. } => vec![target.clone(), tool.clone()],
+            _ => Vec::new(),
+        };
         let removed = match &edit {
             Edit::Assign { id, .. } => Some((id.clone(), false)),
             Edit::Remove { id } => Some((id.clone(), true)),
@@ -707,6 +726,9 @@ impl Design {
         .map_err(anyhow::Error::msg)?
         .apply(&mut self.scene)
         .map_err(anyhow::Error::msg)?;
+        for id in obsolete {
+            self.cad_sources.remove(&id);
+        }
         if let Some((id, factor)) = rescaled {
             if let Some(plan) = self.colors.get_mut(&id) {
                 // Cut offsets are measured from the minimum of the placed
@@ -765,6 +787,7 @@ impl Design {
         for part in std::mem::take(&mut self.scene.parts) {
             self.links.remove(&part.id);
             self.colors.remove(&part.id);
+            self.cad_sources.remove(&part.id);
             self.set_source(&part.id, None, None);
         }
         self.remove_empty()
