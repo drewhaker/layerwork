@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33.0-rc1 · 2026-12-27
+
+- Adjust geometry memory in Settings → Advanced. The gauge covers this computer’s full physical RAM and shows estimated input and result triangle limits. Automatic adapts to the device.
+- Keep new desktop and assistant edits within the selected limits. Preserve large results as exact meshes for reopening across computers and distinguish memory limits from dense intersections in diagnostics.
+
 ## 0.32.0-rc1 · 2026-12-27
 
 - Count only relevant faces when estimating work for repeated joins. Separated copies of detailed mounts can now share one base without losing surface detail.

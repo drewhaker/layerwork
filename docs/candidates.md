@@ -1,6 +1,6 @@
 # Layerwork candidate testing
 
-The tags are cumulative snapshots of `develop`. Start with **0.32.0-rc1** for the combined app. Use an earlier tag to isolate a regression. Keep a backup and work on sample projects. Newer project formats may open read-only in older builds.
+The tags are cumulative snapshots of `develop`. Start with **0.33.0-rc1** for the combined app. Use an earlier tag to isolate a regression. Keep a backup and work on sample projects. Newer project formats may open read-only in older builds.
 
 ## Start without installing
 
@@ -17,11 +17,12 @@ A second copy of each build is available from a successful [candidate workflow](
 
 ## First pass
 
-1. Create a blank project. Open the inspector and choose **New CadQuery part**. Enter `slotted pin 18 24 3`. Choose the template, preview, apply, and save a checkpoint. Change the diameter to 21 mm, apply and save another checkpoint.
-2. Compare the two revisions in Overlay and Side by side. Check that the pin has the same identity and its diameter increased by 3 mm. Return to the latest revision. Duplicate the plate and undo its removal.
-3. Save a standalone 3MF. Import it into a fresh project, inspect mappings and cancel. Repeat and confirm. Reopen both projects and check their original parts and materials.
-4. In a separate blank project, exit brainstorming if open and ask Assistant to make a six-jar rack. Cancel the offer. Try it again and discard the import preview. The project should still be empty. Finally approve the preview and check the source and license. **Start from scratch** continues to ordinary assistant routing and can require a provider.
-5. Close and relaunch the same candidate. Check the last applied draft, recovery message, branch and selected printer. Open Diagnostics and preview a local report before exporting it.
+1. In **Settings → Advanced**, check [Geometry memory](modeling.md#geometry-memory). Drag to 100% to check the total physical RAM and warning, then choose **Cancel**. Save a lower value, restart and check it persists. Return to **Automatic** before the remaining checks.
+2. Create a blank project. Open the inspector and choose **New CadQuery part**. Enter `slotted pin 18 24 3`. Choose the template, preview, apply, and save a checkpoint. Change the diameter to 21 mm, apply and save another checkpoint.
+3. Compare the two revisions in Overlay and Side by side. Check that the pin has the same identity and its diameter increased by 3 mm. Return to the latest revision. Duplicate the plate and undo its removal.
+4. Save a standalone 3MF. Import it into a fresh project, inspect mappings and cancel. Repeat and confirm. Reopen both projects and check their original parts and materials.
+5. In a separate blank project, exit brainstorming if open and ask Assistant to make a six-jar rack. Cancel the offer. Try it again and discard the import preview. The project should still be empty. Finally approve the preview and check the source and license. **Start from scratch** continues to ordinary assistant routing and can require a provider.
+6. Close and relaunch the same candidate. Check the last applied draft, recovery message, branch and selected printer. Open Diagnostics and preview a local report before exporting it.
 
 ## Release order and parallel work
 
@@ -40,6 +41,7 @@ Each row lists the work that joined at that tag. A plus sign separates workstrea
 | 0.30.0-rc1 | #38 + #41 | Review [3MF mappings](import-review.md), then reimport a changed source on a branch. Edit a [parametric part](parameters.md) and reject invalid source. |
 | 0.31.0-rc1 | #39 + #42 | Check the rack reuse prompt and measure a knob from [reference photos](media.md). Confirm the bore before opening parameters. |
 | 0.32.0-rc1 | Pattern follow-up | Join two separated copies of a detailed feature into the same base. Reopen the 3MF. Check the reported position for a rejected copy. |
+| 0.33.0-rc1 | Memory follow-up | Confirm the memory gauge follows local RAM. Check the limits for new joins, cuts, splits and patterns. Lower the allowance and reopen an existing design. |
 
 ## Scope to verify before promotion
 
