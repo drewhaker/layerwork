@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, VecDeque};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Base {
+    editor: uuid::Uuid,
     project: String,
     pub head: String,
     pub branch: String,
@@ -16,7 +17,8 @@ pub struct Base {
 
 impl Base {
     pub fn same_revision(&self, other: &Self) -> bool {
-        self.project == other.project
+        self.editor == other.editor
+            && self.project == other.project
             && self.branch == other.branch
             && self.head == other.head
             && self.generation == other.generation
@@ -26,7 +28,8 @@ impl Base {
     /// for the in-flight request returning to this same saved revision.
     /// The full content hash is still checked before use.
     pub fn reopened(&mut self, current: &Self) {
-        if self.project == current.project
+        if self.editor == current.editor
+            && self.project == current.project
             && self.branch == current.branch
             && self.head == current.head
         {
@@ -122,6 +125,7 @@ struct Action {
 
 #[derive(Default)]
 pub struct EditHistory {
+    editor: std::sync::OnceLock<uuid::Uuid>,
     generation: u64,
     past: VecDeque<Action>,
     future: Vec<Action>,
@@ -184,6 +188,7 @@ impl Bench {
 
     pub fn base(&self) -> Result<Base> {
         Ok(Base {
+            editor: *self.edits.editor.get_or_init(uuid::Uuid::new_v4),
             project: self.project.id().into(),
             head: self.project.head()?,
             branch: self.project.branch()?,
@@ -382,6 +387,21 @@ impl Bench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn approval_cannot_move_to_a_reopened_editor() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("rack");
+        let first = Bench::create(&path, true, temp.path())?;
+        let stale = first.restore_preview("main")?;
+        let original = first.design.bytes()?;
+        drop(first);
+        let mut next = Bench::open(&path, temp.path())?;
+        assert_eq!(next.design.bytes()?, original);
+        assert!(next.accept(stale).is_err());
+        assert_eq!(next.design.bytes()?, original);
+        assert!(next.project.draft()?.is_none());
+        Ok(())
+    }
     #[test]
     fn approval_binds_the_project_head_and_generation() -> Result<()> {
         let tmp = tempfile::tempdir()?;

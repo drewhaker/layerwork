@@ -87,6 +87,7 @@ impl Assistant {
         if self.flight.is_some() || self.packet.is_some() || self.response.is_some() {
             return Err(blocked("A request is already running."));
         }
+        self.check_route(packet.request.intent)?;
         if self.send_target().map_err(blocked)? != target {
             return Err(blocked(
                 "The account, model or checkpoint changed. Press Send to use the current selection.",
