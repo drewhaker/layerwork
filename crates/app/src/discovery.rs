@@ -111,6 +111,18 @@ impl Catalog {
 }
 
 pub fn add_metadata(source: &mut Source, metadata: layerwork_import::Metadata) {
+    if source.version.is_empty() && plain(&metadata.version, 128) {
+        source.version = metadata.version;
+    }
+    for (field, value) in [
+        (&mut source.printer, metadata.printer),
+        (&mut source.filament, metadata.filament),
+        (&mut source.process, metadata.process),
+    ] {
+        if field.is_empty() && plain(&value, 512) {
+            *field = value;
+        }
+    }
     if source.author.is_empty() && plain(&metadata.designer, 256) {
         source.author = metadata.designer;
     }
@@ -415,6 +427,7 @@ mod tests {
                 designer: "Studio".into(),
                 license: "CC BY 4.0".into(),
                 origin: "file:///etc/local".into(),
+                ..Default::default()
             },
         );
         assert_eq!(record.author, "Studio");
@@ -426,6 +439,7 @@ mod tests {
                 designer: "Other".into(),
                 license: "Other".into(),
                 origin: "https://www.thingiverse.com/thing:123?private=value".into(),
+                ..Default::default()
             },
         );
         assert_eq!(record.author, "Studio");

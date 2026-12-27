@@ -9,6 +9,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+mod mappings;
 mod package;
 mod step;
 mod threemf;
@@ -30,6 +31,18 @@ pub struct Metadata {
     pub designer: String,
     pub license: String,
     pub origin: String,
+    pub printer: String,
+    pub filament: String,
+    pub process: String,
+    pub version: String,
+    /// One entry per expanded mesh. Plate 0 denotes the first source plate.
+    pub assignments: Vec<Assignment>,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct Assignment {
+    pub plate: usize,
+    pub color: Option<String>,
 }
 
 #[derive(Debug)]

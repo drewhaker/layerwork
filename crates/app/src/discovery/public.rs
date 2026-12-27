@@ -172,6 +172,7 @@ impl Listing {
     }
     pub fn source(self) -> Source {
         Source {
+            version: self.index.version.into(),
             author: self.author.into(),
             license: self.license.into(),
             url: self.url(),
@@ -247,6 +248,13 @@ mod tests {
         for item in all() {
             let result = item.download(&AtomicBool::new(false)).unwrap();
             assert!(!result.parts.is_empty(), "{}", item.file);
+            if item.index.repo == "prusa3d/PrusaSlicer" {
+                assert!(
+                    !result.metadata.printer.is_empty()
+                        && !result.metadata.filament.is_empty()
+                        && !result.metadata.process.is_empty()
+                );
+            }
         }
     }
 }

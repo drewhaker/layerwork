@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 #[cfg(test)]
 pub(crate) mod gallery;
+mod import_review;
 mod native;
 pub(crate) mod sample;
 mod slots;
@@ -352,75 +353,6 @@ impl Bench {
         self.review_import(plate, path, scale, source, input)
     }
 
-    pub fn review_import(
-        &self,
-        plate: usize,
-        path: &Path,
-        scale: f64,
-        mut source: crate::document::Source,
-        input: layerwork_import::Imported,
-    ) -> Result<crate::review::Review> {
-        let mut design = self.design.clone();
-        design.select(plate)?;
-        crate::discovery::add_metadata(&mut source, input.metadata);
-        let hash = layerwork_storage::digest(&input.bytes);
-        let first = design.scene.parts.len();
-        let mut warnings = input.warnings;
-        source.file_name = path
-            .file_name()
-            .context("Missing file name")?
-            .to_string_lossy()
-            .into_owned();
-        if source.file_name.to_ascii_lowercase().ends_with(".stl") {
-            source.scale_mm = Some(scale);
-            if scale != 1. {
-                warnings.push(format!("STL scale · {scale} mm per file unit"));
-            }
-        }
-        source.warnings = warnings.clone();
-        if !source.url.is_empty() || !source.author.is_empty() || !source.license.is_empty() {
-            let mut details = [
-                &source.url,
-                &source.author,
-                &source.license,
-                &source.restrictions,
-            ]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .cloned()
-            .collect::<Vec<_>>();
-            if !source.retrieved.is_empty() {
-                details.push(format!("Retrieved {}", source.retrieved));
-            }
-            warnings.push(details.join(" · "));
-        }
-        let file_name = source.file_name.clone();
-        let record = design.register_source(source);
-        let material = design.starter_material();
-        for item in input.parts {
-            let part = mesh_part(item.mesh, item.name, material.clone());
-            design.set_source(&part.id, Some(hash.clone()), Some(record.clone()));
-            design.scene.parts.push(part);
-        }
-        let mut min = [f64::INFINITY; 3];
-        let mut max = [f64::NEG_INFINITY; 3];
-        for part in &design.scene.parts[first..] {
-            let bounds = part.bounds().map_err(anyhow::Error::msg)?;
-            for i in 0..3 {
-                min[i] = min[i].min(bounds.min[i]);
-                max[i] = max[i].max(bounds.max[i]);
-            }
-        }
-        let [w, d, h] = std::array::from_fn(|i| max[i] - min[i]);
-        let count = design.scene.parts.len() - first;
-        ensure!(count > 0, "This file contains no printable objects");
-        let parts = if count == 1 { "part" } else { "parts" };
-        let title = format!("Import {file_name} · {count} {parts} · {w:.2} × {d:.2} × {h:.2} mm");
-        let mut review = crate::review::Review::new(self, title, design)?;
-        review.assets.push(input.bytes);
-        review.warnings = warnings;
-        Ok(review)
-    }
     pub fn pins(&mut self) -> Result<()> {
         let mut design = self.design.clone();
         let id = design

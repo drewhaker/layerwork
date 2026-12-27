@@ -89,6 +89,10 @@ fn source(ui: &mut Ui, source: &crate::document::Source) {
     }
     for (label, detail) in [
         ("Designer", &source.author),
+        ("Source version", &source.version),
+        ("Original printer", &source.printer),
+        ("Original filament", &source.filament),
+        ("Original process", &source.process),
         ("License", &source.license),
         ("Terms", &source.restrictions),
         ("Retrieved", &source.retrieved),
