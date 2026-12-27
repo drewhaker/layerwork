@@ -872,6 +872,21 @@ impl App {
         });
     }
 
+    pub(super) fn ask_for_repair(&mut self, errors: &[String]) {
+        self.panel = Panel::Assistant;
+        if self.assistant.input.prompt.is_empty() {
+            self.assistant.input.prompt = format!(
+                "Suggest a repair for the active plate. Keep dimensions unchanged. {}",
+                errors
+                    .iter()
+                    .take(4)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            );
+        }
+        self.assistant.focus_prompt = true;
+    }
     fn submit_request(&mut self) {
         let trace = self.assistant.send_trace();
         if self.busy {

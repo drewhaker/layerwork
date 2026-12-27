@@ -501,6 +501,7 @@ impl App {
                 if fit { INK } else { good },
             );
         }
+        let (mut repair, mut ask) = (false, false);
         let health = hit(ui, "check fit", status_area, "Check print volume")
             .on_hover_text(format!("{status} · Check print volume"));
         popup(ui, &health, 335., |ui| {
@@ -521,6 +522,10 @@ impl App {
             if !fit {
                 ui.separator();
                 ui.label(strong("Validation results", 19.));
+                if can_edit {
+                    repair = ui.button("Preview fix").clicked();
+                    ask = ui.button("Ask Assistant").clicked();
+                }
                 ui.weak(format!("Plate {} · {}", design.plate(), sheet.errors.len()));
                 egui::ScrollArea::vertical()
                     .max_height(220.)
@@ -635,6 +640,12 @@ impl App {
                     self.undo_edit();
                 }
             }
+        }
+        if repair {
+            self.preview_repair();
+        }
+        if ask {
+            self.ask_for_repair(&v.fit);
         }
         if let Some(n) = switch {
             self.select_plate(n);
