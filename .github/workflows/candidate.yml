@@ -29,22 +29,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential libocct-data-exchange-dev pkg-config
       - uses: ./.github/actions/rust
-      - name: Package a standalone Linux test build
+      - name: Package an Ubuntu test build
         env:
           CARGO_NET_OFFLINE: 'true'
         run: |
           set -euo pipefail
-          python3 packaging/build-release.py
-          mkdir -p candidate
-          cp target/release/layerwork candidate/
-          cp LICENSE NOTICE candidate/
-          git rev-parse HEAD > candidate/COMMIT
-          cd candidate
-          sha256sum layerwork > SHA256SUMS
-          tar czf "../Layerwork-$GITHUB_REF_NAME-linux-x86_64.tar.gz" layerwork LICENSE NOTICE COMMIT SHA256SUMS
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          ./packaging/build-deb.sh
+          git rev-parse HEAD > dist/COMMIT
+          (cd dist && sha256sum *.deb > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Layerwork-${{ github.ref_name }}-linux-x86_64
-          path: Layerwork-*-linux-x86_64.tar.gz
+          path: dist/
           if-no-files-found: error
           retention-days: 14

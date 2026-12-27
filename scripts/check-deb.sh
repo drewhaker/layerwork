@@ -3,9 +3,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 version=$(awk -F '"' '/^version = "/ {print $2; exit}' crates/app/Cargo.toml)
+debian_version=$(printf '%s' "$version" | sed 's/-rc/~rc/')
 pkg=${1:-"dist/layerwork_${version}_amd64.deb"}
 [ "$(dpkg-deb -f "$pkg" Package)" = layerwork ]
-[ "$(dpkg-deb -f "$pkg" Version)" = "$version" ]
+[ "$(dpkg-deb -f "$pkg" Version)" = "$debian_version" ]
 [ "$(dpkg-deb -f "$pkg" Architecture)" = amd64 ]
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT

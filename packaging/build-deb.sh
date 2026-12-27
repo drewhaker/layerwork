@@ -11,6 +11,8 @@ if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
 fi
 python3 packaging/build-release.py
 version=$(cargo metadata --locked --no-deps --format-version=1 | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="layerwork"))')
+# Debian orders a tilde prerelease before the corresponding stable build.
+debian_version=$(printf '%s' "$version" | sed 's/-rc/~rc/')
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 stage=$tmp/package
@@ -30,7 +32,7 @@ done
 mkdir -p "$stage/DEBIAN"
 cat >"$stage/DEBIAN/control" <<CONTROL
 Package: layerwork
-Version: $version
+Version: $debian_version
 Architecture: amd64
 Maintainer: Layerwork contributors <layerwork@localhost>
 Section: graphics
