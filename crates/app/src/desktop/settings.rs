@@ -284,8 +284,10 @@ impl App {
                     ui.label("Open a project to check the active plate.");
                 }
                 ui.label("Review all selected plates before export.");
+                ui.collapsing("Advanced", |ui| self.verification_ui(ui));
             }
             Section::Diagnostics => {
+                self.verification_ui(ui);
                 self.integration_preferences(ui);
                 ui.label(concat!("Layerwork ", env!("CARGO_PKG_VERSION")));
                 let label = if self.log.is_enabled() {
