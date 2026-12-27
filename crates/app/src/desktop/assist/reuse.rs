@@ -18,6 +18,7 @@ pub(super) struct Offer {
     base: Base,
     prompt: String,
     model: Match,
+    intent: Intent,
 }
 
 fn suggest(prompt: &str) -> Option<Match> {
@@ -117,6 +118,7 @@ impl App {
             return false;
         };
         if v.readonly
+            || self.assistant.media.count() > 0
             || self.model_state.past.is_some()
             || self.assistant.checkpoint.is_some()
             || !matches!(input.intent, Intent::Auto | Intent::Design)
@@ -133,6 +135,7 @@ impl App {
             base: v.base.clone(),
             prompt: input.prompt.clone(),
             model,
+            intent: input.intent,
         });
         true
     }
@@ -142,6 +145,12 @@ impl App {
             return;
         };
         if offer.base != v.base
+            || self.assistant.input.intent != offer.intent
+            || self.assistant.dialog.is_some()
+            || self.assistant.media.count() > 0
+            || self.assistant.checkpoint.is_some()
+            || self.concept.is_some()
+            || self.model_state.past.is_some()
             || self.assistant.input.prompt != offer.prompt
             || self.preview.is_some()
         {
@@ -173,6 +182,7 @@ impl App {
                 _ => "Check the source license and sharing requirements before reuse."
             });
             ui.label("Import parts opens a preview. Confirm separately to add a copy to this plate.");
+            ui.weak(format!("Start from scratch sends your message and project context to {} · {}",self.assistant.provider().name(),self.assistant.billing()));
             ui.horizontal_wrapped(|ui| {
                 import=ui.add_enabled(!self.busy,egui::Button::new("Import parts")).clicked();
                 scratch=ui.button("Start from scratch").on_hover_text("Continue with your current message and assistant settings").clicked();

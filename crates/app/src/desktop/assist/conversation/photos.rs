@@ -75,7 +75,10 @@ impl App {
                             let ready = a.flight.is_none()
                                 && !a.reviewing()
                                 && self.preview.is_none()
-                                && self.concept.is_none();
+                                && self.concept.is_none()
+                                && self.model_state.past.is_none()
+                                && self.view.as_ref().is_some_and(|v| !v.readonly)
+                                && !self.busy;
                             let provider = a.provider().name().to_owned();
                             approved = a.media.measurements_ui(ui, &provider, ready);
                         }
@@ -156,6 +159,7 @@ impl App {
                 }
             });
         if let Some(dimensions) = approved {
+            self.cad = Some(crate::desktop::cad::Editor::knob(dimensions));
             self.assistant.media.clear();
             self.assistant.dialog = None;
             let [diameter, height, bore] = dimensions;

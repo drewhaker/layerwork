@@ -274,6 +274,7 @@ impl Assistant {
     }
 
     pub(super) fn invalidate(&mut self) {
+        self.reuse = None;
         if let Some(scan) = &mut self.scan {
             scan.reset(None);
         }

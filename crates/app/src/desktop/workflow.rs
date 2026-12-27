@@ -2698,3 +2698,68 @@ fn direct_checkpoint_honors_the_original_permission_and_undo_preserves_manual_wo
         },
     )
 }
+
+#[test]
+fn choosing_a_reusable_rack_needs_separate_confirmation() -> Result<()> {
+    isolated(
+        "choosing_a_reusable_rack_needs_separate_confirmation",
+        |_| {
+            let mut d = Desktop::new();
+            d.replace("Drawer organizer", "Sample tray");
+            d.click("Create project");
+            d.alt(Key::Num3);
+            d.replace("Ask about this plate…", "Make a six-jar rack");
+            let original = d.view().base.clone();
+            let send = crate::skin::glyph("send");
+            d.click(send);
+            d.click("Cancel");
+            assert!(d.view().base == original);
+            assert!(d.app.preview.is_none());
+            d.click(send);
+            d.click("Import parts");
+            assert!(d.view().base == original);
+            assert!(d.app.preview.is_some());
+            d.click("Discard");
+            assert!(d.view().base == original);
+            d.alt(Key::Num3);
+            d.click(send);
+            d.click("Import parts");
+            d.click("Apply preview");
+            let part = &d.view().design.scene.parts[0];
+            assert_eq!(
+                d.view().design.source(&part.id).unwrap().author,
+                "Layerwork contributors"
+            );
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn decline_reuse_continues_with_the_original_request() -> Result<()> {
+    isolated("decline_reuse_continues_with_the_original_request", |_| {
+        use serde_json::{json, Value};
+        let mut d = Desktop::new();
+        d.replace("Drawer organizer", "Another tray");
+        d.click("Create project");
+        d.alt(Key::Num3);
+        let (tx, rx) = mpsc::channel();
+        d.app.assistant.fixture(move |body, photos| {
+            assert!(photos.is_empty());
+            let request:Value = serde_json::from_str(body)?;
+            tx.send(request["request"].clone())?;
+            Ok(json!({"request_id":request["request_id"],"source_sha256":request["source_sha256"],"rationale":"Check dimensions","assumptions":[],"operations":[],"affected_ids":[]}).to_string())
+        });
+        d.draw(vec![]);
+        let original = d.view().base.clone();
+        let prompt = "Make me a six-jar rack";
+        d.replace("Ask about this plate…", prompt);
+        d.click(crate::skin::glyph("send"));
+        assert!(rx.try_recv().is_err());
+        d.click("Start from scratch");
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5))?, prompt);
+        assert!(d.view().base == original);
+        assert!(d.view().design.scene.parts.is_empty());
+        Ok(())
+    })
+}
