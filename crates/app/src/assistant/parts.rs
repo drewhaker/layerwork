@@ -9,6 +9,51 @@ pub(super) struct Operand {
     pub created_by: Option<usize>,
 }
 
+// Measure only after a rejected union, while the staged scene still contains
+// the two parts. Bounds can rule out contact, but cannot prove solid overlap.
+// Keep measurements in the UI context and the fixed cause in diagnostics.
+pub(super) fn join_hint(design: &Design, id: &str, tool_id: &str) -> Option<String> {
+    let bounds = |id: &str| {
+        design
+            .scene
+            .parts
+            .iter()
+            .find(|p| p.id == id)?
+            .bounds()
+            .ok()
+    };
+    let base = bounds(id)?;
+    let tool = bounds(tool_id)?;
+    let mut shifts = Vec::new();
+    for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
+        let low = base.min[i] - tool.max[i];
+        let high = tool.min[i] - base.max[i];
+        let (gap, direction) = if low > high {
+            (low, "+")
+        } else {
+            (high, "−")
+        };
+        if gap.abs() <= layerwork_domain::FIT_EPSILON {
+            shifts.push(format!("{direction}{axis} (bounds touch)"));
+        } else if gap > 0. {
+            let distance = if gap < 0.001 {
+                "under 0.001".to_owned()
+            } else {
+                format!("{gap:.3}")
+            };
+            shifts.push(format!("{direction}{axis} (gap {distance} mm)"));
+        }
+    }
+    Some(if shifts.is_empty() {
+        "The bounds overlap but the solids share no measurable volume. Check for openings or an offset after splitting.".into()
+    } else {
+        format!(
+            "Move the joining piece past contact toward {} in bed coordinates.",
+            shifts.join(" and ")
+        )
+    })
+}
+
 impl Request {
     pub(super) fn scope(&self, plate: usize) -> Option<(&BTreeSet<String>, bool)> {
         if plate == self.plate {

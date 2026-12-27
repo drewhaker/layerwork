@@ -111,6 +111,133 @@ fn mesh_part(id: &str, xyz: [f64; 3], shape: Shape) -> Part {
 }
 
 #[test]
+fn a_join_after_two_splits_measures_the_retained_piece_in_bed_coordinates() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut b = Bench::create(&tmp.path().join("Split"), false, tmp.path())?;
+    let mut d = b.design.clone();
+    d.scene.parts = vec![
+        mesh_part(
+            "base",
+            [20., 20., 0.],
+            Shape::Box {
+                size: [10., 10., 4.],
+            },
+        ),
+        mesh_part(
+            "source",
+            [60., 60., 0.],
+            Shape::Box {
+                size: [6., 6., 12.],
+            },
+        ),
+    ];
+    b.draft(d)?;
+    let before = b.design.bytes()?;
+    let request = make_request(&b, Intent::Auto)?;
+    let propose = |z: f64| {
+        let ops = json!([
+            {"tool":"duplicate","id":"source","as_id":"$bottom","offset_mm":[15,0,0]},
+            {"tool":"split","id":"$bottom","axis":"Z","offset_mm":4,"upper_as_id":"$middle"},
+            {"tool":"split","id":"$middle","axis":"Z","offset_mm":4,"upper_as_id":"$top"},
+            {"tool":"remove_parts","ids":["$bottom","$top"]},
+            {"tool":"move","id":"$middle","xyz":[22,22,z],"rotation_deg":0},
+            {"tool":"union","id":"base","tool_id":"$middle"}
+        ]);
+        request.interpret(&b, &reply(&request, ops, &["base", "source"]))
+    };
+    // The middle section still runs from 4 to 8 mm above the original origin.
+    for (z, hint) in [(4., "−Z (gap 4.000 mm)"), (0., "−Z (bounds touch)")] {
+        let Err(error) = propose(z) else {
+            panic!("a join without shared volume reached review");
+        };
+        let message = error.to_string();
+        assert!(
+            message.contains("Step 6") && message.contains(hint),
+            "{message}"
+        );
+        assert_eq!(
+            error.root_cause().to_string(),
+            layerwork_domain::JOIN_REQUIRES_OVERLAP
+        );
+        assert_eq!(b.design.bytes()?, before);
+    }
+    let Answer::Draft(review) = propose(-0.25)? else {
+        panic!("real overlap should produce a preview");
+    };
+    let parts = &review.next.scene.parts;
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[1], b.design.scene.parts[1]);
+    assert_eq!(parts[0].bounds().unwrap().max, [30., 30., 7.75]);
+    assert!(parts[0]
+        .placed_mesh()
+        .unwrap()
+        .surface_issues()
+        .unwrap()
+        .is_empty());
+    assert_eq!(b.design.bytes()?, before);
+    Ok(())
+}
+
+#[test]
+fn join_hints_follow_bed_axes_and_never_assume_material_inside_a_bounds_box() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut b = Bench::create(&tmp.path().join("L"), false, tmp.path())?;
+    let mut d = b.design.clone();
+    let mut base = mesh_part(
+        "bracket",
+        [40., 20., 0.],
+        Shape::Extrude {
+            outline: vec![
+                [0., 0.],
+                [10., 0.],
+                [10., 2.],
+                [2., 2.],
+                [2., 10.],
+                [0., 10.],
+            ],
+            height_mm: 3.,
+        },
+    );
+    base.placement.rotation_deg = 90.;
+    base.placement.scale = 2.;
+    d.scene.parts = vec![
+        base,
+        mesh_part("tool", [50., 8., 1.], Shape::Box { size: [3.; 3] }),
+    ];
+    b.draft(d)?;
+    let before = b.design.bytes()?;
+    let request = make_request(&b, Intent::Auto)?;
+    let join = json!({"tool":"union","id":"bracket","tool_id":"tool"});
+    let rejected = |bench: &Bench, ops| {
+        let answer = reply(&request, ops, &["bracket", "tool"]);
+        request.interpret(bench, &answer).err().unwrap().to_string()
+    };
+    let gap = rejected(&b, json!([join]));
+    assert!(
+        gap.contains("−X (gap 10.000 mm)") && gap.contains("+Y (gap 9.000 mm)"),
+        "{gap}"
+    );
+    let empty = rejected(
+        &b,
+        json!([
+            {"tool":"move","id":"tool","xyz":[25,26,1],"rotation_deg":0},join
+        ]),
+    );
+    assert!(
+        empty.contains("bounds overlap") && !empty.contains("toward"),
+        "{empty}"
+    );
+    b.solid_budget = layerwork_domain::SolidBudget::from_bytes(0);
+    let limit = rejected(&b, json!([join]));
+    assert!(
+        limit.starts_with("Solid input exceeds the triangle limit."),
+        "{limit}"
+    );
+    assert_eq!(b.design.bytes()?, before);
+    Ok(())
+}
+
+#[test]
 fn replace_nine_connectors_in_one_review_and_reopen_the_export() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("Mount");

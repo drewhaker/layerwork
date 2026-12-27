@@ -101,20 +101,19 @@ impl App {
         } else {
             more_icon(ui, &button);
         }
-        popup(ui, &button, 254., |ui| {
+        if button.clicked() {
+            self.model_state.merge_picker = None;
+        }
+        widgets::expandable_popup(ui, &button, 270., |ui| {
             if let Some(name) = rev
                 .strip_prefix("refs/heads/")
-                .filter(|s| *s != "main" && !v.readonly)
+                .filter(|_| !v.readonly && v.branches.len() > 1)
             {
-                if item(ui, "git-merge", "Merge into main", false) {
-                    self.start_merge(name);
-                }
-                if name != v.branch && item(ui, "trash-2", "Delete branch…", false) {
-                    self.start_branch_deletion(name);
-                }
+                self.branch_actions(ui, v, name, true);
                 ui.separator();
             }
             if item(ui, "eye", "View checkpoint", false) {
+                ui.memory_mut(|m| m.close_popup());
                 self.view_checkpoint(rev.clone(), v.design.plate());
             }
             for (label, icon, dialog) in [
@@ -123,6 +122,7 @@ impl App {
                 ("Compare or restore", "history", Dialog::History),
             ] {
                 if item(ui, icon, label, false) && !self.pending_preview() {
+                    ui.memory_mut(|m| m.close_popup());
                     self.open_editor(dialog);
                     self.comparison = None;
                     self.revision = projects::checkpoint::Choice::Saved {
@@ -475,6 +475,7 @@ impl App {
                     // Open after drawing the menu, so the click outside the
                     // ellipsis doesn't close it in the same frame.
                     if r.secondary_clicked() {
+                        self.model_state.merge_picker = None;
                         let id = ui.make_persistent_id(("ref menu", &rev)).with("choices");
                         ui.memory_mut(|m| m.open_popup(id));
                         ui.ctx().request_repaint();

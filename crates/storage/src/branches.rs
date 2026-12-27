@@ -184,10 +184,13 @@ impl Project {
 pub struct MergeHeads {
     pub source: String,
     pub incoming: String,
-    pub main: String,
+    pub destination: String,
+    pub target: String,
     pub base: String,
-    project: String,
     checkout: String,
+    // Bind the public fields to the reviewed project and both exact refs.
+    // Several branches can share a tip without sharing the user's approval.
+    review_key: String,
 }
 
 impl Project {
@@ -205,20 +208,28 @@ impl Project {
     }
 
     pub fn preview_merge_into_main(&self, name: &str) -> Result<MergeHeads> {
+        self.preview_merge_into(name, "main")
+    }
+
+    /// Resolve only existing local branches. Preview leaves the checkout alone.
+    pub fn preview_merge_into(&self, name: &str, destination: &str) -> Result<MergeHeads> {
         self.clean_checkout()?;
-        ensure!(name != "main", "Select a branch other than main");
-        let main = self.local_head("main")?;
+        ensure!(
+            name != destination,
+            "Choose two different branches to merge"
+        );
+        let target = self.local_head(destination)?;
         let incoming = self.local_head(name)?;
         let checkout = self.branch()?;
-        if checkout != "main" {
-            self.check_not_checked_out("main")?;
+        if checkout != destination {
+            self.check_not_checked_out(destination)?;
         }
-        if checkout != name && checkout != "main" {
+        if checkout != name && checkout != destination {
             self.check_saved(&checkout)?;
         }
-        self.check_saved("main")?;
+        self.check_saved(destination)?;
         self.check_saved(name)?;
-        let bases = line(self.root(), &["merge-base", "--all", &main, &incoming])
+        let bases = line(self.root(), &["merge-base", "--all", &target, &incoming])
             .context("These branches have no common checkpoint")?;
         ensure!(
             is_git_oid(&bases),
@@ -226,67 +237,73 @@ impl Project {
         );
         ensure!(
             bases != incoming,
-            "All checkpoints from '{name}' are already part of main"
+            "All checkpoints from '{name}' are already part of '{destination}'"
         );
+        let review_key = digest(&serde_json::to_vec(&(
+            self.id(),
+            name,
+            &incoming,
+            destination,
+            &target,
+            &bases,
+        ))?);
         Ok(MergeHeads {
             source: name.into(),
             incoming,
-            main,
+            destination: destination.into(),
+            target,
             base: bases,
-            project: self.id().into(),
             checkout,
+            review_key,
         })
+    }
+
+    pub fn merge_into_main(&self, reviewed: &MergeHeads, scene: &[u8]) -> Result<String> {
+        ensure!(
+            reviewed.destination == "main",
+            "Preview a merge into main first."
+        );
+        self.merge_into(reviewed, scene)
     }
 
     /// Prepare a two-parent commit in an isolated index. Until both reviewed
     /// branch refs are locked and verified the checkout stays at its old tip.
-    pub fn merge_into_main(&self, reviewed: &MergeHeads, scene: &[u8]) -> Result<String> {
+    pub fn merge_into(&self, reviewed: &MergeHeads, scene: &[u8]) -> Result<String> {
         self.check_head()?;
         self.recover_pending()?;
         ensure!(
-            self.preview_merge_into_main(&reviewed.source)? == *reviewed,
+            self.preview_merge_into(&reviewed.source, &reviewed.destination)? == *reviewed,
             "The branches changed. Preview the merge again."
         );
-        self.merge_to(reviewed, scene, "main")
+        self.merge_to(reviewed, scene)
     }
 
     /// Only integrate the exact reviewed checkpoint into its unchanged base.
     /// Both refs are checked again under the same transaction as publication.
     pub fn merge_assistant_review(&self, source: &str, base: &str, tip: &str) -> Result<String> {
-        self.check_head()?;
-        self.clean_checkout()?;
-        let checkout = self.branch()?;
+        let reviewed = self.preview_merge_into(source, &self.branch()?)?;
         ensure!(
             source.starts_with("ai-")
-                && source != checkout
-                && self.local_head(source)? == tip
-                && self.head()? == base,
+                && reviewed.destination == reviewed.checkout
+                && reviewed.incoming == tip
+                && reviewed.target == base,
             "The review branches changed. Request a fresh review."
         );
-        self.check_saved(&checkout)?;
-        self.check_saved(source)?;
         ensure!(
-            line(self.root(), &["merge-base", "--all", base, tip])? == base,
+            reviewed.base == base,
             "The review no longer starts from this checkpoint."
         );
-        let reviewed = MergeHeads {
-            source: source.into(),
-            incoming: tip.into(),
-            main: base.into(),
-            base: base.into(),
-            project: self.id().into(),
-            checkout: checkout.clone(),
-        };
-        self.merge_to(&reviewed, &self.scene(tip)?, &checkout)
+        self.merge_to(&reviewed, &self.scene(tip)?)
     }
-    fn merge_to(&self, reviewed: &MergeHeads, scene: &[u8], destination: &str) -> Result<String> {
+    fn merge_to(&self, reviewed: &MergeHeads, scene: &[u8]) -> Result<String> {
+        let destination = reviewed.destination.as_str();
         let scene = serde_json::from_slice(scene)?;
         let mut paths = vec!["models/scene.json".to_owned()];
         if let Some(sources) = super::source_hashes(&scene)? {
-            let existing = self.asset_keys(&reviewed.main)?;
+            let existing = self.asset_keys(&reviewed.target)?;
             for hash in sources {
                 if existing.contains(hash) {
-                    self.asset(&reviewed.main, hash)?;
+                    self.asset(&reviewed.target, hash)?;
                 } else {
                     paths.push(format!("assets/{hash}"));
                 }
@@ -296,19 +313,27 @@ impl Project {
         let new = self.prepare_commit(
             &scene,
             &message,
-            &reviewed.main,
+            &reviewed.target,
             &paths,
             Some(&reviewed.incoming),
         )?;
         let op = super::PendingCommit {
             branch: destination.to_owned(),
-            old: reviewed.main.clone(),
+            old: reviewed.target.clone(),
             new: new.clone(),
             paths,
         };
         let switch = reviewed.checkout != destination;
+        let previous = self.expected.borrow().clone();
         if switch {
+            self.clean_checkout()?;
             self.switch(destination)?;
+            // The destination may have advanced while preparing the commit.
+            // switch records the actual tip, which may differ from op.old.
+            if *self.expected.borrow() != op.old {
+                self.restore_merge_checkout(&reviewed.checkout, previous)?;
+                anyhow::bail!("The destination changed. Preview the merge again.");
+            }
         }
         let result = self.publish_merge(reviewed, &op);
         if result.is_err() && self.head().as_ref().ok() == Some(&op.old) {
@@ -316,11 +341,27 @@ impl Project {
             // restore the user's previous branch on a rejected operation.
             self.recover_pending()?;
             if switch {
-                self.switch(&reviewed.checkout)?;
+                self.restore_merge_checkout(&reviewed.checkout, previous)?;
             }
         }
         result?;
         Ok(new)
+    }
+
+    fn restore_merge_checkout(&self, branch: &str, previous: String) -> Result<()> {
+        let restored = self.clean_checkout().and_then(|()| {
+            ensure!(
+                self.local_head(branch)? == previous,
+                "The original branch changed."
+            );
+            self.switch(branch)
+        });
+        // The editor still holds the original design. Keep writes guarded by
+        // its exact checkout even if a concurrent change prevents returning.
+        self.expected.replace(previous);
+        self.expected_branch.replace(branch.to_owned());
+        restored.context("Could not restore the original checkout. Reopen the project.")?;
+        self.check_head()
     }
 
     fn publish_merge(&self, reviewed: &MergeHeads, op: &super::PendingCommit) -> Result<()> {
@@ -350,5 +391,58 @@ impl Project {
         ))?;
         self.expected.replace(op.new.clone());
         self.recover_pending()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn destination_advanced_before_switch_restores_the_original_checkout() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let p = Project::create(&tmp.path().join("project"), "Test", b"{}")?;
+        let base = p.head()?;
+        p.fork("other", "main")?;
+        let advanced = p.commit(b"[2]", "External destination change")?;
+        p.create_refs("main", Some("assembly"), None)?;
+        p.fork("trial", "main")?;
+        let incoming = p.commit(b"[1]", "Incoming changes")?;
+        let review = p.preview_merge_into("trial", "assembly")?;
+        // Simulate a ref update after the last preview check and before
+        // switching the checkout, without relying on thread scheduling.
+        git(
+            p.root(),
+            &["update-ref", "refs/heads/assembly", &advanced, &base],
+        )?;
+        let error = p.merge_to(&review, b"[3]").unwrap_err();
+        assert!(error.to_string().contains("destination changed"));
+        assert_eq!(p.branch()?, "trial");
+        assert_eq!(p.head()?, incoming);
+        assert_eq!(p.resolve("assembly")?, advanced);
+        assert_eq!(p.resolve("main")?, base);
+        assert_eq!(
+            std::fs::read(p.root().join("models/scene.json"))?,
+            p.scene(&incoming)?
+        );
+        assert!(!p.journal().exists());
+        p.clean_checkout()
+    }
+
+    #[test]
+    fn rejected_merge_cannot_resume_editing_on_an_externally_moved_checkout() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let p = Project::create(&tmp.path().join("project"), "Test", b"{}")?;
+        let previous = p.head()?;
+        p.fork("assembly", "main")?;
+        let advanced = p.commit(b"[1]", "External change")?;
+        git(
+            p.root(),
+            &["update-ref", "refs/heads/main", &advanced, &previous],
+        )?;
+        assert!(p.restore_merge_checkout("main", previous).is_err());
+        assert_eq!(p.resolve("main")?, advanced);
+        assert!(p.save_draft(b"[2]").is_err());
+        Ok(())
     }
 }

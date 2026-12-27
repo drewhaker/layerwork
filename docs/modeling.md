@@ -70,6 +70,12 @@ The mesh editor uses single-outline extrusion and a double-precision triangle ke
 
 Use closed, outward-facing surfaces for cuts, unions and splits. A split intersects the input with two half-boxes so holes in the cutting plane are capped with the correct contours.
 
+## When two pieces will not join
+
+A join requires shared solid volume. Two flat faces that only touch, or a pin inside an empty hole, can have zero overlap. A higher memory setting cannot change the fit.
+
+If an assistant proposal fails while joining two parts, check the step number and the direction in bed coordinates. For example, **−Z (gap 4.000 mm)** means the joining piece must move down 4 mm just to reach the other part’s bounding box. Ask for a little more travel into solid material if that matches your design. Check the preview for the fit you intended. If the bounds already overlap, check for holes or a piece left offset after a split. Layerwork leaves the original design alone.
+
 ## Geometry memory
 
 A triangle is one flat face of a model’s surface. Rounded parts often have thousands of small faces. Joining two surfaces takes extra memory for edges, intersections and new faces. Choose **Settings → Advanced → Geometry memory** to adjust the working estimate for new solid edits. Each step counts both inputs, including any copies already joined to a part.

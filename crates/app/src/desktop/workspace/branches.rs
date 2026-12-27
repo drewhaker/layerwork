@@ -1,8 +1,9 @@
 //! Reviewing a branch is separate from accepting an ordinary draft edit.
 //! Only the worker can resolve a new preview or publish a checkpoint.
 use super::*;
-use crate::assistant::BranchAction;
+use crate::assistant::{BranchAction, Intent};
 use crate::document::merge::{Conflict, MergeReview, Side};
+use assist::policy::Policy;
 use layerwork_storage::{BranchDeletion, DeletedBranch};
 
 struct Plate {
@@ -27,44 +28,63 @@ enum Task {
     },
 }
 
+// Carry the original task through conflict resolution. An assistant review
+// can outlive a permission change made in another window.
+struct Assistance {
+    trace: diagnostics::Trace,
+    intent: Intent,
+}
+
+fn check_permissions(assistance: Option<&Assistance>) -> Result<()> {
+    if let Some(request) = assistance {
+        Policy::write_allowed(request.intent)?;
+        Policy::write_allowed(Intent::History)?;
+    }
+    Ok(())
+}
+
 pub(in crate::desktop) struct BranchReview {
     task: Task,
-    trace: Option<diagnostics::Trace>,
+    assistance: Option<Assistance>,
 }
 
 impl BranchReview {
     pub(in crate::desktop) fn assisted(&self) -> bool {
-        self.trace.is_some()
+        self.assistance.is_some()
     }
 
     pub(in crate::desktop) fn open(
         b: &Bench,
         action: BranchAction,
-        trace: Option<diagnostics::Trace>,
+        request: Option<(diagnostics::Trace, Intent)>,
     ) -> Result<Notice> {
+        let assistance = request.map(|(trace, intent)| Assistance { trace, intent });
         match action {
-            BranchAction::Merge(name) => Task::merge(b.preview_merge(&name)?, trace),
+            BranchAction::Merge(name) => Task::merge(b.preview_merge(&name, "main")?, assistance),
             BranchAction::Delete(name) => {
                 b.writable()?;
                 Ok(Task::Delete {
                     review: b.project.preview_delete_branch(&name)?,
                     typed: String::new(),
                 }
-                .notice(trace))
+                .notice(assistance))
             }
         }
     }
 }
 
 impl Task {
-    fn notice(self, trace: Option<diagnostics::Trace>) -> Notice {
+    fn notice(self, assistance: Option<Assistance>) -> Notice {
         Notice {
-            branch_review: Some(Box::new(BranchReview { task: self, trace })),
+            branch_review: Some(Box::new(BranchReview {
+                task: self,
+                assistance,
+            })),
             ..Notice::default()
         }
     }
 
-    fn merge(mut review: MergeReview, trace: Option<diagnostics::Trace>) -> Result<Notice> {
+    fn merge(mut review: MergeReview, assistance: Option<Assistance>) -> Result<Notice> {
         let mut plates = vec![];
         let mut selected = 0;
         if let Some(preview) = &mut review.preview {
@@ -82,7 +102,7 @@ impl Task {
             plates,
             selected,
         }
-        .notice(trace))
+        .notice(assistance))
     }
 
     fn title(&self) -> &'static str {
@@ -145,7 +165,9 @@ impl Task {
 
     fn submit(&self) -> (String, bool) {
         match self {
-            Self::Merge { review, .. } if review.ready() => ("Merge into main".into(), true),
+            Self::Merge { review, .. } if review.ready() => {
+                (format!("Merge into {}", review.heads.destination), true)
+            }
             Self::Merge { review, .. } => (
                 "Preview merge".into(),
                 review.conflicts.iter().all(|c| c.choice.is_some()),
@@ -159,7 +181,7 @@ impl Task {
     }
 }
 
-fn choose_versions(ui: &mut Ui, conflicts: &mut [Conflict], source: &str) {
+fn choose_versions(ui: &mut Ui, conflicts: &mut [Conflict], source: &str, destination: &str) {
     ui.label(
         "Both branches changed these items. Choose a version for each, then preview the result.",
     );
@@ -176,14 +198,19 @@ fn choose_versions(ui: &mut Ui, conflicts: &mut [Conflict], source: &str) {
                 ui.columns(2, |columns| {
                     variant(
                         &mut columns[0],
-                        Side::Main,
-                        "Keep main".into(),
-                        &conflict.main,
+                        Side::Destination,
+                        format!("Keep {destination}"),
+                        &conflict.destination,
                     );
                     variant(&mut columns[1], Side::Branch, incoming, &conflict.branch);
                 });
             } else {
-                variant(ui, Side::Main, "Keep main".into(), &conflict.main);
+                variant(
+                    ui,
+                    Side::Destination,
+                    format!("Keep {destination}"),
+                    &conflict.destination,
+                );
                 variant(ui, Side::Branch, incoming, &conflict.branch);
             }
             ui.separator();
@@ -193,21 +220,24 @@ fn choose_versions(ui: &mut Ui, conflicts: &mut [Conflict], source: &str) {
 
 fn merge_body(ui: &mut Ui, review: &mut MergeReview, plates: &[Plate], selected: &mut usize) {
     let heads = &review.heads;
-    ui.label(strong(format!("{} into main", heads.source), 23.));
+    ui.label(strong(
+        format!("{} into {}", heads.source, heads.destination),
+        23.,
+    ));
     ui.weak(format!(
-        "Branch {}  ·  Main {}  ·  Common checkpoint {}",
+        "Source {}  ·  Destination {}  ·  Common checkpoint {}",
         &heads.incoming[..8],
-        &heads.main[..8],
+        &heads.target[..8],
         &heads.base[..8]
     ));
     if !review.conflicts.is_empty() {
         ui.separator();
         if review.ready() {
             ui.collapsing("Review chosen versions", |ui| {
-                choose_versions(ui, &mut review.conflicts, &heads.source)
+                choose_versions(ui, &mut review.conflicts, &heads.source, &heads.destination)
             });
         } else {
-            choose_versions(ui, &mut review.conflicts, &heads.source);
+            choose_versions(ui, &mut review.conflicts, &heads.source, &heads.destination);
         }
     }
     if !review.ready() {
@@ -264,7 +294,7 @@ fn merge_body(ui: &mut Ui, review: &mut MergeReview, plates: &[Plate], selected:
             }
         }
     }
-    ui.label(strong("Changes to main", 20.));
+    ui.label(strong(format!("Changes to {}", heads.destination), 20.));
     if preview.changes.is_empty() {
         ui.weak("The design is unchanged. The merge will connect both checkpoint histories.");
     }
@@ -272,24 +302,139 @@ fn merge_body(ui: &mut Ui, review: &mut MergeReview, plates: &[Plate], selected:
         ui.label(change.replace(" → ", " to "));
     }
     ui.separator();
-    ui.label(
-        "Merging creates a checkpoint on main and opens it. The source branch stays available.",
+    ui.label(format!(
+        "Merging creates a checkpoint on {} and opens it. The source branch stays available.",
+        heads.destination
+    ));
+}
+
+enum MergeClick {
+    Main,
+    Toggle,
+}
+
+// The primary action keeps its existing shortcut. Main itself can only
+// expand the chooser because there is no default destination for it.
+fn merge_button(
+    ui: &mut Ui,
+    picker: egui::Id,
+    source: &str,
+    width: f32,
+    expanded: bool,
+    menu: bool,
+) -> Option<MergeClick> {
+    let (row, _) = ui.allocate_exact_size(vec2(width, 42.), Sense::hover());
+    let arrow = row.with_min_x(row.right() - 42.);
+    let primary = row.with_max_x(arrow.left());
+    let label = if source == "main" {
+        "Merge into…"
+    } else {
+        "Merge into main"
+    };
+    let button = hit(ui, (picker, "default"), primary, label);
+    let more = hit(
+        ui,
+        picker,
+        arrow,
+        &format!("Choose merge destination for {source}"),
     );
+    if !menu {
+        ui.painter()
+            .rect(row, 8, PAPER, Stroke::new(1., LINE), StrokeKind::Inside);
+    }
+    for r in [&button, &more] {
+        if r.hovered() || r.has_focus() || (expanded && r.id == more.id) {
+            ui.painter().rect_filled(r.rect, 7, SELECTED);
+        }
+    }
+    paint_icon(
+        ui,
+        primary.left_center() + vec2(21., 0.),
+        "git-merge",
+        22.,
+        MUTED,
+    );
+    text(
+        ui,
+        primary.with_min_x(primary.left() + 41.),
+        Align::Min,
+        label,
+        regular(18.),
+        INK,
+    );
+    if source != "main" {
+        rule(
+            ui,
+            arrow.left_top() + vec2(0., 7.),
+            arrow.left_bottom() - vec2(0., 7.),
+        );
+    }
+    paint_icon(
+        ui,
+        arrow.center(),
+        if expanded {
+            "chevron-up"
+        } else {
+            "chevron-down"
+        },
+        21.,
+        ACTION,
+    );
+    if button.clicked() && source != "main" {
+        Some(MergeClick::Main)
+    } else if button.clicked() || more.on_hover_text("Choose merge destination").clicked() {
+        Some(MergeClick::Toggle)
+    } else {
+        None
+    }
+}
+
+fn destinations<'a>(
+    ui: &mut Ui,
+    names: &'a [String],
+    source: &str,
+    filter: &mut String,
+) -> Option<&'a str> {
+    ui.weak("Merge into");
+    if names.len() > 8 {
+        ui.add(line(filter, ui.available_width() - 28.).hint_text("Filter branches"));
+    }
+    let query = filter.trim().to_lowercase();
+    let mut any = false;
+    let mut chosen = None;
+    for name in names {
+        if name == source || (!query.is_empty() && !name.to_lowercase().contains(&query)) {
+            continue;
+        }
+        any = true;
+        let entry = widgets::item_response(ui, "git-branch", name, false).on_hover_text(name);
+        if entry.has_focus() {
+            entry.scroll_to_me(None);
+        }
+        if entry.clicked() {
+            chosen = Some(name.as_str());
+        }
+    }
+    if !any {
+        ui.weak("No matching branches");
+    }
+    chosen
 }
 
 impl App {
-    pub(super) fn start_merge(&mut self, name: &str) {
+    fn start_merge(&mut self, name: &str, destination: &str) {
         if self.pending_preview() || self.busy {
             return;
         }
         let name = name.to_owned();
+        let destination = destination.to_owned();
         self.model_state.dialog = None;
         self.act("Preview branch merge", move |b| {
-            BranchReview::open(b, BranchAction::Merge(name), None)
+            Task::merge(b.preview_merge(&name, &destination)?, None)
         });
     }
 
-    pub(super) fn start_branch_deletion(&mut self, name: &str) {
+    fn start_branch_deletion(&mut self, name: &str) {
         if self.pending_preview() || self.busy {
             return;
         }
@@ -300,23 +445,77 @@ impl App {
         });
     }
 
+    // Both the branch menu and History tools use the same disclosure.
+    // Only selecting a destination starts a review. There is no checkout here.
+    pub(super) fn branch_actions(&mut self, ui: &mut Ui, v: &View, source: &str, menu: bool) {
+        let picker = ui.make_persistent_id(("merge destinations", source));
+        let expanded = self.model_state.merge_picker == Some(picker);
+        let can_delete = source != "main" && source != v.branch;
+        let mut delete = false;
+        let available = ui.available_width();
+        let width = if menu { available } else { available.min(246.) };
+        let click = ui
+            .horizontal_wrapped(|ui| {
+                if !menu {
+                    // Align the action columns and keep long names identifiable.
+                    let name_width = if available >= 540. {
+                        (available - 442.).min(246.)
+                    } else {
+                        available
+                    };
+                    ui.add_sized(
+                        [name_width, 38.],
+                        egui::Label::new(strong(source, 18.))
+                            .truncate()
+                            .halign(Align::Min),
+                    )
+                    .on_hover_text(source);
+                }
+                let click = merge_button(ui, picker, source, width, expanded, menu);
+                if !menu && can_delete {
+                    delete = action(ui, "Delete branch…", "trash-2", 0., 38., false).clicked();
+                }
+                click
+            })
+            .inner;
+        if matches!(click, Some(MergeClick::Toggle)) {
+            self.model_state.merge_picker = (!expanded).then_some(picker);
+            self.model_state.merge_filter.clear();
+        }
+        let chosen = if matches!(click, Some(MergeClick::Main)) {
+            Some("main")
+        } else if self.model_state.merge_picker == Some(picker) {
+            let choice = destinations(ui, &v.branches, source, &mut self.model_state.merge_filter);
+            if !menu || can_delete {
+                ui.separator();
+            }
+            choice
+        } else {
+            None
+        };
+        if menu && can_delete {
+            delete = item(ui, "trash-2", "Delete branch…", false);
+        }
+        if chosen.is_some() || delete {
+            self.model_state.merge_picker = None;
+            if menu {
+                ui.memory_mut(|m| m.close_popup());
+            }
+            if let Some(destination) = chosen {
+                self.start_merge(source, destination);
+            } else {
+                self.start_branch_deletion(source);
+            }
+        }
+    }
+
     pub(super) fn branch_tools(&mut self, ui: &mut Ui, v: &View) {
         ui.separator();
         ui.label(strong("Manage branches", 22.));
-        for branch in v.branches.iter().filter(|name| name.as_str() != "main") {
-            ui.push_id(branch, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(strong(branch, 18.));
-                    if action(ui, "Merge into main", "git-merge", 0., 38., false).clicked() {
-                        self.start_merge(branch);
-                    }
-                    if branch != &v.branch
-                        && action(ui, "Delete branch…", "trash-2", 0., 38., false).clicked()
-                    {
-                        self.start_branch_deletion(branch);
-                    }
-                });
-            });
+        if v.branches.len() > 1 {
+            for branch in &v.branches {
+                ui.push_id(branch, |ui| self.branch_actions(ui, v, branch, false));
+            }
         }
         if action(ui, "Restore deleted branch", "rotate-ccw", 0., 39., false).clicked()
             && !self.pending_preview()
@@ -371,37 +570,42 @@ impl App {
                     submit = ui
                         .add_enabled_ui(enabled, |ui| {
                             action(ui, &label, "", ui.available_width(), 46., true)
+                                .on_hover_text(&label)
                         })
                         .inner
                         .clicked();
                 });
             });
         if submit {
-            let BranchReview { task, trace } = *state;
+            let BranchReview { task, assistance } = *state;
+            let trace = assistance.as_ref().map(|a| &a.trace);
             match task {
                 Task::Merge { review, .. } if review.ready() => {
-                    self.act(
-                        self.log
-                            .user_action("Merge branch into main", trace.as_ref()),
-                        move |b| {
-                            let revision = b.merge_into_main(*review)?;
-                            Ok(note(format!("Merged into main · {}", &revision[..8])))
-                        },
-                    );
+                    self.act(self.log.user_action("Merge branch", trace), move |b| {
+                        check_permissions(assistance.as_ref())?;
+                        let destination = review.heads.destination.clone();
+                        let revision = b.merge_into(*review)?;
+                        Ok(note(format!(
+                            "Merged into {destination} · {}",
+                            &revision[..8]
+                        )))
+                    });
                 }
                 Task::Merge { review, .. } => self.act(
-                    self.log
-                        .user_action("Preview merge resolutions", trace.as_ref()),
-                    move |b| Task::merge(b.resolve_merge(*review)?, trace),
-                ),
-                Task::Delete { review, typed } => self.act(
-                    self.log.user_action("Delete branch", trace.as_ref()),
+                    self.log.user_action("Preview merge resolutions", trace),
                     move |b| {
+                        check_permissions(assistance.as_ref())?;
+                        Task::merge(b.resolve_merge(*review)?, assistance)
+                    },
+                ),
+                Task::Delete { review, typed } => {
+                    self.act(self.log.user_action("Delete branch", trace), move |b| {
+                        check_permissions(assistance.as_ref())?;
                         b.writable()?;
                         b.project.delete_branch(&review, &typed)?;
                         Ok(note("Branch deleted. Restore it from History tools."))
-                    },
-                ),
+                    })
+                }
                 Task::Restore {
                     deleted,
                     index,
@@ -414,7 +618,10 @@ impl App {
             }
         } else if cancel || modal.should_close() {
             self.log
-                .user_action("Cancel branch review", state.trace.as_ref())
+                .user_action(
+                    "Cancel branch review",
+                    state.assistance.as_ref().map(|a| &a.trace),
+                )
                 .cancel("No branch changes applied");
         } else {
             self.model_state.branch_review = Some(state);

@@ -74,8 +74,9 @@ cargo test --locked -p layerwork-domain --test scale
 
 1. In a disposable project, create a box, apply it and save a checkpoint. Branch from main as `taller`. Set Scale to 150%, apply it and save a checkpoint.
 2. Switch to main. Scale the same box to 75% and save another checkpoint. Right-click `taller` and choose **Merge into main**. Pick **Use taller** and **Preview merge**. Cancel and verify main still has the smaller box.
-3. Repeat and confirm **Merge into main**. Check that main now has the larger box and both branches remain. Choose **… → Delete branch…** for `taller`, confirm, and restore it from **Project history → History tools → Restore deleted branch**.
-4. To check chat without a paid request, run `cargo test --locked -p layerwork branch_chat`. Run `cargo test --locked -p layerwork-storage --test branches` for protection against stale reviews, pending work and losing original files after backup.
+3. Create `assembly` from the smaller box. Return to main, then expand **Merge into main** on `taller` and choose `assembly`. Pick **Use taller** and preview. Confirm **Merge into assembly**. Verify the assembly opens with the larger box, `taller` remains available and main still has the smaller box.
+4. Repeat the original review and confirm **Merge into main**. Check that main now has the larger box and both branches remain. Choose **… → Delete branch…** for `taller`, confirm, and restore it from **Project history → History tools → Restore deleted branch**.
+5. Exercise the chooser, filtering, cancel and permission changes with `cargo test --locked -p layerwork branch_destinations`. To check chat without a paid request, run `cargo test --locked -p layerwork branch_chat`. Run `cargo test --locked -p layerwork-storage --test branches` for protection against stale reviews, pending work and losing original files after backup.
 
 ## Check branching and chat continuity
 
