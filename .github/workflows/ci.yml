@@ -85,26 +85,37 @@ jobs:
   macos:
     name: macOS 15 Apple Silicon
     needs: safety
-    if: github.event_name == 'pull_request'
+    # The Mac independently verifies the PR author, source repository and SHA.
+    # This hosted job can read results only. It cannot schedule the private runner.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.id == 76918498 &&
+      github.event.pull_request.head.repo.id == github.event.repository.id
     runs-on: ubuntu-24.04
     permissions:
       statuses: read
-    timeout-minutes: 5
+    timeout-minutes: 75
     steps:
-      - name: Verify the owner's private Mac result for this exact commit
+      - name: Wait for the private Mac result on this commit
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
-          result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/statuses?per_page=100" \
-            --jq '[.[] | select(.context == "layerwork/private-macos" and .creator.id == 76918498)][0].state')
-          if [[ "$result" != success ]]; then
-            echo "::error::No passing owner result for $SHA. After review, run layerwork-build pr $SHA on the Mac and rerun this job."
-            exit 1
-          fi
-          echo "The owner reported a passing private macOS 15 build for $SHA."
+          for attempt in {1..140}; do
+            if result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/statuses?per_page=100" \
+              --jq '[.[] | select(.context == "layerwork/private-macos" and .creator.id == 76918498)][0].state'); then
+              case "$result" in
+                success) echo "macOS 15 passed for $SHA."; exit 0 ;;
+                failure|error) echo "::error::Private Mac check reported $result for $SHA."; exit 1 ;;
+              esac
+            fi
+            if (( attempt % 10 == 1 )); then echo "Waiting for the private Mac check on $SHA."; fi
+            sleep 30
+          done
+          echo "::error::No final Mac result after 70 minutes. Check the private runner."
+          exit 1
 
   macos-hosted:
     if: github.event_name != 'pull_request'
