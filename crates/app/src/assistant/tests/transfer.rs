@@ -259,3 +259,86 @@ fn duplicate_and_join_coincident_origins_without_a_rounding_sliver() -> Result<(
     assert_eq!(b.design.bytes()?, before);
     Ok(())
 }
+
+#[test]
+fn detailed_copies_join_a_scaled_rotated_base_without_losing_their_surfaces() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("Detailed mount");
+    let mut b = Bench::create(&path, false, tmp.path())?;
+    let mut d = b.design.clone();
+    let mut mount = mesh_part(
+        "mount",
+        [95., 20., 0.],
+        Shape::Box {
+            size: [32., 60., 3.],
+        },
+    );
+    mount.placement.scale = 1.25;
+    mount.placement.rotation_deg = 90.;
+    // Three curved studs on one tool produce 11,520 triangles. After one
+    // placement, multiplying both complete meshes exceeds 64 million.
+    let mut tool = mesh_part("studs", [30., 30., 3.5], Shape::Sphere { diameter_mm: 6. });
+    let Shape::Mesh(mesh) = &mut tool.shape else {
+        unreachable!()
+    };
+    let stud = mesh.clone();
+    for y in [10., 20.] {
+        let start = mesh.vertices.len() as u32;
+        mesh.vertices
+            .extend(stud.vertices.iter().map(|&[x, v, z]| [x, v + y, z]));
+        mesh.triangles
+            .extend(stud.triangles.iter().map(|t| t.map(|i| i + start)));
+    }
+    let tool_faces = mesh.triangles.len();
+    d.scene.parts = vec![mount, tool];
+    b.draft(d)?;
+    let before = b.design.bytes()?;
+    let req = make_request(&b, Intent::Auto)?;
+    let pattern = |second| {
+        let ops = json!([{"tool":"union_pattern","id":"mount","tool_id":"studs","offsets_mm":[[0,0,0],second]}]);
+        req.interpret(&b, &reply(&req, ops, &["mount", "studs"]))
+    };
+    let Answer::Draft(review) = pattern([28, 0, 0])? else {
+        panic!()
+    };
+    assert_eq!(review.next.scene.parts.len(), 1);
+    let part = &review.next.scene.parts[0];
+    assert_eq!(part.id, "mount");
+    assert_eq!(part.placement, b.design.scene.parts[0].placement);
+    let joined = part.placed_mesh().unwrap();
+    assert!(joined.surface_issues().unwrap().is_empty());
+    assert!(joined.triangles.len() > tool_faces * 18 / 10);
+    // A detached copy still fails. An almost coincident dense copy must
+    // keep the pair guard, even when it is separated along Z.
+    for (offset, reason) in [([120, 0, 0], "overlap"), ([0, 0, 20], "detail budget")] {
+        let Err(error) = pattern(offset) else {
+            panic!()
+        };
+        assert!(error.to_string().contains("Pattern position 2"), "{error}");
+        assert!(error.to_string().contains(reason), "{error}");
+    }
+    assert_eq!(b.design.bytes()?, before);
+    b.accept(*review)?;
+    let revision = b.commit("Add two rows of studs")?;
+    b.reload()?;
+    let material = b.design.scene.parts[0].material.clone();
+    let file = b.export(
+        &revision,
+        1,
+        None,
+        &[(material, None)].into(),
+        &tmp.path().join("out"),
+    )?;
+    let imported = layerwork_import::read(&file.path, 1.)?;
+    assert_eq!(imported.parts.len(), 1);
+    let result = &imported.parts[0].mesh;
+    assert_eq!(result.triangles.len(), joined.triangles.len());
+    for x in [30., 58.] {
+        for y in [30., 40., 50.] {
+            assert!(result.vertices.iter().any(|p| (p[0] - x).abs() < 1e-5
+                && (p[1] - y).abs() < 1e-5
+                && (p[2] - 9.5).abs() < 1e-5));
+        }
+    }
+    Ok(())
+}
