@@ -280,7 +280,19 @@ impl App {
         let Some(preview) = self.preview.as_ref() else {
             return;
         };
-        let (caption, short) = if let Some(branch) = &preview.review.branch {
+        let checkpoint = preview.assisted
+            && self.assistant.local_trace.is_none()
+            && !preview.repair
+            && preview.review.branch.is_none();
+        let direct = self.direct_edit;
+        let (caption, short) = if checkpoint {
+            ui.label("Applying saves pending manual work as a protected checkpoint first.");
+            if direct {
+                ("Commit direct edit", "Commit")
+            } else {
+                ("Save review branch", "Review")
+            }
+        } else if let Some(branch) = &preview.review.branch {
             if branch.saves_checkpoint() {
                 ui.strong(format!(
                     "Save a checkpoint on {}?",
@@ -334,6 +346,13 @@ impl App {
                     if branch.is_some() {
                         assist::policy::Policy::write_allowed(crate::assistant::Intent::History)?;
                     }
+                }
+                if checkpoint {
+                    let saved = super::checkpoints::Saved::stage(b, preview.review, direct)?;
+                    return Ok(Notice {
+                        saved_edit: Some(saved),
+                        ..note("Assistant checkpoint saved")
+                    });
                 }
                 if preview.repair {
                     b.accept_repair(preview.review)?;

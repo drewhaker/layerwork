@@ -247,6 +247,39 @@ impl Project {
             self.preview_merge_into_main(&reviewed.source)? == *reviewed,
             "The branches changed. Preview the merge again."
         );
+        self.merge_to(reviewed, scene, "main")
+    }
+
+    /// Only integrate the exact reviewed checkpoint into its unchanged base.
+    /// Both refs are checked again under the same transaction as publication.
+    pub fn merge_assistant_review(&self, source: &str, base: &str, tip: &str) -> Result<String> {
+        self.check_head()?;
+        self.clean_checkout()?;
+        let checkout = self.branch()?;
+        ensure!(
+            source.starts_with("ai-")
+                && source != checkout
+                && self.local_head(source)? == tip
+                && self.head()? == base,
+            "The review branches changed. Request a fresh review."
+        );
+        self.check_saved(&checkout)?;
+        self.check_saved(source)?;
+        ensure!(
+            line(self.root(), &["merge-base", "--all", base, tip])? == base,
+            "The review no longer starts from this checkpoint."
+        );
+        let reviewed = MergeHeads {
+            source: source.into(),
+            incoming: tip.into(),
+            main: base.into(),
+            base: base.into(),
+            project: self.id().into(),
+            checkout: checkout.clone(),
+        };
+        self.merge_to(&reviewed, &self.scene(tip)?, &checkout)
+    }
+    fn merge_to(&self, reviewed: &MergeHeads, scene: &[u8], destination: &str) -> Result<String> {
         let scene = serde_json::from_slice(scene)?;
         let mut paths = vec!["models/scene.json".to_owned()];
         if let Some(sources) = super::source_hashes(&scene)? {
@@ -259,7 +292,7 @@ impl Project {
                 }
             }
         }
-        let message = format!("Merge {} into main", reviewed.source);
+        let message = format!("Merge {} into {}", reviewed.source, destination);
         let new = self.prepare_commit(
             &scene,
             &message,
@@ -268,14 +301,14 @@ impl Project {
             Some(&reviewed.incoming),
         )?;
         let op = super::PendingCommit {
-            branch: "main".into(),
+            branch: destination.to_owned(),
             old: reviewed.main.clone(),
             new: new.clone(),
             paths,
         };
-        let switch = reviewed.checkout != "main";
+        let switch = reviewed.checkout != destination;
         if switch {
-            self.switch("main")?;
+            self.switch(destination)?;
         }
         let result = self.publish_merge(reviewed, &op);
         if result.is_err() && self.head().as_ref().ok() == Some(&op.old) {
@@ -292,11 +325,11 @@ impl Project {
 
     fn publish_merge(&self, reviewed: &MergeHeads, op: &super::PendingCommit) -> Result<()> {
         self.clean_checkout()?;
-        self.check_saved("main")?;
+        self.check_saved(&op.branch)?;
         self.check_saved(&reviewed.source)?;
         ensure!(
-            self.head()? == op.old && self.branch()? == "main",
-            "Main changed. Preview the merge again."
+            self.head()? == op.old && self.branch()? == op.branch,
+            "The destination changed. Preview the merge again."
         );
         let assets = self.root().join("assets");
         ensure!(
@@ -312,8 +345,8 @@ impl Project {
         }
         super::write_atomic(&self.journal(), &serde_json::to_vec(op)?)?;
         self.publish_refs(&format!(
-            "verify refs/heads/{}\0{}\0update refs/heads/main\0{}\0{}\0",
-            reviewed.source, reviewed.incoming, op.new, op.old
+            "verify refs/heads/{}\0{}\0update refs/heads/{}\0{}\0{}\0",
+            reviewed.source, reviewed.incoming, op.branch, op.new, op.old
         ))?;
         self.expected.replace(op.new.clone());
         self.recover_pending()

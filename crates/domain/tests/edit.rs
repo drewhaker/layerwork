@@ -173,3 +173,36 @@ fn invalid_edits_leave_working_scene_intact_and_out_of_bed_can_be_repaired() {
     scene.parts[0].name = "New".into();
     assert!(proposal.apply(&mut scene).is_err());
 }
+
+#[test]
+fn a_cut_near_the_tip_retains_the_tiny_cap_but_rejects_collapsed_faces() {
+    let tetrahedron = Mesh {
+        vertices: vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+        triangles: vec![[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]],
+    };
+    let mut part = Scene::rack().parts.remove(0);
+    part.shape = Shape::Section {
+        source: Box::new(Shape::Mesh(tetrahedron)),
+        rotation_deg: 0.,
+        axis: Axis::Z,
+        offset_mm: 0.999998,
+        upper: false,
+    };
+    let cut = part.mesh().unwrap();
+    assert_eq!(
+        cut.vertices
+            .iter()
+            .filter(|v| (v[2] - 0.999998).abs() < 1e-12)
+            .count(),
+        3
+    );
+    let mut triangle = Mesh {
+        vertices: vec![[0.; 3], [1e-6, 0., 0.], [0., 1e-6, 0.]],
+        triangles: vec![[0, 1, 2]],
+    };
+    triangle.validate().unwrap();
+    for point in [[0.; 3], [2e-6, 0., 0.], [1e-6, 1e-14, 0.]] {
+        triangle.vertices[2] = point;
+        assert_eq!(triangle.validate().unwrap_err(), "Degenerate triangle");
+    }
+}

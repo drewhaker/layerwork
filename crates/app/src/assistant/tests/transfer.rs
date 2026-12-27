@@ -1,0 +1,261 @@
+use super::*;
+
+#[test]
+fn exact_copy_preserves_the_import_and_scaled_orientation() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut b = Bench::create(&tmp.path().join("Copy"), false, tmp.path())?;
+    let file =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spice-rack.stl");
+    b.accept(b.import_preview(&file, 1., Default::default(), &Default::default())?)?;
+    let mut d = b.design.clone();
+    let original = &mut d.scene.parts[0];
+    original.placement = Placement {
+        xyz: [100., 50., 0.],
+        rotation_deg: 90.,
+        scale: 0.5,
+    };
+    let original = original.clone();
+    d.add_plate()?;
+    b.draft(d)?;
+    let req = make_request(&b, Intent::Auto)?;
+    let copy = json!({"tool":"copy_part","source_plate":1,"id":original.id,"offset_mm":[5,2,0]});
+    let Answer::Draft(review) = req.interpret(&b, &reply(&req, json!([copy]), &[&original.id]))?
+    else {
+        panic!()
+    };
+    let d = &review.next;
+    let part = &d.scene.parts[0];
+    assert_ne!(part.id, original.id);
+    assert_eq!(
+        part.placement,
+        Placement {
+            xyz: [105., 52., 0.],
+            ..original.placement
+        }
+    );
+    assert_eq!(part.shape, original.shape);
+    assert_eq!(part.material, original.material);
+    assert_eq!(d.sources[&part.id], d.sources[&original.id]);
+    assert!(d.source(&part.id).is_some() && d.source(&part.id) == d.source(&original.id));
+    assert_eq!(d.plates().next().unwrap().parts, [original]);
+    Ok(())
+}
+
+#[test]
+fn unions_validate_every_operand_plate_alias_and_overlap() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut b = Bench::create(&tmp.path().join("Union"), false, tmp.path())?;
+    let mut d = b.design.clone();
+    let cube = |id, x| mesh_part(id, [x, 20., 0.], Shape::Box { size: [10.; 3] });
+    d.scene.parts.push(cube("reference", 20.));
+    d.add_plate()?;
+    d.scene.parts = vec![cube("a", 20.), cube("b", 25.), cube("c", 30.)];
+    b.draft(d)?;
+    let r = make_request(&b, Intent::Auto)?;
+    let join = |tool| json!({"tool":"union","id":"a","tool_id":tool});
+    let copy = json!({"tool":"copy_part","id":"reference","source_plate":1,"as_id":"$tmp","offset_mm":[4,0,0]});
+    let pattern = |offsets: Value| json!({"tool":"union_pattern","id":"a","tool_id":"b","offsets_mm":offsets});
+    let propose = |ops, ids: &[&str]| r.interpret(&b, &reply(&r, ops, ids));
+    for (ops, ids) in [
+        (json!([join("b")]), vec!["a"]),
+        (json!([join("c")]), vec!["a", "c"]),
+        (json!([join("reference")]), vec!["a", "reference"]),
+        (json!([join("a")]), vec!["a"]),
+        (json!([copy, copy]), vec!["reference"]),
+        (json!([join("$tmp"), copy]), vec!["a", "reference"]),
+        (
+            json!([copy, join("$tmp"), join("$tmp")]),
+            vec!["a", "reference"],
+        ),
+        (
+            json!([copy,{"tool":"add_plate"},{"tool":"remove","id":"$tmp"}]),
+            vec!["reference"],
+        ),
+        (
+            json!([{"tool":"remove_parts","ids":["b","reference"]}]),
+            vec!["b", "reference"],
+        ),
+        (json!([pattern(json!(vec![[1, 2, 3]; 17]))]), vec!["a", "b"]),
+        (
+            json!([pattern(json!([[0, 0, 0], [0, 0, 0]]))]),
+            vec!["a", "b"],
+        ),
+    ] {
+        assert!(propose(ops.clone(), &ids).is_err(), "{ops}");
+    }
+    let Answer::Draft(review) = propose(json!([join("b")]), &["a", "b"])? else {
+        panic!()
+    };
+    let result = &review.next.scene.parts;
+    assert_eq!(result.len(), 2);
+    assert_eq!(result[0].id, "a");
+    assert_eq!(result[0].bounds().unwrap().size(), [15., 10., 10.]);
+    assert_eq!(result[1], b.design.scene.parts[2]);
+    assert_eq!(b.design.scene.parts.len(), 3);
+    Ok(())
+}
+
+fn mesh_part(id: &str, xyz: [f64; 3], shape: Shape) -> Part {
+    let mut part = Part {
+        id: id.into(),
+        name: id.into(),
+        shape,
+        placement: Placement {
+            xyz,
+            ..Default::default()
+        },
+        material: Filament::default().id,
+    };
+    part.shape = Shape::Mesh(part.mesh().unwrap());
+    part
+}
+
+#[test]
+fn replace_nine_connectors_in_one_review_and_reopen_the_export() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("Mount");
+    let mut b = Bench::create(&path, false, tmp.path())?;
+    let mut d = b.design.clone();
+    d.add_plate()?;
+    d.scene.parts.push(mesh_part(
+        "holder",
+        [20., 20., 6.5],
+        Shape::Box {
+            size: [84., 84., 4.],
+        },
+    ));
+    let offsets: Vec<_> = (0..9).map(|i| [28 * (i % 3), 28 * (i / 3), 0]).collect();
+    let old: Vec<_> = (0..9).map(|i| format!("old{i}")).collect();
+    for (id, &[x, y, _]) in old.iter().zip(&offsets) {
+        d.scene.parts.push(mesh_part(
+            id,
+            [22. + x as f64, 22. + y as f64, 0.],
+            Shape::Box {
+                size: [21., 21., 6.5],
+            },
+        ));
+    }
+    d.add_plate()?;
+    // An asymmetric notch distinguishes the actual mesh from its bounding box.
+    let clamp = mesh_part(
+        "clamp",
+        [30., 30., 0.],
+        Shape::Extrude {
+            outline: vec![
+                [0., 0.],
+                [25.6, 0.],
+                [25.6, 25.6],
+                [8., 25.6],
+                [8., 17.],
+                [0., 17.],
+            ],
+            height_mm: 14.,
+        },
+    );
+    d.scene.parts.push(clamp.clone());
+    b.draft(d)?;
+    let before = b.design.bytes()?;
+    let req = make_request(&b, Intent::Auto)?;
+    let mut ids = vec!["holder", "clamp"];
+    ids.extend(old.iter().map(String::as_str));
+    let mut ops = json!([
+        {"tool":"select_plate","plate":2},
+        {"tool":"remove_parts","ids":old},
+        {"tool":"copy_part","source_plate":3,"id":"clamp","offset_mm":[-8,-8,0],"as_id":"$base"},
+        {"tool":"split","id":"$base","axis":"Z","offset_mm":6.8,"upper_as_id":"$top"},
+        {"tool":"remove","id":"$top"},
+        {"tool":"union_pattern","id":"holder","tool_id":"$base","offsets_mm":offsets}
+    ]);
+    let Answer::Draft(review) = req.interpret(&b, &reply(&req, ops.clone(), &ids))? else {
+        panic!()
+    };
+    assert_eq!(review.next.plate(), 2);
+    assert_eq!(review.next.scene.parts.len(), 1);
+    assert_eq!(review.next.scene.parts[0].id, "holder");
+    assert_eq!(review.next.plates().nth(2).unwrap().parts, [clamp]);
+    assert!(review.warnings.join(" ").contains("9 placements"));
+    ops[5]["offsets_mm"][8] = json!([200, 200, 0]);
+    let Err(error) = req.interpret(&b, &reply(&req, ops, &ids)) else {
+        panic!()
+    };
+    assert!(error.to_string().contains("position 9"), "{error}");
+    assert_eq!(b.design.bytes()?, before);
+    b.accept(*review)?;
+    let after = b.design.bytes()?;
+    b.undo()?;
+    assert_eq!(b.design.bytes()?, before);
+    b.redo()?;
+    let revision = b.commit("Repeat the base")?;
+    drop(b);
+    let b = Bench::open(&path, tmp.path())?;
+    assert_eq!(b.design.bytes()?, after);
+    let material = b.design.scene.parts[0].material.clone();
+    let file = b.export(
+        &revision,
+        2,
+        None,
+        &[(material, None)].into(),
+        &tmp.path().join("out"),
+    )?;
+    let imported = layerwork_import::read(&file.path, 1.)?;
+    assert_eq!(imported.parts.len(), 1);
+    let vertices = &imported.parts[0].mesh.vertices;
+    for [x, y, _] in offsets {
+        assert!(vertices.iter().any(|v| (v[0] - 30. - x as f64).abs() < 1e-5
+            && (v[1] - 39. - y as f64).abs() < 1e-5
+            && v[2].abs() < 1e-5));
+    }
+    Ok(())
+}
+
+#[test]
+fn duplicate_and_join_coincident_origins_without_a_rounding_sliver() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut b = Bench::create(&tmp.path().join("Corners"), false, tmp.path())?;
+    let mut d = b.design.clone();
+    d.scene.parts = vec![
+        mesh_part(
+            "body",
+            [55., 20., 0.],
+            Shape::Box {
+                size: [20., 4., 12.],
+            },
+        ),
+        mesh_part(
+            "mount",
+            [139.54, 12., 0.],
+            Shape::Box {
+                size: [20., 8.01, 12.],
+            },
+        ),
+    ];
+    b.draft(d)?;
+    let r = make_request(&b, Intent::Auto)?;
+    let before = b.design.bytes()?;
+    let ops = json!([
+        {"tool":"duplicate","id":"mount","as_id":"$mount","offset_mm":[-84.54,0,0]},
+        {"tool":"union","id":"body","tool_id":"$mount"}
+    ]);
+    let answer = r.interpret(&b, &reply(&r, ops.clone(), &["mount", "body"]))?;
+    let Answer::Draft(review) = answer else {
+        panic!()
+    };
+    let joined = &review.next.scene.parts[0];
+    let Shape::Boolean { tool_placement, .. } = &joined.shape else {
+        panic!()
+    };
+    assert_eq!(tool_placement.xyz, [0., -8., 0.]);
+    assert_eq!(joined.bounds().unwrap().size(), [20., 12., 12.]);
+    assert_eq!(review.next.scene.parts[1], b.design.scene.parts[1]);
+    let mut shifted = ops;
+    shifted[0]["offset_mm"][0] = json!(-84.539);
+    let Answer::Draft(offset) = r.interpret(&b, &reply(&r, shifted, &["mount", "body"]))? else {
+        panic!()
+    };
+    let Shape::Boolean { tool_placement, .. } = &offset.next.scene.parts[0].shape else {
+        panic!()
+    };
+    assert!((tool_placement.xyz[0] - 0.001).abs() < 1e-12);
+    assert_eq!(b.design.bytes()?, before);
+    Ok(())
+}

@@ -302,6 +302,17 @@ impl App {
     }
 
     fn thread_ui(&mut self, ui: &mut Ui, v: &View) {
+        ui.label(format!("{} · {}", v.name, v.branch));
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.direct_edit, false, "Review changes");
+            ui.add_enabled_ui(
+                policy::Policy::direct_allowed(Intent::Design).unwrap_or(false),
+                |ui| {
+                    ui.selectable_value(&mut self.direct_edit, true, "Direct edit")
+                        .on_disabled_hover_text("Choose Execute for Model edits in Advanced AI.");
+                },
+            );
+        });
         let a = &mut self.assistant;
         let assisted = self.preview.as_ref().is_some_and(|p| p.assisted);
         for (i, (question, answer)) in a.prior_turns(assisted).iter().enumerate() {
