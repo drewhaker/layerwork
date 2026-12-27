@@ -650,6 +650,16 @@ impl App {
 
     pub(super) fn assistant_update(&mut self, ctx: &egui::Context, update: Update, trace: Trace) {
         let a = &mut self.assistant;
+        if let Some(view) = self.view.as_deref() {
+            let answer = match &update {
+                Update::Answer(text, _) => Some(text.as_str()),
+                Update::Approval(p, _) => Some(p.reply_text()),
+                _ => None,
+            };
+            if let Some(answer) = answer {
+                self.knowledge.archive(view, &a.question, answer);
+            }
+        }
         match update {
             Update::Ready(packet, target) => {
                 let send = if a.scan.is_none()

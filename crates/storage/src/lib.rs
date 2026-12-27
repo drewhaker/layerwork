@@ -982,3 +982,4 @@ pub use printers::{PrinterRecord, PrinterRevision, SlotAssignment, SlotConfirmat
 
 mod recovery;
 pub use recovery::AssistantGuard;
+pub mod knowledge;

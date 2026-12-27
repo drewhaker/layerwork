@@ -7,6 +7,7 @@ mod diagnostics;
 mod filaments;
 mod help;
 mod integrations;
+mod knowledge;
 mod logs;
 mod media;
 mod modeling;
@@ -158,6 +159,7 @@ pub enum Launch {
 }
 
 struct App {
+    knowledge: knowledge::Browser,
     recovery_notice: Option<String>,
     rail_collapsed: bool,
     panes: workspace::Panes,
@@ -253,6 +255,7 @@ impl App {
             .map(|s| (s, studio::Location::load(s)))
             .collect();
         let mut app = Self {
+            knowledge: Default::default(),
             recovery_notice: None,
             rail_collapsed: defaults.sidebar_collapsed,
             panes: Default::default(),
