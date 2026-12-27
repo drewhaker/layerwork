@@ -149,7 +149,7 @@ impl Handoff {
         caption(
             ui,
             heading,
-            "Review for Bambu Studio",
+            &format!("Review for {}", self.slicer().name()),
             bold(title_size),
             INK,
         );
@@ -248,7 +248,11 @@ impl Handoff {
         let open_w = (294. * scale).min(available - save_w);
         let save_label = if mini { "Save 3MF" } else { "Save 3MF only" };
         let open_label = if mini {
-            "Open in Studio".into()
+            if self.slicer() == Slicer::PrusaSlicer {
+                "PrusaSlicer".into()
+            } else {
+                "Open in Studio".into()
+            }
         } else {
             format!("Generate and open  {}", skin::glyph("arrow-up-right"))
         };
@@ -285,7 +289,10 @@ impl Handoff {
                 x,
                 save_w,
                 save_label,
-                "Save the editable 3MF without opening Studio".to_owned(),
+                format!(
+                    "Save the editable 3MF without opening {}",
+                    self.slicer().name()
+                ),
             ),
             (
                 true,

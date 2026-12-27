@@ -1,5 +1,5 @@
 //! The printer, build surface and hotend are separate choices. The supported
-//! combinations and layer limits follow Bambu Studio's BBL machine profiles.
+//! combinations follow the machine catalog. Layer height ranges apply to both slicers.
 use super::Printer;
 use serde::{Deserialize, Serialize};
 
@@ -95,6 +95,9 @@ impl BuildSurface {
     }
 
     pub fn supports(self, printer: Printer) -> bool {
+        if printer.brand() == crate::Brand::Prusa {
+            return matches!(self, Self::Smooth | Self::Textured);
+        }
         match self {
             Self::Textured | Self::SuperTack => true,
             Self::Smooth => !matches!(printer, Printer::H2C | Printer::H3C | Printer::P3C),
@@ -125,7 +128,7 @@ impl TryFrom<String> for BuildSurface {
         Self::ALL
             .into_iter()
             .find(|s| s.studio_name() == name)
-            .ok_or("Choose a supported Bambu build plate")
+            .ok_or("Choose a supported build plate")
     }
 }
 

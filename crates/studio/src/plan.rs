@@ -143,8 +143,13 @@ impl<'a> Project<'a> {
             .as_mut()
             .context("Missing project settings")?;
         shared.groups.clear(); // scopes are recorded separately for each bed
-        let [stride_x, stride_y] = project.printer.bed_mm().map(|mm| mm * 1.2);
-        let columns = (plates.len() as f64).sqrt().ceil() as usize;
+        let slicer = Slicer::for_printer(project.printer);
+        ensure!(
+            plates.len() <= slicer.max_plates(),
+            "{} supports up to {} plates",
+            slicer.name(),
+            slicer.max_plates()
+        );
         for (index, (plate, local)) in plates.iter().enumerate().skip(1) {
             let number = index + 1;
             check(plate, Some(local)).with_context(|| format!("Plate {number}"))?;
@@ -211,19 +216,8 @@ impl<'a> Project<'a> {
                 material: materials[part.material],
                 bed: index,
             }));
-            // Studio lays beds out in ceil(sqrt(count)) columns with gaps
-            // equal to a fifth of the bed dimension. Rows extend toward −Y.
-            let col = index % columns;
-            let row = index / columns;
             project.beds.push(Bed {
-                origin: [
-                    col as f64 * stride_x,
-                    if row == 0 {
-                        0.
-                    } else {
-                        -(row as f64) * stride_y
-                    },
-                ],
+                origin: slicer.origin(project.printer, index, plates.len()),
                 materials,
                 groups: &local.groups,
             });

@@ -85,6 +85,8 @@ impl PrinterRevision {
             surface: BuildSurface::Textured.into(),
             source: if ORIGINAL_PRINTERS.contains(&printer) {
                 "Layerwork design v1.0 p. 8 · nominal envelope · Bambu Studio 02.09.02.65"
+            } else if printer.brand() == layerwork_domain::Brand::Prusa {
+                "PrusaSlicer 2.9.8 · PrusaResearch.ini"
             } else {
                 PROFILE_SOURCE
             }
@@ -126,7 +128,12 @@ impl PrinterRevision {
                 && self.usable_z_mm == nominal.usable_z_mm,
             "Use the nominal bed and lower-left origin"
         );
-        Nozzle::try_from(self.nozzle_mm).map_err(anyhow::Error::msg)?;
+        let nozzle = Nozzle::try_from(self.nozzle_mm).map_err(anyhow::Error::msg)?;
+        ensure!(
+            printer.supports_nozzle(nozzle),
+            "Unsupported nozzle for {}",
+            self.printer_id
+        );
         let surface = BuildSurface::try_from(self.surface.clone()).map_err(anyhow::Error::msg)?;
         ensure!(
             surface.supports(printer),
@@ -252,12 +259,21 @@ pub(super) fn seed(db: &Connection, records: Option<&[PrinterRecord]>) -> Result
                 .iter()
                 .any(|p| p.studio_name() == record.snapshot.printer_id)
         });
+        // Format 4 also predates the Prusa catalog. A backup with any
+        // Prusa entry must carry all nine nominal snapshots.
+        let has_prusa = records.iter().any(|r| {
+            Printer::from_studio_name(&r.snapshot.printer_id)
+                .is_some_and(|p| p.brand() == layerwork_domain::Brand::Prusa)
+        });
         let required = if legacy {
             ORIGINAL_PRINTERS.as_slice()
         } else {
             Printer::ALL.as_slice()
         };
         for &model in required {
+            if !has_prusa && model.brand() == layerwork_domain::Brand::Prusa {
+                continue;
+            }
             ensure!(
                 fetch_printer(db, &nominal_id(model))?.is_some(),
                 "Missing nominal printer revision for {}",
@@ -273,7 +289,7 @@ pub(super) fn seed(db: &Connection, records: Option<&[PrinterRecord]>) -> Result
     Ok(())
 }
 
-/// Schema 8 is additive. A migrated library can already contain immutable
+/// Catalog migrations are additive. A migrated library can already contain immutable
 /// presets, including old receipts and restored confirmations, with their
 /// original IDs and timestamps. Never replace or infer any of those.
 pub(super) fn extend_catalog(db: &Connection) -> Result<()> {

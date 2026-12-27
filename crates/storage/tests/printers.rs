@@ -32,10 +32,10 @@ fn nozzle_and_plate_combinations_roundtrip_without_replacing_old_snapshots() -> 
                 let result = PrinterRevision::configured(name, hardware);
                 assert_eq!(
                     result.is_ok(),
-                    surface.supports(printer),
+                    (surface.supports(printer) && printer.supports_nozzle(nozzle)),
                     "{name} {surface:?}"
                 );
-                if !surface.supports(printer) {
+                if !(surface.supports(printer) && printer.supports_nozzle(nozzle)) {
                     assert!(result.is_err());
                     continue;
                 }
@@ -303,6 +303,48 @@ fn clearing_a_plan_removes_its_assignments_but_keeps_profiles_and_other_printers
     assert!(db.slot_plan("A1")?.is_none());
     assert_eq!(db.slot_confirmation("A1 mini")?, Some(spool));
     assert_eq!(db.profiles()?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn v8_upgrade_preserves_every_bambu_snapshot_and_adds_prusa_models() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("library.sqlite3");
+    let raw = Connection::open(&path)?;
+    for migration in [
+        include_str!("../migrations/001-library.sql"),
+        include_str!("../migrations/002-projects.sql"),
+        include_str!("../migrations/003-materials.sql"),
+        include_str!("../migrations/004-export-publication.sql"),
+        include_str!("../migrations/005-inventory.sql"),
+        include_str!("../migrations/006-printers.sql"),
+        include_str!("../migrations/007-stock-history.sql"),
+        include_str!("../migrations/008-printer-catalog.sql"),
+    ] {
+        raw.execute_batch(migration)?;
+    }
+    let timestamp = "2024-01-01T00:00:00.000Z";
+    let mut old = vec![];
+    for printer in Printer::ALL
+        .into_iter()
+        .filter(|p| p.brand() == layerwork_domain::Brand::BambuLab)
+    {
+        let snapshot = PrinterRevision::nominal(printer.studio_name())?;
+        raw.execute(
+            "INSERT INTO printer_revision(printer_id,revision_id,profile,created_at) VALUES(?,?,?,?)",
+            rusqlite::params![snapshot.printer_id,snapshot.revision_id,serde_json::to_string(&snapshot)?,timestamp],
+        )?;
+        old.push(snapshot);
+    }
+    assert_eq!(old.len(), 16);
+    drop(raw);
+    let db = Library::open(&path)?;
+    assert_eq!(db.printer_revisions()?.len(), 25);
+    for snapshot in old {
+        let saved = db.printer_revision(&snapshot.revision_id)?;
+        assert_eq!(saved.snapshot, snapshot);
+        assert_eq!(saved.created_at, timestamp);
+    }
     Ok(())
 }
 

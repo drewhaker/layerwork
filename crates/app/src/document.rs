@@ -80,7 +80,13 @@ impl PrinterSetups {
 
     pub fn validate(&self) -> Result<()> {
         for printer in Printer::ALL {
-            let surface = self.get(printer).surface;
+            let hardware = self.get(printer);
+            ensure!(
+                printer.supports_nozzle(hardware.nozzle),
+                "Unsupported nozzle for {}",
+                printer.studio_name()
+            );
+            let surface = hardware.surface;
             ensure!(
                 surface.supports(printer),
                 "{} is unavailable for {}",

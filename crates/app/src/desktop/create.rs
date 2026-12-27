@@ -220,7 +220,7 @@ impl Setup {
 }
 
 pub(super) fn printer_control(ui: &Ui, bounds: Rect, printer: &mut Printer, icon: bool) {
-    let title = format!("Bambu Lab {}", printer_name(printer));
+    let title = format!("{} {}", printer.brand().label(), printer_name(printer));
     let r = hit(ui, "printer-default", bounds, &title);
     surface(ui, &r, false);
     if icon {

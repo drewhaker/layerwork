@@ -1,4 +1,28 @@
-# Bambu Studio compatibility
+# Slicer compatibility
+
+The [printer you choose](printers.md) determines which slicer opens the 3MF. Layerwork remembers a separate executable for each slicer. You can review a different printer for one export and keep the original checkpoint. Export history uses the printer recorded when each file was created.
+
+## Review a project in PrusaSlicer
+
+1. Under **Settings → Locations**, open the executable menu, choose **PrusaSlicer** and save a path with **Browse** or use **Auto**. Layerwork checks for `prusa-slicer` or the Flatpak launcher on Linux, `PrusaSlicer.app` on macOS and `prusa-slicer.exe` on Windows. An explicit `LAYERWORK_PRUSASLICER` environment variable overrides the saved path.
+2. In **Printer defaults**, expand **Prusa**, choose your model and save. In an open project, select the printer in Models or change it during export review with **Alt+S**.
+3. Select up to [nine nonempty beds](https://help.prusa3d.com/article/multiple-build-plates-on-prusaslicer_823894). Check the tool numbers in **Filaments**. The first appearance of a revision in the project's filament list determines its tool number. The Bambu tray plan stays separate. Unused tools in multi-tool projects use the first filament as a placeholder.
+4. Choose **Save 3MF only** or **Generate and open**. When prompted, open the 3MF as a project to keep the settings and editable parts. **Before slicing, select the matching installed Prusa printer preset.** This file omits manufacturer start and end G-code, motion limits and calibration. Recheck the process after choosing the preset, especially on an MMU or XL. Confirm the nozzle, sheet, tool order, purge settings and clearances.
+
+Layerwork exports bed shape, height, printer model and standard nozzle diameter. Each filament carries its name, type, color, first and later temperatures, flow ratio, cooling limits and volumetric limit. Process settings include layer height, perimeter and first-layer speeds, brim, supports and wipe tower. The first layer is 0.2 mm, or 0.3 mm for MINI and MK3S with the 0.8 mm nozzle. The project contains no sliced toolpaths. Layerwork never starts a print.
+
+### Check the editable 3MF
+
+PrusaSlicer 2.9.8 on Linux opened and re-exported an XL 2T example with three beds. Each bed kept its own two-volume pin and tools 1 and 2. The project retained both colors, temperatures, flow ratios, 0.16 mm layers, supports and wipe tower. The writer follows the [PrusaSlicer volume format](https://github.com/prusa3d/PrusaSlicer/blob/version_2.9.8/src/libslic3r/Format/3mf.cpp) and [bed offsets](https://github.com/prusa3d/PrusaSlicer/blob/version_2.9.8/src/libslic3r/MultipleBeds.cpp).
+
+To generate the printer catalog and one-, three- and nine-bed examples in a temporary directory from the repository, run the following command. The last three paths in the test output are the multipart examples.
+
+```sh
+export LAYERWORK_PRUSA_FIXTURES=$(mktemp -d)
+cargo test --locked -p layerwork-studio prusa_reference_plates -- --ignored --nocapture
+```
+
+Use `prusa-slicer --info --save saved.ini --export-3mf --output saved.3mf FILE` with a generated file to check the geometry and saved settings without printing.
 
 ## Set the Bambu Studio location
 
@@ -21,7 +45,7 @@ An existing **Remember path** setting carries over. A nonempty `LAYERWORK_STUDIO
 
 In **Settings → Printer defaults**, select a printer, choose the nozzle diameter and build surface, and save. Set up each printer you use. A new project remembers these settings. Existing projects keep the hardware saved with their checkpoints. A printer with no saved setup starts with a 0.4 mm nozzle and Textured PEI Plate.
 
-[Compare all 16 printers, plate sizes, exclusions and supported surfaces.](printers.md) The menu shows unavailable surfaces in gray. Check the physical nozzle and plate before slicing. When linking filaments, use a saved process with the same hardware.
+[Compare all supported printers, plate sizes, exclusions and supported surfaces.](printers.md) The menu shows unavailable surfaces in gray. Check the physical nozzle and plate before slicing. When linking filaments, use a saved process with the same hardware.
 
 ## Two plates from the Spice rack sample
 

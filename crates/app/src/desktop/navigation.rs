@@ -495,6 +495,8 @@ impl App {
         let bounds = rect(bounds, end - studio_width, top, studio_width, 44.);
         let label = if studio {
             "Close review"
+        } else if printer.is_some_and(|p| Slicer::for_printer(p) == Slicer::PrusaSlicer) {
+            "PrusaSlicer"
         } else {
             "Open in Studio"
         };

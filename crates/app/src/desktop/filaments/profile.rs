@@ -381,14 +381,18 @@ impl Editor {
                 ui.label("Printer");
                 egui::ComboBox::from_id_salt("hardware-scope")
                     .selected_text(p.printer.as_ref().map_or("All printers", printer_name))
+                    .close_behavior(egui::popup::PopupCloseBehavior::CloseOnClickOutside)
                     .show_ui(ui, |ui| {
-                        for value in std::iter::once(None).chain(Printer::ALL.into_iter().map(Some))
+                        if ui
+                            .selectable_value(&mut p.printer, None, "All printers")
+                            .clicked()
                         {
-                            ui.selectable_value(
-                                &mut p.printer,
-                                value,
-                                value.as_ref().map_or("All printers", printer_name),
-                            );
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                        if let Some(selected) =
+                            crate::desktop::printer_choices(ui, p.printer.unwrap_or(v.printer))
+                        {
+                            p.printer = Some(selected);
                         }
                     });
                 let surface = BuildSurface::try_from(p.surface.clone())

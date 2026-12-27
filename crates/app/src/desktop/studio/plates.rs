@@ -44,7 +44,7 @@ impl Handoff {
                     selected.clear();
                 }
             });
-            if available.len() <= 36 {
+            if available.len() <= self.slicer().max_plates() {
                 let link = heading.with_min_x(right - action_w);
                 let r = hit(ui, link, "all", "Select all nonempty plates")
                     .on_hover_text("Select all nonempty plates in project order");
@@ -72,8 +72,11 @@ impl Handoff {
                 }
             }
         }
-        if available.len() > 36 {
-            ui.label("Select up to 36 plates. Studio numbers them in project order.");
+        if available.len() > self.slicer().max_plates() {
+            ui.label(format!(
+                "Select up to {} plates in project order.",
+                self.slicer().max_plates()
+            ));
         }
         if available.is_empty() {
             ui.add_space(12.);

@@ -125,6 +125,13 @@ pub(super) fn popup(ui: &Ui, response: &Response, width: f32, contents: impl FnO
 const PRINTER_ROW: f32 = 56.;
 const MENU_GAP: f32 = 3.;
 
+// Keep the other brands reachable above a long, expanded printer list.
+pub(super) fn printer_brands(current: Printer) -> impl Iterator<Item = layerwork_domain::Brand> {
+    let mut brands = layerwork_domain::Brand::ALL;
+    brands.sort_by_key(|&brand| brand == current.brand());
+    brands.into_iter()
+}
+
 pub(super) fn printer_popup(
     ui: &Ui,
     response: &Response,
@@ -134,11 +141,25 @@ pub(super) fn printer_popup(
 ) -> Option<Printer> {
     let mut choice = None;
     choice_popup(ui, response, width, Some(current), |ui| {
-        for p in Printer::ALL {
-            if printer_item(ui, p, &format!("Bambu Lab {}", label(p)), p == current) && p != current
-            {
-                choice = Some(p);
-            }
+        for brand in printer_brands(current) {
+            egui::CollapsingHeader::new(egui::RichText::new(brand.label()).font(bold(18.)))
+                .id_salt((response.id, current.brand(), brand))
+                .default_open(brand == current.brand())
+                .show(ui, |ui| {
+                    for p in Printer::ALL.into_iter().filter(|p| p.brand() == brand) {
+                        if printer_item(
+                            ui,
+                            p,
+                            &format!("{} {}", brand.label(), label(p)),
+                            p == current,
+                        ) {
+                            if p != current {
+                                choice = Some(p);
+                            }
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                    }
+                });
         }
     });
     choice
@@ -172,14 +193,17 @@ fn choice_popup(
         } else {
             egui::AboveOrBelow::Below
         },
-        egui::popup::PopupCloseBehavior::CloseOnClick,
+        if printer.is_some() {
+            egui::popup::PopupCloseBehavior::CloseOnClickOutside
+        } else {
+            egui::popup::PopupCloseBehavior::CloseOnClick
+        },
         |ui| {
             ui.set_width(width.min(screen.width() - 24.));
             ui.spacing_mut().item_spacing.y = MENU_GAP;
             let mut scroll = egui::ScrollArea::vertical().max_height(limit);
-            if let Some(selected) = printer {
-                // Keep both the machine name and its dimensions in view. Start
-                // at the current model on open, then respect manual scrolling.
+            if printer.is_some() {
+                // Leave room for model dimensions while a brand is expanded.
                 let stride = PRINTER_ROW + MENU_GAP;
                 let rows =
                     (((limit.min(ui.available_height()) + MENU_GAP) / stride) as usize).clamp(1, 6);
@@ -187,11 +211,7 @@ fn choice_popup(
                     .max_height(stride * rows as f32 - MENU_GAP)
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
                 if response.clicked() {
-                    let first = selected
-                        .index()
-                        .saturating_sub(rows / 2)
-                        .min(Printer::ALL.len() - rows);
-                    scroll = scroll.vertical_scroll_offset(first as f32 * stride);
+                    scroll = scroll.vertical_scroll_offset(0.);
                 }
             }
             scroll.show(ui, |ui| {
