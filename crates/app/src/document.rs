@@ -290,7 +290,7 @@ impl Design {
         }
         let mut ids = BTreeSet::new();
         let mut triangles = 0usize;
-        for scene in self.plates() {
+        for (index, scene) in self.plates().enumerate() {
             ensure!(scene.parts.len() <= 512, "Too many parts on one plate");
             for part in &scene.parts {
                 ensure!(
@@ -300,7 +300,8 @@ impl Design {
                 );
                 ensure!(
                     self.profiles.contains_key(&part.material),
-                    "Missing material for {}",
+                    "Plate {} · Missing material for {}",
+                    index + 1,
                     part.name
                 );
                 triangles += if let Some(inlay) = self.links.get(&part.id) {
@@ -350,8 +351,33 @@ impl Design {
     }
 
     pub fn fit(&self) -> layerwork_domain::Fit {
-        self.scene
-            .fit_with(&self.effective_clearance(&self.clearance))
+        self.check_plate(&self.scene)
+    }
+
+    pub fn check_plate(&self, scene: &Scene) -> layerwork_domain::Fit {
+        let mut fit = scene.fit_with(&self.clearance_for(scene.printer, &self.clearance));
+        for part in &scene.parts {
+            if let layerwork_domain::Shape::Mesh(mesh) = &part.shape {
+                for issue in mesh.surface_issues().unwrap_or_else(|reason| vec![reason]) {
+                    fit.errors.push(format!("{}: {issue}", part.name));
+                    fit.offending.insert(part.id.clone());
+                }
+            }
+        }
+        fit
+    }
+
+    pub fn validation_summary(&self) -> String {
+        let count = self
+            .plates()
+            .filter(|scene| !scene.parts.is_empty())
+            .map(|scene| self.check_plate(scene).errors.len())
+            .sum::<usize>();
+        if count == 0 {
+            "Passed".into()
+        } else {
+            format!("Review ({count} findings)")
+        }
     }
     pub fn effective_clearance(
         &self,
