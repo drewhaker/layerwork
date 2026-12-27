@@ -286,6 +286,28 @@ pub(super) struct Integrations {
 }
 
 impl Integrations {
+    pub(super) fn summary(
+        &mut self,
+        locations: &mut BTreeMap<Slicer, studio::Location>,
+    ) -> BTreeMap<&'static str, &'static str> {
+        if self.entries.is_empty() {
+            self.scan(locations);
+        }
+        self.entries
+            .iter()
+            .map(|entry| {
+                let status = match entry.status {
+                    Status::Missing => "missing",
+                    Status::Incompatible => "incompatible",
+                    Status::Detected => "detected",
+                    Status::Version(_) => "version_read",
+                    Status::Failed => "check_failed",
+                };
+                (entry.tool.title(), status)
+            })
+            .collect()
+    }
+
     fn scan(&mut self, locations: &mut BTreeMap<Slicer, studio::Location>) {
         self.sqlite = layerwork_storage::check_search_runtime()
             .map(|s| format!("SQLite {s} · full-text search available"))
@@ -331,7 +353,6 @@ impl App {
         checks.poll(ui.ctx());
         ui.add_space(22.);
         ui.separator();
-        ui.label(strong("Local integrations", 25.));
         ui.label("Local 3MF files work without a slicer or an assistant. Rescan checks installed paths. Check version runs the selected executable with --version. Only check programs you trust.");
         let rescan = ui
             .add_enabled_ui(checks.running.is_none(), |ui| {

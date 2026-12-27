@@ -285,7 +285,6 @@ impl App {
                 ui.label("Review all selected plates before export.");
             }
             Section::Diagnostics => {
-                self.integration_preferences(ui);
                 ui.label(concat!("Layerwork ", env!("CARGO_PKG_VERSION")));
                 let label = if self.log.is_enabled() {
                     "Debug logging is on. New chats are recorded locally."
@@ -297,6 +296,9 @@ impl App {
                 if action(ui, "Debug logs", "", 170., 45., false).clicked() {
                     self.show_debug_logs();
                 }
+                ui.separator();
+                self.support_ui(ui);
+                ui.collapsing("Local integrations", |ui| self.integration_preferences(ui));
             }
         }
     }
