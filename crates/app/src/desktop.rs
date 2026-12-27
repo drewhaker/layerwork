@@ -792,42 +792,6 @@ impl App {
             });
         }
         self.operations(ui, v);
-        ui.collapsing("Manage plates", |ui| {
-            if ui.button("Add empty plate").clicked() {
-                self.act("Add build plate", |b| {
-                    let mut d = b.design.clone();
-                    d.add_plate()?;
-                    b.draft(d)?;
-                    Ok(note("Added plate"))
-                });
-            }
-            if v.design.scene.parts.is_empty()
-                && v.design.count() > 1
-                && ui.button("Remove empty plate").clicked()
-            {
-                self.act("Remove empty plate", |b| {
-                    let mut d = b.design.clone();
-                    d.remove_empty()?;
-                    b.draft(d)?;
-                    Ok(note("Removed empty plate"))
-                });
-            }
-            if let Some(part) = v.design.scene.parts.get(self.selected) {
-                for n in 1..=v.design.count() {
-                    if n != v.design.plate()
-                        && ui.button(format!("Move selection to plate {n}")).clicked()
-                    {
-                        let id = part.id.clone();
-                        self.act("Move part between plates", move |b| {
-                            let mut d = b.design.clone();
-                            d.move_part(&id, n)?;
-                            b.draft(d)?;
-                            Ok(note("Moved selection"))
-                        });
-                    }
-                }
-            }
-        });
         if let Some(part) = v.design.scene.parts.get(self.selected) {
             if let Some(src) = v.design.source(&part.id) {
                 ui.collapsing("Source and conversion", |ui| {

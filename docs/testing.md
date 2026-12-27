@@ -195,6 +195,8 @@ In **Models**, choose [**View all plates**](evidence/plate-overview.png). Check 
 
 In **History**, create a new branch from HEAD and inspect plates 1–3 in **Models**. Move the clip on the new branch, commit, then switch back. The other branch should keep all three plates and the original placement. Use **Alt+S → Select all** and inspect the A1 and A3 assignments. Uncheck plate 2 and save. Reopen the review and select all three plates. The same tray assignments should return. Open one file at a time in Studio and check the plate order. Never assume the suggested trays match your printer.
 
+In **View all plates**, choose **Duplicate** on a populated plate. The copy appears last. Edit the copy, return to the original and verify it stayed unchanged. On the copy, try **Remove → Cancel**, then **Remove → Remove plate**. Use **Undo edit** to recover it and check the export order. To move one part, select it on the canvas and choose **View all plates → Advanced settings → Move selection to plate** with the destination number.
+
 The desktop selects plates in project order. For a different order use `export-plates PROJECT REVISION OUTPUT_DIR 3,1`. The CLI accepts `all` when every plate is populated. An explicitly selected empty plate, duplicate number or invalid plate blocks the entire export. One file supports 1–36 plates with a shared printer, process and up to 32 filament revisions. With a single preloaded material, the external spool is also available. The regression check in `scripts/check-plates.sh` inspects the resulting archive and reproduces each file byte for byte after backup and restore.
 
 ## Try inventory and multicolor parts

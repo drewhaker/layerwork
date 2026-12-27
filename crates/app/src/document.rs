@@ -505,6 +505,16 @@ impl Design {
         })
     }
 
+    fn inherit_part(&mut self, original: &str, copy: &str) {
+        self.copy_source(original, copy);
+        if let Some(plan) = self.colors.get(original).cloned() {
+            self.colors.insert(copy.into(), plan);
+        }
+        if let Some(link) = self.links.get(original).cloned() {
+            self.links.insert(copy.into(), link);
+        }
+    }
+
     pub fn apply_edit(&mut self, edit: layerwork_domain::Edit) -> Result<()> {
         use layerwork_domain::{Edit, Proposal};
         // A modeling split or boolean changes topology and part identity.
@@ -524,12 +534,6 @@ impl Design {
         let inherit = match &edit {
             Edit::Duplicate { id, new_id, .. } | Edit::Split { id, new_id, .. } => {
                 Some((id.clone(), new_id.clone()))
-            }
-            _ => None,
-        };
-        let cloned_link = match &edit {
-            Edit::Duplicate { id, new_id, .. } => {
-                self.links.get(id).cloned().map(|l| (new_id.clone(), l))
             }
             _ => None,
         };
@@ -571,14 +575,8 @@ impl Design {
                 self.set_source(&id, None, None);
             }
         }
-        if let Some((id, link)) = cloned_link {
-            self.links.insert(id, link);
-        }
         if let Some((original, copy)) = inherit {
-            self.copy_source(&original, &copy);
-            if let Some(plan) = self.colors.get(&original).cloned() {
-                self.colors.insert(copy, plan);
-            }
+            self.inherit_part(&original, &copy);
         }
         Ok(())
     }
@@ -594,6 +592,34 @@ impl Design {
             parts: vec![],
         });
         self.select(self.count())
+    }
+
+    /// Append a complete copy without rearranging either plate. Source records
+    /// and profile snapshots are immutable, while all per-part bindings need
+    /// their own keys so edits on one plate cannot affect its sibling.
+    pub fn duplicate_plate(&mut self) -> Result<()> {
+        ensure!(
+            self.count() < MAX_PLATES,
+            "Use up to {MAX_PLATES} plates per project"
+        );
+        let mut copy = self.scene.clone();
+        for part in &mut copy.parts {
+            let source = std::mem::replace(&mut part.id, uuid::Uuid::new_v4().to_string());
+            self.inherit_part(&source, &part.id);
+        }
+        self.other_plates.push(copy);
+        self.select(self.count())
+    }
+
+    /// The desktop requires explicit approval before dropping populated plates.
+    pub fn remove_plate(&mut self) -> Result<()> {
+        ensure!(self.count() > 1, "Keep at least one plate");
+        for part in std::mem::take(&mut self.scene.parts) {
+            self.links.remove(&part.id);
+            self.colors.remove(&part.id);
+            self.set_source(&part.id, None, None);
+        }
+        self.remove_empty()
     }
 
     pub fn move_part(&mut self, id: &str, target: usize) -> Result<()> {
