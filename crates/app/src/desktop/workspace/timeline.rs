@@ -308,7 +308,7 @@ impl App {
         let bounds = ui.max_rect().shrink2(vec2(16., 0.));
         let mut col = zone(ui, "clock", bounds);
         col.spacing_mut().item_spacing.y = 0.;
-        let title = block(&mut col, 79.);
+        let title = block(&mut col, 60.);
         let h = if expanded { 27. } else { 25. };
         let r = hit(&col, "history actions", title, "Project history");
         text(&col, title, Align::Min, "Project history", bold(h), INK);
@@ -350,7 +350,42 @@ impl App {
                 }
             }
         });
+        let tabs = block(&mut col, 44.);
+        let width = tabs.width() / 3.;
+        for (i, label) in ["Timeline", "Graph", "Compare"].into_iter().enumerate() {
+            let area = rect(tabs, i as f32 * width, 0., width, tabs.height());
+            let tab = hit(&col, ("history tab", i), area, label);
+            let active = i == usize::from(self.model_state.graph);
+            if active || tab.hovered() || tab.has_focus() {
+                col.painter().rect_filled(
+                    area.shrink2(vec2(0., 4.)),
+                    6,
+                    if active { SELECTED } else { crate::skin::HOVER },
+                );
+            }
+            text(
+                &col,
+                area,
+                Align::Center,
+                label,
+                bold(if width < 68. { 14. } else { 16. }),
+                if active { ACTION } else { INK },
+            );
+            if tab.clicked() {
+                if i == 2 {
+                    self.open_editor(Dialog::History);
+                } else {
+                    self.model_state.graph = i == 1;
+                }
+            }
+        }
         line(&mut col);
+        if self.model_state.graph {
+            egui::ScrollArea::vertical()
+                .id_salt("history-graph")
+                .show(&mut col, |ui| self.branch_graph(ui, v));
+            return;
+        }
         egui::ScrollArea::vertical()
             .id_salt("tree")
             .show(&mut col, |ui| {
@@ -541,8 +576,51 @@ impl App {
                     .past
                     .as_ref()
                     .map_or_else(|| v.head.clone(), |p| p.rev.clone());
+                let mut groups = BTreeMap::new();
+                for c in &v.history {
+                    if let Some(id) = layerwork_storage::request_id(&c.title) {
+                        *groups.entry(id).or_insert(0usize) += 1;
+                    }
+                }
+                let mut shown = std::collections::BTreeSet::new();
                 for (i, c) in v.history.iter().enumerate() {
-                    let row = block(ui, if expanded { 77. } else { 73. });
+                    let request = layerwork_storage::request_id(&c.title);
+                    if let Some(id) = request.filter(|id| groups[id] > 1) {
+                        if shown.insert(id) {
+                            let open = self.model_state.requests.contains(id);
+                            let label = format!("AI {id} · {} steps", groups[id]);
+                            let row = block(ui, 46.);
+                            let r = hit(ui, ("request", id), row, &label);
+                            ui.painter()
+                                .rect_filled(row.shrink2(vec2(0., 3.)), 7, SELECTED);
+                            paint_icon(
+                                ui,
+                                row.left_center() + vec2(15., 0.),
+                                if open {
+                                    "chevron-down"
+                                } else {
+                                    "chevron-right"
+                                },
+                                18.,
+                                ACTION,
+                            );
+                            text(
+                                ui,
+                                rect(row, 29., 0., row.width() - 32., 46.),
+                                Align::Min,
+                                &label,
+                                bold(16.),
+                                ACTION,
+                            );
+                            if r.clicked() && !self.model_state.requests.remove(id) {
+                                self.model_state.requests.insert(id.into());
+                            }
+                        }
+                        if !self.model_state.requests.contains(id) {
+                            continue;
+                        }
+                    }
+                    let row = block(ui, if expanded { 103. } else { 73. });
                     if !ui.is_rect_visible(row.expand(4.)) {
                         continue;
                     }
@@ -605,7 +683,13 @@ impl App {
                         ui,
                         rect(row, 48., 7., r.rect.width() - 54., 30.),
                         Align::Min,
-                        &c.title,
+                        if request.is_some() {
+                            c.title
+                                .split_once("] ")
+                                .map_or(c.title.as_str(), |(_, title)| title)
+                        } else {
+                            &c.title
+                        },
                         if current { bold(19.) } else { regular(19.) },
                         INK,
                     );
@@ -617,7 +701,20 @@ impl App {
                         regular(17.),
                         MUTED,
                     );
-                    if r.on_hover_text(format!("{}\n{}", c.title, c.id)).clicked() {
+                    let node = v.graph.iter().find(|n| n.id == c.id);
+                    if let Some(n) = node.filter(|_| expanded) {
+                        text(
+                            ui,
+                            rect(row, 49., 64., r.rect.width() - 54., 26.),
+                            Align::Min,
+                            &format!("{} · {}", n.author, n.validation),
+                            regular(16.),
+                            MUTED,
+                        );
+                    }
+                    let details =
+                        node.map_or_else(|| format!("{}\n{}", c.title, c.id), graph::details);
+                    if r.on_hover_text(details).clicked() {
                         if c.id == v.head && !v.dirty {
                             self.latest(v);
                         } else {

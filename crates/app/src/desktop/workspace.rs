@@ -11,6 +11,7 @@ mod branches;
 pub(super) use branches::BranchReview;
 mod canvas;
 mod dimensions;
+mod graph;
 mod inspector;
 mod panes;
 pub(super) use panes::Panes;
@@ -61,6 +62,8 @@ pub(super) struct State {
     pub dialog: Option<Dialog>,
     pub expanded: bool,
     branches_folded: bool,
+    graph: bool,
+    requests: std::collections::BTreeSet<String>,
     focus_name: bool,
     branch_message: String,
     size: Option<dimensions::EditSize>,

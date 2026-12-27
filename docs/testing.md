@@ -276,3 +276,9 @@ The earlier 0.6.0 package ran under Sway 1.9 with Xwayland disabled, no `DISPLAY
 On a wide window, use the menu button beside the Layerwork logo to collapse or expand the navigation rail. Use the two panel buttons in the header to hide or restore History and Part / Assistant independently. Drag the grip halfway down either divider to resize a pane. On narrow windows use Navigation for additional controls and Alt+4 for history. F1 still opens Help.
 
 Select a part, pan the camera, type a message without sending it and hide all three panels. Restore them and check that the part, camera, unsaved draft and message remain in place. Repeat with touch. Open a second project from the header or use **Open in new window** in Projects. A second editor for the same project must be refused.
+
+## Inspect a request in history
+
+Expand **Project history**. **Timeline** groups checkpoints that share an Assistant request ID. Expand a group to inspect each milestone. **Graph** shows local branch and tag tips with their actual parent connections, including merge parents. Hover a checkpoint to see the full timestamp, author, ID and recorded validation. Older commits with no validation trailer are marked **Unchecked**.
+
+Select a graph node to inspect that saved model. Check its plates and materials, try **Create branch** from the checkpoint or choose **Back to latest** to return to the working draft. Use **Compare** to inspect differences.
