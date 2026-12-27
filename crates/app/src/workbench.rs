@@ -93,6 +93,7 @@ pub fn mesh_part(mesh: Mesh, name: String, material: String) -> Part {
 }
 pub struct Bench {
     pub recovery: Vec<String>,
+    pub reopened: Vec<String>,
     pub edits: crate::review::EditHistory,
     pub project: Project,
     /// Project index and export receipts, local to a recovered copy.
@@ -197,7 +198,13 @@ impl Bench {
             lib.index_project(&project)?;
             lib.recover_exports(&project)?
         };
+        let reopened = if readonly {
+            vec![]
+        } else {
+            lib.recovery_summary(&project).unwrap_or_else(|_| vec!["Recovery notes unavailable. Check disk space and permissions, then reopen this project.".into()])
+        };
         Ok(Self {
+            reopened,
             recovery,
             edits: Default::default(),
             project,

@@ -104,6 +104,7 @@ impl Packet {
         let request =
             Request::capture_label(&prompt, &labels, &hashes)?.with_label_previews(photos);
         Ok(Self {
+            _recovery: None,
             trace,
             request,
             images,

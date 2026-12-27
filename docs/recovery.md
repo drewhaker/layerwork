@@ -114,3 +114,11 @@ Portable backup format 3 added availability, archive status and spool labels. Re
 Layerwork has used backup format 4 since 0.6.0. It also saves printer revisions and the last confirmed tray assignments, including their UTC confirmation times. Formats 1–3 remain readable. An earlier slot suggestion may lack a confirmed revision or date. Check each tray in **Filaments → Inventory → Filament trays** before confirming it.
 
 Color assignments belong to the checkpoint, while stock and tray records belong to the shared library. Restoring a branch brings back its original colors. Reproducing a previous export leaves the current printer plan alone. If you bring an existing project to a new library without restoring the backup, restore the spools you have before assigning new colors.
+
+## Resume saved work
+
+Layerwork saves applied edits to a private draft for the current branch. Reopening a project restores that draft above its original checkpoint. **Resume saved work** shows the project, branch and UTC save time. Choose **Continue** to keep editing or **Project history** to inspect the saved checkpoints. Opening a draft does not commit it.
+
+Assistant recovery records the request's starting branch, checkpoint and draft fingerprint while an edit is in progress. The marker contains no prompts, answers, tokens or photographs. If the application stops unexpectedly, the next editor reports the interruption. Inspect the saved work and submit a fresh request if needed. An unapproved proposal is never applied or resent during recovery. Disabling assistant recovery in General settings leaves ordinary draft saving enabled.
+
+If saving fails, free disk space and check permissions before retrying. If the checkpoint changed outside Layerwork, keep the project folder intact and back up the hidden Git directory before recovering the original branch.

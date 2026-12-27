@@ -963,3 +963,6 @@ mod publication;
 
 mod printers;
 pub use printers::{PrinterRecord, PrinterRevision, SlotAssignment, SlotConfirmation};
+
+mod recovery;
+pub use recovery::AssistantGuard;

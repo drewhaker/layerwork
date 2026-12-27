@@ -66,6 +66,7 @@ fn note(text: impl Into<String>) -> Notice {
     }
 }
 struct View {
+    reopened: Vec<String>,
     base: crate::review::Base,
     recovery: Vec<String>,
     can_undo: bool,
@@ -92,6 +93,7 @@ impl View {
     fn read(b: &Bench) -> Result<Self> {
         let (objects, fit) = revisions::checked_objects(&b.design)?;
         Ok(Self {
+            reopened: b.reopened.clone(),
             base: b.base()?,
             project_id: b.project.id().to_owned(),
             root: b.project.root().to_owned(),
@@ -146,6 +148,7 @@ enum Pick {
 }
 type PickerReply = Result<(Pick, Vec<String>)>;
 struct App {
+    recovery_notice: Option<String>,
     log: diagnostics::Log,
     logs: Option<logs::Viewer>,
     log_check: std::time::Instant,
@@ -232,6 +235,7 @@ impl App {
         };
         let studio_location = studio::Location::load();
         let mut app = Self {
+            recovery_notice: None,
             log: data_dir()
                 .map(|root| diagnostics::Log::new(root.join("debug-logs")))
                 .unwrap_or_default(),
@@ -444,6 +448,17 @@ impl App {
                         matches!((&self.view, &v), (Some(a), Some(b)) if a.branch != b.branch);
                     if project_changed || switched {
                         if project_changed {
+                            self.recovery_notice = v
+                                .as_ref()
+                                .filter(|view| !view.reopened.is_empty())
+                                .map(|view| {
+                                    format!(
+                                        "{} · {}\n{}",
+                                        view.name,
+                                        view.branch,
+                                        view.reopened.join("\n")
+                                    )
+                                });
                             self.assistant.reset_project();
                         } else if let Some(after) = &v {
                             self.assistant.branch_changed(after);
@@ -919,6 +934,21 @@ impl App {
         self.library_scan_overlay(ctx);
         self.log_dialog(ctx);
         self.tutorial.show(ctx);
+        if let Some(message) = self.recovery_notice.clone() {
+            egui::Window::new("Resume saved work").collapsible(false).resizable(false).show(ctx, |ui| {
+                ui.label(message);
+                ui.label("The last consistent state is open. Review the model before making changes.");
+                ui.horizontal(|ui| {
+                    if ui.button("Continue").clicked() {
+                        self.recovery_notice = None;
+                    }
+                    if ui.button("Project history").clicked() {
+                        self.recovery_notice = None;
+                        self.panel = Panel::History;
+                    }
+                });
+            });
+        }
         if remote
             && self.preview.as_ref().is_some_and(|p| p.assisted)
             && identity.as_deref() != self.assistant.identity()

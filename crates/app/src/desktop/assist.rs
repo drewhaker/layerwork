@@ -18,6 +18,7 @@ const LABEL_PROMPT: &str = "Read the printed label. Keep missing or uncertain fi
 const CHAT_LOG_NOTICE: &str = "Debug logs include chat text";
 #[derive(Clone)]
 pub(super) struct Packet {
+    _recovery: Option<Arc<layerwork_storage::AssistantGuard>>,
     // Keep the initial opt-in and action ID across the project and network
     // workers. Enabling logging later must never expose a previous request.
     trace: Trace,
@@ -566,6 +567,7 @@ impl Packet {
         let images = media::encode(photos)?;
         anyhow::ensure!(!cancel.load(Ordering::Acquire), "Canceled");
         Ok(Self {
+            _recovery: None,
             trace,
             request,
             images,
@@ -862,6 +864,7 @@ impl App {
         };
         let selected = self.selected;
         let checkpoint = self.assistant.checkpoint.clone();
+        let autosave = self.defaults.autosave;
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
         trace.progress(if checkpoint.is_some() {
@@ -870,7 +873,14 @@ impl App {
             "Preparing current project context"
         });
         self.act(trace.clone(), move |b| {
-            let packet = Packet::prepare(
+            let guard = if autosave && checkpoint.is_none() && b.writable().is_ok() {
+                Some(Arc::new(b.project.guard_assistant().context(
+                    "Could not save recovery information. Check disk space and retry.",
+                )?))
+            } else {
+                None
+            };
+            let mut packet = Packet::prepare(
                 b,
                 &input,
                 selected,
@@ -879,6 +889,7 @@ impl App {
                 &cancel,
                 trace,
             )?;
+            packet._recovery = guard;
             Ok(Notice {
                 assistant: Some(Update::Ready(Arc::new(packet), target)),
                 destination: Some(Panel::Assistant),
