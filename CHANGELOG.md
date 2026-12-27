@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.29.0-rc1 · 2026-12-27
+
+- Compare two snapshots with synchronized 3D views and a summary of changes.
+- Search three curated model catalogs locally and review downloads with their source and license.
+- Ask for help adjusting filament temperatures and follow the highlighted controls.
+
 ## 0.28.0-rc1 · 2026-12-27
 
 - Group related assistant checkpoints and browse branch ancestry from the history pane.
