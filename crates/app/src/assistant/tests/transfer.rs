@@ -207,3 +207,55 @@ fn replace_nine_connectors_in_one_review_and_reopen_the_export() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn duplicate_and_join_coincident_origins_without_a_rounding_sliver() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut b = Bench::create(&tmp.path().join("Corners"), false, tmp.path())?;
+    let mut d = b.design.clone();
+    d.scene.parts = vec![
+        mesh_part(
+            "body",
+            [55., 20., 0.],
+            Shape::Box {
+                size: [20., 4., 12.],
+            },
+        ),
+        mesh_part(
+            "mount",
+            [139.54, 12., 0.],
+            Shape::Box {
+                size: [20., 8.01, 12.],
+            },
+        ),
+    ];
+    b.draft(d)?;
+    let r = make_request(&b, Intent::Auto)?;
+    let before = b.design.bytes()?;
+    let ops = json!([
+        {"tool":"duplicate","id":"mount","as_id":"$mount","offset_mm":[-84.54,0,0]},
+        {"tool":"union","id":"body","tool_id":"$mount"}
+    ]);
+    let answer = r.interpret(&b, &reply(&r, ops.clone(), &["mount", "body"]))?;
+    let Answer::Draft(review) = answer else {
+        panic!()
+    };
+    let joined = &review.next.scene.parts[0];
+    let Shape::Boolean { tool_placement, .. } = &joined.shape else {
+        panic!()
+    };
+    assert_eq!(tool_placement.xyz, [0., -8., 0.]);
+    assert_eq!(joined.bounds().unwrap().size(), [20., 12., 12.]);
+    assert_eq!(review.next.scene.parts[1], b.design.scene.parts[1]);
+    let mut shifted = ops;
+    shifted[0]["offset_mm"][0] = json!(-84.539);
+    let Answer::Draft(offset) = r.interpret(&b, &reply(&r, shifted, &["mount", "body"]))? else {
+        panic!()
+    };
+    let Shape::Boolean { tool_placement, .. } = &offset.next.scene.parts[0].shape else {
+        panic!()
+    };
+    assert!((tool_placement.xyz[0] - 0.001).abs() < 1e-12);
+    assert_eq!(b.design.bytes()?, before);
+    Ok(())
+}

@@ -1203,13 +1203,11 @@ impl Request {
         if operations.is_empty() {
             return Ok(Answer::Explanation(explain));
         }
-        for operation in &operations {
-            progress(operation.proposal());
-        }
         let mut fork = None;
         let mut destination = None;
         if operations.len() > 1 {
             if let Operation::Branch { name } = &operations[0] {
+                progress(operations[0].proposal());
                 check_name(name)?;
                 fork = Some(NewBranch::capture(b, name)?);
                 operations.remove(0);
@@ -1221,7 +1219,10 @@ impl Request {
             d.select(base.plate)?;
             let mut required = BTreeSet::new();
             let mut colored = BTreeSet::new();
-            for op in operations {
+            // Only log an operation when we reach it. Later operations are
+            // never attempted if an earlier geometry check fails.
+            for (index, op) in operations.into_iter().enumerate() {
+                progress(op.proposal());
                 if matches!(op, Operation::CopyPart { .. }) {
                     colored.insert(d.plate());
                 }
@@ -1246,7 +1247,15 @@ impl Request {
                         (id, axis, offsets_mm, profile_ids)
                     }
                     other => {
-                        other.edit(&mut d)?;
+                        if let Err(error) = other.edit(&mut d) {
+                            if error.to_string().ends_with("Degenerate triangle") {
+                                let step = index + 1 + usize::from(fork.is_some());
+                                return Err(error.context(format!(
+                                    "Step {step} produced a collapsed triangle. Check the cut or join near an existing edge."
+                                )));
+                            }
+                            return Err(error);
+                        }
                         continue;
                     }
                 };
@@ -1282,6 +1291,7 @@ impl Request {
             return Ok(Answer::Draft(Box::new(review)));
         }
         let op = operations.into_iter().next().context("No operation")?;
+        progress(op.proposal());
         let checkpoint = self.pinned.as_ref().map_or(&base.head, |p| &p.revision);
         match &op {
             Operation::Tag { .. } | Operation::Branch { .. } | Operation::BranchAndTag { .. } => {

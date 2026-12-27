@@ -85,6 +85,13 @@ const HEADLINES: &[&str] = &[
     "The cutting tool does not remove material.",
     "Solid operation exceeds the detail budget.",
     "A solid needs a closed mesh with consistent edges.",
+    "A solid needs a closed, outward-facing surface.",
+    "Solid operation left no printable volume.",
+    "Solid result exceeds the detail budget or has open edges.",
+    "Assign one color to each part before combining solids.",
+    "Assign the same material to both parts before joining them.",
+    "Assign one color before splitting this part into separate objects.",
+    "Degenerate triangle.",
     "Remove duplicate points or intermediate points on a straight edge.",
     "A part can have at most ten nested solid features.",
     "Attach a label photo before reading a spool.",
@@ -142,6 +149,7 @@ fn known(message: &str) -> Option<&'static str> {
     // may prepend the one-based plate number to the underlying error.
     let message = message
         .strip_prefix("Plate ")
+        .or_else(|| message.strip_prefix("Pattern position "))
         .and_then(|s| s.split_once(" · "))
         .filter(|(n, _)| n.parse::<usize>().is_ok())
         .map_or(message, |(_, detail)| detail);
@@ -428,6 +436,13 @@ mod tests {
     }
 
     #[test]
+    fn collapsed_face_diagnostic_omits_private_context() {
+        let error = anyhow!("Pattern position 3 · Degenerate triangle. private geometry")
+            .context("Step 2 in a private project");
+        assert_eq!(explain(&error), "Degenerate triangle.");
+    }
+
+    #[test]
     fn mesh_resize_rejection_identifies_the_unsupported_edit() -> Result<()> {
         use crate::{assistant::Input, workbench::Bench};
         let tmp = tempfile::tempdir()?;
@@ -459,7 +474,7 @@ mod tests {
             let response = json!({
                 "request_id":packet["request_id"], "source_sha256":packet["source_sha256"],
                 "rationale":"private reply", "assumptions":[], "affected_ids":[id],
-                "operations":[operation]
+                "operations":[operation,{"tool":"remove","id":id}]
             });
             let mut proposed = Vec::new();
             let error = request

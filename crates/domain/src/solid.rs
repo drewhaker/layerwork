@@ -142,7 +142,19 @@ pub(crate) fn section(source: &Mesh, axis: Axis, offset: f64, upper: bool) -> Re
 impl Placement {
     /// Express a tool's bed placement in this part's local coordinates.
     fn relative_tool(self, tool: Placement) -> Placement {
-        let [x, y, z]: [f64; 3] = std::array::from_fn(|k| (tool.xyz[k] - self.xyz[k]) / self.scale);
+        // A decimal duplicate offset can put two coincident origins a few
+        // ULPs apart (139.54 - 84.54 vs 55). The Boolean kernel can turn
+        // that residual into a long, zero-width face. Normalize only the
+        // subtraction noise in bed space, before applying inverse scale.
+        let [x, y, z]: [f64; 3] = std::array::from_fn(|k| {
+            let (a, b) = (tool.xyz[k], self.xyz[k]);
+            let delta = a - b;
+            if delta.abs() <= 4. * f64::EPSILON * a.abs().max(b.abs()) {
+                0.
+            } else {
+                delta / self.scale
+            }
+        });
         let (sin, cos) = self.rotation_deg.to_radians().sin_cos();
         Placement {
             xyz: [x * cos + y * sin, y * cos - x * sin, z],
