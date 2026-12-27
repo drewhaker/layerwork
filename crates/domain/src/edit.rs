@@ -229,6 +229,14 @@ impl Proposal {
             scene.check_layout(opts)?;
         }
         let mut after = scene.clone();
+        let joined = match &edit {
+            Edit::Boolean {
+                target,
+                op: BooleanOp::Union,
+                ..
+            } => Some(target.clone()),
+            _ => None,
+        };
         after.run_edit(edit, opts)?;
         if !after.parts.is_empty() {
             after.check_layout(opts)?;
@@ -237,7 +245,12 @@ impl Proposal {
             check_text("part ID", &part.id)?;
             check_text("name", &part.name)?;
             check_text("material", &part.material)?;
-            part.placed_mesh()?;
+            // Check overlap only for the new join. Older recipes can contain
+            // several disconnected shells and must remain readable.
+            let new_joins = usize::from(joined.as_ref() == Some(&part.id));
+            part.shape
+                .tessellate(0, new_joins)?
+                .placed(part.placement)?;
         }
         Ok(Self {
             base: scene.clone(),

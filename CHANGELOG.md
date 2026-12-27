@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.0 · 2026-12-26
+
+- Ask Assistant to copy a part across plates, split the copy and join it to another solid in one preview. Repeat a feature at up to 16 positions using the original geometry and scale.
+- New solid joins require real overlap. A failed join leaves the draft unchanged.
+
 ## 0.21.0 · 2026-12-26
 
 - Choose **Help** above **Settings** or press **F1** for an illustrated tutorial. Learn how to make a part, save a checkpoint and export a 3MF. Close the tutorial to try a step and reopen it where you left off during the same session.

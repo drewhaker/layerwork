@@ -47,8 +47,22 @@ impl Mesh {
                 u[2] * v[0] - u[0] * v[2],
                 u[0] * v[1] - u[1] * v[0],
             ];
-            if cross.iter().map(|i| i * i).sum::<f64>() < 1e-22 {
-                return Err("Degenerate triangle".into());
+            let area_squared = cross.iter().map(|i| i * i).sum::<f64>();
+            if area_squared < 1e-22 {
+                // A cut very close to a vertex can leave a tiny but well-shaped
+                // face. Twice the area divided by the longest edge gives its
+                // minimum altitude. Keep resolvable faces without welding away
+                // detail, and reject collapsed edges even at large coordinates.
+                let [a, b, c] = [a, b, c].map(glam::DVec3::from_array);
+                let longest_squared = a
+                    .distance_squared(b)
+                    .max(b.distance_squared(c))
+                    .max(c.distance_squared(a));
+                let magnitude = a.abs().max(b.abs()).max(c.abs()).max_element();
+                let tolerance = (32. * f64::EPSILON * magnitude).max(1e-11);
+                if area_squared <= longest_squared * tolerance * tolerance {
+                    return Err("Degenerate triangle".into());
+                }
             }
         }
         if referenced.contains(&false) {
