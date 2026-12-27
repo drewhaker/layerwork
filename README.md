@@ -5,7 +5,7 @@
 > [!WARNING]
 > **Under construction.** Only Ubuntu 24.04 (amd64) has been tested on a desktop. Windows and macOS builds are experimental. Keep a backup of important projects.
 
-Layerwork is a desktop app for designing parts and preparing prints for Bambu Studio. Make a part or import one, try a different fit or color, and save the whole project as a checkpoint. You can design, compare revisions and export a multi-plate 3MF offline. A printer and a ChatGPT account are optional.
+Layerwork is a desktop app for designing parts and preparing prints for Bambu Studio. Make a part or import one, try a different fit or color, and save the whole project as a checkpoint. You can design, compare revisions and export a multi-plate 3MF offline. A printer and an assistant account are optional.
 
 [Quickstart](quickstart.md) · [Installation](installation.md) · [Homebrew](docs/homebrew.md) · [What changed](CHANGELOG.md) · [Chat on Matrix](https://matrix.to/#/%23layerwork:matrix.org)
 
@@ -49,7 +49,7 @@ New to Layerwork? Choose [**Help**](docs/evidence/kiln-help.png) just above **Se
 
 Press [**Alt+2**](docs/evidence/kiln-shelf.png) on the start screen or in any project. Your spools, labels and printer tray plans are shared across projects for your desktop account. Changing the project location, switching branches or opening a recovery keeps the same shelf. Saved designs keep their original colors.
 
-1. Open [**Filaments → Add new**](docs/evidence/kiln-method.png). Choose **Enter manually → Enter details** or **Scan a label → Add photos**. The [label scanner](docs/evidence/kiln-scan.png) uses ChatGPT. Manual entry works offline.
+1. Open [**Filaments → Add new**](docs/evidence/kiln-method.png). Choose **Enter manually → Enter details** or **Scan a label → Add photos**. The [label scanner](docs/evidence/kiln-scan.png) uses the selected assistant provider. Manual entry works offline.
 2. Check the [spool color and temperatures](docs/evidence/kiln-details.png). Use **Range** to enter printed limits and expand **Print settings** for maximum printing speed and flow. If you scanned a label, check the suggested color. A printed code or recognized name takes priority. When a photo shows filament or a swatch, Layerwork can estimate the shade from that area. You can edit the color before saving.
 3. Choose [**Review filament**](docs/evidence/kiln-stock.png) → **Save filament**. New spools appear on your shelf immediately. Use **Inventory** for labels and **Filament trays** for loaded spools.
 4. In **Models**, select a part and open its material menu for a single color. For stripes, choose **Parts on plate → … → Split into colors**. Check the preview, choose **Apply preview**, then save a checkpoint.
@@ -62,13 +62,13 @@ If a spool is missing from the shelf, choose **Inventory → Show archived spool
 
 Open the paperclip in **Assistant** or choose **Filaments → Scan**. Select **Phone camera** and scan the QR code on a trusted private network. Take a picture or choose several from your library. Use [**Add more**](docs/evidence/kiln-phone-review.png) for additional shots, then send the group to your computer. One code works for one transfer of up to eight pictures and expires after three minutes.
 
-On your computer, select a thumbnail and choose **Crop** or **Remove**. You can write a question in the same window. **Back** keeps the draft in Assistant. **Send to ChatGPT** submits it immediately. [Phone setup and troubleshooting](docs/media.md#take-a-photo-with-a-phone)
+On your computer, select a thumbnail and choose **Crop** or **Remove**. You can write a question in the same window. **Back** keeps the draft in Assistant. **Send** submits it to the selected provider. [Phone setup and troubleshooting](docs/media.md#take-a-photo-with-a-phone)
 
 Send several views of a part or a single spool together. For a label scan, include a close-up of the printed settings and a view of the filament. Check any missing values before saving. [If Layerwork can’t read a photo reply](docs/media.md#if-layerwork-cant-read-a-photo-reply)
 
 ## Use the AI assistant
 
-Open **Assistant** with **Alt+3**. Choose **Connect ChatGPT**, sign in and select a model. Use the same message box for questions, photos, design changes and branch requests. The chat stays with the project as you switch branches and plates. For example, try “Create a new branch and make a snap-in hook on plate 2 for the panel on plate 1.” Check the proposed fit before printing.
+Open **Assistant** with **Alt+3**. Choose [**ChatGPT, Gemini or Claude**](docs/chatgpt.md), complete sign-in and select a model. Use the same message box for questions, photos, design changes and branch requests. The chat stays with the project as you switch branches and plates. For example, try “Create a new branch and make a snap-in hook on plate 2 for the panel on plate 1.” Check the proposed fit before printing.
 
 **Enter and the send arrow send immediately.** Use **Shift+Enter** for another line. Each message includes recent conversation, project details across plates, materials, print settings, history, test notes and the photos or frames you attach. Skip sensitive projects.
 

@@ -106,7 +106,11 @@ impl App {
                             .add_enabled_ui(ready && !a.input.prompt.trim().is_empty(), |ui| {
                                 forward(
                                     ui,
-                                    if tiny { "Send" } else { "Send to ChatGPT" },
+                                    if tiny {
+                                        "Send"
+                                    } else {
+                                        a.provider().send_label()
+                                    },
                                     if tiny { 120. } else { 242. },
                                     48.,
                                 )

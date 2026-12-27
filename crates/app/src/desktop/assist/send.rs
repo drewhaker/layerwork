@@ -4,8 +4,7 @@ use super::*;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(in crate::desktop) struct SendTarget {
-    account: String,
-    model: String,
+    connection: provider::Connection,
     checkpoint: Option<(String, usize)>,
 }
 
@@ -52,6 +51,9 @@ impl Assistant {
     }
 
     pub(super) fn send_trace(&self) -> Trace {
+        if self.provider() != Provider::ChatGPT {
+            return self.log.start("Prepare assistant message");
+        }
         self.log.start(match self.input.intent {
             Intent::Auto => "Prepare ChatGPT message · Assistant",
             Intent::Inspect => "Prepare ChatGPT message · Ask (read-only)",
@@ -65,21 +67,8 @@ impl Assistant {
     }
 
     pub(super) fn send_target(&self) -> Result<SendTarget, &'static str> {
-        if self.checking_accounts() {
-            return Err("Wait for the saved account check, then press Send.");
-        }
-        let account = self
-            .current
-            .as_ref()
-            .filter(|a| a.signed_in && a.plan_enabled)
-            .ok_or("Connect your ChatGPT account, then press Send.")?;
-        let model = self
-            .model
-            .as_ref()
-            .ok_or("Choose a ChatGPT model, then press Send.")?;
         Ok(SendTarget {
-            account: account.id.clone(),
-            model: model.slug.clone(),
+            connection: self.connection()?,
             checkpoint: self.checkpoint.clone(),
         })
     }
@@ -90,7 +79,7 @@ impl Assistant {
         target: SendTarget,
         packet: Arc<Packet>,
     ) -> Result<()> {
-        let trace = packet.trace.step("Send message to ChatGPT");
+        let trace = packet.trace.step(self.provider().send_label());
         let blocked = |reason: &'static str| {
             trace.blocked(reason);
             anyhow!(reason)
@@ -116,7 +105,7 @@ impl Assistant {
         // Only the submitted message belongs in the chat log. Never serialize
         // the full context, conversation history, images or account selector.
         trace.user_message(&packet.prompt);
-        self.start_traced(ctx, "Waiting for ChatGPT", trace, move |cancel| {
+        self.start_traced(ctx, "Waiting for assistant", trace, move |cancel| {
             #[cfg(test)]
             if let Some(reply) = fixture {
                 return Ok(ResultData::Answer(
@@ -124,15 +113,7 @@ impl Assistant {
                     None,
                 ));
             }
-            let (text, weekly) = chat::complete_with_usage(
-                &target.account,
-                &target.model,
-                packet.request.instructions(),
-                &packet.request.text,
-                &packet.images,
-                cancel,
-            )?;
-            Ok(ResultData::Answer(text, weekly))
+            target.connection.complete(&packet, cancel)
         });
         Ok(())
     }

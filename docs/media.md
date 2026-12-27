@@ -11,11 +11,11 @@ Open the paperclip in **Assistant** for design references or **Filaments → Sca
 
 Select a thumbnail in **Review photos**. Choose **Crop** and drag across the area you want to keep. Drag a corner to resize the crop or drag inside it to move it. Choose **Done cropping** to keep the selection or **Reset crop** to restore the full image. Each photo keeps its own crop. **Remove** drops just the selected photo. **Add photos** returns to the source choices.
 
-In a project, type your question below the photos. **Send to ChatGPT** submits your message with the selected crops and [project details](chatgpt.md#what-leaves-the-computer). **Back** takes the message and attachments back to the Assistant, where **Enter** or the send arrow submits them immediately.
+In a project, type your question below the photos. **Send** submits your message with the selected crops and [project details](chatgpt.md#what-leaves-the-computer). **Back** takes the message and attachments back to the Assistant, where **Enter** or the send arrow submits them immediately.
 
-In the [filament scanner](evidence/kiln-scan.png), **Send to ChatGPT** sends the selected crops and scan instructions separately from your project. Check the printed values on the [review screen](evidence/kiln-stock.png) before saving.
+In the [filament scanner](evidence/kiln-scan.png), **Send** sends the selected crops and scan instructions separately from your project. Check the printed values on the [review screen](evidence/kiln-stock.png) before saving.
 
-For a color estimate, include a clear view of the filament or its swatch. A printed hex code takes priority, followed by a recognized color name. Otherwise ChatGPT can point to the filament or swatch in one of the crops. Layerwork checks the nearby pixels locally and shows the photo number beside the estimate. The box background can mislead the scanner, and lighting can change the result. Correct the color with the swatches or hex field before saving. The estimate stays separate from the printed claims.
+For a color estimate, include a clear view of the filament or its swatch. A printed hex code takes priority, followed by a recognized color name. Otherwise the selected provider can point to the filament or swatch in one of the crops. Layerwork checks the nearby pixels locally and shows the photo number beside the estimate. The box background can mislead the scanner, and lighting can change the result. Correct the color with the swatches or hex field before saving. The estimate stays separate from the printed claims.
 
 Manage the account and model in **Settings**.
 
@@ -31,7 +31,7 @@ cannot hide information that remains visible in the picture.
 | MP4, MOV, MKV, WebM or AVI | Up to 512 MiB, 30 minutes, 4,096 pixels per side and 16 million pixels. Codec support depends on the installed FFmpeg build. |
 | Camera | One silent still from a selected Linux V4L2 video device. Checking which devices are available only reads their file information. |
 | Phone camera | Up to eight photos in a single transfer. The browser converts them to JPEGs up to 2,048 pixels on the longer side, resizing large selections to fit within 8 MiB total. The original filenames and camera metadata stay on your phone. |
-| All attachments | Up to eight photos or selected frames and 64 million pixels in total before cropping. The combined JPEGs sent to ChatGPT can be up to 16 MiB. |
+| All attachments | Up to eight photos or selected frames and 64 million pixels in total before cropping. The combined JPEGs sent to the provider can be up to 16 MiB. |
 | Video stills and V4L2 camera captures | Up to 1,920 pixels on the longer side, preserving aspect ratio. |
 | Reviewed image | The selected region is re-encoded at JPEG quality 90, up to 2,048 pixels on the longer side and 8 MiB. Original file metadata, audio and unselected frames are excluded. |
 
@@ -40,7 +40,7 @@ sequences and network URLs cannot be imported as media files.
 
 ## If Layerwork can’t read a photo reply
 
-A reply error means ChatGPT responded, but Layerwork could not turn the answer into a review. The project and shelf stay unchanged. Your message and crops remain available. Layerwork never sends them again automatically.
+A reply error means the provider responded, but Layerwork could not turn the answer into a review. The project and shelf stay unchanged. Your message and crops remain available. Layerwork never sends them again automatically.
 
 - **In Assistant**, ask one question or request one edit. Include the part, plate and a known measurement if you want a preview.
 - **In Filaments**, use several views of one spool. Crop out other labels and keep the printed settings in focus. Check unknown fields against the package or choose **Enter manually**.

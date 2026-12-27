@@ -77,8 +77,8 @@ const LESSONS: &[Lesson] = &[
         icon: "sparkles",
         title: "Ask for an edit",
         instructions: [
-            "This step is optional. Press *Alt+3* for Assistant. Choose *Connect ChatGPT* and sign in if you want help with your design.",
-            "Try “Make this block 20 mm wide.” *Enter* sends your message and project context to ChatGPT. Check the proposed size before choosing *Apply preview*.",
+            "This step is optional. Press *Alt+3* for Assistant. Use the account menu to choose ChatGPT, Gemini or Claude.",
+            "Try “Make this block 20 mm wide.” *Enter* sends your message and project context to the selected provider. Check the proposed size before choosing *Apply preview*.",
         ],
         tip: "Skip sensitive projects. Use Shift+Enter for a new line or stay offline and edit Dimensions yourself.",
     },
