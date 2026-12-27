@@ -26,11 +26,6 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
                 "Plate {number} {}",
                 if pair.0.is_some() { "removed" } else { "added" }
             ));
-            if let Some(scene) = pair.1 {
-                for part in &scene.parts {
-                    changes.push(format!("Added {} ({})", part.name, part.id));
-                }
-            }
             continue;
         };
         let mut plate_changes = Vec::new();
@@ -40,13 +35,33 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
         }
         changes.extend(plate_changes);
     }
-    let before = a
-        .plates()
-        .flat_map(|p| &p.parts)
-        .map(|p| (&p.id, p))
-        .collect::<BTreeMap<_, _>>();
-    for part in b.plates().flat_map(|p| &p.parts) {
-        if let Some(old) = before.get(&part.id) {
+    fn index(d: &Design) -> BTreeMap<&str, (usize, &Part)> {
+        d.plates()
+            .enumerate()
+            .flat_map(|(plate, scene)| {
+                scene
+                    .parts
+                    .iter()
+                    .map(move |part| (part.id.as_str(), (plate + 1, part)))
+            })
+            .collect()
+    }
+    let before = index(a);
+    let after = index(b);
+    for (id, (_, old)) in &before {
+        if !after.contains_key(id) {
+            changes.push(format!("Removed {} ({id})", old.name));
+        }
+    }
+    for (id, (destination, part)) in after {
+        if let Some((source, old)) = before.get(id) {
+            if *source != destination {
+                changes.push(format!(
+                    "{} moved · Plate {source} → Plate {destination}",
+                    part.name
+                ));
+            }
+            compare_part(old, part, &mut changes);
             if old.material != part.material
                 || a.colors.get(&part.id) != b.colors.get(&part.id)
                 || a.links.get(&part.id) != b.links.get(&part.id)
@@ -58,9 +73,18 @@ pub fn revisions(a: &Design, b: &Design) -> Vec<String> {
                     paint(b, part)
                 ));
             }
-        } else if b.colors.contains_key(&part.id) {
-            changes.push(format!("{} · {}", part.name, paint(b, part)));
+        } else {
+            changes.push(format!("Added {} ({id})", part.name));
+            if b.colors.contains_key(&part.id) {
+                changes.push(format!("{} · {}", part.name, paint(b, part)));
+            }
         }
+    }
+    if a.instances != b.instances {
+        changes.push("Physical printer configuration changed".into());
+    }
+    if a.sources != b.sources {
+        changes.push("Source references changed · details unknown".into());
     }
     if a.process != b.process {
         changes.push(format!(
@@ -149,19 +173,6 @@ fn compare_plate(
             a.spacing_mm, b.spacing_mm
         ));
     }
-    let before: BTreeMap<_, _> = a.parts.iter().map(|p| (&p.id, p)).collect();
-    let after: BTreeMap<_, _> = b.parts.iter().map(|p| (&p.id, p)).collect();
-    for (id, old) in &before {
-        match after.get(id) {
-            None => changes.push(format!("Removed {} ({id})", old.name)),
-            Some(new) => compare_part(old, new, changes),
-        }
-    }
-    for (id, new) in after {
-        if !before.contains_key(id) {
-            changes.push(format!("Added {} ({id})", new.name));
-        }
-    }
 }
 fn compare_part(old: &Part, new: &Part, out: &mut Vec<String>) {
     if old.name != new.name {
@@ -199,14 +210,37 @@ fn compare_part(old: &Part, new: &Part, out: &mut Vec<String>) {
                 let [x, y, z] = a.size();
                 let [w, d, h] = b.size();
                 out.push(format!(
-                    "{}: {x:.2} × {y:.2} × {z:.2} → {w:.2} × {d:.2} × {h:.2} mm",
-                    new.name
+                    "{}: {x:.2} × {y:.2} × {z:.2} → {w:.2} × {d:.2} × {h:.2} mm (X {:+.2}, Y {:+.2}, Z {:+.2})",
+                    new.name, w-x, d-y, h-z
                 ));
             }
+        } else {
+            out.push(format!("{} · dimensional differences unknown", new.name));
         }
     }
     if old.shape != new.shape {
         match (&old.shape, &new.shape) {
+            (
+                Shape::Cylinder {
+                    diameter_mm: d1,
+                    height_mm: h1,
+                },
+                Shape::Cylinder {
+                    diameter_mm: d2,
+                    height_mm: h2,
+                },
+            ) => {
+                for (label, x, y) in [("diameter", d1, d2), ("height", h1, h2)] {
+                    let (x, y) = (x * old.placement.scale, y * new.placement.scale);
+                    if x != y {
+                        out.push(format!(
+                            "{} {label} · {x:.2} → {y:.2} mm ({:+.2} mm)",
+                            new.name,
+                            y - x
+                        ));
+                    }
+                }
+            }
             (Shape::Pin(a), Shape::Pin(b)) => {
                 let a = a.scaled_dimensions(old.placement.scale);
                 let b = b.scaled_dimensions(new.placement.scale);
@@ -217,11 +251,61 @@ fn compare_part(old: &Part, new: &Part, out: &mut Vec<String>) {
                     ("slot", a.slot_mm, b.slot_mm),
                 ] {
                     if x != y {
-                        out.push(format!("{} {label}: {x} → {y} mm", new.name));
+                        out.push(format!(
+                            "{} {label}: {x} → {y} mm ({:+.2} mm)",
+                            new.name,
+                            y - x
+                        ));
                     }
                 }
             }
-            _ => out.push(format!("{} geometry replaced", new.name)),
+            _ => out.push(format!(
+                "{} geometry replaced · exact feature differences unknown",
+                new.name
+            )),
         }
+    }
+}
+
+#[cfg(test)]
+mod comparison_tests {
+    use super::*;
+    use layerwork_domain::Scene;
+
+    #[test]
+    fn cylinder_dimensions_are_signed_and_reversible() {
+        let mut a = Design::new(Scene::pins());
+        let cylinder = |diameter_mm, height_mm| Shape::Cylinder {
+            diameter_mm,
+            height_mm,
+        };
+        a.scene.parts[0].shape = cylinder(8.9, 22.);
+        let mut b = a.clone();
+        b.scene.parts[0].shape = cylinder(9.1, 22.);
+        let mut c = b.clone();
+        c.scene.parts[0].shape = cylinder(9.1, 26.);
+        for (start, end, name, amount) in [(&a, &b, "diameter", "0.20"), (&b, &c, "height", "4.00")]
+        {
+            for (from, to, sign) in [(start, end, "+"), (end, start, "-")] {
+                let delta = format!("({sign}{amount} mm)");
+                assert!(revisions(from, to)
+                    .iter()
+                    .any(|line| line.contains(name) && line.contains(&delta)));
+            }
+        }
+    }
+
+    #[test]
+    fn moved_parts_keep_their_identity() {
+        let a = Design::new(Scene::pins());
+        let mut b = a.clone();
+        b.add_plate().unwrap();
+        b.select(1).unwrap();
+        b.move_part(&a.scene.parts[0].id, 2).unwrap();
+        let changes = revisions(&a, &b);
+        assert!(changes.iter().any(|s| s.contains("Plate 1 → Plate 2")));
+        assert!(!changes
+            .iter()
+            .any(|s| s.starts_with("Added") || s.starts_with("Removed")));
     }
 }

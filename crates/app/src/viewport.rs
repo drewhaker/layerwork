@@ -1,3 +1,5 @@
+mod comparison;
+pub use comparison::ComparisonCamera;
 mod cube;
 mod environment;
 mod lighting;
