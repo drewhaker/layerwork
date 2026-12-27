@@ -4,6 +4,7 @@ mod accounts;
 mod conversation;
 mod history;
 mod library;
+pub(crate) mod policy;
 mod provider;
 pub(super) use provider::Provider;
 mod send;
@@ -787,13 +788,21 @@ impl App {
                 destination: Some(Panel::Assistant),
                 ..Default::default()
             };
+            if !matches!(answer, Answer::Explanation(_)) {
+                policy::Policy::write_allowed(packet.request.intent)?;
+            }
             match answer {
                 Answer::Branch(action, text) => {
+                    policy::Policy::write_allowed(Intent::History)?;
                     result = workspace::BranchReview::open(b, action, Some(packet.trace.clone()))?;
                     result.destination = Some(Panel::Assistant);
                     result.assistant = Some(Update::Answer(text, packet.trace.clone()));
                 }
                 Answer::Draft(review) => {
+                    policy::Policy::write_allowed(Intent::Design)?;
+                    if review.branch.is_some() {
+                        policy::Policy::write_allowed(Intent::History)?;
+                    }
                     result.assistant =
                         Some(Update::Answer(review.title.clone(), packet.trace.clone()));
                     result.preview = Some(Preview::from_review(b, *review, true)?);
@@ -836,6 +845,8 @@ impl App {
                     };
                     self.assistant.invalidate();
                     self.act(trace, move |b| {
+                        if let Some(request)=&packet {policy::Policy::write_allowed(request.request.intent)?;}
+                        policy::Policy::write_allowed(action.intent())?;
                         Ok(match action.accept(b)? {
                             Outcome::InspectExport=>Notice{show_studio:true,..note("Review the version and materials before exporting")},
                             Outcome::ReviewLabel(fields)=>{

@@ -257,6 +257,7 @@ impl App {
                 }
             }
             Section::Advanced => {
+                self.assistant.policy_ui(ui);
                 ui.label(strong("Message context", 23.));
                 ui.label("Sending includes your project, chat and selected attachments.");
                 ui.add_space(16.);
