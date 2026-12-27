@@ -31,7 +31,7 @@ pub(super) fn find(provider: Provider) -> Option<PathBuf> {
     let binary = match provider {
         Provider::Gemini => "agy",
         Provider::Claude => "claude",
-        Provider::ChatGPT => return None,
+        _ => return None,
     };
     crate::desktop::integrations::provider_cli(binary)
 }
@@ -128,7 +128,11 @@ pub(super) fn complete(
         }
     }
     match provider {
-        Provider::ChatGPT => bail!("Choose a CLI provider."),
+        Provider::ChatGPT
+        | Provider::Grok
+        | Provider::Bedrock
+        | Provider::Ollama
+        | Provider::Compatible => bail!("Choose a CLI provider."),
         Provider::Gemini => gemini::configure(&mut command, scratch.path(), model, instructions)?,
         Provider::Claude => {
             // --bare would disable CLI-managed subscription sign-in. Restricted

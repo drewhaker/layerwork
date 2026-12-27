@@ -1,5 +1,6 @@
 //! ChatGPT plan access for the native desktop. Call these blocking entry points
-//! from a worker. They never accept an API key, a URL or a filesystem path.
+//! from a worker. ChatGPT uses plan sign-in only. The separate credential
+//! helpers store third-party provider secrets in the platform vault.
 use anyhow::{ensure, Context, Result};
 use std::{
     future::Future,
@@ -14,6 +15,7 @@ mod usage;
 pub use usage::{unix_now, weekly_usage, WeeklyUsage};
 mod callback;
 mod http;
+pub mod provider_keys;
 mod store;
 
 pub const USAGE_URL: &str = "https://chatgpt.com/settings/usage";

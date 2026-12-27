@@ -47,6 +47,20 @@ pub struct Vault {
     recovery: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected: Option<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) provider_keys: std::collections::BTreeMap<String, ProviderKey>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct ProviderKey {
+    pub binding: String,
+    pub secret: String,
+}
+
+impl Drop for ProviderKey {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.secret);
+    }
 }
 
 impl Vault {
@@ -58,6 +72,7 @@ impl Vault {
             #[cfg(any(target_os = "linux", test))]
             recovery: false,
             selected: None,
+            provider_keys: Default::default(),
         }
     }
     pub fn index(&self, id: &str) -> Result<usize> {
@@ -209,9 +224,7 @@ impl Store for Keyring {
     }
 
     async fn save(&self, vault: &Vault) -> Result<()> {
-        let record = serde_json::to_vec(vault)?;
-        #[cfg(any(windows, target_os = "macos"))]
-        let record = zeroize::Zeroizing::new(record);
+        let record = zeroize::Zeroizing::new(serde_json::to_vec(vault)?);
         ensure!(
             record.len() <= MAX_RECORD,
             "The ChatGPT keyring record is full. Sign out unused accounts."

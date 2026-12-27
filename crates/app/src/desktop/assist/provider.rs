@@ -3,6 +3,7 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
+pub(super) mod api;
 mod cli;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -11,14 +12,37 @@ pub(in crate::desktop) enum Provider {
     ChatGPT,
     Gemini,
     Claude,
+    Grok,
+    Bedrock,
+    Ollama,
+    Compatible,
 }
 
 impl Provider {
+    pub(in crate::desktop) const ALL: [Self; 7] = [
+        Self::ChatGPT,
+        Self::Gemini,
+        Self::Claude,
+        Self::Grok,
+        Self::Bedrock,
+        Self::Ollama,
+        Self::Compatible,
+    ];
+    pub(super) fn endpoint(self) -> bool {
+        matches!(
+            self,
+            Self::Grok | Self::Bedrock | Self::Ollama | Self::Compatible
+        )
+    }
     pub(in crate::desktop) fn name(self) -> &'static str {
         match self {
             Self::ChatGPT => "ChatGPT",
             Self::Gemini => "Gemini",
             Self::Claude => "Claude",
+            Self::Grok => "Grok",
+            Self::Bedrock => "AWS Bedrock",
+            Self::Ollama => "Ollama",
+            Self::Compatible => "OpenAI-compatible",
         }
     }
     pub(super) fn send_label(self) -> &'static str {
@@ -26,11 +50,15 @@ impl Provider {
             Self::ChatGPT => "Send to ChatGPT",
             Self::Gemini => "Send to Gemini",
             Self::Claude => "Send to Claude",
+            Self::Grok => "Send to Grok",
+            Self::Bedrock => "Send to AWS Bedrock",
+            Self::Ollama => "Send to local Ollama",
+            Self::Compatible => "Send to selected API",
         }
     }
     fn models(self) -> &'static [&'static str] {
         match self {
-            Self::ChatGPT => &[],
+            Self::ChatGPT | Self::Grok | Self::Bedrock | Self::Ollama | Self::Compatible => &[],
             Self::Gemini => &["pro", "flash"],
             Self::Claude => &["sonnet", "opus", "haiku"],
         }
@@ -39,6 +67,7 @@ impl Provider {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Connection {
+    Endpoint(api::Target),
     ChatGPT {
         account: String,
         model: String,
@@ -53,6 +82,15 @@ pub(super) enum Connection {
 impl Connection {
     pub(super) fn complete(&self, packet: &Packet, cancel: &AtomicBool) -> Result<ResultData> {
         let (text, weekly) = match self {
+            Self::Endpoint(target) => (
+                target.complete(
+                    packet.request.instructions(),
+                    &packet.request.text,
+                    &packet.images,
+                    cancel,
+                )?,
+                None,
+            ),
             Self::ChatGPT { account, model } => chat::complete_with_usage(
                 account,
                 model,
@@ -103,6 +141,7 @@ impl Choice {
         };
         anyhow::ensure!(
             value.provider == Provider::ChatGPT
+                || value.provider.endpoint()
                 || value.provider.models().contains(&value.model.as_str()),
             "Choose a supported model"
         );
@@ -117,7 +156,13 @@ impl Choice {
 impl Assistant {
     pub(in crate::desktop) fn load_provider(&mut self) {
         match Choice::read() {
-            Ok(choice) => self.choice = choice,
+            Ok(choice) => {
+                self.choice = choice;
+                if self.provider().endpoint() {
+                    self.endpoint = api::Editor::load(self.provider());
+                    self.choice.model = self.endpoint_model();
+                }
+            }
             Err(_) => {
                 self.provider_error = true;
                 self.error = true;
@@ -133,6 +178,9 @@ impl Assistant {
     pub(super) fn connection(&self) -> Result<Connection, &'static str> {
         if self.provider_error {
             return Err("Choose an assistant provider again in Manage account.");
+        }
+        if self.provider().endpoint() {
+            return Ok(Connection::Endpoint(self.endpoint_target()?));
         }
         if self.provider() != Provider::ChatGPT {
             return Ok(Connection::Local {
@@ -177,6 +225,11 @@ impl Assistant {
                 input.conversation.clear();
             }
             self.weekly = Default::default();
+            self.endpoint = if provider.endpoint() {
+                api::Editor::load(provider)
+            } else {
+                Default::default()
+            };
             self.choice = Choice {
                 provider,
                 model: provider
@@ -186,6 +239,9 @@ impl Assistant {
                     .unwrap_or_default()
                     .into(),
             };
+            if provider.endpoint() {
+                self.choice.model = self.endpoint_model();
+            }
         }
         self.provider_error = false;
         self.status.clear();
@@ -193,13 +249,18 @@ impl Assistant {
     }
 
     pub(super) fn provider_picker(&mut self, ui: &mut egui::Ui, enabled: bool) {
+        if self.endpoint.worker.is_some() {
+            ui.spinner();
+            ui.label("Checking provider settings…");
+            return;
+        }
         let selected = self.provider();
         let mut next = selected;
         let mut changed = false;
         ui.add_enabled_ui(enabled, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.strong("Assistant");
-                for provider in [Provider::ChatGPT, Provider::Gemini, Provider::Claude] {
+                for provider in Provider::ALL {
                     if ui.selectable_value(&mut next, provider, provider.name())
                         .on_hover_text("Switching providers clears the current conversation and project attachments.")
                         .clicked() && (next != selected || self.provider_error) {
@@ -211,7 +272,9 @@ impl Assistant {
             if self.provider_error {
                 ui.colored_label(ui.visuals().error_fg_color, "Select a provider to replace the unreadable preference.");
             }
-            if next != Provider::ChatGPT {
+            if next.endpoint() {
+                self.endpoint_ui(ui);
+            } else if next != Provider::ChatGPT {
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Model");
                     for &model in next.models() {
