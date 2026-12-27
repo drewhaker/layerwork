@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.0-rc1 · 2026-12-27
+
+- Offer a reusable model, its source and a separate import preview before continuing to design from scratch.
+- Calibrate photos locally and confirm knob dimensions before opening the parametric editor. Carry approved concept dimensions into CAD.
+- Recheck permissions before assistant checkpoints. Keep unsaved notes isolated when switching projects. See docs/candidates.md for the test sequence.
+
 ## 0.30.0-rc1 · 2026-12-27
 
 - Review source and destination mappings for 3MF imports, retain compatible plate assignments and compare an updated source on its own branch.
