@@ -24,7 +24,7 @@ pub use native::{write_native, NativePlate};
 mod plan;
 mod prusa;
 mod slicer;
-pub use slicer::Slicer;
+pub use slicer::{Capabilities, Slicer};
 mod settings;
 mod verify;
 pub use discovery::{default_executable, validate_executable};

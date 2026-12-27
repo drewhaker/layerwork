@@ -266,11 +266,7 @@ impl App {
                 if !native
                     && skin::action(
                         ui,
-                        if *slicer == Slicer::PrusaSlicer {
-                            "Open in PrusaSlicer"
-                        } else {
-                            "Open in Studio"
-                        },
+                        &format!("Open in {}", slicer.name()),
                         "arrow-up-right",
                         0.,
                         44.,

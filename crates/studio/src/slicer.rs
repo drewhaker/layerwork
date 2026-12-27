@@ -19,15 +19,63 @@ pub enum Slicer {
     #[default]
     BambuStudio,
     PrusaSlicer,
+    OrcaSlicer,
+    Cura,
+    CrealityPrint,
+}
+
+/// Launch support is independent of verified command-line slicing. Core-only
+/// adapters deliberately make no claim about a physical printer preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capabilities {
+    pub format: &'static str,
+    pub max_plates: usize,
+    pub max_materials: usize,
+    pub printer_preset: bool,
+    pub material_settings: bool,
 }
 
 impl Slicer {
-    pub const ALL: [Self; 2] = [Self::BambuStudio, Self::PrusaSlicer];
+    pub const ALL: [Self; 5] = [
+        Self::BambuStudio,
+        Self::PrusaSlicer,
+        Self::OrcaSlicer,
+        Self::Cura,
+        Self::CrealityPrint,
+    ];
+
+    pub const fn portable(self) -> bool {
+        matches!(self, Self::OrcaSlicer | Self::Cura | Self::CrealityPrint)
+    }
+
+    pub fn capabilities(self, printer: Printer) -> Option<Capabilities> {
+        if !self.portable() && self != Self::for_printer(printer) {
+            return None;
+        }
+        Some(Capabilities {
+            format: match self {
+                Self::BambuStudio => "Bambu Studio project 3MF",
+                Self::PrusaSlicer => "PrusaSlicer project 3MF",
+                _ => "3MF Core objects and base colors",
+            },
+            max_plates: self.max_plates(),
+            max_materials: if self.portable() {
+                MAX_PROJECT_FILAMENTS
+            } else {
+                Self::material_limit(printer)
+            },
+            printer_preset: !self.portable(),
+            material_settings: !self.portable(),
+        })
+    }
 
     pub const fn environment(self) -> &'static str {
         match self {
             Self::BambuStudio => "LAYERWORK_STUDIO",
             Self::PrusaSlicer => "LAYERWORK_PRUSASLICER",
+            Self::OrcaSlicer => "LAYERWORK_ORCASLICER",
+            Self::Cura => "LAYERWORK_CURA",
+            Self::CrealityPrint => "LAYERWORK_CREALITY_PRINT",
         }
     }
 
@@ -42,6 +90,9 @@ impl Slicer {
         match self {
             Self::BambuStudio => "Bambu Studio",
             Self::PrusaSlicer => "PrusaSlicer",
+            Self::OrcaSlicer => "OrcaSlicer",
+            Self::Cura => "UltiMaker Cura",
+            Self::CrealityPrint => "Creality Print",
         }
     }
 
@@ -49,6 +100,7 @@ impl Slicer {
         match self {
             Self::BambuStudio => 36,
             Self::PrusaSlicer => 9,
+            Self::OrcaSlicer | Self::Cura | Self::CrealityPrint => 1,
         }
     }
 
@@ -58,7 +110,7 @@ impl Slicer {
             Printer::PrusaXl2 => 2,
             _ => match Self::for_printer(printer) {
                 Self::BambuStudio => MAX_PROJECT_FILAMENTS,
-                Self::PrusaSlicer => 1,
+                _ => 1,
             },
         }
     }
@@ -82,6 +134,7 @@ impl Slicer {
                     },
                 ]
             }
+            Self::OrcaSlicer | Self::Cura | Self::CrealityPrint => [0., 0.],
             Self::PrusaSlicer => {
                 // PrusaSlicer 2.9.8 MultipleBeds::get_bed_translation.
                 const GRID: [[u8; 2]; 9] = [
@@ -106,6 +159,37 @@ impl Slicer {
         match self {
             Self::BambuStudio => package::files(p),
             Self::PrusaSlicer => prusa::files(p),
+            _ => bail!("Use the portable 3MF writer for this slicer"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_printer_has_one_project_dialect_and_three_geometry_imports() {
+        for printer in Printer::ALL {
+            let supported: Vec<_> = Slicer::ALL
+                .iter()
+                .filter_map(|s| s.capabilities(printer))
+                .collect();
+            assert_eq!(supported.len(), 4);
+            assert_eq!(
+                supported
+                    .iter()
+                    .filter(|c| c.printer_preset && c.material_settings)
+                    .count(),
+                1
+            );
+            assert_eq!(
+                supported
+                    .iter()
+                    .filter(|c| !c.material_settings && c.max_plates == 1)
+                    .count(),
+                3
+            );
         }
     }
 }

@@ -166,3 +166,19 @@ The multipart writer marks overrides in `different_settings_to_system` in proces
 ## Spice rack walkthrough
 
 The original `demo`, `five-pins` and `export PROJECT HEAD OUTPUT_DIR` commands produced a fresh spice-rack plate from a new local library. The same Studio build opened it in Prepare and showed five teal objects on the A1 plate. The Studio re-export measured 114 × 18 × 16 mm and contained 756 triangles per pin. It retained all five names (including the control), placement, example PLA profile, 210 °C nozzle, 55 °C bed, 0.4 mm nozzle and 40 mm/s outer-wall speed. [Five-pin plate in Studio](evidence/studio-five-pins.png)
+
+## Desktop handoff coverage
+
+Use **Settings → Export** to choose a separate executable for each application. Select the target from the top-right arrow. A missing executable or unsupported printer is identified before launch. After a launch failure, open **Export history** and retry with the recorded target. The saved file is checked against its receipt before opening. None of these actions request a slice or send a job to a printer.
+
+| Desktop target | Supported printer selection | Editable data and limits | Native application checks |
+| --- | --- | --- | --- |
+| Bambu Studio | Bambu Lab catalog only | Bambu project, up to 36 plates and 32 material revisions | Existing package and replay tests. No new GUI verification |
+| PrusaSlicer | Prusa catalog only | Prusa project, up to 9 beds and the printer's tool count | Linux CLI 2.9.8 as described above |
+| OrcaSlicer | Any catalog printer as geometry only | Core 3MF, one plate, up to 32 base colors | Experimental. No live version verified |
+| UltiMaker Cura | Any catalog printer as geometry only | Core 3MF, one plate, up to 32 base colors | Experimental. No live version verified |
+| Creality Print | Any catalog printer as geometry only | Core 3MF, one plate, up to 32 base colors | Experimental. No live version verified |
+
+The three experimental adapters use independent objects in millimeters. The receiving program may discard colors or rearrange parts. Select its printer preset and verify the orientation, positions, materials and process settings before slicing. Physical slot plans, printer-specific presets and material tuning are unsupported for these adapters. Their optional executable overrides are `LAYERWORK_ORCASLICER`, `LAYERWORK_CURA` and `LAYERWORK_CREALITY_PRINT`.
+
+For each adapter, check one plain object and a multicolor assembly. Compare object count and dimensions with the source, then confirm the target can move individual objects. Record the OS, version and any conversion loss. Windows and macOS GUI checks are still outstanding for all targets. The portable fixture tests run locally with `cargo test --locked -p layerwork portable_handoffs`.

@@ -25,6 +25,31 @@ pub(super) fn detect(slicer: Slicer) -> PathBuf {
             .iter()
             .map(|p| p.join("Programs"))
             .chain(local.clone());
+        if slicer.portable() {
+            let (folder, exe) = match slicer {
+                Slicer::OrcaSlicer => ("OrcaSlicer", "orca-slicer.exe"),
+                Slicer::Cura => ("UltiMaker Cura", "UltiMaker-Cura.exe"),
+                _ => ("Creality Print", "CrealityPrint.exe"),
+            };
+            return system
+                .chain(per_user)
+                .flat_map(|dir| {
+                    let direct = dir.join(folder).join(exe);
+                    let versions = std::fs::read_dir(dir)
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(move |p| {
+                            p.file_name()
+                                .is_some_and(|s| s.to_string_lossy().starts_with(folder))
+                        })
+                        .map(move |p| p.join(exe));
+                    std::iter::once(direct).chain(versions)
+                })
+                .find(|path| layerwork_fs::is_plain_file(path))
+                .unwrap_or_else(|| PathBuf::from(r"C:\Program Files").join(folder).join(exe));
+        }
         if slicer == Slicer::PrusaSlicer {
             return system
                 .chain(per_user)
@@ -44,6 +69,13 @@ pub(super) fn detect(slicer: Slicer) -> PathBuf {
     {
         let user = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications"));
         let roots = std::iter::once(PathBuf::from("/Applications")).chain(user);
+        if slicer.portable() {
+            let bundle = format!("{}.app", slicer.name());
+            return roots
+                .filter(|root| root.is_absolute())
+                .find_map(|root| bundle_binary(&root.join(&bundle)))
+                .unwrap_or_else(|| PathBuf::from("/Applications").join(bundle));
+        }
         if slicer == Slicer::PrusaSlicer {
             return roots
                 .filter(|p| p.is_absolute())
@@ -69,6 +101,9 @@ pub(super) fn detect(slicer: Slicer) -> PathBuf {
         PathBuf::from(match slicer {
             Slicer::BambuStudio => "bambu-studio",
             Slicer::PrusaSlicer => "prusa-slicer",
+            Slicer::OrcaSlicer => "orca-slicer",
+            Slicer::Cura => "cura",
+            Slicer::CrealityPrint => "CrealityPrint",
         })
     }
 }
@@ -82,6 +117,9 @@ fn linux_installation(
     let (command, flatpak) = match slicer {
         Slicer::BambuStudio => ("bambu-studio", "com.bambulab.BambuStudio"),
         Slicer::PrusaSlicer => ("prusa-slicer", "com.prusa3d.PrusaSlicer"),
+        Slicer::OrcaSlicer => ("orca-slicer", "io.github.softfever.OrcaSlicer"),
+        Slicer::Cura => ("cura", "com.ultimaker.cura"),
+        Slicer::CrealityPrint => ("CrealityPrint", "CrealityPrint"),
     };
     search
         .into_iter()
@@ -150,6 +188,13 @@ fn bundle_binary(bundle: &Path) -> Option<PathBuf> {
         "Bambu Studio",
         "PrusaSlicer",
         "prusa-slicer",
+        "OrcaSlicer",
+        "orca-slicer",
+        "UltiMaker-Cura",
+        "UltiMaker Cura",
+        "Cura",
+        "CrealityPrint",
+        "Creality Print",
     ]
     .into_iter()
     .map(|name| bin.join(name))
@@ -175,7 +220,7 @@ pub fn validate_executable(value: &Path) -> anyhow::Result<()> {
     if path.is_absolute() {
         anyhow::ensure!(
             runnable(&path),
-            "Choose an existing Bambu Studio executable or PrusaSlicer executable with permission to run"
+            "Choose a slicer executable with permission to run"
         );
         return Ok(());
     }
