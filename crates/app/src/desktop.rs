@@ -6,6 +6,7 @@ mod create;
 mod diagnostics;
 mod filaments;
 mod help;
+mod integrations;
 mod logs;
 mod media;
 mod modeling;
@@ -157,6 +158,7 @@ struct App {
     settings: preferences::Defaults,
     locations: BTreeMap<Slicer, studio::Location>,
     settings_slicer: Slicer,
+    integrations: integrations::Integrations,
     manage_account: bool,
     assistant: assist::Assistant,
     catalog: catalog::Search,
@@ -279,6 +281,7 @@ impl App {
             color_edit: None,
             locations,
             settings_slicer: Slicer::BambuStudio,
+            integrations: Default::default(),
             handoff: None,
             export_gate: None,
             preview: None,

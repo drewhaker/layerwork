@@ -15,6 +15,22 @@ use std::{
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
+/// Test the linked SQLite library without opening or altering any user data.
+pub fn check_search_runtime() -> Result<&'static str> {
+    let db = rusqlite::Connection::open_in_memory()?;
+    db.execute_batch(
+        "CREATE VIRTUAL TABLE check_fts USING fts5(note);
+                       INSERT INTO check_fts(note) VALUES('sample');",
+    )?;
+    let count: i64 = db.query_row(
+        "SELECT count(*) FROM check_fts WHERE check_fts MATCH 'sample'",
+        [],
+        |r| r.get(0),
+    )?;
+    ensure!(count == 1, "SQLite full-text search is unavailable");
+    Ok(rusqlite::version())
+}
+
 const MAX_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 
 fn check_asset_hash(hash: &str) -> Result<()> {
