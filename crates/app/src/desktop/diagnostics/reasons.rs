@@ -526,6 +526,16 @@ mod tests {
     }
 
     #[test]
+    fn rejected_join_omits_placement_details() {
+        let err = anyhow!(layerwork_domain::JOIN_REQUIRES_OVERLAP)
+            .context("Step 6 · Move toward −Z (gap 4.000 mm).");
+        assert_eq!(
+            explain(&err),
+            "The joined feature needs to overlap the part."
+        );
+    }
+
+    #[test]
     fn collapsed_face_diagnostic_omits_private_context() {
         let error = anyhow!("Pattern position 3 · Degenerate triangle. private geometry")
             .context("Step 2 in a private project");

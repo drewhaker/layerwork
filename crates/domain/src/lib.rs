@@ -18,7 +18,7 @@ pub use mesh::*;
 pub use printer::{Brand, Printer};
 use serde::{Deserialize, Serialize};
 use solid::Change;
-pub use solid::{BooleanOp, SolidBudget};
+pub use solid::{BooleanOp, SolidBudget, JOIN_REQUIRES_OVERLAP};
 pub use stl::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

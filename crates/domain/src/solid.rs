@@ -10,6 +10,9 @@ mod regions;
 // Keep the CPU work guard independent of the per-device memory allowance.
 const MAX_TRIANGLE_PAIRS: usize = 64_000_000;
 const TOO_DETAILED: &str = "Solid operation exceeds the detail budget. Too many triangle pairs need checking. Separate the copies or simplify one of the inputs.";
+/// A union succeeded geometrically but the two solids share no measurable volume.
+pub const JOIN_REQUIRES_OVERLAP: &str =
+    "The joined feature needs to overlap the part. Move it into the solid.";
 
 #[derive(Clone, Copy)]
 enum Scope {
@@ -133,7 +136,7 @@ fn join(
     if require_overlap
         && signed_volume(&result) >= (signed_volume(a) + signed_volume(b)) * (1. - 1e-10)
     {
-        return Err("The joined feature needs to overlap the part. Move it into the solid.".into());
+        return Err(JOIN_REQUIRES_OVERLAP.into());
     }
     Ok(result)
 }

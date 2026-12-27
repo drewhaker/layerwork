@@ -1258,9 +1258,21 @@ impl Request {
                         (id, axis, offsets_mm, profile_ids)
                     }
                     other => {
+                        let join = match &other {
+                            Operation::Union { id, tool_id } => Some((id.clone(), tool_id.clone())),
+                            _ => None,
+                        };
                         if let Err(error) = other.edit(&mut d, b.solid_budget) {
-                            if error.to_string().ends_with("Degenerate triangle") {
-                                let step = index + 1 + usize::from(fork.is_some());
+                            let step = index + 1 + usize::from(fork.is_some());
+                            let message = error.to_string();
+                            if message == layerwork_domain::JOIN_REQUIRES_OVERLAP {
+                                if let Some(hint) =
+                                    join.and_then(|(id, tool)| parts::join_hint(&d, &id, &tool))
+                                {
+                                    return Err(error.context(format!("Step {step} · {hint}")));
+                                }
+                            }
+                            if message.ends_with("Degenerate triangle") {
                                 return Err(error.context(format!(
                                     "Step {step} produced a collapsed triangle. Check the cut or join near an existing edge."
                                 )));
