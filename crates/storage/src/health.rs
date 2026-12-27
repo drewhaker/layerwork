@@ -44,7 +44,14 @@ fn inspect(path: &Path, search: bool) -> (DatabaseState, Option<u128>) {
     {
         return (Unavailable, None);
     }
-    match db.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0)) {
+    // SQLite validates a virtual FTS5 index by attempting a write. Check
+    // the actual note table read-only, then exercise the index separately.
+    let sql = if search {
+        "PRAGMA quick_check('notes')"
+    } else {
+        "PRAGMA quick_check(1)"
+    };
+    match db.query_row(sql, [], |r| r.get::<_, String>(0)) {
         Ok(report) if report == "ok" => {}
         Ok(_) => return (Inconsistent, None),
         Err(_) => return (Unavailable, None),
@@ -85,8 +92,10 @@ mod tests {
         let path = root.path().join("knowledge.sqlite3");
         let db = Connection::open(&path)?;
         db.execute_batch(
-            "CREATE VIRTUAL TABLE words USING fts5(body);
-         INSERT INTO words(body) VALUES('private clearance and private project');",
+            "CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT);
+         CREATE VIRTUAL TABLE words USING fts5(body,content='notes',content_rowid='id');
+         INSERT INTO notes(body) VALUES('private clearance and private project');
+         INSERT INTO words(words) VALUES ('rebuild');",
         )?;
         drop(db);
         let before = std::fs::read(&path)?;

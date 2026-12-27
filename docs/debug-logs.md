@@ -73,6 +73,6 @@ If **Debug logs** warns that events may be missing, choose **Refresh**. Other wi
 
 ## Share an offline report
 
-In **Settings → Diagnostics**, choose **Preview diagnostics** to run read-only database checks. The local guidance uses tool status, provider configuration, fit warnings and logging status. No provider request runs. The search timing measures a single fixed query against the local full-text index. An absent knowledge database produces no timing.
+In **Settings → Diagnostics**, choose **Preview diagnostics** to check the library database and knowledge notes table read-only. The local guidance uses tool status, provider configuration, fit warnings and logging status. No provider request runs. The search timing measures a single fixed query against the local full-text index. An absent knowledge database produces no timing.
 
 Inspect the JSON before choosing **Copy report** or **Save report locally**. The file is stored under the application data folder in `diagnostics`. The saved bytes match the displayed JSON. **Discard preview** dismisses the report without writing anything. The report omits account labels, file paths, model IDs, projects, prompts, chat, photos, raw command output and debug logs. Review even a sanitized report before sharing it.
