@@ -187,3 +187,173 @@ fn stale_merge_unknown_refs_pending_work_and_missing_assets_preserve_both_heads(
     assert_eq!(p.resolve("trial")?, incoming);
     Ok(())
 }
+
+#[test]
+fn merge_between_other_branches_keeps_main_and_combines_both_asset_sets() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let p = Project::create(&tmp.path().join("project"), "Test", br#"{"sources":{}}"#)?;
+    let base = p.head()?;
+    p.fork("layout/left", "main")?;
+    let left = p.put_asset(b"left mesh")?;
+    let incoming = p.commit(
+        &serde_json::to_vec(&serde_json::json!({"sources":{"left":left}}))?,
+        "Add left part",
+    )?;
+    p.fork("assembly/v2", "main")?;
+    let right = p.put_asset(b"right mesh")?;
+    let target = p.commit(
+        &serde_json::to_vec(&serde_json::json!({"sources":{"right":right}}))?,
+        "Add right part",
+    )?;
+    p.switch("main")?;
+    let main = p.commit(b"[1]", "Unrelated work")?;
+    let preview = p.preview_merge_into("layout/left", "assembly/v2")?;
+    assert_eq!(preview.base, base);
+    assert_eq!(preview.source, "layout/left");
+    assert_eq!(preview.incoming, incoming);
+    assert_eq!(preview.destination, "assembly/v2");
+    assert_eq!(preview.target, target);
+    assert_eq!(p.branch()?, "main");
+    assert_eq!(p.head()?, main);
+
+    let both = serde_json::to_vec(&serde_json::json!({"sources":{"left":left,"right":right}}))?;
+    let merged = p.merge_into(&preview, &both)?;
+    assert_eq!(p.branch()?, "assembly/v2");
+    assert_eq!(p.head()?, merged);
+    assert_eq!(p.resolve("HEAD^1")?, target);
+    assert_eq!(p.resolve("HEAD^2")?, incoming);
+    assert_eq!(p.resolve("layout/left")?, incoming);
+    assert_eq!(p.resolve("main")?, main);
+    assert_eq!(p.asset("HEAD", &left)?, b"left mesh");
+    assert_eq!(p.asset("HEAD", &right)?, b"right mesh");
+    assert_eq!(
+        git(&p, &["log", "-1", "--format=%s"])?,
+        "Merge layout/left into assembly/v2"
+    );
+    assert!(p.preview_merge_into("layout/left", "assembly/v2").is_err());
+    assert!(git(&p, &["status", "--porcelain"])?.is_empty());
+
+    // Main can supply changes without being the publication target.
+    let from_main = p.preview_merge_into("main", "assembly/v2")?;
+    p.merge_into(&from_main, &both)?;
+    assert_eq!(p.branch()?, "assembly/v2");
+    assert_eq!(p.resolve("HEAD^1")?, merged);
+    assert_eq!(p.resolve("HEAD^2")?, main);
+    assert_eq!(p.resolve("main")?, main);
+    Ok(())
+}
+
+#[test]
+fn reviewed_merge_cannot_be_redirected_to_another_branch_or_a_new_tip() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let p = Project::create(&tmp.path().join("project"), "Test", b"{}")?;
+    let main = p.head()?;
+    p.create_refs("main", Some("assembly"), None)?;
+    p.fork("trial", "main")?;
+    let incoming = p.commit(b"[1]", "One")?;
+    p.create_refs("trial", Some("same-trial"), None)?;
+    let preview = p.preview_merge_into("trial", "assembly")?;
+    assert!(p.merge_into_main(&preview, b"[]").is_err());
+    let mut redirected = preview.clone();
+    redirected.destination = "main".into();
+    assert!(p.merge_into(&redirected, b"[]").is_err());
+    assert!(p.merge_into_main(&redirected, b"[]").is_err());
+    let mut swapped = preview.clone();
+    swapped.source = "same-trial".into();
+    assert!(p.merge_into(&swapped, b"[]").is_err());
+    assert_eq!(p.branch()?, "trial");
+    assert_eq!(p.resolve("assembly")?, main);
+    // Check a changed selection with the same source and destination tips.
+    p.switch("main")?;
+    assert!(p.merge_into(&preview, b"[]").is_err());
+    p.switch("assembly")?;
+    let advanced = p.commit(b"[2]", "Two")?;
+    p.switch("trial")?;
+    assert!(p.merge_into(&preview, b"[]").is_err());
+    assert_eq!(p.resolve("main")?, main);
+    assert_eq!(p.resolve("assembly")?, advanced);
+    assert_eq!(p.resolve("trial")?, incoming);
+    assert_eq!(p.branch()?, "trial");
+    Ok(())
+}
+
+#[test]
+fn destinations_must_be_direct_available_branches_with_saved_work() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let p = Project::create(&tmp.path().join("project"), "Test", b"{}")?;
+    let main = p.head()?;
+    p.create_refs("main", Some("assembly/v2"), Some("label"))?;
+    p.fork("trial", "main")?;
+    let incoming = p.commit(b"[1]", "One")?;
+    git(&p, &["symbolic-ref", "refs/heads/alias", "refs/heads/main"])?;
+    for name in [
+        "trial",
+        "alias",
+        "assembly",
+        "HEAD",
+        "label",
+        "main~1",
+        "refs/heads/main",
+        "refs/layerwork/deleted/trial",
+        "-f",
+        "unknown",
+        "",
+        &main,
+    ] {
+        assert!(p.preview_merge_into("trial", name).is_err(), "{name}");
+    }
+
+    let preview = p.preview_merge_into("trial", "assembly/v2")?;
+    let linked = tmp.path().join("linked");
+    git(
+        &p,
+        &["worktree", "add", linked.to_str().unwrap(), "assembly/v2"],
+    )?;
+    assert!(p.merge_into(&preview, b"[]").is_err());
+    git(&p, &["worktree", "remove", linked.to_str().unwrap()])?;
+    p.switch("assembly/v2")?;
+    p.save_draft(b"[2]")?;
+    p.switch("trial")?;
+    assert!(p.merge_into(&preview, b"[]").is_err());
+    p.switch("assembly/v2")?;
+    assert!(p.draft()?.is_some());
+    p.discard_draft()?;
+    p.put_asset(b"pending import")?;
+    p.switch("trial")?;
+    assert!(p.preview_merge_into("trial", "assembly/v2").is_err());
+    p.switch("assembly/v2")?;
+    p.discard_draft()?;
+    p.switch("main")?;
+    let preview = p.preview_merge_into("trial", "assembly/v2")?;
+    p.save_draft(b"[3]")?;
+    assert!(p.merge_into(&preview, b"[]").is_err());
+    assert!(p.draft()?.is_some());
+    assert_eq!(p.head()?, main);
+    assert_eq!(p.resolve("assembly/v2")?, main);
+    assert_eq!(p.resolve("trial")?, incoming);
+    Ok(())
+}
+
+#[test]
+fn assistant_review_only_merges_the_approved_tip_into_the_open_base() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let p = Project::create(&tmp.path().join("project"), "Test", b"{}")?;
+    let main = p.head()?;
+    p.fork("assembly", "main")?;
+    let base = p.commit(b"[1]", "Base")?;
+    p.fork("ai-trial", "assembly")?;
+    let tip = p.commit(b"[1,2]", "Suggested edit")?;
+    p.create_refs("ai-trial", Some("manual"), None)?;
+    p.switch("assembly")?;
+    assert!(p.merge_assistant_review("manual", &base, &tip).is_err());
+    assert!(p.merge_assistant_review("ai-trial", &base, &base).is_err());
+    assert!(p.merge_assistant_review("ai-trial", &main, &tip).is_err());
+    assert_eq!(p.head()?, base);
+    p.merge_assistant_review("ai-trial", &base, &tip)?;
+    assert_eq!(p.resolve("HEAD^1")?, base);
+    assert_eq!(p.resolve("HEAD^2")?, tip);
+    assert_eq!(p.scene("HEAD")?, p.scene("ai-trial")?);
+    assert_eq!(p.branch()?, "assembly");
+    assert_eq!(p.resolve("main")?, main);
+    Ok(())
+}
