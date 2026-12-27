@@ -48,7 +48,7 @@ impl App {
                 ui.add_enabled_ui(comparison.is_ok() && !self.busy,|ui|{
                     apply=crate::skin::action(ui,"Apply","check",0.,41.,true).clicked();
                 });
-                if ui.button(if p.editing{"Done"}else{"Edit"}).clicked(){p.editing=!p.editing;}
+                if ui.button(if p.editing{"Done"}else{"Edit"}).clicked(){p.editing = !p.editing;}
                 reject=ui.button("Reject").clicked();
             });
         });

@@ -108,7 +108,7 @@ impl Proposal {
 
     fn reload(&mut self, b: &Bench) -> Result<()> {
         let records = b.materials().lib.profile_records()?;
-        let eligible = Shelf::from_library(&b.materials().lib, &records)?.eligible;
+        let eligible = Shelf::from_library(b.materials().lib, &records)?.eligible;
         let identity = &records
             .iter()
             .find(|p| p.id == self.selected)

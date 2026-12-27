@@ -375,14 +375,12 @@ impl App {
                             close = true;
                         }
                     }
-                } else {
-                    if ui
-                        .add_enabled(changed, egui::Button::new("Review changes"))
-                        .clicked()
-                    {
-                        edit.guide = None;
-                        edit.reviewing = true;
-                    }
+                } else if ui
+                    .add_enabled(changed, egui::Button::new("Review changes"))
+                    .clicked()
+                {
+                    edit.guide = None;
+                    edit.reviewing = true;
                 }
             });
         });

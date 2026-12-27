@@ -64,12 +64,14 @@ fn slice(view: &View, path: &Path, cancel: &AtomicBool) -> Result<Report> {
     ))
 }
 
+type Job = (Arc<AtomicBool>, mpsc::Receiver<(Report, Duration)>);
+
 #[derive(Default)]
 pub(super) struct Verification {
     automatic: bool,
     base: Option<(crate::review::Base, String)>,
     report: Option<(Report, Duration)>,
-    job: Option<(Arc<AtomicBool>, mpsc::Receiver<(Report, Duration)>)>,
+    job: Option<Job>,
 }
 impl Verification {
     fn cancel(&mut self) {
