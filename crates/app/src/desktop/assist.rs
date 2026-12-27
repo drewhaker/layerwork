@@ -56,6 +56,7 @@ pub(super) struct Assistant {
     pub(super) log: diagnostics::Log,
     weekly: weekly::Meter,
     choice: provider::Choice,
+    endpoint: provider::api::Editor,
     provider_error: bool,
     dialog: Option<Dialog>,
     checkpoint: Option<(String, usize)>,
@@ -748,6 +749,7 @@ impl App {
         let visible = matches!(self.panel, Panel::Settings | Panel::Assistant)
             || self.manage_account
             || self.assistant.scan.is_some();
+        self.assistant.poll_endpoint(self.manage_account);
         self.assistant.restore_account(
             ctx,
             visible && self.assistant.provider() == Provider::ChatGPT,

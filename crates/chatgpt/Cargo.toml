@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+zeroize = "1"
 anyhow = "1"
 base64 = "0.22"
 fs2 = "0.4"
@@ -34,7 +35,6 @@ windows-sys = { version = "0.61.2", features = [
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tempfile = "3"
-zeroize = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
@@ -46,5 +46,4 @@ security-framework-sys = { version = "2.17", default-features = false }
 libc = "0.2"
 pkcs8 = { version = "0.11", default-features = false }
 ring = "0.17"
-zeroize = "1"
 tempfile = "3"

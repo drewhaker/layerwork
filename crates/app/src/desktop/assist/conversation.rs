@@ -134,6 +134,9 @@ impl Assistant {
         {
             return None;
         }
+        if self.provider().endpoint() {
+            return self.endpoint_identity();
+        }
         if self.provider() != Provider::ChatGPT {
             return Some(self.provider().name());
         }
@@ -493,7 +496,7 @@ impl App {
             {
                 self.manage_account = true;
             }
-            ui.label("Send uses the CLI’s active account and billing.");
+            ui.label(self.assistant.billing());
         } else if self.assistant.checking_accounts() {
             ui.weak("Checking saved accounts…");
         } else if !self.assistant.connected() {
@@ -501,12 +504,19 @@ impl App {
                 self.manage_account = true;
             }
             ui.label(
-                RichText::new("Choose ChatGPT, Gemini or Claude. Your plan or credits may apply.")
+                RichText::new("Choose a provider and check the account and billing.")
                     .font(regular(16.5))
                     .color(MUTED),
             );
         } else if let Some(model) = &self.assistant.model {
-            ui.label(RichText::new(format!("ChatGPT · {}", model.display_name)).color(MUTED));
+            ui.label(
+                RichText::new(format!(
+                    "{} · {}",
+                    self.assistant.billing(),
+                    model.display_name
+                ))
+                .color(MUTED),
+            );
         } else if action(ui, "Choose ChatGPT model", "message-circle", w, 48., true).clicked() {
             self.manage_account = true;
         }
@@ -655,9 +665,9 @@ impl App {
         };
         let next = send
             .on_hover_text(if blocked {
-                blocked_reason
+                blocked_reason.to_owned()
             } else {
-                a.provider().send_label()
+                format!("{} · {}", a.provider().send_label(), a.billing())
             })
             .clicked()
             || submit;
