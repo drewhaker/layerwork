@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24.0-rc1 · 2026-12-27
+
+- Review model validation, locate affected parts and see checkpoint validation results.
+- Use the export arrow to select a slicer or save a verified standalone 3MF. Repeat your last successful choice across projects.
+- Choose an assistant provider and review the connection and billing path before sending. Live account support depends on your provider.
+
 ## 0.23.0-rc1 · 2026-12-27
 
 - Register individual printers and retain hardware snapshots in design history. Choose Bambu Lab or Prusa configurations and save separate slicer paths.
