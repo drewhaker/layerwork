@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.0-rc1 · 2026-12-27
+
+- Count only relevant faces when estimating work for repeated joins. Separated copies of detailed mounts can now share one base without losing surface detail.
+- Keep the position of a rejected copy in sanitized diagnostics.
+
 ## 0.31.0-rc1 · 2026-12-27
 
 - Offer a reusable model, its source and a separate import preview before continuing to design from scratch.

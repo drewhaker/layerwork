@@ -1,6 +1,6 @@
 # Layerwork candidate testing
 
-The ten tags are cumulative snapshots of `develop`. Start with **0.31.0-rc1** for the combined app. Use an earlier tag to isolate a regression. Keep a backup and work on sample projects. Newer project formats may open read-only in older builds.
+The tags are cumulative snapshots of `develop`. Start with **0.32.0-rc1** for the combined app. Use an earlier tag to isolate a regression. Keep a backup and work on sample projects. Newer project formats may open read-only in older builds.
 
 ## Start without installing
 
@@ -39,6 +39,7 @@ Each row lists the work that joined at that tag. A plus sign separates workstrea
 | 0.29.0-rc1 | #36 + #37 + #46 | Compare two revisions offline. Filter [catalogs](catalogs.md) and cancel a preview. Ask how to change nozzle temperature. |
 | 0.30.0-rc1 | #38 + #41 | Review [3MF mappings](import-review.md), then reimport a changed source on a branch. Edit a [parametric part](parameters.md) and reject invalid source. |
 | 0.31.0-rc1 | #39 + #42 | Check the rack reuse prompt and measure a knob from [reference photos](media.md). Confirm the bore before opening parameters. |
+| 0.32.0-rc1 | Pattern follow-up | Join two separated copies of a detailed feature into the same base. Reopen the 3MF. Check the reported position for a rejected copy. |
 
 ## Scope to verify before promotion
 
