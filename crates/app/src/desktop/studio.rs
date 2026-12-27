@@ -53,6 +53,14 @@ impl Location {
         location
     }
 
+    pub(super) fn rescan(&mut self) {
+        let previous = self.executable();
+        self.automatic = self.slicer.default_executable().display().to_string();
+        if self.session == previous {
+            self.session = self.executable();
+        }
+    }
+
     pub(super) fn executable(&self) -> String {
         self.from_environment.clone().unwrap_or_else(|| {
             if self.saved.is_empty() {

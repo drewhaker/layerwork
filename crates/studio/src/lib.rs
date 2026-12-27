@@ -28,6 +28,12 @@ mod verify;
 pub use discovery::{default_executable, validate_executable};
 pub use settings::{ExportSettings, FilamentSettings, ProcessSettings};
 
+/// Resolve the same native executable used for a GUI launch, including a
+/// macOS application bundle. This does not execute the program.
+pub fn executable_path(path: &Path) -> Result<PathBuf> {
+    discovery::launch_path(path)
+}
+
 /// Bambu Studio's MAX_PHYSICAL_FILAMENT_COUNT (Model.hpp, 9d78c04efd9d).
 /// Each distinct revision gets a project index, independent of loaded trays.
 pub const MAX_PROJECT_FILAMENTS: usize = 32;
