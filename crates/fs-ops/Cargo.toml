@@ -7,7 +7,7 @@ repository.workspace = true
 description = "Native filesystem operations shared by Layerwork's desktop and local stores"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "0.38", features = ["fs"] }
+rustix = { version = "1.1", features = ["fs"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
